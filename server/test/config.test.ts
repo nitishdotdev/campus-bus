@@ -83,3 +83,31 @@ describe('production configuration fails closed', () => {
     }
   });
 });
+
+describe('public SEO origin', () => {
+  const origin = 'https://transit.example';
+  const env = {
+    DATABASE_URL: 'postgres://u:p@127.0.0.1:5432/x',
+    NODE_ENV: 'production',
+    COOKIE_SECURE: 'true',
+    APP_ORIGINS: origin,
+    PUBLIC_SITE_ORIGIN: origin
+  };
+
+  it('uses the explicitly configured production origin', () => {
+    expect(loadConfig(env).publicSiteOrigin).toBe(origin);
+    expect(loadConfig({ ...env, NODE_ENV: 'development' }).publicSiteOrigin).toBeUndefined();
+  });
+
+  it('defaults to the official CampusBus origin when production allows it', () => {
+    const officialOrigin = 'https://campus-bus-klef.onrender.com';
+    const production = { ...env, PUBLIC_SITE_ORIGIN: undefined };
+    expect(loadConfig({ ...production, APP_ORIGINS: officialOrigin }).publicSiteOrigin).toBe(officialOrigin);
+    expect(loadConfig(production).publicSiteOrigin).toBeUndefined();
+  });
+
+  it('rejects a different origin or an origin with a URL path', () => {
+    expect(() => loadConfig({ ...env, PUBLIC_SITE_ORIGIN: 'https://other.example' })).toThrow('listed in APP_ORIGINS');
+    expect(() => loadConfig({ ...env, PUBLIC_SITE_ORIGIN: origin + '/page' })).toThrow('without a trailing slash');
+  });
+});

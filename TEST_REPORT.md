@@ -1,5 +1,19 @@
 # Test report
 
+## Neubrutalist landing page verification
+
+| Gate | Local result |
+| --- | --- |
+| Lockfile install, lint, typecheck and production build | Passed |
+| Shared unit and property suite | 29 / 29 passed |
+| Server unit and PostgreSQL integration suite | 71 / 71 passed |
+| Chromium end-to-end suite | 39 / 39 passed, including 15 landing-page tests |
+| Production-mode smoke test on loopback | 15 / 15 passed |
+| Backup and restore drill | Passed, all 14 tables matched |
+| Production and full-tree npm audits | Zero vulnerabilities in both |
+
+The built landing page was captured and compared at 1440 px desktop, the supplied 1056 × 1494 reference dimensions, 768 px tablet and 390 px mobile. See the [visual comparison, screenshots and mobile Lighthouse results](docs/verification/campusbus-landing/README.md).
+
 ## Independent release verification
 
 The foundation published to GitHub matched the original archive byte for byte. A production-mode smoke rerun exposed duplicate Express and Socket.IO handling of the polling handshake. The server now registers the Express request listener before attaching Socket.IO. The rerun passed all 15 checks and logged no response-header error.

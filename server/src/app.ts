@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { migrationsDir } from './cli/migrate.js';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -153,14 +153,49 @@ export function createApp(opts: AppOptions): express.Express {
 
   if (config.serveClient && opts.clientDir && existsSync(opts.clientDir)) {
     const dir = opts.clientDir;
-    app.use(express.static(dir, { index: false, maxAge: '1h' }));
+    const indexFile = path.join(dir, 'index.html');
+    const siteOrigin = config.publicSiteOrigin;
+
+    app.get('/sitemap.xml', (_req, res) => {
+      if (!siteOrigin) return res.sendStatus(404);
+      res.type('application/xml').send(
+        `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${siteOrigin}/</loc></url></urlset>
+`
+      );
+    });
+
+    if (siteOrigin) {
+      const landing = readFileSync(indexFile, 'utf8')
+        .replace('content="/campusbus-social.png"', `content="${siteOrigin}/campusbus-social.png"`)
+        .replace('</head>', `<link rel="canonical" href="${siteOrigin}/" />
+<meta property="og:url" content="${siteOrigin}/" />
+</head>`);
+      app.get('/', (_req, res) => { res.type('html').send(landing); });
+      app.get('/robots.txt', (_req, res) => {
+        res.type('text/plain').send(`User-agent: *
+Disallow:
+
+Sitemap: ${siteOrigin}/sitemap.xml
+`);
+      });
+    }
+
+    app.use(express.static(dir, {
+      index: false,
+      maxAge: '1h',
+      setHeaders: (res, file) => {
+        if (file === indexFile) res.setHeader('X-Robots-Tag', 'noindex');
+      }
+    }));
     app.use((req: Request, res: Response, next: NextFunction) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') return next();
       // API and realtime paths must never receive the app shell; unknown ones are plain 404s.
       if (req.path === '/api' || req.path.startsWith('/api/') || req.path === '/socket.io' || req.path.startsWith('/socket.io/')) {
         return next(new HttpError(404, 'NOT_FOUND', 'Not found.'));
       }
-      res.sendFile(path.join(dir, 'index.html'));
+      if (req.path !== '/') res.setHeader('X-Robots-Tag', 'noindex');
+      res.sendFile(indexFile);
     });
   }
 

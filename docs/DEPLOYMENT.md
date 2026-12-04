@@ -45,7 +45,7 @@ Then, in the browser:
 1. **Neon.** Create a project and a database. Copy the connection string and add `?sslmode=require` if it is not already there.
 2. **Render.** New, then Blueprint. Select `nitishdotdev/campus-bus`. Render reads `render.yaml`. Set the three values marked "sync: false" in the dashboard:
    - `DATABASE_URL`: the Neon connection string.
-   - `APP_ORIGINS`: the public address of the service, for example `https://campus-bus.onrender.com`. Use exactly that origin (scheme and host, no trailing slash).
+   - `APP_ORIGINS`: the public address of the service, for example `https://campus-bus-klef.onrender.com`. Use exactly that origin (scheme and host, no trailing slash).
    - Nothing else needs a secret.
 3. **Wait for CI.** In the service settings, turn on the option that waits for GitHub checks before auto-deploying. The exact label varies by Render release; choose the setting that gates deploys on GitHub status checks.
 4. **First deploy.** The `preDeployCommand` runs `npm run db:migrate` against Neon before the new version starts. A failed migration stops the deploy and the old version keeps serving.
@@ -74,6 +74,7 @@ Then, in the browser:
 | `DATABASE_URL` | Neon string | Secret. Set in the dashboard only. |
 | `DATABASE_SSL` | `require` | Required for a remote database. |
 | `APP_ORIGINS` | `https://<service>.onrender.com` | Https only. Loopback http is allowed only for local smoke tests. |
+| `PUBLIC_SITE_ORIGIN` | Optional verified public HTTPS origin, also present in `APP_ORIGINS` | Enables the landing canonical URL, absolute Open Graph URLs and the public-only sitemap. Defaults to the official CampusBus origin when it is listed in `APP_ORIGINS`. |
 | `SERVE_CLIENT` | `true` | Single-origin deployment. |
 | `COOKIE_SECURE` | `true` | Required in production. |
 | `TRUST_PROXY` | `1` | Render forwards client addresses through one proxy hop. Rate limits depend on this. |
