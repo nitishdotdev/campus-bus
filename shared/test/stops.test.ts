@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
+import { advanceProgress, initialProgress, estimateEta, type FixSample, type ProgressState } from '../src/stops.js';
+import { haversineMeters } from '../src/geo.js';
+
+// Three stops roughly 1 km apart near Ghaziabad (placeholder coordinates for tests only).
+const stops = [
+  { lat: 28.6692, lng: 77.4538 },
+  { lat: 28.6692, lng: 77.4638 },
+  { lat: 28.6692, lng: 77.4738 }
+];
+const at = (p: { lat: number; lng: number }, t: number, accuracyM = 5): FixSample => ({ ...p, accuracyM, recordedAtMs: t });
+const offset = (p: { lat: number; lng: number }, metres: number) => ({ lat: p.lat + metres / 111_320, lng: p.lng });
+
+function run(fixes: FixSample[]): ProgressState {
+  return fixes.reduce((st, f) => advanceProgress(stops, st, f), initialProgress());
+}
+
+describe('advanceProgress (geofence)', () => {
+  it('advances after a dwell inside the radius', () => {
+    const st = run([at(stops[0]!, 0), at(stops[0]!, 5_000)]);
+    expect(st.nextIndex).toBe(1);
+  });
+  it('does not advance on a single fix inside the radius', () => {
+    expect(run([at(stops[0]!, 0)]).nextIndex).toBe(0);
+  });
+  it('cancels a candidate when the bus leaves the radius', () => {
+    const st = run([at(stops[0]!, 0), at(offset(stops[0]!, 200), 2_000), at(stops[0]!, 6_000)]);
+    expect(st.nextIndex).toBe(0);
+  });
+  it('ignores inaccurate fixes for arrival', () => {
+    const st = run([at(stops[0]!, 0, 5), at(stops[0]!, 5_000, 120)]);
+    expect(st.nextIndex).toBe(0);
+  });
+  it('never advances past the last stop (route complete)', () => {
+    const fixes: FixSample[] = [];
+    let t = 0;
+    for (const s of stops) {
+      fixes.push(at(s, t), at(s, t + 5_000));
+      t += 10_000;
+    }
+    fixes.push(at(stops[2]!, t + 10_000), at(stops[2]!, t + 20_000));
+    expect(run(fixes).nextIndex).toBe(3);
+  });
+
+  it('property: jitter around a stop never advances the cursor without a dwell', () => {
+    // Alternating inside/outside fixes, each 1 s apart, never accumulate 5 s of continuous presence.
+    fc.assert(
+      fc.property(fc.integer({ min: 2, max: 60 }), (n) => {
+        const fixes: FixSample[] = [];
+        for (let i = 0; i < n; i++) {
+          const p = i % 2 === 0 ? stops[0]! : offset(stops[0]!, 300);
+          fixes.push(at(p, i * 1_000));
+        }
+        expect(run(fixes).nextIndex).toBe(0);
+      }),
+      { numRuns: 200 }
+    );
+  });
+
+  it('property: the cursor is monotonic, bounded by stop count, and advances at most one stop per confirmed arrival', () => {
+    const fixArb = fc.record({
+      stop: fc.integer({ min: 0, max: 2 }),
+      offsetM: fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 400 })),
+      accuracyM: fc.integer({ min: 1, max: 90 }),
+      dt: fc.integer({ min: 1, max: 4_000 })
+    });
+    fc.assert(
+      fc.property(fc.array(fixArb, { maxLength: 80 }), (raw) => {
+        let t = 0;
+        let st = initialProgress();
+        let prevIndex = 0;
+        for (const r of raw) {
+          t += r.dt;
+          const base = stops[r.stop]!;
+          const fix = at(r.offsetM === 0 ? base : offset(base, r.offsetM), t, r.accuracyM);
+          const before = st.nextIndex;
+          st = advanceProgress(stops, st, fix);
+          expect(st.nextIndex).toBeGreaterThanOrEqual(prevIndex);
+          expect(st.nextIndex - before).toBeLessThanOrEqual(1);
+          expect(st.nextIndex).toBeLessThanOrEqual(stops.length);
+          prevIndex = st.nextIndex;
+        }
+      }),
+      { numRuns: 300 }
+    );
+  });
+
+  it('sanity: the test stops are about 1 km apart', () => {
+    expect(haversineMeters(stops[0]!, stops[1]!)).toBeGreaterThan(900);
+  });
+});
+
+describe('estimateEta', () => {
+  it('returns null when speed is unknown or old', () => {
+    expect(estimateEta(1000, null, null)).toBeNull();
+    expect(estimateEta(1000, 8, 200)).toBeNull();
+  });
+  it('bounds the speed used to avoid absurd figures', () => {
+    expect(estimateEta(600, 0.1, 5)?.etaS).toBe(200); // clamped to 3 m/s
+    expect(estimateEta(600, 500, 5)?.etaS).toBe(30); // clamped to 20 m/s
+  });
+});

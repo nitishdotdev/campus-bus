@@ -1,0 +1,176 @@
+import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import type { Config } from '../config.js';
+import type { Db } from '../db.js';
+import { fail, parseBody } from '../lib/http.js';
+import { withTransaction } from '../db.js';
+import { PASSWORD_MAX, PASSWORD_MIN, burnPasswordTime, hashPassword, verifyPassword } from '../lib/passwords.js';
+import { audit } from '../lib/audit.js';
+import { clearSessionCookie, createSession, revokeAllUserSessions, revokeSessionByToken, setSessionCookie, SESSION_COOKIE } from '../lib/sessions.js';
+import { requireAuth } from '../middleware/auth.js';
+import type { RateLimits } from '../app.js';
+
+const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
+
+const signupSchema = z.strictObject({
+  email,
+  fullName: z.string().trim().min(1).max(120),
+  password: z.string().min(PASSWORD_MIN).max(PASSWORD_MAX)
+});
+
+const loginSchema = z.strictObject({
+  email: z.string().trim().toLowerCase().max(254),
+  password: z.string().min(1).max(PASSWORD_MAX)
+});
+
+const changePasswordSchema = z.strictObject({
+  currentPassword: z.string().min(1).max(PASSWORD_MAX),
+  newPassword: z.string().min(PASSWORD_MIN).max(PASSWORD_MAX)
+});
+
+interface PublicUser {
+  id: number;
+  email: string;
+  fullName: string;
+  role: string;
+}
+
+export function authRouter(deps: { db: Db; config: Config; limits: RateLimits }): Router {
+  const { db, config, limits } = deps;
+  const router = Router();
+
+  // Failed attempts are counted per account, so guessing one password is capped
+  // no matter how many IPs are used. Successful logins do not count against the cap.
+  const loginPerAccount = rateLimit({
+    windowMs: limits.windowMs,
+    limit: limits.loginFailuresPerAccount,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    keyGenerator: (req) => `acct:${String(req.body?.email ?? '').toString().toLowerCase().slice(0, 254)}`,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many failed sign-in attempts. Try again later.' } }
+  });
+  const loginPerIp = rateLimit({
+    windowMs: limits.windowMs,
+    limit: limits.loginPerIp,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts from this network. Try again later.' } }
+  });
+  // Wrong current-password attempts are counted per account, like sign-in.
+  const changePasswordFailures = rateLimit({
+    windowMs: limits.windowMs,
+    limit: limits.loginFailuresPerAccount,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    keyGenerator: (req) => `pwchg:${req.user?.id ?? 'anon'}`,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many failed attempts. Try again later.' } }
+  });
+  const signupPerIp = rateLimit({
+    windowMs: limits.windowMs,
+    limit: limits.signupPerIp,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-up attempts. Try again later.' } }
+  });
+
+  router.post('/signup', signupPerIp, async (req, res) => {
+    const body = parseBody(signupSchema, req.body);
+    const existing = await db.query('SELECT 1 FROM users WHERE email = $1', [body.email]);
+    if (existing.rowCount) throw fail(409, 'EMAIL_TAKEN', 'An account with this email already exists.');
+    const passwordHash = await hashPassword(body.password);
+    // Public sign-up can only ever create students. Role is not an accepted field.
+    const { rows } = await db.query<PublicUser>(
+      `INSERT INTO users (email, full_name, role, password_hash) VALUES ($1, $2, 'student', $3)
+       RETURNING id, email, full_name AS "fullName", role`,
+      [body.email, body.fullName, passwordHash]
+    ).catch((err: { code?: string }) => {
+      if (err.code === '23505') throw fail(409, 'EMAIL_TAKEN', 'An account with this email already exists.');
+      throw err;
+    });
+    const user = rows[0]!;
+    const session = await createSession(db, user.id, config.sessionTtlMs);
+    setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
+    res.status(201).json({ user, csrfToken: session.csrfToken });
+  });
+
+  router.post('/login', loginPerIp, loginPerAccount, async (req, res) => {
+    const body = parseBody(loginSchema, req.body);
+    const { rows } = await db.query<{
+      id: number;
+      email: string;
+      full_name: string;
+      role: string;
+      status: string;
+      password_hash: string;
+      must_change_password: boolean;
+    }>('SELECT id, email, full_name, role, status, password_hash, must_change_password FROM users WHERE email = $1', [body.email]);
+    const found = rows[0];
+    const ok = found ? await verifyPassword(body.password, found.password_hash) : (await burnPasswordTime(body.password), false);
+    if (!found || !ok) throw fail(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
+    if (found.status !== 'active') {
+      throw fail(403, 'ACCOUNT_DISABLED', 'This account is disabled. Contact the transport office.');
+    }
+    const session = await createSession(db, found.id, config.sessionTtlMs);
+    setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
+    res.json({
+      user: { id: found.id, email: found.email, fullName: found.full_name, role: found.role },
+      mustChangePassword: found.must_change_password,
+      csrfToken: session.csrfToken
+    });
+  });
+
+  router.get('/me', requireAuth(), (req, res) => {
+    const u = req.user!;
+    res.json({
+      user: { id: u.id, email: u.email, fullName: u.fullName, role: u.role },
+      mustChangePassword: u.mustChangePassword,
+      csrfToken: req.csrfToken
+    });
+  });
+
+  // Required after an administrator issues a temporary password, and available to any
+  // signed-in user. Every session for the account is revoked, then a fresh session is
+  // issued to the caller, so a stolen session cannot survive the change.
+  router.post('/change-password', requireAuth(), changePasswordFailures, async (req, res) => {
+    const body = parseBody(changePasswordSchema, req.body);
+    const me = req.user!;
+    const { rows } = await db.query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [me.id]);
+    const current = rows[0];
+    if (!current) throw fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+    if (!(await verifyPassword(body.currentPassword, current.password_hash))) {
+      throw fail(401, 'INVALID_CREDENTIALS', 'The current password is incorrect.');
+    }
+    if (body.currentPassword === body.newPassword) {
+      throw fail(422, 'SAME_PASSWORD', 'Choose a password that is different from the current one.');
+    }
+    const passwordHash = await hashPassword(body.newPassword);
+    const revoked = await withTransaction(db, async (c) => {
+      await c.query(
+        'UPDATE users SET password_hash = $2, must_change_password = false, password_changed_at = now(), updated_at = now() WHERE id = $1',
+        [me.id, passwordHash]
+      );
+      return revokeAllUserSessions(c, me.id);
+    });
+    await audit(db, me.id, 'user.password_changed', 'user', me.id, { revokedSessions: revoked, selfService: true });
+    const session = await createSession(db, me.id, config.sessionTtlMs);
+    setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
+    res.json({
+      user: { id: me.id, email: me.email, fullName: me.fullName, role: me.role },
+      mustChangePassword: false,
+      csrfToken: session.csrfToken
+    });
+  });
+
+  router.post('/logout', requireAuth(), async (req, res) => {
+    const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
+    if (token) await revokeSessionByToken(db, token);
+    clearSessionCookie(res, config.cookieSecure);
+    res.status(204).end();
+  });
+
+  return router;
+}

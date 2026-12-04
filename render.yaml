@@ -1,0 +1,40 @@
+# Render Blueprint. One web service serves the API, Socket.IO and the built client from a
+# single origin, which keeps SameSite=Strict session cookies and WebSockets working.
+# Database: Neon PostgreSQL (set DATABASE_URL in the Render dashboard; never commit it).
+services:
+  - type: web
+    name: campus-bus
+    runtime: node
+    region: singapore
+    # Starter plan or higher. Free instances sleep when idle, which stops live tracking.
+    plan: starter
+    buildCommand: npm ci && npm run build
+    # Migrations run before the new version receives traffic. A failed migration stops the deploy.
+    preDeployCommand: npm run db:migrate
+    startCommand: npm start
+    healthCheckPath: /api/ready
+    envVars:
+      - key: NODE_VERSION
+        value: 22.23.5
+      - key: NODE_ENV
+        value: production
+      - key: SERVE_CLIENT
+        value: "true"
+      - key: COOKIE_SECURE
+        value: "true"
+      # Render terminates TLS and forwards to the app. One proxy hop, so client IPs come from X-Forwarded-For.
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATABASE_SSL
+        value: require
+      - key: DATABASE_URL
+        sync: false
+      # The public https origin of this service, for example https://campus-bus.onrender.com
+      - key: APP_ORIGINS
+        sync: false
+      - key: ALLOW_SIMULATED_GPS
+        value: "false"
+      - key: SESSION_TTL_HOURS
+        value: "12"
+      - key: TELEMETRY_RETENTION_DAYS
+        value: "7"

@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.env
+*.log
+playwright-report/
+test-results/
+.DS_Store
+
+# Backups contain password hashes and personal data. Never commit them.
+backups/
+*.dump
+*.sql.gz

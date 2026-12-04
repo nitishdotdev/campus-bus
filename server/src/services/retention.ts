@@ -1,0 +1,16 @@
+import type { Db } from '../db.js';
+
+/**
+ * Deletes raw telemetry older than the retention window and expired or revoked
+ * sessions. Trips, incidents and audit events are kept. Returns the rows removed.
+ */
+export async function purgeExpired(db: Db, retentionDays: number): Promise<{ telemetry: number; sessions: number }> {
+  const telemetry = await db.query(
+    "DELETE FROM telemetry_samples WHERE received_at < now() - ($1::int * interval '1 day')",
+    [retentionDays]
+  );
+  const sessions = await db.query(
+    'DELETE FROM sessions WHERE expires_at < now() - interval \'1 day\' OR (revoked_at IS NOT NULL AND revoked_at < now() - interval \'1 day\')'
+  );
+  return { telemetry: telemetry.rowCount ?? 0, sessions: sessions.rowCount ?? 0 };
+}

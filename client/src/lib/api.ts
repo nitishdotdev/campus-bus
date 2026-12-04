@@ -1,0 +1,58 @@
+// Thin fetch wrapper. Same-origin requests carry the HttpOnly session cookie;
+// state-changing requests echo the CSRF token that the server issued at sign-in.
+let csrfToken: string | null = null;
+
+export function setCsrfToken(token: string | null): void {
+  csrfToken = token;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details?: unknown
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export function isNetworkError(err: unknown): boolean {
+  return err instanceof TypeError || (err instanceof ApiError && err.status === 0);
+}
+
+const BASE = import.meta.env.VITE_API_BASE ?? '';
+
+export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      credentials: 'same-origin',
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+  } catch {
+    throw new ApiError(0, 'NETWORK', 'You appear to be offline. Check your connection.');
+  }
+  const text = await res.text();
+  let data: { error?: { code?: string; message?: string; details?: unknown } } & Record<string, unknown> = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = {};
+  }
+  if (!res.ok) {
+    throw new ApiError(
+      res.status,
+      data.error?.code ?? `HTTP_${res.status}`,
+      data.error?.message ?? 'Something went wrong. Please try again.',
+      data.error?.details
+    );
+  }
+  return data as T;
+}

@@ -1,0 +1,101 @@
+import { estimateEta, haversineMeters, type BusLive, type BusPosition } from '@campusbus/shared';
+import type { Queryable } from '../db.js';
+
+/** Row shape of the live-bus query. Timestamps arrive as Date objects from pg. */
+export interface LiveRow {
+  bus_id: number;
+  bus_code: string;
+  bus_status: 'active' | 'disabled';
+  capacity: number;
+  driver_name: string | null;
+  route_id: number | null;
+  route_code: string | null;
+  trip_id: number | null;
+  trip_active: boolean;
+  source: 'production' | 'simulated' | null;
+  lat: number | null;
+  lng: number | null;
+  accuracy_m: number | null;
+  heading_deg: number | null;
+  speed_mps: number | null;
+  recorded_at: Date | null;
+  received_at: Date | null;
+  next_stop_index: number;
+  next_stop_name: string | null;
+  next_lat: number | null;
+  next_lng: number | null;
+  stop_count: number;
+  version: number;
+}
+
+export const LIVE_SELECT = `
+  SELECT b.id AS bus_id, b.code AS bus_code, b.status AS bus_status, b.capacity,
+         (SELECT u.full_name FROM assignments a JOIN users u ON u.id = a.driver_id
+           WHERE a.bus_id = b.id AND a.active) AS driver_name,
+         bl.route_id, r.code AS route_code, bl.trip_id, bl.trip_active, bl.source,
+         bl.lat, bl.lng, bl.accuracy_m, bl.heading_deg, bl.speed_mps, bl.recorded_at, bl.received_at,
+         bl.next_stop_index, bl.version,
+         ns.name AS next_stop_name, ns.lat AS next_lat, ns.lng AS next_lng,
+         (SELECT count(*)::int FROM stops s WHERE s.route_id = bl.route_id) AS stop_count
+    FROM buses b
+    JOIN bus_live bl ON bl.bus_id = b.id
+    LEFT JOIN routes r ON r.id = bl.route_id
+    LEFT JOIN stops ns ON ns.route_id = bl.route_id AND ns.position = bl.next_stop_index`;
+
+export function toBusLive(row: LiveRow, nowMs: number = Date.now()): BusLive {
+  const position: BusPosition | null =
+    row.lat !== null && row.lng !== null && row.received_at
+      ? {
+          lat: row.lat,
+          lng: row.lng,
+          accuracyM: row.accuracy_m ?? 0,
+          headingDeg: row.heading_deg,
+          speedMps: row.speed_mps,
+          recordedAt: (row.recorded_at ?? row.received_at).toISOString(),
+          receivedAt: row.received_at.toISOString()
+        }
+      : null;
+  const stopCount = row.stop_count;
+  const completed = stopCount > 0 && row.next_stop_index >= stopCount;
+  let eta: { etaS: number; uncertaintyS: number } | null = null;
+  if (position && row.trip_active && !completed && row.next_lat !== null && row.next_lng !== null) {
+    const remainingM = haversineMeters(position, { lat: row.next_lat, lng: row.next_lng });
+    const speedAgeS = (nowMs - Date.parse(position.receivedAt)) / 1000;
+    eta = estimateEta(remainingM, position.speedMps, speedAgeS);
+  }
+  return {
+    busId: row.bus_id,
+    busCode: row.bus_code,
+    routeId: row.route_id,
+    routeCode: row.route_code,
+    tripId: row.trip_id,
+    tripActive: row.trip_active,
+    source: row.source,
+    nextStopIndex: row.next_stop_index,
+    stopCount,
+    nextStopName: row.next_stop_name,
+    completed,
+    etaToNextStopS: eta?.etaS ?? null,
+    etaUncertaintyS: eta?.uncertaintyS ?? null,
+    position,
+    version: row.version,
+    serverTime: new Date(nowMs).toISOString()
+  };
+}
+
+export async function getBusLive(db: Queryable, busId: number): Promise<BusLive | null> {
+  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE b.id = $1`, [busId]);
+  const row = rows[0];
+  return row ? toBusLive(row) : null;
+}
+
+/** Latest state of every bus on a route, for the first paint and for resubscription. */
+export async function routeSnapshot(db: Queryable, routeId: number): Promise<BusLive[]> {
+  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE bl.route_id = $1 ORDER BY b.code`, [routeId]);
+  return rows.map((r) => toBusLive(r));
+}
+
+export async function fleetRows(db: Queryable): Promise<LiveRow[]> {
+  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} ORDER BY b.code`);
+  return rows;
+}

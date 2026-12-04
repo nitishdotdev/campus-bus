@@ -1,0 +1,81 @@
+import type { Queryable } from '../db.js';
+
+export interface StopDto {
+  position: number;
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+export interface ScheduleDto {
+  id: number;
+  departureTime: string;
+  days: number[];
+}
+
+export interface RouteDto {
+  id: number;
+  code: string;
+  name: string;
+  status: 'active' | 'disabled';
+  stops: StopDto[];
+  schedules: ScheduleDto[];
+}
+
+/** Loads routes with ordered stops and schedules in three queries (no N+1). */
+export async function listRoutes(
+  db: Queryable,
+  opts: { includeDisabled: boolean; routeId?: number; limit?: number; offset?: number }
+): Promise<RouteDto[]> {
+  const params: unknown[] = [];
+  const where: string[] = [];
+  if (!opts.includeDisabled) where.push("status = 'active'");
+  if (opts.routeId !== undefined) {
+    params.push(opts.routeId);
+    where.push(`id = $${params.length}`);
+  }
+  const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  let paging = '';
+  if (opts.limit !== undefined) {
+    params.push(opts.limit, opts.offset ?? 0);
+    paging = `LIMIT $${params.length - 1} OFFSET $${params.length}`;
+  }
+  const routes = await db.query<{ id: number; code: string; name: string; status: 'active' | 'disabled' }>(
+    `SELECT id, code, name, status FROM routes ${clause} ORDER BY code, id ${paging}`,
+    params
+  );
+  if (routes.rows.length === 0) return [];
+  const ids = routes.rows.map((r) => r.id);
+  const stops = await db.query<{ route_id: number; position: number; name: string; lat: number; lng: number }>(
+    'SELECT route_id, position, name, lat, lng FROM stops WHERE route_id = ANY($1::bigint[]) ORDER BY route_id, position',
+    [ids]
+  );
+  const schedules = await db.query<{ id: number; route_id: number; departure_time: string; days: number[] }>(
+    'SELECT id, route_id, departure_time, days FROM schedules WHERE route_id = ANY($1::bigint[]) ORDER BY departure_time',
+    [ids]
+  );
+  return routes.rows.map((r) => ({
+    id: r.id,
+    code: r.code,
+    name: r.name,
+    status: r.status,
+    stops: stops.rows
+      .filter((s) => s.route_id === r.id)
+      .map((s) => ({ position: s.position, name: s.name, lat: s.lat, lng: s.lng })),
+    schedules: schedules.rows
+      .filter((s) => s.route_id === r.id)
+      .map((s) => ({ id: s.id, departureTime: s.departure_time.slice(0, 5), days: s.days }))
+  }));
+}
+
+export async function getRoute(db: Queryable, id: number, includeDisabled: boolean): Promise<RouteDto | null> {
+  const [route] = await listRoutes(db, { includeDisabled, routeId: id });
+  return route ?? null;
+}
+
+/** Total routes matching the same visibility rule as listRoutes, for pagination. */
+export async function countRoutes(db: Queryable, includeDisabled: boolean): Promise<number> {
+  const clause = includeDisabled ? '' : "WHERE status = 'active'";
+  const { rows } = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM routes ${clause}`);
+  return rows[0]?.n ?? 0;
+}

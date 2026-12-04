@@ -1,0 +1,261 @@
+import type { PoolClient } from 'pg';
+import type { BusLive, TelemetrySource } from '@campusbus/shared';
+import { advanceProgress, validateSample, type PreviousSample, type RejectReason } from '@campusbus/shared';
+import type { Config } from '../config.js';
+import { withTransaction, type Db } from '../db.js';
+import { fail } from '../lib/http.js';
+import { getBusLive } from './live.js';
+
+export interface TripSummary {
+  id: number;
+  busId: number;
+  routeId: number;
+  source: TelemetrySource;
+  status: 'active' | 'ended';
+  startedAt: string;
+  endedAt: string | null;
+  nextStopIndex: number;
+  lastSeq: number | null;
+}
+
+export interface TripRow {
+  id: number;
+  driver_id: number;
+  bus_id: number;
+  route_id: number;
+  source: TelemetrySource;
+  status: 'active' | 'ended';
+  started_at: Date;
+  ended_at: Date | null;
+  next_stop_index: number;
+  candidate_index: number | null;
+  candidate_since: Date | null;
+  last_seq: number | null;
+  last_recorded_at: Date | null;
+  last_lat: number | null;
+  last_lng: number | null;
+  last_accuracy_m: number | null;
+}
+
+export function toTripSummary(t: TripRow): TripSummary {
+  return {
+    id: t.id,
+    busId: t.bus_id,
+    routeId: t.route_id,
+    source: t.source,
+    status: t.status,
+    startedAt: t.started_at.toISOString(),
+    endedAt: t.ended_at ? t.ended_at.toISOString() : null,
+    nextStopIndex: t.next_stop_index,
+    lastSeq: t.last_seq
+  };
+}
+
+export interface TelemetryResult {
+  accepted: boolean;
+  reason?: RejectReason;
+  nextStopIndex: number;
+  completed: boolean;
+}
+
+export interface TripServiceDeps {
+  db: Db;
+  config: Config;
+  publish: (bus: BusLive) => void;
+}
+
+/**
+ * Starts a trip for the driver's active assignment. The assignment row is locked,
+ * so concurrent start requests run one after another: exactly one succeeds and the
+ * rest find the active trip and receive 409.
+ */
+export async function startTrip(deps: TripServiceDeps, driverId: number, source: TelemetrySource): Promise<TripSummary> {
+  const trip = await withTransaction(deps.db, async (c) => {
+    const { rows } = await c.query<{ id: number; bus_id: number; route_id: number; bus_status: string; route_status: string }>(
+      `SELECT a.id, a.bus_id, a.route_id, b.status AS bus_status, r.status AS route_status
+         FROM assignments a
+         JOIN buses b ON b.id = a.bus_id
+         JOIN routes r ON r.id = a.route_id
+        WHERE a.driver_id = $1 AND a.active
+        FOR UPDATE OF a`,
+      [driverId]
+    );
+    const asg = rows[0];
+    if (!asg) throw fail(409, 'NO_ASSIGNMENT', 'You do not have an active bus assignment.');
+    if (asg.bus_status !== 'active') throw fail(409, 'BUS_DISABLED', 'Your bus is disabled. Contact the transport office.');
+    if (asg.route_status !== 'active') throw fail(409, 'ROUTE_DISABLED', 'Your route is disabled. Contact the transport office.');
+    if (source === 'simulated' && !deps.config.simulatedGpsAllowed) {
+      throw fail(403, 'SIMULATION_DISABLED', 'Simulated GPS is not available in this environment.');
+    }
+    const active = await c.query<{ id: number }>(
+      "SELECT id FROM trips WHERE (driver_id = $1 OR bus_id = $2) AND status = 'active' LIMIT 1",
+      [driverId, asg.bus_id]
+    );
+    if (active.rows[0]) {
+      throw fail(409, 'TRIP_ALREADY_ACTIVE', 'A trip is already active for you or your bus.', { tripId: active.rows[0].id });
+    }
+    const inserted = await c.query<TripRow>(
+      `INSERT INTO trips (assignment_id, driver_id, bus_id, route_id, source, status)
+       VALUES ($1, $2, $3, $4, $5, 'active') RETURNING *`,
+      [asg.id, driverId, asg.bus_id, asg.route_id, source]
+    );
+    const t = inserted.rows[0]!;
+    await c.query(
+      `UPDATE bus_live
+          SET route_id = $2, trip_id = $3, trip_active = true, source = $4,
+              lat = NULL, lng = NULL, accuracy_m = NULL, heading_deg = NULL, speed_mps = NULL,
+              recorded_at = NULL, received_at = NULL, next_stop_index = 0,
+              version = version + 1, updated_at = now()
+        WHERE bus_id = $1`,
+      [asg.bus_id, asg.route_id, t.id, source]
+    );
+    return t;
+  });
+  const live = await getBusLive(deps.db, trip.bus_id);
+  if (live) deps.publish(live);
+  return toTripSummary(trip);
+}
+
+/** Loads the driver's own trip under a row lock. Other drivers' trips look like missing ones. */
+async function ownTripForUpdate(c: PoolClient, driverId: number, tripId: number): Promise<TripRow> {
+  const { rows } = await c.query<TripRow>('SELECT * FROM trips WHERE id = $1 AND driver_id = $2 FOR UPDATE', [tripId, driverId]);
+  const t = rows[0];
+  if (!t) throw fail(404, 'NOT_FOUND', 'Trip not found.');
+  return t;
+}
+
+export interface SampleInput {
+  seq: number;
+  lat: number;
+  lng: number;
+  accuracyM: number;
+  recordedAt: string;
+  headingDeg?: number | null;
+  speedMps?: number | null;
+  source: TelemetrySource;
+}
+
+/**
+ * Validates and stores one GPS sample for an active trip. Work happens under a row
+ * lock on the trip, so ordering and stop progression are serialised per trip.
+ * A repeated seq is reported as an idempotent duplicate (accepted: false, not an error).
+ */
+export async function recordTelemetry(
+  deps: TripServiceDeps,
+  driverId: number,
+  tripId: number,
+  s: SampleInput,
+  nowMs: number = Date.now()
+): Promise<TelemetryResult & { busId?: number }> {
+  const outcome = await withTransaction(deps.db, async (c) => {
+    const t = await ownTripForUpdate(c, driverId, tripId);
+    if (t.status !== 'active') throw fail(409, 'TRIP_NOT_ACTIVE', 'This trip has ended. Start a new trip to share location.');
+    if (s.source !== t.source) throw fail(422, 'SOURCE_MISMATCH', 'Telemetry source does not match this trip.');
+
+    const prev: PreviousSample | null =
+      t.last_seq !== null && t.last_lat !== null && t.last_lng !== null && t.last_recorded_at
+        ? {
+            seq: t.last_seq,
+            lat: t.last_lat,
+            lng: t.last_lng,
+            accuracyM: t.last_accuracy_m ?? 0,
+            recordedAtMs: t.last_recorded_at.getTime()
+          }
+        : null;
+    const verdict = validateSample(
+      { seq: s.seq, lat: s.lat, lng: s.lng, accuracyM: s.accuracyM, recordedAt: s.recordedAt },
+      prev,
+      nowMs
+    );
+    if (!verdict.ok) {
+      if (verdict.reason === 'DUPLICATE') {
+        return { accepted: false, reason: 'DUPLICATE' as const, nextStopIndex: t.next_stop_index, completed: false };
+      }
+      throw fail(422, verdict.reason, `Telemetry rejected: ${verdict.reason}.`);
+    }
+
+    const recordedAt = new Date(Date.parse(s.recordedAt));
+    await c.query(
+      `INSERT INTO telemetry_samples (trip_id, seq, lat, lng, accuracy_m, heading_deg, speed_mps, recorded_at, source)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [t.id, s.seq, s.lat, s.lng, s.accuracyM, s.headingDeg ?? null, s.speedMps ?? null, recordedAt, s.source]
+    );
+
+    const stopRows = await c.query<{ lat: number; lng: number }>(
+      'SELECT lat, lng FROM stops WHERE route_id = $1 ORDER BY position',
+      [t.route_id]
+    );
+    const next = advanceProgress(
+      stopRows.rows,
+      {
+        nextIndex: t.next_stop_index,
+        candidate:
+          t.candidate_index !== null && t.candidate_since
+            ? { index: t.candidate_index, sinceMs: t.candidate_since.getTime() }
+            : null
+      },
+      { lat: s.lat, lng: s.lng, accuracyM: s.accuracyM, recordedAtMs: recordedAt.getTime() },
+      deps.config.geofence
+    );
+
+    await c.query(
+      `UPDATE trips
+          SET last_seq = $2, last_recorded_at = $3, last_lat = $4, last_lng = $5, last_accuracy_m = $6,
+              next_stop_index = $7, candidate_index = $8, candidate_since = $9
+        WHERE id = $1`,
+      [
+        t.id,
+        s.seq,
+        recordedAt,
+        s.lat,
+        s.lng,
+        s.accuracyM,
+        next.nextIndex,
+        next.candidate?.index ?? null,
+        next.candidate ? new Date(next.candidate.sinceMs) : null
+      ]
+    );
+
+    await c.query(
+      `UPDATE bus_live
+          SET lat = $2, lng = $3, accuracy_m = $4, heading_deg = $5, speed_mps = $6,
+              recorded_at = $7, received_at = now(), next_stop_index = $8,
+              version = version + 1, updated_at = now()
+        WHERE bus_id = $1 AND trip_id = $9`,
+      [t.bus_id, s.lat, s.lng, s.accuracyM, s.headingDeg ?? null, s.speedMps ?? null, recordedAt, next.nextIndex, t.id]
+    );
+
+    return {
+      accepted: true,
+      nextStopIndex: next.nextIndex,
+      completed: stopRows.rows.length > 0 && next.nextIndex >= stopRows.rows.length,
+      busId: t.bus_id
+    };
+  });
+
+  if (outcome.accepted && outcome.busId !== undefined) {
+    const live = await getBusLive(deps.db, outcome.busId);
+    if (live) deps.publish(live);
+  }
+  return outcome;
+}
+
+/** Ends a trip. Idempotent: ending an already-ended trip returns it unchanged. */
+export async function endTrip(deps: TripServiceDeps, driverId: number, tripId: number): Promise<TripSummary> {
+  const result = await withTransaction(deps.db, async (c) => {
+    const t = await ownTripForUpdate(c, driverId, tripId);
+    if (t.status === 'ended') return { trip: t, changed: false };
+    const updated = await c.query<TripRow>("UPDATE trips SET status = 'ended', ended_at = now() WHERE id = $1 RETURNING *", [t.id]);
+    await c.query(
+      `UPDATE bus_live SET trip_active = false, version = version + 1, updated_at = now()
+        WHERE bus_id = $1 AND trip_id = $2`,
+      [t.bus_id, t.id]
+    );
+    return { trip: updated.rows[0]!, changed: true };
+  });
+  if (result.changed) {
+    const live = await getBusLive(deps.db, result.trip.bus_id);
+    if (live) deps.publish(live);
+  }
+  return toTripSummary(result.trip);
+}

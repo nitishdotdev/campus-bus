@@ -1,0 +1,63 @@
+import { createServer } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadConfig } from './config.js';
+import { createPool } from './db.js';
+import { createApp } from './app.js';
+import { attachRealtime } from './realtime/hub.js';
+import { logger } from './lib/logger.js';
+import { purgeExpired } from './services/retention.js';
+import { isEntrypoint } from './lib/entry.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+export async function start(): Promise<void> {
+  const config = loadConfig();
+  if (config.env === 'production' && config.trustProxy === 0) {
+    // Without a trusted proxy every client address is the proxy's, so per-address limits are shared by all users.
+    logger.warn({ trustProxy: config.trustProxy }, 'TRUST_PROXY is 0 in production; rate limits will treat all clients as one address behind a proxy');
+  }
+  const db = createPool(config);
+  const httpServer = createServer();
+  const hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins, sessionTtlMs: config.sessionTtlMs });
+  const app = createApp({ config, db, hub, clientDir: path.resolve(here, '../../client/dist') });
+  httpServer.on('request', app);
+
+  const retention = setInterval(() => {
+    purgeExpired(db, config.telemetryRetentionDays).catch((err: unknown) => logger.error({ err: String(err) }, 'retention failed'));
+  }, 60 * 60_000);
+  retention.unref();
+  purgeExpired(db, config.telemetryRetentionDays).catch(() => undefined);
+
+  httpServer.listen(config.port, () => {
+    logger.info({ port: config.port, env: config.env }, 'CampusBus API listening');
+  });
+
+  const shutdown = async (signal: string) => {
+    logger.info({ signal }, 'shutting down');
+    clearInterval(retention);
+    await hub.close();
+    httpServer.close();
+    await db.end();
+    process.exit(0);
+  };
+  // engine.io (Socket.IO) can throw ERR_HTTP_HEADERS_SENT when a long-polling response races
+  // with a client disconnect. That error is contained to one connection, so log it and keep serving.
+  process.on('uncaughtException', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'ERR_HTTP_HEADERS_SENT') {
+      logger.warn({ err: err.message }, 'socket transport error contained');
+      return;
+    }
+    logger.fatal({ err: err.message, stack: err.stack }, 'fatal error, exiting');
+    process.exit(1);
+  });
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+}
+
+if (isEntrypoint(import.meta.url, process.argv[1])) {
+  start().catch((err: unknown) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

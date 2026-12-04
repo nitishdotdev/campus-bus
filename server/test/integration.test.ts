@@ -1,0 +1,670 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { io as ioClient, type Socket } from 'socket.io-client';
+import pg from 'pg';
+import { loadConfig, type Config } from '../src/config.js';
+import { createPool, type Db } from '../src/db.js';
+import { createApp } from '../src/app.js';
+import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
+import { migrate } from '../src/cli/migrate.js';
+import { hashPassword } from '../src/lib/passwords.js';
+import { purgeExpired } from '../src/services/retention.js';
+
+const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_test';
+const ORIGIN = 'http://localhost:5173';
+const PASSWORD = 'correct-horse-1';
+
+let config: Config;
+let db: Db;
+let hub: LiveHub;
+let server: Server;
+let base: string;
+let driverId = 0;
+let adminId = 0;
+
+interface Res {
+  status: number;
+  body: any;
+  cookie?: string;
+}
+
+async function call(method: string, path: string, opts: { body?: unknown; cookie?: string; csrf?: string; origin?: string } = {}): Promise<Res> {
+  const headers: Record<string, string> = { origin: opts.origin ?? ORIGIN };
+  if (opts.body !== undefined) headers['content-type'] = 'application/json';
+  if (opts.cookie) headers.cookie = opts.cookie;
+  if (opts.csrf) headers['x-csrf-token'] = opts.csrf;
+  const r = await fetch(base + path, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+  const text = await r.text();
+  const setCookie = r.headers.get('set-cookie');
+  const cookie = setCookie ? setCookie.split(';')[0] : undefined;
+  return { status: r.status, body: text ? safeJson(text) : null, cookie };
+}
+function safeJson(t: string) {
+  try {
+    return JSON.parse(t);
+  } catch {
+    return t;
+  }
+}
+
+interface Session {
+  cookie: string;
+  csrf: string;
+  user: { id: number; role: string };
+}
+
+async function login(email: string, password = PASSWORD): Promise<Session> {
+  const r = await call('POST', '/api/auth/login', { body: { email, password } });
+  if (r.status !== 200) throw new Error(`login failed for ${email}: ${r.status}`);
+  return { cookie: r.cookie!, csrf: r.body.csrfToken, user: r.body.user };
+}
+
+const writeAs = (s: Session) => ({ cookie: s.cookie, csrf: s.csrf });
+
+async function sql<T = any>(text: string, params: unknown[] = []): Promise<T[]> {
+  return (await db.query(text, params)).rows as T[];
+}
+
+beforeAll(async () => {
+  const admin = new pg.Client({ connectionString: TEST_DB });
+  await admin.connect();
+  await admin.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await admin.end();
+  await migrate(TEST_DB, false, () => undefined);
+
+  config = loadConfig({
+    NODE_ENV: 'test',
+    DATABASE_URL: TEST_DB,
+    APP_ORIGINS: ORIGIN,
+    ALLOW_SIMULATED_GPS: 'true',
+    GEOFENCE_DWELL_MS: '5000'
+  });
+  db = createPool(config);
+  const httpServer = createServer();
+  hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins, sessionTtlMs: config.sessionTtlMs });
+  const app = createApp({
+    config,
+    db,
+    hub,
+    limits: { loginFailuresPerAccount: 5, loginPerIp: 10_000, signupPerIp: 10_000, telemetryPerMinute: 100_000, apiPerMinuteIp: 1_000_000 }
+  });
+  httpServer.on('request', app);
+  await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
+  server = httpServer;
+  base = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
+
+  // Fixtures: an admin, two drivers, two buses, two routes (3 stops each).
+  const adminHash = await hashPassword(PASSWORD);
+  adminId = (await sql<{ id: number }>(
+    "INSERT INTO users (email, full_name, role, password_hash) VALUES ('admin@t.test', 'Admin', 'admin', $1) RETURNING id",
+    [adminHash]
+  ))[0]!.id;
+  driverId = (await sql<{ id: number }>(
+    "INSERT INTO users (email, full_name, role, password_hash) VALUES ('d1@t.test', 'Driver 1', 'driver', $1) RETURNING id",
+    [adminHash]
+  ))[0]!.id;
+  await sql("INSERT INTO users (email, full_name, role, password_hash) VALUES ('d2@t.test', 'Driver 2', 'driver', $1)", [adminHash]);
+  for (const code of ['B1', 'B2']) {
+    const b = await sql<{ id: number }>('INSERT INTO buses (code, capacity) VALUES ($1, 30) RETURNING id', [code]);
+    await sql('INSERT INTO bus_live (bus_id) VALUES ($1)', [b[0]!.id]);
+  }
+  for (const code of ['R1', 'R2']) {
+    const r = await sql<{ id: number }>("INSERT INTO routes (code, name) VALUES ($1, $1) RETURNING id", [code]);
+    for (const [i, lat] of [28.6692, 28.6752, 28.6812].entries()) {
+      await sql('INSERT INTO stops (route_id, position, name, lat, lng) VALUES ($1, $2, $3, $4, 77.4538)', [r[0]!.id, i, `S${i}`, lat]);
+    }
+  }
+});
+
+afterAll(async () => {
+  await hub.close();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await db.end();
+});
+
+describe('health and public surface', () => {
+  it('reports liveness and readiness', async () => {
+    expect((await call('GET', '/api/health')).status).toBe(200);
+    expect((await call('GET', '/api/ready')).status).toBe(200);
+  });
+  it('requires sign-in for route data and announcements', async () => {
+    expect((await call('GET', '/api/routes')).status).toBe(401);
+    expect((await call('GET', '/api/announcements')).status).toBe(401);
+  });
+});
+
+describe('sign-up and sign-in', () => {
+  it('creates students only and sets an HttpOnly, SameSite=Strict session cookie', async () => {
+    const r = await call('POST', '/api/auth/signup', {
+      body: { email: 'Stu@Test.dev', fullName: 'Stu', password: PASSWORD }
+    });
+    expect(r.status).toBe(201);
+    expect(r.body.user.role).toBe('student');
+    expect(r.body.user.email).toBe('stu@test.dev');
+    const raw = await fetch(base + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN },
+      body: JSON.stringify({ email: 'stu@test.dev', password: PASSWORD })
+    });
+    const setCookie = raw.headers.get('set-cookie') ?? '';
+    expect(setCookie).toMatch(/HttpOnly/);
+    expect(setCookie).toMatch(/SameSite=Strict/);
+  });
+  it('rejects duplicate email registration with 409', async () => {
+    const r = await call('POST', '/api/auth/signup', { body: { email: 'stu@test.dev', fullName: 'Again', password: PASSWORD } });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe('EMAIL_TAKEN');
+  });
+  it('rejects empty and malformed submissions with field details', async () => {
+    const r = await call('POST', '/api/auth/signup', { body: { email: 'nope', fullName: '', password: 'short' } });
+    expect(r.status).toBe(400);
+    expect(r.body.error.details.length).toBeGreaterThan(0);
+    expect((await call('POST', '/api/auth/signup', { body: null })).status).toBe(400);
+  });
+  it('cannot escalate role through public sign-up (mass assignment)', async () => {
+    const r = await call('POST', '/api/auth/signup', {
+      body: { email: 'evil@test.dev', fullName: 'Evil', password: PASSWORD, role: 'admin' }
+    });
+    expect(r.status).toBe(400);
+    expect(r.body.error.details[0].message).toMatch(/Unrecognized key/);
+  });
+  it('locks an account after repeated wrong passwords, even for the right one', async () => {
+    await call('POST', '/api/auth/signup', { body: { email: 'lock@test.dev', fullName: 'L', password: PASSWORD } });
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      statuses.push((await call('POST', '/api/auth/login', { body: { email: 'lock@test.dev', password: 'wrong-password-1' } })).status);
+    }
+    expect(statuses.slice(0, 5).every((s) => s === 401)).toBe(true);
+    expect(statuses[5]).toBe(429);
+    expect((await call('POST', '/api/auth/login', { body: { email: 'lock@test.dev', password: PASSWORD } })).status).toBe(429);
+  });
+});
+
+describe('authorization and CSRF', () => {
+  let student: Session;
+  beforeAll(async () => {
+    await call('POST', '/api/auth/signup', { body: { email: 'authz@test.dev', fullName: 'Authz', password: PASSWORD } });
+    student = await login('authz@test.dev');
+  });
+  it('blocks unauthenticated and student access to admin APIs', async () => {
+    expect((await call('GET', '/api/admin/buses')).status).toBe(401);
+    expect((await call('GET', '/api/admin/buses', { cookie: student.cookie })).status).toBe(403);
+    expect((await call('GET', '/api/admin/fleet', { cookie: student.cookie })).status).toBe(403);
+  });
+  it('blocks a student from posting driver telemetry', async () => {
+    const r = await call('POST', '/api/driver/trips/1/telemetry', {
+      cookie: student.cookie,
+      csrf: student.csrf,
+      body: { seq: 1, lat: 28.6, lng: 77.4, accuracyM: 5, recordedAt: new Date().toISOString() }
+    });
+    expect(r.status).toBe(403);
+  });
+  it('rejects state-changing requests without the synchroniser token', async () => {
+    const r = await call('POST', '/api/auth/logout', { cookie: student.cookie });
+    expect(r.status).toBe(403);
+    expect(r.body.error.code).toBe('CSRF_FAILED');
+  });
+  it('rejects cross-origin state-changing requests', async () => {
+    const r = await call('POST', '/api/auth/logout', { cookie: student.cookie, csrf: student.csrf, origin: 'https://evil.example' });
+    expect(r.status).toBe(403);
+    expect(r.body.error.code).toBe('FORBIDDEN_ORIGIN');
+  });
+  it('treats an expired or revoked session as signed out', async () => {
+    await db.query("UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE user_id = $1", [student.user.id]);
+    expect((await call('GET', '/api/auth/me', { cookie: student.cookie })).status).toBe(401);
+  });
+});
+
+describe('admin provisioning and conflicts', () => {
+  let admin: Session;
+  beforeAll(async () => {
+    admin = await login('admin@t.test');
+  });
+
+  it('admin creates a driver; disabling revokes sessions and blocks sign-in', async () => {
+    const created = await call('POST', '/api/admin/drivers', {
+      ...writeAs(admin),
+      body: { email: 'temp.driver@t.test', fullName: 'Temp', password: PASSWORD }
+    });
+    expect(created.status).toBe(201);
+    const tempId = created.body.user.id;
+    const tempSession = await login('temp.driver@t.test');
+    expect((await call('GET', '/api/auth/me', { cookie: tempSession.cookie })).status).toBe(200);
+    const disabled = await call('PATCH', `/api/admin/users/${tempId}`, { ...writeAs(admin), body: { status: 'disabled' } });
+    expect(disabled.status).toBe(200);
+    expect((await call('GET', '/api/auth/me', { cookie: tempSession.cookie })).status).toBe(401);
+    expect((await call('POST', '/api/auth/login', { body: { email: 'temp.driver@t.test', password: PASSWORD } })).status).toBe(403);
+  });
+
+  it('admin cannot disable their own account', async () => {
+    const r = await call('PATCH', `/api/admin/users/${admin.user.id}`, { ...writeAs(admin), body: { status: 'disabled' } });
+    expect(r.status).toBe(422);
+  });
+
+  it('rejects invalid stop ordering', async () => {
+    const r = await call('PUT', '/api/admin/routes/1/stops', {
+      ...writeAs(admin),
+      body: {
+        stops: [
+          { position: 0, name: 'A', lat: 28.6, lng: 77.4 },
+          { position: 2, name: 'B', lat: 28.61, lng: 77.4 }
+        ]
+      }
+    });
+    expect(r.status).toBe(400);
+    expect(r.body.error.code).toBe('INVALID_STOP_ORDER');
+  });
+
+  it('prevents conflicting active assignments for a driver or bus', async () => {
+    const busId = (await sql<{ id: number }>("SELECT id FROM buses WHERE code = 'B1'"))[0]!.id;
+    const r1 = await call('POST', '/api/admin/assignments', { ...writeAs(admin), body: { driverId, busId, routeId: 1 } });
+    expect(r1.status).toBe(201);
+    const second = await call('POST', '/api/admin/assignments', { ...writeAs(admin), body: { driverId, busId: 2, routeId: 2 } });
+    expect(second.status).toBe(409);
+    expect(second.body.error.code).toBe('DRIVER_ALREADY_ASSIGNED');
+    const d2 = (await sql<{ id: number }>("SELECT id FROM users WHERE email = 'd2@t.test'"))[0]!.id;
+    const busConflict = await call('POST', '/api/admin/assignments', { ...writeAs(admin), body: { driverId: d2, busId, routeId: 2 } });
+    expect(busConflict.status).toBe(409);
+    expect(busConflict.body.error.code).toBe('BUS_ALREADY_ASSIGNED');
+  });
+
+  it('cannot assign a non-driver or reference a missing route', async () => {
+    const r = await call('POST', '/api/admin/assignments', { ...writeAs(admin), body: { driverId: adminId, busId: 2, routeId: 1 } });
+    expect(r.status).toBe(422);
+    const m = await call('POST', '/api/admin/assignments', { ...writeAs(admin), body: { driverId: 999999, busId: 2, routeId: 1 } });
+    expect([404, 422]).toContain(m.status);
+  });
+
+  it('audits administrative actions without secrets', async () => {
+    const rows = await sql<{ action: string; meta: unknown }>('SELECT action, meta FROM audit_events');
+    expect(rows.some((r) => r.action === 'user.disabled')).toBe(true);
+    expect(JSON.stringify(rows)).not.toMatch(/password|correct-horse/i);
+  });
+});
+
+describe('trips, telemetry and concurrency', () => {
+  let d1: Session;
+  let d2: Session;
+  let adminSession: Session;
+  let tripId = 0;
+  let t0 = 0;
+
+  beforeAll(async () => {
+    d1 = await login('d1@t.test');
+    d2 = await login('d2@t.test');
+    adminSession = await login('admin@t.test');
+    t0 = Date.now() - 30_000;
+  });
+
+  const sample = (seq: number, lat: number, atMs: number, extra: Record<string, unknown> = {}) => ({
+    seq,
+    lat,
+    lng: 77.4538,
+    accuracyM: 6,
+    recordedAt: new Date(atMs).toISOString(),
+    ...extra
+  });
+
+  it('concurrent trip start requests yield exactly one success', async () => {
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () => call('POST', '/api/driver/trips', { ...writeAs(d1), body: {} }))
+    );
+    const created = results.filter((r) => r.status === 201);
+    expect(created.length).toBe(1);
+    expect(results.filter((r) => r.status === 409).length).toBe(5);
+    tripId = created[0]!.body.trip.id;
+  });
+
+  it('a second driver cannot start a trip on the same bus', async () => {
+    // d2 has no assignment, so this should be a 409 NO_ASSIGNMENT, never a second trip.
+    const r = await call('POST', '/api/driver/trips', { ...writeAs(d2), body: {} });
+    expect(r.status).toBe(409);
+  });
+
+  it('driver cannot send telemetry for another driver\'s trip', async () => {
+    const r = await call('POST', `/api/driver/trips/${tripId}/telemetry`, { ...writeAs(d2), body: sample(1, 28.6692, t0) });
+    expect(r.status).toBe(404);
+  });
+
+  it('rejects invalid coordinates, low accuracy and future timestamps', async () => {
+    const send = (body: Record<string, unknown>) => call('POST', `/api/driver/trips/${tripId}/telemetry`, { ...writeAs(d1), body });
+    expect((await send(sample(1, 91, t0))).body.error.code).toBe('INVALID_COORDINATES');
+    expect((await send(sample(1, 28.6692, t0, { lat: 0, lng: 0 }))).body.error.code).toBe('INVALID_COORDINATES');
+    expect((await send(sample(1, 28.6692, t0, { accuracyM: 900 }))).body.error.code).toBe('LOW_ACCURACY');
+    expect((await send(sample(1, 28.6692, Date.now() + 3_600_000))).body.error.code).toBe('FUTURE_TIMESTAMP');
+    expect((await send(sample(1, 28.6692, t0, { source: 'simulated' }))).body.error.code).toBe('SOURCE_MISMATCH');
+  });
+
+  it('accepts a fix, treats a repeated seq as an idempotent duplicate, and rejects out-of-order samples', async () => {
+    const send = (body: unknown) => call('POST', `/api/driver/trips/${tripId}/telemetry`, { ...writeAs(d1), body });
+    const first = await send(sample(1, 28.6692, t0));
+    expect(first.status).toBe(200);
+    expect(first.body.accepted).toBe(true);
+    const dup = await send(sample(1, 28.6692, t0));
+    expect(dup.status).toBe(200);
+    expect(dup.body).toMatchObject({ accepted: false, reason: 'DUPLICATE' });
+    const older = await send(sample(2, 28.6692, t0 - 1000));
+    expect(older.body.error.code).toBe('OUT_OF_ORDER');
+  });
+
+  it('rejects implausible jumps but not GPS jitter', async () => {
+    const send = (body: unknown) => call('POST', `/api/driver/trips/${tripId}/telemetry`, { ...writeAs(d1), body });
+    const jump = await send(sample(2, 28.7692, t0 + 1000));
+    expect(jump.body.error.code).toBe('IMPLAUSIBLE_SPEED');
+    const jitter = await send(sample(2, 28.6692 + 0.00003, t0 + 1000));
+    expect(jitter.body.accepted).toBe(true);
+  });
+
+  it('advances the stop cursor after a dwell, never skipping or moving backwards', async () => {
+    const send = (body: unknown) => call('POST', `/api/driver/trips/${tripId}/telemetry`, { ...writeAs(d1), body });
+    // Fixes at stop 0 (already in progress) confirm arrival after 5 s of dwell.
+    const r = await send(sample(3, 28.6692, t0 + 7000));
+    expect(r.body.accepted).toBe(true);
+    expect(r.body.nextStopIndex).toBe(1);
+    const jitterBack = await send(sample(4, 28.6692, t0 + 8000));
+    expect(jitterBack.body.nextStopIndex).toBe(1);
+  });
+
+  it('shows the moving bus to students and admins via the snapshot API', async () => {
+    const student = await login('authz@test.dev');
+    const r = await call('GET', '/api/routes/1/live', { cookie: student.cookie });
+    expect(r.status).toBe(200);
+    const bus = r.body.buses.find((b: any) => b.busCode === 'B1');
+    expect(bus.tripActive).toBe(true);
+    expect(bus.position.lat).toBeCloseTo(28.6692, 4);
+    expect(bus.nextStopIndex).toBe(1);
+    const fleet = await call('GET', '/api/admin/fleet', { cookie: adminSession.cookie });
+    expect(fleet.body.activeTrips).toBe(1);
+  });
+
+  it('ending the trip removes live status and rejects further telemetry', async () => {
+    const ended = await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(d1), body: {} });
+    expect(ended.status).toBe(200);
+    const again = await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(d1), body: {} });
+    expect(again.status).toBe(200);
+    const late = await call('POST', `/api/driver/trips/${tripId}/telemetry`, { ...writeAs(d1), body: sample(9, 28.6692, Date.now() - 1000) });
+    expect(late.status).toBe(409);
+    const student = await login('authz@test.dev');
+    const r = await call('GET', '/api/routes/1/live', { cookie: student.cookie });
+    expect(r.body.buses.find((b: any) => b.busCode === 'B1').tripActive).toBe(false);
+  });
+
+  it('refuses simulated trips when simulation is disabled', async () => {
+    // Production with simulation enabled now fails closed at startup instead of silently overriding.
+    expect(() =>
+      loadConfig({ NODE_ENV: 'production', DATABASE_URL: TEST_DB, COOKIE_SECURE: 'true', ALLOW_SIMULATED_GPS: 'true' })
+    ).toThrow(/ALLOW_SIMULATED_GPS/);
+    const off = loadConfig({ NODE_ENV: 'production', DATABASE_URL: TEST_DB, COOKIE_SECURE: 'true' });
+    expect(off.simulatedGpsAllowed).toBe(false);
+  });
+
+  it('disabling a bus with an active trip is refused', async () => {
+    const started = await call('POST', '/api/driver/trips', { ...writeAs(d1), body: {} });
+    expect(started.status).toBe(201);
+    const busId = (await sql<{ id: number }>("SELECT id FROM buses WHERE code = 'B1'"))[0]!.id;
+    const r = await call('PATCH', `/api/admin/buses/${busId}`, { ...writeAs(adminSession), body: { status: 'disabled' } });
+    expect(r.status).toBe(409);
+    await call('POST', `/api/driver/trips/${started.body.trip.id}/end`, { ...writeAs(d1), body: {} });
+  });
+});
+
+describe('realtime fan-out', () => {
+  it('rejects unauthenticated sockets and restricts fleet to admins', async () => {
+    const port = (server.address() as AddressInfo).port;
+    const anon = ioClient(`http://127.0.0.1:${port}`, { path: '/socket.io', extraHeaders: { origin: ORIGIN }, reconnection: false, transports: ['websocket'] });
+    const err = await new Promise<string>((resolve) => {
+      anon.on('connect_error', (e: Error) => resolve(e.message));
+      anon.on('connect', () => resolve('connected'));
+    });
+    expect(err).toBe('UNAUTHENTICATED');
+    anon.close();
+
+    const student = await login('authz@test.dev');
+    const s = ioClient(`http://127.0.0.1:${port}`, { path: '/socket.io', extraHeaders: { origin: ORIGIN, cookie: student.cookie }, transports: ['websocket'] });
+    await new Promise<void>((resolve) => s.on('connect', () => resolve()));
+    const fleetAck = await new Promise<any>((resolve) => s.emit('fleet:subscribe', {}, resolve));
+    expect(fleetAck.ok).toBe(false);
+    expect(fleetAck.error.code).toBe('FORBIDDEN');
+    s.close();
+  });
+
+  it('delivers an accepted fix to subscribed viewers and resynchronises on resubscribe', async () => {
+    const port = (server.address() as AddressInfo).port;
+    const student = await login('authz@test.dev');
+    const driver = await login('d1@t.test');
+    const viewer: Socket = ioClient(`http://127.0.0.1:${port}`, { path: '/socket.io', extraHeaders: { origin: ORIGIN, cookie: student.cookie }, transports: ['websocket'] });
+    await new Promise<void>((resolve) => viewer.on('connect', () => resolve()));
+    const ack = await new Promise<any>((resolve) => viewer.emit('route:subscribe', { routeId: 1 }, resolve));
+    expect(ack.ok).toBe(true);
+    const updates: any[] = [];
+    viewer.on('bus:update', (b: any) => updates.push(b));
+
+    const started = await call('POST', '/api/driver/trips', { ...writeAs(driver), body: {} });
+    expect(started.status).toBe(201);
+    const tripId = started.body.trip.id;
+    const t = Date.now() - 1000;
+    const r = await call('POST', `/api/driver/trips/${tripId}/telemetry`, {
+      ...writeAs(driver),
+      body: { seq: 1, lat: 28.6752, lng: 77.4538, accuracyM: 5, recordedAt: new Date(t).toISOString() }
+    });
+    expect(r.body.accepted).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const fix = updates.find((b) => b.position?.lat === 28.6752);
+    expect(fix).toBeDefined();
+    expect(fix.busCode).toBe('B1');
+    expect(fix.version).toBeGreaterThan(0);
+
+    // A resubscribe returns the latest snapshot, which carries the highest version.
+    const resync = await new Promise<any>((resolve) => viewer.emit('route:subscribe', { routeId: 1 }, resolve));
+    const b1 = resync.buses.find((b: any) => b.busCode === 'B1');
+    expect(b1.version).toBeGreaterThanOrEqual(fix.version);
+    await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(driver), body: {} });
+    viewer.close();
+  });
+});
+
+describe('retention', () => {
+  it('purges raw telemetry past the retention window only', async () => {
+    const trip = (await sql<{ id: number }>("SELECT id FROM trips WHERE status = 'ended' LIMIT 1"))[0]!.id;
+    await sql(
+      `INSERT INTO telemetry_samples (trip_id, seq, lat, lng, accuracy_m, recorded_at, received_at, source)
+       VALUES ($1, 900, 28.6, 77.4, 5, now() - interval '10 days', now() - interval '10 days', 'production'),
+              ($1, 901, 28.6, 77.4, 5, now(), now(), 'production')`,
+      [trip]
+    );
+    const removed = await purgeExpired(db, 7);
+    expect(removed.telemetry).toBeGreaterThanOrEqual(1);
+    const left = await sql<{ seq: number }>('SELECT seq FROM telemetry_samples WHERE trip_id = $1 AND seq >= 900', [trip]);
+    expect(left.map((r) => r.seq)).toEqual([901]);
+  });
+});
+
+describe('administrator-managed password recovery', () => {
+  const NEW_PASSWORD = 'brand-new-pass-2';
+  let adminCookie: Session;
+  let studentId = 0;
+  let tempPassword = '';
+
+  beforeAll(async () => {
+    adminCookie = await login('admin@t.test');
+    const signed = await call('POST', '/api/auth/signup', {
+      body: { email: 'recover.student@t.test', fullName: 'Recover Student', password: PASSWORD }
+    });
+    expect(signed.status).toBe(201);
+    studentId = signed.body.user.id;
+  });
+
+  it('issues a temporary password and forces a change before any other API call', async () => {
+    const issued = await call('POST', `/api/admin/users/${studentId}/temporary-password`, { ...writeAs(adminCookie), body: {} });
+    expect(issued.status).toBe(200);
+    expect(issued.body.mustChangePassword).toBe(true);
+    tempPassword = issued.body.temporaryPassword;
+    expect(tempPassword).toMatch(/^[A-Za-z0-9]{16}$/);
+    expect(issued.body.user.role).toBe('student');
+    // Shown once: sign-in with the old password is refused, and the temporary one is accepted.
+    expect((await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: PASSWORD } })).status).toBe(401);
+    const login1 = await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: tempPassword } });
+    expect(login1.status).toBe(200);
+    expect(login1.body.mustChangePassword).toBe(true);
+    const gated = await call('GET', '/api/routes', { cookie: login1.cookie });
+    expect(gated.status).toBe(403);
+    expect(gated.body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+    expect((await call('GET', '/api/auth/me', { cookie: login1.cookie })).body.mustChangePassword).toBe(true);
+  });
+
+  it('revokes every existing session of the account when a reset is issued', async () => {
+    const before = await login('recover.student@t.test', tempPassword);
+    const again = await call('POST', `/api/admin/users/${studentId}/temporary-password`, { ...writeAs(adminCookie), body: {} });
+    expect(again.status).toBe(200);
+    tempPassword = again.body.temporaryPassword;
+    expect((await call('GET', '/api/auth/me', { cookie: before.cookie })).status).toBe(401);
+  });
+
+  it('change-password requires the current password and rejects reuse', async () => {
+    const s = await login('recover.student@t.test', tempPassword);
+    const wrong = await call('POST', '/api/auth/change-password', { ...writeAs(s), body: { currentPassword: 'not-the-one-1', newPassword: NEW_PASSWORD } });
+    expect(wrong.status).toBe(401);
+    const same = await call('POST', '/api/auth/change-password', { ...writeAs(s), body: { currentPassword: tempPassword, newPassword: tempPassword } });
+    expect(same.status).toBe(422);
+    const strict = await call('POST', '/api/auth/change-password', { ...writeAs(s), body: { currentPassword: tempPassword, newPassword: NEW_PASSWORD, extra: 1 } });
+    expect(strict.status).toBe(400);
+  });
+
+  it('a successful change clears the flag, revokes other sessions and enables the account', async () => {
+    const s = await login('recover.student@t.test', tempPassword);
+    const other = await login('recover.student@t.test', tempPassword);
+    const changed = await call('POST', '/api/auth/change-password', { ...writeAs(s), body: { currentPassword: tempPassword, newPassword: NEW_PASSWORD } });
+    expect(changed.status).toBe(200);
+    expect(changed.body.mustChangePassword).toBe(false);
+    expect(changed.cookie).toBeDefined();
+    expect((await call('GET', '/api/auth/me', { cookie: other.cookie })).status).toBe(401);
+    expect((await call('GET', '/api/auth/me', { cookie: s.cookie })).status).toBe(401);
+    const fresh = changed.cookie!;
+    expect((await call('GET', '/api/routes', { cookie: fresh })).status).toBe(200);
+    expect((await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: tempPassword } })).status).toBe(401);
+    expect((await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: NEW_PASSWORD } })).status).toBe(200);
+  });
+
+  it('never stores the temporary password in clear, in audit or in the database', async () => {
+    const rows = await sql<{ meta: string }>("SELECT meta::text AS meta FROM audit_events WHERE action = 'user.temporary_password_issued'");
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    for (const r of rows) expect(r.meta).not.toContain(tempPassword);
+    const [u] = await sql<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [studentId]);
+    expect(u!.password_hash.startsWith('scrypt$')).toBe(true);
+    expect(u!.password_hash).not.toContain(tempPassword);
+  });
+
+  it('refuses to reset administrators, to reset yourself, and to students using the endpoint', async () => {
+    const [other] = await sql<{ id: number }>(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ('second.admin@t.test', 'Second', 'admin', $1) RETURNING id",
+      [await hashPassword(PASSWORD)]
+    );
+    const toAdmin = await call('POST', `/api/admin/users/${other!.id}/temporary-password`, { ...writeAs(adminCookie), body: {} });
+    expect(toAdmin.status).toBe(403);
+    expect(toAdmin.body.error.code).toBe('RESET_NOT_ALLOWED');
+    const toSelf = await call('POST', `/api/admin/users/${adminId}/temporary-password`, { ...writeAs(adminCookie), body: {} });
+    expect(toSelf.status).toBe(422);
+    const student = await login('recover.student@t.test', NEW_PASSWORD);
+    const byStudent = await call('POST', `/api/admin/users/${studentId}/temporary-password`, { ...writeAs(student), body: {} });
+    expect(byStudent.status).toBe(403);
+    const anonymous = await call('POST', `/api/admin/users/${studentId}/temporary-password`, { body: {} });
+    expect(anonymous.status).toBe(401);
+  });
+
+  it('requires the CSRF token for an administrator reset', async () => {
+    const r = await call('POST', `/api/admin/users/${studentId}/temporary-password`, { cookie: adminCookie.cookie, body: {} });
+    expect(r.status).toBe(403);
+    expect(r.body.error.code).toBe('CSRF_FAILED');
+  });
+
+  it('disconnects the reset account from live sockets', async () => {
+    const [d2] = await sql<{ id: number }>("SELECT id FROM users WHERE email = 'd2@t.test'");
+    const drv = await login('d2@t.test');
+    const port = (server.address() as AddressInfo).port;
+    const sock: Socket = ioClient(`http://127.0.0.1:${port}`, {
+      path: '/socket.io',
+      extraHeaders: { origin: ORIGIN, cookie: drv.cookie },
+      transports: ['websocket'],
+      reconnection: false
+    });
+    await new Promise<void>((resolve, reject) => {
+      sock.on('connect', () => resolve());
+      sock.on('connect_error', (e: Error) => reject(e));
+    });
+    const dropped = new Promise<string>((resolve) => sock.on('disconnect', (reason: string) => resolve(reason)));
+    const issued = await call('POST', `/api/admin/users/${d2!.id}/temporary-password`, { ...writeAs(adminCookie), body: {} });
+    expect(issued.status).toBe(200);
+    expect(await dropped).toBeTruthy();
+    expect((await call('GET', '/api/driver/assignment', { cookie: drv.cookie })).status).toBe(401);
+    sock.close();
+  });
+});
+
+describe('pagination', () => {
+  let admin: Session;
+  beforeAll(async () => {
+    admin = await login('admin@t.test');
+  });
+
+  it('pages buses with a stable order, a total and clamped limits', async () => {
+    const [{ n }] = await sql<{ n: number }>('SELECT count(*)::int AS n FROM buses');
+    const first = await call('GET', '/api/admin/buses?limit=1&offset=0', { cookie: admin.cookie });
+    expect(first.status).toBe(200);
+    expect(first.body.items).toHaveLength(1);
+    expect(first.body.total).toBe(n);
+    expect(first.body.items[0]).not.toHaveProperty('total');
+    const second = await call('GET', '/api/admin/buses?limit=1&offset=1', { cookie: admin.cookie });
+    expect(second.body.items[0].id).not.toBe(first.body.items[0].id);
+    const clamped = await call('GET', '/api/admin/buses?limit=100000', { cookie: admin.cookie });
+    expect(clamped.body.limit).toBe(100);
+    const negative = await call('GET', '/api/admin/buses?offset=-5', { cookie: admin.cookie });
+    expect(negative.body.offset).toBe(0);
+    const past = await call('GET', '/api/admin/buses?offset=100000', { cookie: admin.cookie });
+    expect(past.status).toBe(200);
+    expect(past.body.items).toEqual([]);
+    expect(past.body.total).toBe(0);
+  });
+
+  it('pages routes, with total counting only the visible routes', async () => {
+    const [{ n }] = await sql<{ n: number }>('SELECT count(*)::int AS n FROM routes');
+    const r = await call('GET', '/api/admin/routes?limit=1', { cookie: admin.cookie });
+    expect(r.body.routes).toHaveLength(1);
+    expect(r.body.total).toBe(n);
+    expect(r.body.routes[0].stops.length).toBe(3);
+  });
+
+  it('pages incidents, trips and announcements', async () => {
+    for (const path of ['/api/admin/incidents?limit=5', '/api/admin/trips?limit=5', '/api/admin/announcements?limit=5', '/api/admin/assignments?limit=5']) {
+      const r = await call('GET', path, { cookie: admin.cookie });
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual(expect.objectContaining({ items: expect.any(Array), total: expect.any(Number), limit: 5, offset: 0 }));
+    }
+  });
+});
+
+describe('API rate limit', () => {
+  it('limits every API route per address and exempts health and readiness', async () => {
+    const tightHub = hub;
+    const tight = createApp({
+      config,
+      db,
+      hub: tightHub,
+      limits: { apiPerMinuteIp: 3, loginPerIp: 10_000, signupPerIp: 10_000 }
+    });
+    const srv = createServer(tight);
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      const codes: number[] = [];
+      for (let i = 0; i < 4; i++) codes.push((await fetch(`${url}/api/config`, { headers: { origin: ORIGIN } })).status);
+      expect(codes.slice(0, 3)).toEqual([200, 200, 200]);
+      expect(codes[3]).toBe(429);
+      const body = await (await fetch(`${url}/api/config`, { headers: { origin: ORIGIN } })).json();
+      expect(body.error.code).toBe('RATE_LIMITED');
+      for (let i = 0; i < 5; i++) expect((await fetch(`${url}/api/health`)).status).toBe(200);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+});

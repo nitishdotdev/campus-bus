@@ -1,0 +1,118 @@
+import { z } from 'zod';
+
+const bool = (d: 'true' | 'false') => z.enum(['true', 'false']).default(d).transform((v) => v === 'true');
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  DATABASE_SSL: z.enum(['disable', 'require']).default('disable'),
+  APP_ORIGINS: z.string().default('http://localhost:5173,http://localhost:4000'),
+  SERVE_CLIENT: bool('false'),
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+  SESSION_TTL_HOURS: z.coerce.number().min(1).max(168).default(12),
+  COOKIE_SECURE: bool('false'),
+  TRACKING_LIVE_MAX_AGE_S: z.coerce.number().min(1).default(15),
+  TRACKING_STALE_AFTER_S: z.coerce.number().min(2).default(60),
+  GEOFENCE_RADIUS_M: z.coerce.number().min(5).max(500).default(50),
+  GEOFENCE_DWELL_MS: z.coerce.number().min(0).max(120_000).default(5000),
+  GEOFENCE_MAX_ACCURACY_M: z.coerce.number().min(1).max(500).default(50),
+  TELEMETRY_RETENTION_DAYS: z.coerce.number().min(1).max(365).default(7),
+  ALLOW_SIMULATED_GPS: bool('false'),
+  // Read only by the development seed. There is no default: an unset value makes the seed refuse to run.
+  // An empty value (as in .env.example) means unset.
+  DEMO_PASSWORD: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(10).optional())
+});
+
+export interface Config {
+  env: 'development' | 'test' | 'production';
+  port: number;
+  databaseUrl: string;
+  databaseSsl: boolean;
+  appOrigins: string[];
+  serveClient: boolean;
+  trustProxy: number;
+  sessionTtlMs: number;
+  cookieSecure: boolean;
+  thresholds: { liveMaxAgeS: number; staleAfterS: number; poorAccuracyM: number };
+  geofence: { radiusM: number; dwellMs: number; maxAccuracyM: number };
+  telemetryRetentionDays: number;
+  simulatedGpsAllowed: boolean;
+  demoPassword: string | undefined;
+}
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Production must fail closed. Each rule states the risk it prevents. Loopback is
+ * allowed only so a production build can be smoke-tested on one machine.
+ */
+export function assertProductionSettings(e: z.infer<typeof schema>, databaseSsl: boolean): void {
+  const problems: string[] = [];
+  if (!e.COOKIE_SECURE) problems.push('COOKIE_SECURE must be true (session cookies must not travel over plain HTTP)');
+  if (e.DEMO_PASSWORD !== undefined) problems.push('DEMO_PASSWORD must be unset in production (demo accounts are never created there)');
+  if (e.ALLOW_SIMULATED_GPS) problems.push('ALLOW_SIMULATED_GPS must be false in production (simulated positions are not real tracking)');
+  const dbHost = hostOf(e.DATABASE_URL);
+  if (!databaseSsl && !(dbHost && LOOPBACK.has(dbHost))) {
+    problems.push('DATABASE_SSL must be "require" for a remote production database (for example Neon)');
+  }
+  for (const origin of e.APP_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)) {
+    let u: URL;
+    try {
+      u = new URL(origin);
+    } catch {
+      problems.push(`APP_ORIGINS entry is not a URL: ${origin}`);
+      continue;
+    }
+    const loopback = LOOPBACK.has(u.hostname);
+    if (u.protocol !== 'https:' && !(loopback && u.protocol === 'http:')) {
+      problems.push(`APP_ORIGINS entry must use https: ${origin}`);
+    }
+  }
+  if (problems.length > 0) throw new Error(`Invalid production configuration: ${problems.join('; ')}`);
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+    throw new Error(`Invalid configuration: ${problems}`);
+  }
+  const e = parsed.data;
+  if (e.TRACKING_STALE_AFTER_S <= e.TRACKING_LIVE_MAX_AGE_S) {
+    throw new Error('Invalid configuration: TRACKING_STALE_AFTER_S must be greater than TRACKING_LIVE_MAX_AGE_S');
+  }
+  const production = e.NODE_ENV === 'production';
+  const cookieSecure = production ? true : e.COOKIE_SECURE;
+  const databaseSsl = e.DATABASE_SSL === 'require';
+  if (production) assertProductionSettings(e, databaseSsl);
+  return {
+    env: e.NODE_ENV,
+    port: e.PORT,
+    databaseUrl: e.DATABASE_URL,
+    databaseSsl,
+    appOrigins: e.APP_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean),
+    serveClient: e.SERVE_CLIENT,
+    trustProxy: e.TRUST_PROXY,
+    sessionTtlMs: e.SESSION_TTL_HOURS * 3_600_000,
+    cookieSecure,
+    thresholds: {
+      liveMaxAgeS: e.TRACKING_LIVE_MAX_AGE_S,
+      staleAfterS: e.TRACKING_STALE_AFTER_S,
+      poorAccuracyM: 50
+    },
+    geofence: { radiusM: e.GEOFENCE_RADIUS_M, dwellMs: e.GEOFENCE_DWELL_MS, maxAccuracyM: e.GEOFENCE_MAX_ACCURACY_M },
+    telemetryRetentionDays: e.TELEMETRY_RETENTION_DAYS,
+    // Simulated GPS is a development aid only; it is forced off in production.
+    simulatedGpsAllowed: !production && e.ALLOW_SIMULATED_GPS,
+    demoPassword: e.DEMO_PASSWORD
+  };
+}

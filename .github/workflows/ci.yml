@@ -1,0 +1,89 @@
+# Release gate. Every pull request and every push to main runs all of these steps against
+# PostgreSQL 16 and Chromium. Nothing here deploys; Render deploys main after this passes.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/campusbus_test
+      RECOVERY_BASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      E2E_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/campusbus_e2e
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: PostgreSQL client tools (psql, pg_dump, pg_restore)
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Create test databases
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE campusbus_test;"
+          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE campusbus_e2e;"
+
+      - name: Install from lockfile
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Production build
+        run: npm run build
+
+      - name: Unit, property and integration tests
+        run: npm test
+
+      - name: Backup and restore drill
+        run: npm run verify:recovery
+
+      - name: Install Chromium for browser tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser end-to-end and accessibility tests
+        run: npm run test:e2e
+
+      - name: Production dependency audit
+        run: npm audit --omit=dev
+
+      - name: Full dependency audit
+        run: npm audit
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            client/playwright-report
+            client/test-results
+          if-no-files-found: ignore

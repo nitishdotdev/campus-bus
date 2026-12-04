@@ -1,0 +1,217 @@
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+const PASSWORD = 'demo-password-change-me';
+// Placeholder demo coordinates (unverified) on the seeded route R-1, in order.
+const ROUTE_A = [
+  { lat: 28.6692, lng: 77.4538 },
+  { lat: 28.6712, lng: 77.4571 },
+  { lat: 28.6735, lng: 77.4602 },
+  { lat: 28.6758, lng: 77.4636 }
+];
+
+/** Playwright geolocation uses latitude/longitude; the fixtures use lat/lng. */
+const geo = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: p.lng, accuracy: 6 });
+
+/**
+ * Inserts intermediate points so consecutive fixes are about stepM metres apart.
+ * At one fix per 5.8 s that is roughly 15 m/s, under the server's 40 m/s plausibility ceiling.
+ */
+function densify(points: { lat: number; lng: number }[], stepM = 90): { lat: number; lng: number }[] {
+  const out: { lat: number; lng: number }[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    const dy = (b.lat - a.lat) * 111_320;
+    const dx = (b.lng - a.lng) * 111_320 * Math.cos((a.lat * Math.PI) / 180);
+    const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / stepM));
+    for (let k = 0; k < n; k++) out.push({ lat: a.lat + ((b.lat - a.lat) * k) / n, lng: a.lng + ((b.lng - a.lng) * k) / n });
+  }
+  out.push(points[points.length - 1]!);
+  return out;
+}
+
+async function signIn(page: Page, email: string): Promise<void> {
+  await page.goto('/signin');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+async function newSession(browser: Browser, email: string, opts: { geo?: boolean; start?: { lat: number; lng: number } } = {}) {
+  const context: BrowserContext = await browser.newContext({
+    ...(opts.geo
+      ? { permissions: ['geolocation'], geolocation: geo(opts.start ?? ROUTE_A[0]!) }
+      : {}),
+    viewport: { width: 1280, height: 860 }
+  } as Parameters<Browser['newContext']>[0]);
+  const page = await context.newPage();
+  return { context, page };
+}
+
+/** Reads the Leaflet translate3d offset of a bus marker, which changes as the bus moves. */
+async function markerTransform(page: Page, code: string): Promise<string | null> {
+  const marker: Locator = page.locator('.leaflet-marker-icon', { has: page.locator('.bus-marker', { hasText: code }) });
+  await expect(marker).toHaveCount(1, { timeout: 20_000 });
+  return marker.getAttribute('style');
+}
+
+async function busBadge(page: Page, code: string): Promise<string> {
+  const row = page.locator('.bus-row', { hasText: code });
+  return (await row.locator('.badge').textContent())?.trim() ?? '';
+}
+
+test.describe('CampusBus end to end', () => {
+  test('driver starts a trip; student and admin see the bus move; stale, recovery and end-of-trip states', async ({ browser }) => {
+    test.setTimeout(360_000);
+    const driver = await newSession(browser, 'driver1@campusbus.test', { geo: true, start: ROUTE_A[0] });
+    const student = await newSession(browser, 'student@campusbus.test');
+    const admin = await newSession(browser, 'admin@campusbus.test');
+
+    try {
+      // Student opens the route before the trip starts: the bus is scheduled, not live.
+      await signIn(student.page, 'student@campusbus.test');
+      await student.page.getByRole('link', { name: /View live map for Placeholder route A/ }).click();
+      await expect(student.page.getByRole('region', { name: /Live map/ })).toBeVisible();
+      await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 20_000 }).toBe('Scheduled');
+
+      // Driver signs in and starts a trip; GPS comes from the browser's watchPosition.
+      await signIn(driver.page, 'driver1@campusbus.test');
+      await driver.page.getByRole('button', { name: 'Start trip and share location' }).click();
+      await expect(driver.page.getByText(/Trip active since/)).toBeVisible();
+      await expect(driver.page.getByText('Allowed')).toBeVisible({ timeout: 15_000 });
+
+      // Admin fleet view.
+      await signIn(admin.page, 'admin@campusbus.test');
+      await expect(admin.page.getByRole('heading', { name: /Admin · Fleet/ })).toBeVisible();
+
+      // First accepted fix puts a marker on the student's map.
+      await driver.context.setGeolocation(geo(ROUTE_A[0]!));
+      await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 30_000 }).toBe('Live');
+      const first = await markerTransform(student.page, 'CB-01');
+
+      // Drive along the route: each step is one telemetry interval (5 s) plus margin.
+      const path = densify(ROUTE_A);
+      for (const p of path.slice(1, 7)) {
+        await driver.context.setGeolocation(geo(p));
+        await driver.page.waitForTimeout(5_800);
+      }
+      await expect.poll(async () => (await markerTransform(student.page, 'CB-01')) !== first, { timeout: 20_000 }).toBeTruthy();
+      const moved = await markerTransform(student.page, 'CB-01');
+      expect(moved).not.toEqual(first);
+      await expect(student.page.locator('.bus-row', { hasText: 'CB-01' })).toContainText('Next stop');
+
+      // Admin sees the same bus as live in the fleet table.
+      await expect(admin.page.getByRole('row', { name: /CB-01/ }).getByText('Live')).toBeVisible({ timeout: 20_000 });
+
+      // Driver loses connectivity: first weak signal, then last known position.
+      await driver.context.setOffline(true);
+      await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 25_000, intervals: [500] }).toBe('Weak signal');
+      await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 45_000, intervals: [500] }).toBe('Last known');
+      await expect(student.page.locator('.bus-row', { hasText: 'CB-01' })).toContainText('last known position');
+
+      // Reconnect: the driver recovers and updates resume without a page reload.
+      await driver.context.setOffline(false);
+      await driver.context.setGeolocation(geo(path[7]!));
+      await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 45_000, intervals: [500] }).toBe('Live');
+
+      // A student reload resynchronises from the snapshot.
+      await student.page.reload();
+      await expect(student.page.locator('.bus-row', { hasText: 'CB-01' })).toBeVisible();
+      await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 20_000 }).toBe('Live');
+
+      // Ending the trip removes live status everywhere.
+      await driver.page.getByRole('button', { name: 'End trip' }).click();
+      await expect(driver.page.getByText(/Trip ended/)).toBeVisible();
+      await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 15_000 }).toBe('Scheduled');
+      await expect(admin.page.getByRole('row', { name: /CB-01/ }).getByText('Scheduled')).toBeVisible({ timeout: 15_000 });
+    } finally {
+      await driver.context.close();
+      await student.context.close();
+      await admin.context.close();
+    }
+  });
+
+  test('driver without location permission sees a clear blocked state', async ({ browser }) => {
+    const driver = await newSession(browser, 'driver1@campusbus.test');
+    try {
+      await signIn(driver.page, 'driver1@campusbus.test');
+      await driver.page.getByRole('button', { name: 'Start trip and share location' }).click();
+      await expect(driver.page.getByText(/Location permission is blocked/)).toBeVisible({ timeout: 15_000 });
+      await driver.page.getByRole('button', { name: 'End trip' }).click();
+    } finally {
+      await driver.context.close();
+    }
+  });
+
+  test('simulated GPS trip is available in development and labelled as simulated', async ({ browser }) => {
+    const driver = await newSession(browser, 'driver2@campusbus.test');
+    const admin = await newSession(browser, 'admin@campusbus.test');
+    try {
+      await signIn(driver.page, 'driver2@campusbus.test');
+      await driver.page.getByRole('button', { name: /Start simulated trip/ }).click();
+      await expect(driver.page.getByText(/SIMULATED GPS/)).toBeVisible();
+      await signIn(admin.page, 'admin@campusbus.test');
+      await expect(admin.page.getByRole('row', { name: /CB-02/ }).getByText('Live')).toBeVisible({ timeout: 30_000 });
+      await driver.page.getByRole('button', { name: 'End trip' }).click();
+      await expect(driver.page.getByText(/Trip ended/)).toBeVisible();
+    } finally {
+      await driver.context.close();
+      await admin.context.close();
+    }
+  });
+});
+
+test.describe('access, accessibility and layout', () => {
+  test('students cannot reach admin or driver pages', async ({ page }) => {
+    await signIn(page, 'student@campusbus.test');
+    await expect(page.getByRole('heading', { name: 'Routes' })).toBeVisible();
+    await page.goto('/admin');
+    await expect(page).toHaveURL(/\/student$/);
+    await page.goto('/driver');
+    await expect(page).toHaveURL(/\/student$/);
+  });
+
+  test('sign-in is fully keyboard operable with a visible focus ring', async ({ page }) => {
+    await page.goto('/signin');
+    await page.getByLabel('Email').focus();
+    await page.keyboard.type('student@campusbus.test');
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Password')).toBeFocused();
+    await page.keyboard.type(PASSWORD);
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeFocused();
+    const outline = await page.getByRole('button', { name: 'Sign in' }).evaluate((el) => getComputedStyle(el).outlineStyle);
+    expect(outline === 'none').toBeFalsy();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Routes' })).toBeVisible();
+  });
+
+  test('sign-in and student pages have no serious or critical WCAG 2.2 AA violations', async ({ page }) => {
+    await page.goto('/signin');
+    const signin = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+    const blocking = signin.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+    expect(blocking.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+
+    await signIn(page, 'student@campusbus.test');
+    await page.getByRole('link', { name: /View live map for Placeholder route A/ }).click();
+    await expect(page.getByRole('region', { name: /Live map/ })).toBeVisible();
+    const route = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+    const blockingRoute = route.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+    expect(blockingRoute.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+
+  test('route page has no horizontal overflow on a 390 px phone', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await context.newPage();
+    try {
+      await signIn(page, 'student@campusbus.test');
+      await page.getByRole('link', { name: /View live map for Placeholder route A/ }).click();
+      await expect(page.getByRole('region', { name: /Live map/ })).toBeVisible();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    } finally {
+      await context.close();
+    }
+  });
+});

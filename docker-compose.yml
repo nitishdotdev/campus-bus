@@ -1,0 +1,19 @@
+# Local PostgreSQL for development and integration tests only.
+# Credentials here are local-only placeholders; never reuse them in production.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: campusbus
+      POSTGRES_PASSWORD: campusbus_local_only
+      POSTGRES_DB: campusbus_dev
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - campusbus-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U campusbus -d campusbus_dev"]
+      interval: 5s
+      retries: 10
+volumes:
+  campusbus-pg:
