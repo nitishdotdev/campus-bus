@@ -28,4 +28,4 @@ Lighthouse 13.7.0 ran on loopback with mobile emulation and simulated throttling
 
 The existing anonymous session probe returns HTTP 401 and accounts for the best-practices deduction. The navigation audit did not measure INP. Field performance and physical GPS were outside this verification. The landing entry bundle is 92.57 kB gzip and the Leaflet and Socket.IO code loads with the protected dashboard routes.
 
-The built frontend serves a valid robots file and a social preview image. Production-mode checks verified an indexable root and a `noindex` header on account and dashboard routes. Set `PUBLIC_SITE_ORIGIN` to the verified production origin to enable the canonical URL, absolute Open Graph URLs and sitemap.
+The built frontend serves a valid robots file and a social preview image. Production-mode checks verified an indexable root and a `noindex` header on account and dashboard routes. The official CampusBus origin enables the canonical URL, absolute Open Graph URLs and sitemap when listed in production `APP_ORIGINS`. Alternate deployments can set `PUBLIC_SITE_ORIGIN` explicitly.

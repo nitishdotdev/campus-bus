@@ -46,6 +46,7 @@ export interface Config {
   demoPassword: string | undefined;
 }
 
+const CAMPUSBUS_PRODUCTION_ORIGIN = 'https://campus-bus-klef.onrender.com';
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 function hostOf(url: string): string | null {
@@ -100,6 +101,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error('Invalid configuration: PUBLIC_SITE_ORIGIN must also be listed in APP_ORIGINS');
   }
   const production = e.NODE_ENV === 'production';
+  const publicSiteOrigin = e.PUBLIC_SITE_ORIGIN ??
+    appOrigins.find((origin) => origin === CAMPUSBUS_PRODUCTION_ORIGIN);
   const cookieSecure = production ? true : e.COOKIE_SECURE;
   const databaseSsl = e.DATABASE_SSL === 'require';
   if (production) assertProductionSettings(e, databaseSsl);
@@ -109,7 +112,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl: e.DATABASE_URL,
     databaseSsl,
     appOrigins,
-    publicSiteOrigin: production ? e.PUBLIC_SITE_ORIGIN : undefined,
+    publicSiteOrigin: production ? publicSiteOrigin : undefined,
     serveClient: e.SERVE_CLIENT,
     trustProxy: e.TRUST_PROXY,
     sessionTtlMs: e.SESSION_TTL_HOURS * 3_600_000,
