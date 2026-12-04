@@ -8,6 +8,10 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   DATABASE_SSL: z.enum(['disable', 'require']).default('disable'),
   APP_ORIGINS: z.string().default('http://localhost:5173,http://localhost:4000'),
+  PUBLIC_SITE_ORIGIN: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.string().regex(/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, 'PUBLIC_SITE_ORIGIN must be a public HTTPS origin without a trailing slash').optional()
+  ),
   SERVE_CLIENT: bool('false'),
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
   SESSION_TTL_HOURS: z.coerce.number().min(1).max(168).default(12),
@@ -30,6 +34,7 @@ export interface Config {
   databaseUrl: string;
   databaseSsl: boolean;
   appOrigins: string[];
+  publicSiteOrigin?: string;
   serveClient: boolean;
   trustProxy: number;
   sessionTtlMs: number;
@@ -90,6 +95,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (e.TRACKING_STALE_AFTER_S <= e.TRACKING_LIVE_MAX_AGE_S) {
     throw new Error('Invalid configuration: TRACKING_STALE_AFTER_S must be greater than TRACKING_LIVE_MAX_AGE_S');
   }
+  const appOrigins = e.APP_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean);
+  if (e.PUBLIC_SITE_ORIGIN && !appOrigins.includes(e.PUBLIC_SITE_ORIGIN)) {
+    throw new Error('Invalid configuration: PUBLIC_SITE_ORIGIN must also be listed in APP_ORIGINS');
+  }
   const production = e.NODE_ENV === 'production';
   const cookieSecure = production ? true : e.COOKIE_SECURE;
   const databaseSsl = e.DATABASE_SSL === 'require';
@@ -99,7 +108,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: e.PORT,
     databaseUrl: e.DATABASE_URL,
     databaseSsl,
-    appOrigins: e.APP_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean),
+    appOrigins,
+    publicSiteOrigin: production ? e.PUBLIC_SITE_ORIGIN : undefined,
     serveClient: e.SERVE_CLIENT,
     trustProxy: e.TRUST_PROXY,
     sessionTtlMs: e.SESSION_TTL_HOURS * 3_600_000,

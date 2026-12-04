@@ -74,6 +74,7 @@ Then, in the browser:
 | `DATABASE_URL` | Neon string | Secret. Set in the dashboard only. |
 | `DATABASE_SSL` | `require` | Required for a remote database. |
 | `APP_ORIGINS` | `https://<service>.onrender.com` | Https only. Loopback http is allowed only for local smoke tests. |
+| `PUBLIC_SITE_ORIGIN` | Optional verified public HTTPS origin, also present in `APP_ORIGINS` | Enables the landing canonical URL, absolute Open Graph URLs and the public-only sitemap. |
 | `SERVE_CLIENT` | `true` | Single-origin deployment. |
 | `COOKIE_SECURE` | `true` | Required in production. |
 | `TRUST_PROXY` | `1` | Render forwards client addresses through one proxy hop. Rate limits depend on this. |
