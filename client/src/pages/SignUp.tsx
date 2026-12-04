@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { AuthForm } from '../components/auth/AuthLayout';
+import { PasswordField } from '../components/auth/PasswordField';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
@@ -31,10 +33,7 @@ export function SignUp() {
   };
 
   return (
-    <div className="auth-page">
-      <Link to="/" className="brand"><span className="brand-mark" aria-hidden="true">CB</span><span>CampusBus</span></Link>
-      <main id="main" tabIndex={-1} className="card auth-card">
-        <h1>Create student account</h1>
+    <AuthForm title="Create student account" role="student">
         {error && <p className="alert alert-error" role="alert">{error}</p>}
         <form onSubmit={onSubmit} noValidate>
           <div className="field">
@@ -45,14 +44,10 @@ export function SignUp() {
             <label htmlFor="email">Email</label>
             <input id="email" name="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
-          <div className="field">
-            <label htmlFor="password">Password (10+ characters)</label>
-            <input id="password" name="password" type="password" autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} />
-          </div>
-          <button className="btn btn-primary btn-block" type="submit" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
+          <PasswordField id="password" name="password" label="Password (10+ characters)" autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <button className="cb-auth-action" type="submit" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
         </form>
-        <p className="fineprint">Students do not share their location. Already registered? <Link to="/signin">Sign in</Link>.</p>
-      </main>
-    </div>
+        <p className="fineprint">Students do not share their location. Already registered? <Link to="/signin?role=student">Sign in</Link>.</p>
+    </AuthForm>
   );
 }

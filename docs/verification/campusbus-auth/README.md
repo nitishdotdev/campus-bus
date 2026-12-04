@@ -1,0 +1,9 @@
+# CampusBus authentication verification
+
+[Light desktop at 1440 × 900](desktop.webp) · [Light mobile at 390 × 844](mobile.webp) · [Dark desktop](dark-desktop.webp)
+
+The supplied role-selection image uses a pastel blue Student card, mint Driver card and coral Admin card. The implementation follows that order, keeps the reading order consistent, and reuses the existing vector portraits, yellow branding, heavy type, rotated labels and hard shadows. The mobile layout keeps the illustration and vertical divider alongside the checklist. At 320 px the contents stack for readability. The written brief specifies the three equal desktop columns and the centered final tablet card. The second screenshot mentioned in the brief was unavailable for direct comparison.
+
+The landing page sends Login and Get Started to role selection. Start with a student role to sign in or register. Driver and administrator sign-in share the existing form contract. Staff provision driver accounts and the transport office handles student and driver recovery through temporary passwords. The dashboard destination comes from the authenticated session role. Losing the session during a password change returns the browser to sign-in and reloads session state.
+
+The theme preference is applied before the first render and carries across public pages, forms and dashboards. Browser tests check keyboard access, responsive sizing, student registration, each role's sign-in, incorrect and unauthorized access, invalid credentials, password visibility, recovery guidance, session loss, and theme persistence. Automated axe checks run on role selection in both themes, the dark sign-in screen and the dark student dashboard. The existing integration and browser suites exercise actual session expiry, temporary passwords and mandatory password changes.

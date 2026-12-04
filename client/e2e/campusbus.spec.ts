@@ -180,6 +180,12 @@ test.describe('access, accessibility and layout', () => {
     await expect(page.getByLabel('Password')).toBeFocused();
     await page.keyboard.type(PASSWORD);
     await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Show password' })).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(page.getByLabel('Password')).toHaveAttribute('type', 'text');
+    await page.keyboard.press('Space');
+    await expect(page.getByLabel('Password')).toHaveAttribute('type', 'password');
+    await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeFocused();
     const outline = await page.getByRole('button', { name: 'Sign in' }).evaluate((el) => getComputedStyle(el).outlineStyle);
     expect(outline === 'none').toBeFalsy();

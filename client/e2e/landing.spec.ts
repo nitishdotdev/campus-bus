@@ -29,13 +29,13 @@ test('desktop links reach the expected content and real account flows', async ({
   await page.getByText('Who can sign up?', { exact: true }).click();
   await expect(page.getByText(/Students can create an account/)).toBeVisible();
 
-  for (const [label, path] of [['Login', 'signin'], ['Get Started', 'signup']]) {
+  for (const [label, path] of [['Login', '/choose-role'], ['Get Started', '/choose-role?intent=signup']]) {
     await nav.getByRole('link', { name: label, exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/${path}$`));
+    await expect(page).toHaveURL((url) => url.pathname + url.search === path);
     await page.goto('/');
   }
   await page.getByRole('link', { name: 'Get Started with CampusBus' }).click();
-  await expect(page).toHaveURL(/\/signup$/);
+  await expect(page).toHaveURL(/\/choose-role\?intent=signup$/);
   await page.goto('/');
   await page.getByRole('link', { name: 'Track Buses' }).click();
   await expect(page).toHaveURL(/\/signin$/);

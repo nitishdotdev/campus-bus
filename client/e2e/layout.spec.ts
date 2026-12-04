@@ -53,7 +53,7 @@ for (const width of WIDTHS) {
   test.describe(`layout at ${width}px`, () => {
     test.use({ viewport: { width, height: 800 } });
 
-    test('sign-in, student, live route and driver pages', async ({ page }) => {
+    test('sign-in, student, live route and driver pages', async ({ page, browser }) => {
       const problems: string[] = [];
       await page.goto('/signin');
       await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
@@ -69,13 +69,17 @@ for (const width of WIDTHS) {
         problems.push(...(await seriousViolations(page)).map((v) => `${path} ${v}`));
       }
 
-      const driver = await page.context().newPage();
-      await signIn(driver, 'driver1@campusbus.test', PASSWORD);
-      await driver.goto('/driver');
-      await expect(driver.getByRole('heading', { level: 1 })).toBeVisible();
-      problems.push(...(await overflowOffenders(driver)).map((o) => `/driver ${o}`));
-      problems.push(...(await seriousViolations(driver)).map((v) => `/driver ${v}`));
-      await driver.close();
+      const driverContext = await browser.newContext({ viewport: { width, height: 800 } });
+      try {
+        const driver = await driverContext.newPage();
+        await signIn(driver, 'driver1@campusbus.test', PASSWORD);
+        await driver.goto('/driver');
+        await expect(driver.getByRole('heading', { level: 1 })).toBeVisible();
+        problems.push(...(await overflowOffenders(driver)).map((o) => `/driver ${o}`));
+        problems.push(...(await seriousViolations(driver)).map((v) => `/driver ${v}`));
+      } finally {
+        await driverContext.close();
+      }
 
       expect(problems).toEqual([]);
     });

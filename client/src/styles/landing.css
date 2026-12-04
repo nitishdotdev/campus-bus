@@ -1,14 +1,7 @@
 .landing {
-  --lp-paper: #fffdf5;
-  --lp-ink: #101010;
-  --lp-yellow: #ffdf00;
-  --lp-cream: #ffeb8c;
-  --lp-blue: #9cdcf7;
-  --lp-pink: #ffa2aa;
-  --lp-green: #bcf2a9;
   --lp-line: 3px solid var(--lp-ink);
   --lp-shadow: 5px 5px 0 var(--lp-ink);
-  --lp-display: 'Inter Variable', Arial, system-ui, sans-serif;
+  --lp-display: var(--font);
   background: var(--lp-paper);
   color: var(--lp-ink);
   min-height: 100vh;

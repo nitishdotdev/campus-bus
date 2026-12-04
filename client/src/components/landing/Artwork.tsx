@@ -84,6 +84,10 @@ function Foliage() {
   return <path d="M0 58V41q7-17 23-10C25 5 61 0 72 26q22-7 30 15v17Z" fill="#86d975" />;
 }
 
+export function CornerFoliage() {
+  return <svg aria-hidden="true" viewBox="0 0 102 58" stroke="#111" strokeWidth="3"><Foliage /></svg>;
+}
+
 export function StreetBus() {
   return (
     <svg aria-hidden="true" viewBox="0 0 310 196" fill="none" stroke="#111" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
