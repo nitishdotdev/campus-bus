@@ -1,12 +1,16 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
+import { AuthForm } from '../components/auth/AuthLayout';
+import { PasswordField } from '../components/auth/PasswordField';
 import { ApiError } from '../lib/api';
 import { HOME_BY_ROLE, PASSWORD_CHANGE_PATH, useAuth } from '../lib/auth';
 
 export function SignIn() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
+  const [params] = useSearchParams();
+  const selectedRole = params.get('role');
+  const role = selectedRole === 'student' || selectedRole === 'driver' || selectedRole === 'admin' ? selectedRole : undefined;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -18,8 +22,7 @@ export function SignIn() {
     setError(null);
     try {
       const { user, mustChangePassword } = await signIn(email, password);
-      const from = (location.state as { from?: string } | null)?.from;
-      navigate(mustChangePassword ? PASSWORD_CHANGE_PATH : (from ?? HOME_BY_ROLE[user.role]), { replace: true });
+      navigate(mustChangePassword ? PASSWORD_CHANGE_PATH : HOME_BY_ROLE[user.role], { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Sign-in failed. Try again.');
     } finally {
@@ -28,24 +31,24 @@ export function SignIn() {
   };
 
   return (
-    <div className="auth-page">
-      <Link to="/" className="brand"><span className="brand-mark" aria-hidden="true">CB</span><span>CampusBus</span></Link>
-      <main id="main" tabIndex={-1} className="card auth-card">
-        <h1>Sign in</h1>
-        {error && <p className="alert alert-error" role="alert">{error}</p>}
-        <form onSubmit={onSubmit} noValidate>
-          <div className="field">
-            <label htmlFor="email">Email</label>
-            <input id="email" name="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          </div>
-          <div className="field">
-            <label htmlFor="password">Password</label>
-            <input id="password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-          </div>
-          <button className="btn btn-primary btn-block" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-        </form>
-        <p className="fineprint">New student? <Link to="/signup">Create an account</Link>. Driver and staff accounts are issued by the transport office.</p>
-      </main>
-    </div>
+    <AuthForm title="Sign in" role={role}>
+      {error && <p className="alert alert-error" role="alert">{error}</p>}
+      <form onSubmit={onSubmit} noValidate>
+        <div className="field">
+          <label htmlFor="email">Email</label>
+          <input id="email" name="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        </div>
+        <PasswordField id="password" name="password" label="Password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        <button className="cb-auth-action" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      </form>
+      {(!role || role === 'student') && <p>New student? <Link to="/signup">Create an account</Link>.</p>}
+      {role === 'driver' && <p>Your campus transport administrator provides your driver account.</p>}
+      <details>
+        <summary>Need help signing in?</summary>
+        <p>{role === 'admin'
+          ? 'Contact your CampusBus service operator for administrator account help.'
+          : 'Contact your campus transport office. An administrator can issue a temporary password for a student or driver account.'}</p>
+      </details>
+    </AuthForm>
   );
 }

@@ -1,6 +1,7 @@
 import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { useState, type ReactNode } from 'react';
 import { useAuth } from '../lib/auth';
+import { ThemeToggle } from './auth/AuthLayout';
 
 export interface NavItem {
   to: string;
@@ -42,6 +43,7 @@ export function Shell({ title, nav, children }: { title: string; nav: NavItem[];
         </nav>
         <div className="topbar-end">
           <span className="who" title={user?.email}>{user?.fullName}</span>
+          <ThemeToggle />
           <button type="button" className="btn btn-ghost" onClick={onSignOut} disabled={busy}>
             {busy ? 'Signing out…' : 'Sign out'}
           </button>

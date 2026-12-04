@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
+import { AuthForm } from '../components/auth/AuthLayout';
+import { PasswordField } from '../components/auth/PasswordField';
 import { ApiError } from '../lib/api';
 import { HOME_BY_ROLE, useAuth } from '../lib/auth';
 
@@ -34,16 +36,17 @@ export function ChangePassword() {
       navigate(HOME_BY_ROLE[user.role], { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not change the password. Try again.');
-      if (err instanceof ApiError && err.status === 401 && err.code === 'UNAUTHENTICATED') navigate('/signin', { replace: true });
+      if (err instanceof ApiError && err.status === 401 && err.code === 'UNAUTHENTICATED') {
+        // Reinitialize the auth provider so a stale in-memory session cannot redirect back here.
+        window.location.replace('/signin');
+      }
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="auth-page">
-      <main id="main" tabIndex={-1} className="card auth-card">
-        <h1>{mustChangePassword ? 'Set a new password' : 'Change password'}</h1>
+    <AuthForm title={mustChangePassword ? 'Set a new password' : 'Change password'} role={user.role}>
         {mustChangePassword && (
           <p className="alert alert-warn" role="status">
             The transport office issued a temporary password. Choose your own password to continue.
@@ -51,22 +54,12 @@ export function ChangePassword() {
         )}
         {error && <p className="alert alert-error" role="alert">{error}</p>}
         <form onSubmit={onSubmit} noValidate>
-          <div className="field">
-            <label htmlFor="cp-current">{mustChangePassword ? 'Temporary password' : 'Current password'}</label>
-            <input id="cp-current" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
-          </div>
-          <div className="field">
-            <label htmlFor="cp-new">New password ({MIN}+ characters)</label>
-            <input id="cp-new" type="password" autoComplete="new-password" required minLength={MIN} value={next} onChange={(e) => setNext(e.target.value)} />
-          </div>
-          <div className="field">
-            <label htmlFor="cp-confirm">Confirm new password</label>
-            <input id="cp-confirm" type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-          </div>
-          <button className="btn btn-primary btn-block" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</button>
+          <PasswordField id="cp-current" label={mustChangePassword ? 'Temporary password' : 'Current password'} autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+          <PasswordField id="cp-new" label={`New password (${MIN}+ characters)`} autoComplete="new-password" required minLength={MIN} value={next} onChange={(e) => setNext(e.target.value)} />
+          <PasswordField id="cp-confirm" label="Confirm new password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          <button className="cb-auth-action" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</button>
         </form>
         <p className="fineprint">Saving signs out your other devices.</p>
-      </main>
-    </div>
+    </AuthForm>
   );
 }

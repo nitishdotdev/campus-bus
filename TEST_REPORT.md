@@ -1,5 +1,18 @@
 # Test report
 
+## Neubrutalist authentication verification
+
+| Gate | Local result |
+| --- | --- |
+| Lockfile install, lint, typecheck and production build | Passed |
+| Shared unit and property suite | 29 / 29 passed |
+| Server unit and PostgreSQL integration suite | 76 / 76 passed |
+| Chromium end-to-end suite | 56 / 56 passed, including 17 new role and authentication cases |
+| Database backup and restore | Passed |
+| Production and full-tree npm audits | Zero vulnerabilities in both |
+
+Chromium covered all ten requested selector sizes. The four public authentication forms also fit 320 px in both themes. A production-mode browser check confirmed theme persistence under the deployed CSP, the role selector's noindex header and the student sign-in link. See the [visual comparison and screenshots](docs/verification/campusbus-auth/README.md).
+
 ## Neubrutalist landing page verification
 
 | Gate | Local result |

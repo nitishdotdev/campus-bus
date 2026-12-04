@@ -1,6 +1,13 @@
 /* Tokens follow the Jellykit design reference (DESIGN.md). Semantic names, no one-off values. */
 :root {
   --font: 'Inter Variable', 'Helvetica Neue', Arial, system-ui, sans-serif;
+  --lp-paper: #fffdf5;
+  --lp-ink: #101010;
+  --lp-yellow: #ffdf00;
+  --lp-cream: #ffeb8c;
+  --lp-blue: #9cdcf7;
+  --lp-pink: #ffa2aa;
+  --lp-green: #bcf2a9;
   --font-size-base: 14px;
   --line-base: 20.3px;
   --color-border: #111111;
@@ -77,8 +84,6 @@ thead th { font-size: 12px; color: var(--color-text-secondary); }
 .row-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 
 /* Forms and controls */
-.auth-page { min-height: 100vh; display: grid; place-content: center; gap: var(--space-6); padding: var(--space-6); }
-.auth-card { width: min(440px, 92vw); margin: 0 auto; }
 .field { display: grid; gap: var(--space-2); margin-bottom: var(--space-4); border: 0; padding: 0; min-width: 0; }
 .field label, .field legend { font-weight: 600; }
 input, select, textarea { font: inherit; color: var(--color-text); background: var(--color-surface); border: 2px solid var(--color-border); border-radius: var(--radius-sm); padding: var(--space-3) var(--space-4); min-height: 44px; width: 100%; }
@@ -148,3 +153,27 @@ textarea { min-height: 80px; resize: vertical; }
 .stack > *, .shell > * { min-width: 0; }
 .table-wrap { max-width: 100%; position: relative; }
 .table-wrap:focus-visible { outline: 3px solid var(--color-focus, #111); outline-offset: 2px; }
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-border: #b8b5ad;
+  --color-text: #fffdf5;
+  --color-text-secondary: #dad6ca;
+  --color-surface: #28282b;
+  --color-page: #1c1c1f;
+  --color-focus: #a7baff;
+  --shadow-1: 2px 2px 0 #0b0b0c;
+  --shadow-2: 4px 4px 0 #0b0b0c;
+}
+
+[data-theme='dark'] :is(.btn-primary, .navlink.active, .brand-mark, .card-alert, .alert-warn, .alert-error, .skip-link, .bus-marker) {
+  color: var(--lp-ink);
+}
+[data-theme='dark'] .landing { background: var(--color-page); color: var(--color-text); }
+[data-theme='dark'] .landing :is(.lp-button, .lp-sticker, .lp-hero h1, .lp-preview, .lp-feature, .lp-role, .lp-final) { color: var(--lp-ink); }
+[data-theme='dark'] .landing :is(.lp-header, .lp-nav, .lp-nav ul, .lp-rule, .lp-faq details, .lp-footer) {
+  border-color: var(--color-border);
+}
+[data-theme='dark'] .landing .lp-nav { background: var(--color-page); }
+[data-theme='dark'] .landing .lp-preview-accent { color: var(--color-text); }
+[data-theme='dark'] .navlink.active:hover { color: var(--lp-ink); }

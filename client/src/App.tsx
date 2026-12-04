@@ -3,6 +3,8 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './lib/auth';
 import { RequireRole } from './components/RequireRole';
 import { Landing } from './pages/Landing';
+import { ChooseRole } from './pages/ChooseRole';
+import { PublicAuth } from './components/auth/AuthLayout';
 import { SignIn } from './pages/SignIn';
 import { SignUp } from './pages/SignUp';
 import { ChangePassword } from './pages/ChangePassword';
@@ -20,8 +22,9 @@ export function App() {
         <Suspense fallback={<p className="page-loading" role="status">Loading…</p>}>
           <Routes>
             <Route path="/" element={<Landing />} />
-            <Route path="/signin" element={<SignIn />} />
-            <Route path="/signup" element={<SignUp />} />
+            <Route path="/choose-role" element={<PublicAuth><ChooseRole /></PublicAuth>} />
+            <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />
+            <Route path="/signup" element={<PublicAuth><SignUp /></PublicAuth>} />
             <Route path="/account/password" element={<ChangePassword />} />
             <Route path="/student" element={<RequireRole role="student"><StudentHome /></RequireRole>} />
             <Route path="/student/routes/:id" element={<RequireRole role="student"><RouteDetail /></RequireRole>} />

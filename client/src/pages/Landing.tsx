@@ -37,8 +37,8 @@ function LandingHeader() {
       <nav id="landing-nav" className="lp-nav" aria-label="Main navigation" data-open={menuOpen}>
         <ul>{navigation.map(([href, label]) => <li key={href}><a href={href} onClick={() => setMenuOpen(false)}>{label}</a></li>)}</ul>
         <div className="lp-nav-actions">
-          <Link className="lp-button" to="/signin">Login</Link>
-          <Link className="lp-button lp-primary" to="/signup">Get Started</Link>
+          <Link className="lp-button" to="/choose-role">Login</Link>
+          <Link className="lp-button lp-primary" to="/choose-role?intent=signup">Get Started</Link>
         </div>
       </nav>
     </header>
@@ -117,7 +117,7 @@ export function Landing() {
               <p>Live tracking. Clear updates. Full fleet control.</p>
             </div>
             <div className="lp-final-campus"><CampusBuilding /></div>
-            <Link className="lp-button lp-final-button" to="/signup">Get Started with CampusBus <Icon name="arrow" /></Link>
+            <Link className="lp-button lp-final-button" to="/choose-role?intent=signup">Get Started with CampusBus <Icon name="arrow" /></Link>
           </section>
           <section className="lp-section lp-faq" id="faq" tabIndex={-1} aria-labelledby="faq-title">
             <h2 id="faq-title" className="lp-sticker lp-primary">FAQ</h2>
@@ -130,7 +130,7 @@ export function Landing() {
         </main>
         <footer className="lp-footer">
           <Link to="/" className="lp-brand"><BusMark front /> CampusBus</Link>
-          <Link to="/signin">Login</Link>
+          <Link to="/choose-role">Login</Link>
         </footer>
       </div>
     </div>

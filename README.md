@@ -109,9 +109,9 @@ Vite proxies `/api` and `/socket.io` (WebSocket) to the API.
 
 ### Public landing page
 
-The landing page at `/` links to the existing student registration and role-based sign-in flows. Its interactive tracking demo uses a fictional bus, stops and ETAs. It works without fleet API requests, a WebSocket or browser location permission. The dashboard routes load their tracking code when opened by an authorized user.
+The landing page at `/` opens `/choose-role` for login or registration. Student registration is public. Driver and administrator accounts use sign-in only. Its interactive tracking demo uses a fictional bus, stops and ETAs. It works without fleet API requests, a WebSocket or browser location permission. The dashboard routes load their tracking code when opened by an authorized user.
 
-[Landing page verification and screenshots](docs/verification/campusbus-landing/README.md)
+[Landing page verification and screenshots](docs/verification/campusbus-landing/README.md) · [Authentication verification and screenshots](docs/verification/campusbus-auth/README.md)
 
 ## 6. Test
 
