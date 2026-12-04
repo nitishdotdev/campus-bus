@@ -11,7 +11,7 @@
 | Production-mode loopback smoke | 21 / 21 for each of student, driver and administrator, and 21 / 21 after restarting the backend |
 | Backup/restore and migration | All 15 tables matched. A pre-migration user survived the additive migration. |
 | Dependency audit | Zero vulnerabilities in both full and production trees |
-| Vercel configuration and build | Provider JSON schema accepted the configuration. The client build emitted no source maps and allowed the configured Render WSS origin in CSP. |
+| Vercel configuration and build | Provider JSON schema accepted the configuration. The Vercel production builder emitted the proxy as a Node 22 function with API routes ahead of the SPA. The client build emitted no source maps and allowed the configured Render WSS origin in CSP. |
 
 The split smoke ran the actual proxy handler and the backend in separate processes. Browser sign-in persisted in a regular Chromium profile and a fresh private context with third-party cookies blocked. Browser journeys exercise cookie-free direct sockets on a distinct origin, role checks, GPS fixtures, stale and offline states, token renewal and reconnection. The physical-device GPS procedure remains separate.
 

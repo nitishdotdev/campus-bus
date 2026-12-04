@@ -5,7 +5,7 @@
   "description": "CampusBus: live campus bus tracking for RKGIT, Ghaziabad",
   "type": "module",
   "engines": {
-    "node": ">=22.9.0"
+    "node": ">=22.9.0 <23"
   },
   "workspaces": [
     "shared",
