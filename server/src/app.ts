@@ -160,6 +160,7 @@ export function createApp(opts: AppOptions): express.Express {
       if (req.path === '/api' || req.path.startsWith('/api/') || req.path === '/socket.io' || req.path.startsWith('/socket.io/')) {
         return next(new HttpError(404, 'NOT_FOUND', 'Not found.'));
       }
+      if (req.path !== '/') res.setHeader('X-Robots-Tag', 'noindex');
       res.sendFile(path.join(dir, 'index.html'));
     });
   }
