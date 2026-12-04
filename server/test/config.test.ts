@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import pg from 'pg';
+import { createPool } from '../src/db.js';
 import { loadConfig } from '../src/config.js';
 
 const LOCAL_DB = 'postgres://postgres:postgres@127.0.0.1:5432/campusbus';
@@ -39,6 +41,17 @@ describe('production configuration fails closed', () => {
     expect(c.env).toBe('production');
     expect(c.databaseSsl).toBe(true);
     expect(c.appOrigins).toEqual(['https://campus-bus.example.com']);
+  });
+
+  it('keeps database certificate verification enabled even with weaker URL options', async () => {
+    const config = loadConfig(prod({ DATABASE_URL: NEON_DB + '&uselibpqcompat=true' }));
+    const pool = createPool(config);
+    try {
+      const client = new pg.Client(pool.options);
+      expect(client.ssl).toEqual({ rejectUnauthorized: true });
+    } finally {
+      await pool.end();
+    }
   });
 
   it('refuses a remote database without TLS', () => {

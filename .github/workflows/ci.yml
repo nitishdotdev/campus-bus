@@ -1,5 +1,5 @@
 # Release gate. Every pull request and every push to main runs all of these steps against
-# PostgreSQL 16 and Chromium. Nothing here deploys; Render deploys main after this passes.
+# PostgreSQL 16 and Chromium. The production workflow starts only after this passes on main.
 name: CI
 
 on:
@@ -60,6 +60,14 @@ jobs:
       - name: Production build
         run: npm run build
 
+      - name: Verify Vercel production build and source-map policy
+        env:
+          VERCEL_ENV: production
+          VITE_SOCKET_URL: https://campus-bus-klef.onrender.com
+        run: |
+          npm run build:web
+          test -z "$(find client/dist -name '*.map' -print -quit)"
+          grep -F 'wss://campus-bus-klef.onrender.com' client/dist/index.html
       - name: Unit, property and integration tests
         run: npm test
 

@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 // CHROMIUM_PATH / CHROMIUM_ARGS let CI or a sandbox point at a system Chromium.
 const executablePath = process.env.CHROMIUM_PATH || undefined;
-const args = (process.env.CHROMIUM_ARGS ?? '').split(' ').filter(Boolean);
+const args = ['--test-third-party-cookie-phaseout', ...(process.env.CHROMIUM_ARGS ?? '').split(' ').filter(Boolean)];
 const DB = process.env.E2E_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_e2e';
 
 export default defineConfig({
@@ -44,7 +44,7 @@ export default defineConfig({
       url: 'http://127.0.0.1:5173',
       reuseExistingServer: false,
       timeout: 90_000,
-      env: { CAMPUSBUS_API: 'http://127.0.0.1:4000' }
+      env: { CAMPUSBUS_API: 'http://127.0.0.1:4000', VITE_SOCKET_URL: 'http://localhost:4000' }
     }
   ]
 });

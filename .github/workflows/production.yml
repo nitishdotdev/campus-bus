@@ -1,0 +1,61 @@
+name: Production frontend
+
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: campusbus-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      vars.CAMPUSBUS_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: production
+    env:
+      RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+      RENDER_ORIGIN: https://campus-bus-klef.onrender.com
+      FRONTEND_ORIGIN: https://ccampusbus.vercel.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Wait for Render to serve this revision
+        run: |
+          set -euo pipefail
+          for attempt in {1..45}; do
+            test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_SHA"
+            if curl -fsS --max-time 8 -D "$RUNNER_TEMP/campusbus-render-headers" -o /dev/null "$RENDER_ORIGIN/api/ready" &&
+              tr -d '\r' < "$RUNNER_TEMP/campusbus-render-headers" | grep -ixF "x-campusbus-revision: $RELEASE_SHA"; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo 'Render did not report this revision ready.' >&2
+          exit 1
+      - name: Deploy the verified frontend to Vercel
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_SHA"
+          npm exec --yes --package=vercel@68.6.0 -- vercel deploy --prod --yes --token "$VERCEL_TOKEN"
+      - name: Verify the production frontend and backend
+        run: |
+          npm ci
+          BASE_URL="$FRONTEND_ORIGIN" SOCKET_URL="$RENDER_ORIGIN" npm run smoke

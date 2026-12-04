@@ -1,15 +1,15 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
-import cookie from 'cookie';
 import { z } from 'zod';
 import type { BusLive } from '@campusbus/shared';
 import type { Db } from '../db.js';
-import { findSession, SESSION_COOKIE } from '../lib/sessions.js';
+import { consumeSocketTicket, validSocketTicket } from '../lib/socketTickets.js';
 import { routeSnapshot, fleetRows, toBusLive } from '../services/live.js';
 
 export interface LiveHub {
   publishBus(bus: BusLive): void;
   disconnectUser(userId: number): void;
+  disconnectSession(sessionHash: string): void;
   close(): Promise<void>;
 }
 
@@ -17,25 +17,30 @@ interface SocketData {
   userId: number;
   role: 'student' | 'driver' | 'admin';
   expiresAt: number;
+  sessionHash: string;
 }
 
 const routeIdSchema = z.strictObject({ routeId: z.number().int().positive() });
 type Ack = (response: { ok: true; buses: BusLive[]; serverTime: string } | { ok: false; error: { code: string; message: string } }) => void;
 
 /**
- * Socket.IO fan-out. Clients authenticate with the same session cookie as the REST API.
+ * Socket.IO fan-out. Clients exchange a one-time ticket for a connection bound to the REST session.
  * Rooms: route:<id> for anyone signed in (active routes only), fleet for admins only,
  * user:<id> so that disabling an account can disconnect its sockets.
  */
 export function attachRealtime(
   httpServer: HttpServer,
-  deps: { db: Db; allowedOrigins: string[]; sessionTtlMs: number }
+  deps: { db: Db; allowedOrigins: string[] }
 ): LiveHub {
   const allowed = new Set(deps.allowedOrigins);
   const io = new Server(httpServer, {
     path: '/socket.io',
     serveClient: false,
-    cors: { origin: deps.allowedOrigins, credentials: true },
+    cors: { origin: deps.allowedOrigins },
+    allowRequest: (req, callback) => {
+      const origin = req.headers.origin;
+      callback(null, origin !== undefined && allowed.has(origin));
+    },
     maxHttpBufferSize: 16 * 1024,
     pingInterval: 20_000,
     pingTimeout: 20_000
@@ -44,20 +49,28 @@ export function attachRealtime(
   io.use(async (socket, next) => {
     const origin = socket.handshake.headers.origin;
     if (origin !== undefined && !allowed.has(origin)) return next(new Error('FORBIDDEN_ORIGIN'));
-    const header = socket.handshake.headers.cookie ?? '';
-    const token = cookie.parse(header)[SESSION_COOKIE];
-    if (!token) return next(new Error('UNAUTHENTICATED'));
-    const s = await findSession(deps.db, token);
-    if (!s || s.userStatus !== 'active') return next(new Error('UNAUTHENTICATED'));
-    if (s.mustChangePassword) return next(new Error('PASSWORD_CHANGE_REQUIRED'));
-    const data: SocketData = { userId: s.userId, role: s.role, expiresAt: Date.now() + deps.sessionTtlMs };
-    socket.data = data as unknown as Record<string, unknown>;
-    next();
+    if (!origin) return next(new Error('FORBIDDEN_ORIGIN'));
+    const ticket: unknown = socket.handshake.auth.ticket;
+    if (!validSocketTicket(ticket)) return next(new Error('UNAUTHENTICATED'));
+    try {
+      const session = await consumeSocketTicket(deps.db, ticket, origin);
+      if (!session) return next(new Error('UNAUTHENTICATED'));
+      const data: SocketData = {
+        userId: session.user_id, role: session.role, sessionHash: session.token_hash, expiresAt: session.expires_at.getTime()
+      };
+      socket.data = data;
+      next();
+    } catch {
+      next(new Error('LIVE_UNAVAILABLE'));
+    }
   });
 
   io.on('connection', (socket: Socket) => {
     const me = socket.data as unknown as SocketData;
-    socket.join(`user:${me.userId}`);
+    socket.join([`user:${me.userId}`, `session:${me.sessionHash}`]);
+    const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, me.expiresAt - Date.now()));
+    expiry.unref();
+    socket.once('disconnect', () => clearTimeout(expiry));
 
     socket.on('route:subscribe', async (payload: unknown, ack?: Ack) => {
       try {
@@ -84,20 +97,39 @@ export function attachRealtime(
       if (me.role !== 'admin') {
         return ack?.({ ok: false, error: { code: 'FORBIDDEN', message: 'Admins only.' } });
       }
-      await socket.join('fleet');
-      const rows = await fleetRows(deps.db);
-      const now = Date.now();
-      ack?.({ ok: true, buses: rows.map((r) => toBusLive(r, now)), serverTime: new Date(now).toISOString() });
+      try {
+        const rows = await fleetRows(deps.db);
+        await socket.join('fleet');
+        const now = Date.now();
+        ack?.({ ok: true, buses: rows.map((r) => toBusLive(r, now)), serverTime: new Date(now).toISOString() });
+      } catch {
+        ack?.({ ok: false, error: { code: 'LIVE_UNAVAILABLE', message: 'Live fleet is temporarily unavailable.' } });
+      }
     });
   });
 
-  // Sessions expire while sockets stay open; sweep them out.
-  const sweep = setInterval(() => {
-    const now = Date.now();
-    for (const s of io.sockets.sockets.values()) {
-      if ((s.data as unknown as SocketData).expiresAt < now) s.disconnect(true);
+  // Also catch revocations from another process or database maintenance.
+  async function revalidateSockets() {
+    const connected = [...io.sockets.sockets.values()];
+    if (!connected.length) return;
+    try {
+      const hashes = connected.map((socket) => (socket.data as SocketData).sessionHash);
+      const { rows } = await deps.db.query<{ token_hash: string }>(
+        `SELECT s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ANY($1::text[]) AND s.revoked_at IS NULL AND s.expires_at > now()
+           AND u.status = 'active' AND NOT u.must_change_password`,
+        [hashes]
+      );
+      const valid = new Set(rows.map(({ token_hash }) => token_hash));
+      for (const socket of connected) {
+        if (!valid.has((socket.data as SocketData).sessionHash)) socket.disconnect(true);
+      }
+    } catch {
+      for (const socket of connected) socket.disconnect(true);
     }
-  }, 60_000);
+  }
+
+  const sweep = setInterval(() => void revalidateSockets(), 30_000);
   sweep.unref();
 
   return {
@@ -108,6 +140,9 @@ export function attachRealtime(
     },
     disconnectUser(userId: number): void {
       io.in(`user:${userId}`).disconnectSockets(true);
+    },
+    disconnectSession(sessionHash: string): void {
+      io.in(`session:${sessionHash}`).disconnectSockets(true);
     },
     async close(): Promise<void> {
       clearInterval(sweep);

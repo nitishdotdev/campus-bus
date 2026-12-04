@@ -50,11 +50,11 @@ export function loadSession(db: Db) {
  */
 export function csrfGuard(allowedOrigins: ReadonlySet<string>) {
   return (req: Request, _res: Response, next: NextFunction): void => {
-    if (SAFE_METHODS.has(req.method)) return next();
     const origin = req.headers.origin;
     if (origin !== undefined && !allowedOrigins.has(origin)) {
       return next(fail(403, 'FORBIDDEN_ORIGIN', 'Cross-origin request blocked.'));
     }
+    if (SAFE_METHODS.has(req.method)) return next();
     if (req.user && !csrfMatches(req.get('x-csrf-token'), req.csrfToken ?? '')) {
       return next(fail(403, 'CSRF_FAILED', 'Security token missing or invalid. Reload the page and try again.'));
     }

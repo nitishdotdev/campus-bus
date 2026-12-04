@@ -7,7 +7,8 @@ import cookieParser from 'cookie-parser';
 import type { Config } from './config.js';
 import type { Db } from './db.js';
 import type { LiveHub } from './realtime/hub.js';
-import { HttpError } from './lib/http.js';
+import { rateLimitAddress, validProxyKey } from './lib/rateLimitAddress.js';
+import { HttpError, fail } from './lib/http.js';
 import { logger } from './lib/logger.js';
 import { csrfGuard, loadSession, passwordChangeGate } from './middleware/auth.js';
 import { adminRouter } from './routes/admin.js';
@@ -109,8 +110,16 @@ export function createApp(opts: AppOptions): express.Express {
     limit: limits.apiPerMinuteIp,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
+    keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret),
     skip: (req) => req.path === '/health' || req.path === '/ready',
     message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait a minute and try again.' } }
+  });
+  app.use('/api', (req, _res, next) => {
+    const key = req.get('x-campusbus-proxy-key');
+    if (key !== undefined && !validProxyKey(key, config.apiProxySecret)) {
+      return next(fail(503, 'BACKEND_UNAVAILABLE', 'CampusBus is temporarily unavailable. Try again shortly.'));
+    }
+    next();
   });
   app.use('/api', apiLimiter);
   app.use('/api', loadSession(db));
@@ -123,6 +132,7 @@ export function createApp(opts: AppOptions): express.Express {
   // Ready only when the database answers and every migration file on disk has been applied.
   // A new release that ships a migration is not ready until the migration step has run.
   const expectedMigrations = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).length;
+  const renderRevision = process.env.RENDER_GIT_COMMIT;
   app.get('/api/ready', async (_req, res, next) => {
     try {
       await db.query('SELECT 1');
@@ -136,6 +146,9 @@ export function createApp(opts: AppOptions): express.Express {
         res.status(503).json({ status: 'not_ready', reason: 'migrations_pending', applied: applied.rows[0]?.n ?? 0, expected: expectedMigrations });
         return;
       }
+      if (renderRevision && /^[a-f0-9]{40}$/.test(renderRevision)) {
+        res.setHeader('X-CampusBus-Revision', renderRevision);
+      }
       res.json({ status: 'ready' });
     } catch (err) {
       next(err);
@@ -143,7 +156,7 @@ export function createApp(opts: AppOptions): express.Express {
   });
 
   app.use('/api', publicRouter({ db, config }));
-  app.use('/api/auth', authRouter({ db, config, limits }));
+  app.use('/api/auth', authRouter({ db, config, hub, limits }));
   app.use('/api/driver', driverRouter({ db, config, hub, limits }));
   app.use('/api/admin', adminRouter({ db, config, hub }));
 

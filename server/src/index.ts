@@ -21,7 +21,7 @@ export async function start(): Promise<void> {
   // Register Express first so Socket.IO can wrap the existing request listener
   // and handle its own requests without also passing them to Express.
   const httpServer = createServer((req, res) => app(req, res));
-  const hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins, sessionTtlMs: config.sessionTtlMs });
+  const hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins });
   const app = createApp({ config, db, hub, clientDir: path.resolve(here, '../../client/dist') });
 
   const retention = setInterval(() => {
@@ -34,13 +34,23 @@ export async function start(): Promise<void> {
     logger.info({ port: config.port, env: config.env }, 'CampusBus API listening');
   });
 
+  let stopping = false;
   const shutdown = async (signal: string) => {
+    if (stopping) return;
+    stopping = true;
     logger.info({ signal }, 'shutting down');
     clearInterval(retention);
-    await hub.close();
-    httpServer.close();
-    await db.end();
-    process.exit(0);
+    const deadline = setTimeout(() => process.exit(1), 25_000);
+    deadline.unref();
+    try {
+      await hub.close();
+      await db.end();
+    } catch {
+      process.exitCode = 1;
+      logger.error('shutdown did not complete cleanly');
+    } finally {
+      clearTimeout(deadline);
+    }
   };
   // engine.io (Socket.IO) can throw ERR_HTTP_HEADERS_SENT when a long-polling response races
   // with a client disconnect. That error is contained to one connection, so log it and keep serving.

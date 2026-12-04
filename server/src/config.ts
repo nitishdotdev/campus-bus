@@ -13,6 +13,7 @@ const schema = z.object({
     z.string().regex(/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, 'PUBLIC_SITE_ORIGIN must be a public HTTPS origin without a trailing slash').optional()
   ),
   SERVE_CLIENT: bool('false'),
+  API_PROXY_SECRET: z.preprocess((value) => value === '' ? undefined : value, z.string().min(32).optional()),
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
   SESSION_TTL_HOURS: z.coerce.number().min(1).max(168).default(12),
   COOKIE_SECURE: bool('false'),
@@ -37,6 +38,7 @@ export interface Config {
   publicSiteOrigin?: string;
   serveClient: boolean;
   trustProxy: number;
+  apiProxySecret?: string;
   sessionTtlMs: number;
   cookieSecure: boolean;
   thresholds: { liveMaxAgeS: number; staleAfterS: number; poorAccuracyM: number };
@@ -115,6 +117,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     publicSiteOrigin: production ? publicSiteOrigin : undefined,
     serveClient: e.SERVE_CLIENT,
     trustProxy: e.TRUST_PROXY,
+    apiProxySecret: e.API_PROXY_SECRET,
     sessionTtlMs: e.SESSION_TTL_HOURS * 3_600_000,
     cookieSecure,
     thresholds: {

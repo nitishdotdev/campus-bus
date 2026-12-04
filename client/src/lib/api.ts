@@ -19,10 +19,11 @@ export class ApiError extends Error {
 }
 
 export function isNetworkError(err: unknown): boolean {
-  return err instanceof TypeError || (err instanceof ApiError && err.status === 0);
+  return err instanceof TypeError || (err instanceof ApiError && (err.status === 0 || err.code === 'BACKEND_UNAVAILABLE'));
 }
 
-const BASE = import.meta.env.VITE_API_BASE ?? '';
+export const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || undefined;
+const BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
@@ -45,6 +46,9 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
     data = text ? JSON.parse(text) : {};
   } catch {
     data = {};
+  }
+  if ([502, 503, 504].includes(res.status) && !data.error?.code) {
+    throw new ApiError(res.status, 'BACKEND_UNAVAILABLE', 'CampusBus is temporarily unavailable. Try again shortly.');
   }
   if (!res.ok) {
     throw new ApiError(

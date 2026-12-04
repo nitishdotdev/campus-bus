@@ -2,12 +2,13 @@
 // commands work on Windows (Git Bash or PowerShell), macOS and Linux.
 import { spawn } from 'node:child_process';
 
-/** Adds sslmode=require when the environment asks for TLS and the URL does not say so. */
+/** Sets sslmode=verify-full when the environment asks for TLS and the URL does not say so. */
 export function connectionString(url, databaseSsl) {
   if (!url) throw new Error('DATABASE_URL is not set.');
   if (!databaseSsl) return url;
   const u = new URL(url);
-  if (!u.searchParams.has('sslmode')) u.searchParams.set('sslmode', 'require');
+  u.searchParams.set('sslmode', 'verify-full');
+  if (!u.searchParams.has('sslrootcert')) u.searchParams.set('sslrootcert', 'system');
   return u.toString();
 }
 

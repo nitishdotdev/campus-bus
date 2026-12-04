@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { computeTrackingStatus, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
-import { api } from './api';
+import { api, ApiError, SOCKET_URL } from './api';
 import { useThresholds } from './config';
 
 export type LiveScope = { kind: 'route'; routeId: number } | { kind: 'fleet' };
@@ -67,9 +67,38 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       .then((s) => !cancelled && merge(s.buses, s.serverTime))
       .catch((e: Error) => !cancelled && setError(e.message));
 
-    // WebSocket only: long-polling through proxies triggers an engine.io header-reuse bug.
-    // While the socket is down, the REST snapshot poll below keeps state fresh.
-    const socket: Socket = io({ path: '/socket.io', withCredentials: true, transports: ['websocket'] });
+    // Each attempt exchanges the same-origin session for a fresh one-use ticket.
+    const socket: Socket = io(SOCKET_URL, {
+      path: '/socket.io', transports: ['websocket'], autoConnect: false, reconnection: false, timeout: 10_000
+    });
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let delay = 800;
+
+    function reconnect() {
+      if (cancelled || retry) return;
+      retry = setTimeout(() => {
+        retry = undefined;
+        void connect();
+      }, delay);
+      delay = Math.min(delay * 2, 20_000);
+    }
+
+    async function connect() {
+      try {
+        const { ticket } = await api<{ ticket: string }>('POST', '/api/auth/socket-ticket');
+        if (cancelled) return;
+        socket.auth = { ticket };
+        socket.connect();
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          setBuses({});
+          setError(err.message);
+          return;
+        }
+        reconnect();
+      }
+    }
     const subscribe = () => {
       const event = scope.kind === 'route' ? 'route:subscribe' : 'fleet:subscribe';
       const payload = scope.kind === 'route' ? { routeId: scope.routeId } : {};
@@ -80,11 +109,19 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       });
     };
     socket.on('connect', () => {
+      socket.auth = {};
+      delay = 800;
       setConnected(true);
       subscribe();
     });
-    socket.on('disconnect', () => setConnected(false));
-    socket.on('connect_error', () => setConnected(false));
+    const disconnected = () => {
+      socket.auth = {};
+      setConnected(false);
+      reconnect();
+    };
+    socket.on('disconnect', disconnected);
+    socket.on('connect_error', disconnected);
+    void connect();
     socket.on('bus:update', (b: BusLive) => {
       if (scope.kind === 'route' && b.routeId !== scope.routeId) return;
       merge([b], b.serverTime);
@@ -100,6 +137,7 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
     return () => {
       cancelled = true;
       clearInterval(poll);
+      clearTimeout(retry);
       socket.close();
       setConnected(false);
       setBuses({});

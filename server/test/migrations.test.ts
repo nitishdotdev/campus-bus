@@ -40,11 +40,27 @@ describe('migrations', () => {
     await admin.end();
   });
 
-  it('applies every migration once, in order', async () => {
-    const applied = await migrate(MIGRATE_URL, false, () => undefined);
-    expect(applied).toEqual(['001_init.sql', '002_password_recovery.sql']);
-    const tables = await tableNames();
-    expect(tables).toEqual(expect.arrayContaining(['users', 'sessions', 'buses', 'routes', 'trips', 'schema_migrations']));
+  it('applies the new migration after the existing schema and preserves users', async () => {
+    const previous = await mkdtemp(path.join(tmpdir(), 'cb-previous-schema-'));
+    const client = new pg.Client({ connectionString: MIGRATE_URL });
+    try {
+      for (const migration of ['001_init.sql', '002_password_recovery.sql']) {
+        await copyFile(path.join(migrationsDir, migration), path.join(previous, migration));
+      }
+      expect(await migrate(MIGRATE_URL, false, () => undefined, previous)).toEqual(['001_init.sql', '002_password_recovery.sql']);
+      await client.connect();
+      await client.query(
+        "INSERT INTO users (email, full_name, role, password_hash) VALUES ('existing@t.test', 'Existing user', 'student', 'unused-test-hash')"
+      );
+      expect(await migrate(MIGRATE_URL, false, () => undefined)).toEqual(['003_socket_tickets.sql']);
+      const tables = await tableNames();
+      expect(tables).toEqual(expect.arrayContaining(['users', 'sessions', 'buses', 'routes', 'trips', 'socket_tickets', 'schema_migrations']));
+      const existing = await client.query("SELECT full_name FROM users WHERE email = 'existing@t.test'");
+      expect(existing.rows).toEqual([{ full_name: 'Existing user' }]);
+    } finally {
+      await client.end();
+      await rm(previous, { recursive: true, force: true });
+    }
   });
 
   it('is idempotent: a second run applies nothing and leaves the schema unchanged', async () => {
@@ -62,12 +78,12 @@ describe('migrations', () => {
       migrate(MIGRATE_URL, false, () => undefined),
       migrate(MIGRATE_URL, false, () => undefined)
     ]);
-    expect([...a, ...b].sort()).toEqual(['001_init.sql', '002_password_recovery.sql']);
+    expect([...a, ...b].sort()).toEqual(['001_init.sql', '002_password_recovery.sql', '003_socket_tickets.sql']);
     const c = new pg.Client({ connectionString: MIGRATE_URL });
     await c.connect();
     const { rows } = await c.query<{ n: number }>('SELECT count(*)::int AS n FROM schema_migrations');
     await c.end();
-    expect(rows[0]!.n).toBe(2);
+    expect(rows[0]!.n).toBe(3);
   });
 
   it('rolls back a failing migration completely and applies nothing after it', async () => {
