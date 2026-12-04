@@ -1,5 +1,11 @@
 # Test report
 
+## Independent release verification
+
+The foundation published to GitHub matched the original archive byte for byte. A production-mode smoke rerun exposed duplicate Express and Socket.IO handling of the polling handshake. The server now registers the Express request listener before attaching Socket.IO. The rerun passed all 15 checks and logged no response-header error.
+
+The clean install, lint, typecheck, production build, 100 shared/server tests, both dependency audits and the recovery drill passed independently. The recovery drill used PostgreSQL and client tools 16.15, matched all 14 tables, and verified that migrations and restoration were repeatable. These results are local. The deployment and physical-device checks below describe the original archive's verification status.
+
 Repository state: round 3 (2026-12-04), built from `CampusBus.zip`. This report lists only commands that were run, with their results. Anything not run is **NOT VERIFIED**. Physical-device GPS, cloud deployment (Render, Neon, GitHub, Vercel) and production readiness are **NOT VERIFIED** and must not be read as passed.
 
 ## Environment

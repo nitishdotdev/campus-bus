@@ -18,10 +18,11 @@ export async function start(): Promise<void> {
     logger.warn({ trustProxy: config.trustProxy }, 'TRUST_PROXY is 0 in production; rate limits will treat all clients as one address behind a proxy');
   }
   const db = createPool(config);
-  const httpServer = createServer();
+  // Register Express first so Socket.IO can wrap the existing request listener
+  // and handle its own requests without also passing them to Express.
+  const httpServer = createServer((req, res) => app(req, res));
   const hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins, sessionTtlMs: config.sessionTtlMs });
   const app = createApp({ config, db, hub, clientDir: path.resolve(here, '../../client/dist') });
-  httpServer.on('request', app);
 
   const retention = setInterval(() => {
     purgeExpired(db, config.telemetryRetentionDays).catch((err: unknown) => logger.error({ err: String(err) }, 'retention failed'));
