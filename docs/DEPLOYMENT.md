@@ -16,8 +16,8 @@ Use the existing services and database. Confirm the Render GitHub repository and
 
 | Where | Setting | Production value |
 | --- | --- | --- |
-| Vercel project | Root / framework / Node | Repository root / Vite / Node 22 |
-| Vercel project | Install / build / output | `npm ci` / `npm run build:web` / `client/dist` via `vercel.json` |
+| Vercel project | Root / framework / Node | `client` / Vite / Node 22 |
+| Vercel project | Install / build / output | `npm --prefix .. ci` / `npm --prefix .. run build:web` / `dist` via `client/vercel.json` |
 | Vercel Production | `CAMPUSBUS_BACKEND_ORIGIN` | `https://campus-bus-klef.onrender.com` |
 | Vercel Production | `VITE_SOCKET_URL` | `https://campus-bus-klef.onrender.com` |
 | Vercel Production | `VITE_API_BASE_URL` | Unset or empty for same-origin `/api` |
@@ -40,7 +40,7 @@ Preview deployments use Preview-scoped values with their own exact frontend orig
 
 1. Confirm provider access, scoped variables, repository/project bindings and the existing production database. Verify Neon recovery is available. Take a backup with the existing `db:backup` command using the backend-only binding. Keep the encrypted backup outside Git and use a separate target for recovery tests.
 2. Verify the release locally and in CI. Migration `003_socket_tickets.sql` creates a table and indexes and leaves the existing users, trips and telemetry intact. It can be applied before the traffic switch. The migration runner uses a PostgreSQL advisory lock and starts Render only after migrations succeed.
-3. Enable Render's checks-gated auto-deployment. Vercel Git deploys previews and skips production `main` deploys. The GitHub production workflow starts after a successful `main` CI run, waits for Render readiness to report that commit, and deploys Vercel. It stops when a newer commit supersedes the checked release. The Vercel project must already point at the correct repository root and contain its Production settings.
+3. Enable Render's checks-gated auto-deployment. Vercel Git deploys previews and skips production `main` deploys. The GitHub production workflow starts after a successful `main` CI run, waits for Render readiness to report that commit, and deploys Vercel. It stops when a newer commit supersedes the checked release. Keep the existing Vercel project root set to `client`. Allow files outside that root in the build so npm can resolve the shared workspace.
 4. Verify the frontend, proxy and direct sockets. Run the public smoke command, then run it with designated test accounts for each role using secure local bindings. Validate physical-device GPS separately.
 
 If the cutover fails, restore the previous Render release with its previous origins and frontend-serving setting, and roll Vercel back to its previous deployment. Leave the additive schema migration applied. Restore production data only under the separate recovery procedure, using a verified recovery point and explicit approval for any destructive operation. See [Backup and restore](BACKUP_AND_RESTORE.md).

@@ -2,9 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "git": { "deploymentEnabled": { "main": false } },
-  "installCommand": "npm ci",
-  "buildCommand": "npm run build:web",
-  "outputDirectory": "client/dist",
+  "installCommand": "npm --prefix .. ci",
+  "buildCommand": "npm --prefix .. run build:web",
+  "outputDirectory": "dist",
   "functions": { "api/proxy.js": { "maxDuration": 30 } },
   "routes": [
     { "src": "/api", "dest": "/api/proxy?__campusbus_path=" },

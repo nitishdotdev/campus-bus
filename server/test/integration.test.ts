@@ -11,7 +11,7 @@ import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
 import { migrate } from '../src/cli/migrate.js';
 import { sha256 } from '../src/lib/sessions.js';
 import { hashPassword } from '../src/lib/passwords.js';
-import proxy from '../../api/proxy.js';
+import proxy from '../../client/api/proxy.js';
 import { purgeExpired } from '../src/services/retention.js';
 
 const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_test';
