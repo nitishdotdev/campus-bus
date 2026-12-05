@@ -1,0 +1,360 @@
+import { useCallback, useState, type FormEvent } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { useAdminLive } from '../../components/admin/adminContext';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, errText, etaText, useFocusTarget, whenText } from '../../components/admin/adminShared';
+import { PAGE_SIZE, Pager } from '../../components/Pager';
+import { StatusBadge } from '../../components/StatusBadge';
+import { ApiError, api } from '../../lib/api';
+import { useApiData } from '../../lib/useApiData';
+
+interface TripRow {
+  id: number;
+  status: string;
+  source: string;
+  startedAt: string;
+  endedAt: string | null;
+  nextStopIndex: number;
+  lastSeq: number | null;
+  busCode: string;
+  routeCode: string;
+  driverName: string;
+}
+
+interface AssignmentRow {
+  id: number;
+  active: boolean;
+  driverName: string;
+  busCode: string;
+  routeCode: string;
+}
+
+interface Msg {
+  tone: 'success' | 'error';
+  text: string;
+}
+
+/** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
+function failureText(err: unknown): string {
+  if (!(err instanceof ApiError)) return errText(err);
+  const reasons: string[] = [];
+  if (Array.isArray(err.details)) {
+    for (const d of err.details as { path?: unknown; message?: unknown }[]) {
+      if (d && typeof d.message === 'string') reasons.push(typeof d.path === 'string' && d.path ? `${d.path}: ${d.message}` : d.message);
+    }
+  }
+  return reasons.length > 0 ? reasons.join(' ') : err.message;
+}
+
+/** Trips running now and recent history, assignment of drivers to buses and routes, and assignment endings. */
+export function TripsPage() {
+  const live = useAdminLive();
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  useFocusTarget('assign', searchParams.get('new') === '1' || location.hash === '#assign');
+
+  const [msg, setMsg] = useState<Msg | null>(null);
+
+  const ongoing = useApiData<{ items: TripRow[]; total: number }>('/api/admin/trips?status=active&limit=100&offset=0');
+  const [recentOffset, setRecentOffset] = useState(0);
+  const recent = useApiData<{ items: TripRow[]; total: number }>(`/api/admin/trips?status=ended&limit=${PAGE_SIZE}&offset=${recentOffset}`);
+
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedSnapshot, setSelectedSnapshot] = useState<TripRow | null>(null);
+  const selectTrip = (t: TripRow) => {
+    setSelectedId(t.id);
+    setSelectedSnapshot(t);
+  };
+  const detail = [...(ongoing.data?.items ?? []), ...(recent.data?.items ?? [])].find((t) => t.id === selectedId) ?? selectedSnapshot;
+
+  const drivers = useApiData<{ items: { id: number; fullName: string; status: string }[] }>('/api/admin/users?role=driver&limit=100&offset=0');
+  const buses = useApiData<{ items: { id: number; code: string; status: string }[] }>('/api/admin/buses?limit=100&offset=0');
+  const routes = useApiData<{ routes: { id: number; code: string; status: string }[] }>('/api/admin/routes?limit=100&offset=0');
+
+  const [driverId, setDriverId] = useState('');
+  const [busId, setBusId] = useState('');
+  const [routeId, setRouteId] = useState('');
+
+  const [assignOffset, setAssignOffset] = useState(0);
+  const assignments = useApiData<{ items: AssignmentRow[]; total: number }>(`/api/admin/assignments?limit=${PAGE_SIZE}&offset=${assignOffset}`);
+  const [pendingEnd, setPendingEnd] = useState<AssignmentRow | null>(null);
+  const cancelEnd = useCallback(() => setPendingEnd(null), []);
+
+  const liveByCode = new Map(live.buses.map((b) => [b.busCode, b] as const));
+
+  const assign = async (e: FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    if (!driverId || !busId || !routeId) {
+      setMsg({ tone: 'error', text: 'Choose a driver, a bus and a route.' });
+      return;
+    }
+    try {
+      await api('POST', '/api/admin/assignments', { driverId: Number(driverId), busId: Number(busId), routeId: Number(routeId) });
+      setDriverId('');
+      setBusId('');
+      setRouteId('');
+      setMsg({ tone: 'success', text: 'Assignment created.' });
+      assignments.reload();
+    } catch (err) {
+      setMsg({ tone: 'error', text: failureText(err) });
+    }
+  };
+
+  const endAssignment = async (a: AssignmentRow) => {
+    setMsg(null);
+    try {
+      await api('PATCH', `/api/admin/assignments/${a.id}`, { active: false });
+      setMsg({ tone: 'success', text: `Assignment of ${a.driverName} ended.` });
+      assignments.reload();
+      ongoing.reload();
+    } catch (err) {
+      setMsg({ tone: 'error', text: failureText(err) });
+    }
+  };
+
+  const liveCells = (t: TripRow) => {
+    const lb = liveByCode.get(t.busCode);
+    return {
+      nextStop: lb?.nextStopName ?? '—',
+      eta: lb ? etaText(lb.etaToNextStopS, lb.etaUncertaintyS) : 'Unavailable',
+      status: !live.loaded ? 'Checking…' : lb ? <StatusBadge status={live.statusOf(lb)} /> : 'Location unknown'
+    };
+  };
+
+  return (
+    <div className="admin-page">
+      <PageHeader
+        title="Trips and assignments"
+        lead="Assign drivers to buses and routes, watch trips that are running, and review recent trips. Drivers start and end trips on their own device."
+      />
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+
+      <section className="admin-card" aria-labelledby="assign-heading">
+        <h2 id="assign-heading">Assign a driver</h2>
+        {(drivers.error || buses.error || routes.error) && (
+          <Notice tone="error">{drivers.error ?? buses.error ?? routes.error}</Notice>
+        )}
+        <form id="assign" className="admin-form admin-toolbar" aria-label="Create assignment" onSubmit={assign}>
+          <div className="admin-field">
+            <label htmlFor="assign-driver">Driver</label>
+            <select id="assign-driver" required value={driverId} onChange={(e) => setDriverId(e.target.value)}>
+              <option value="">{drivers.data ? 'Choose…' : 'Loading…'}</option>
+              {drivers.data?.items.filter((d) => d.status === 'active').map((d) => (
+                <option key={d.id} value={d.id}>{d.fullName}</option>
+              ))}
+            </select>
+          </div>
+          <div className="admin-field">
+            <label htmlFor="assign-bus">Bus</label>
+            <select id="assign-bus" required value={busId} onChange={(e) => setBusId(e.target.value)}>
+              <option value="">{buses.data ? 'Choose…' : 'Loading…'}</option>
+              {buses.data?.items.filter((b) => b.status === 'active').map((b) => (
+                <option key={b.id} value={b.id}>{b.code}</option>
+              ))}
+            </select>
+          </div>
+          <div className="admin-field">
+            <label htmlFor="assign-route">Route</label>
+            <select id="assign-route" required value={routeId} onChange={(e) => setRouteId(e.target.value)}>
+              <option value="">{routes.data ? 'Choose…' : 'Loading…'}</option>
+              {routes.data?.routes.filter((r) => r.status === 'active').map((r) => (
+                <option key={r.id} value={r.id}>{r.code}</option>
+              ))}
+            </select>
+          </div>
+          <button className="admin-btn admin-btn-primary" type="submit">Assign</button>
+        </form>
+      </section>
+
+      <section aria-labelledby="ongoing-heading">
+        <h2 id="ongoing-heading">Ongoing trips</h2>
+        <AsyncStatus
+          loading={ongoing.loading || (ongoing.data === null && ongoing.error === null)}
+          error={ongoing.error}
+          empty={ongoing.data !== null && ongoing.data.items.length === 0}
+        >
+          No trips are running right now.
+        </AsyncStatus>
+        {ongoing.data && ongoing.data.items.length > 0 && (
+          <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
+            <table className="admin-table">
+              <caption>Ongoing trips</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Bus</th>
+                  <th scope="col">Route</th>
+                  <th scope="col">Driver</th>
+                  <th scope="col">Started</th>
+                  <th scope="col">Next stop</th>
+                  <th scope="col">ETA</th>
+                  <th scope="col">Status</th>
+                  <th scope="col"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {ongoing.data.items.map((t) => {
+                  const cells = liveCells(t);
+                  return (
+                    <tr key={t.id}>
+                      <th scope="row">
+                        {t.busCode}{' '}
+                        {t.source === 'simulated' && <span className="admin-badge">Simulated</span>}
+                      </th>
+                      <td>{t.routeCode}</td>
+                      <td>{t.driverName}</td>
+                      <td>{whenText(t.startedAt)}</td>
+                      <td>{cells.nextStop}</td>
+                      <td>{cells.eta}</td>
+                      <td>{cells.status}</td>
+                      <td>
+                        <button className="admin-btn" type="button" onClick={() => selectTrip(t)} aria-pressed={selectedId === t.id}>
+                          Details<span className="sr-only"> for trip on bus {t.busCode}</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {detail && (
+        <section className="admin-card" aria-labelledby="trip-detail-heading">
+          <h2 id="trip-detail-heading">Trip details</h2>
+          <dl className="admin-facts">
+            <div><dt>Bus</dt><dd>{detail.busCode}</dd></div>
+            <div><dt>Route</dt><dd>{detail.routeCode}</dd></div>
+            <div><dt>Driver</dt><dd>{detail.driverName}</dd></div>
+            <div><dt>Started</dt><dd>{whenText(detail.startedAt)}</dd></div>
+            <div><dt>Ended</dt><dd>{detail.endedAt ? whenText(detail.endedAt) : 'Still running'}</dd></div>
+            <div><dt>Last sequence number</dt><dd>{detail.lastSeq ?? 'No samples yet'}</dd></div>
+            <div>
+              <dt>Source</dt>
+              <dd>{detail.source === 'simulated' ? 'Simulated (test data, not device GPS)' : 'Production (device GPS)'}</dd>
+            </div>
+          </dl>
+          <button className="admin-btn" type="button" onClick={() => { setSelectedId(null); setSelectedSnapshot(null); }}>
+            Close details
+          </button>
+        </section>
+      )}
+
+      <section aria-labelledby="recent-heading">
+        <h2 id="recent-heading">Recent trips</h2>
+        <AsyncStatus
+          loading={recent.loading || (recent.data === null && recent.error === null)}
+          error={recent.error}
+          empty={recent.data !== null && recent.data.items.length === 0}
+        >
+          No trips have ended yet.
+        </AsyncStatus>
+        {recent.data && recent.data.items.length > 0 && (
+          <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
+            <table className="admin-table">
+              <caption>Recent trips</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Started</th>
+                  <th scope="col">Ended</th>
+                  <th scope="col">Bus</th>
+                  <th scope="col">Route</th>
+                  <th scope="col">Driver</th>
+                  <th scope="col"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {recent.data.items.map((t) => (
+                  <tr key={t.id}>
+                    <th scope="row">{whenText(t.startedAt)}</th>
+                    <td>{whenText(t.endedAt)}</td>
+                    <td>{t.busCode}{t.source === 'simulated' && <> <span className="admin-badge">Simulated</span></>}</td>
+                    <td>{t.routeCode}</td>
+                    <td>{t.driverName}</td>
+                    <td>
+                      <button className="admin-btn" type="button" onClick={() => selectTrip(t)} aria-pressed={selectedId === t.id}>
+                        Details<span className="sr-only"> for trip on bus {t.busCode}</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {recent.data && <Pager label="recent trips" total={recent.data.total} limit={PAGE_SIZE} offset={recentOffset} onChange={setRecentOffset} />}
+      </section>
+
+      <section aria-labelledby="assignments-heading">
+        <h2 id="assignments-heading">Assignments</h2>
+        <AsyncStatus
+          loading={assignments.loading || (assignments.data === null && assignments.error === null)}
+          error={assignments.error}
+          empty={assignments.data !== null && assignments.data.items.length === 0}
+        >
+          No assignments yet. Assign a driver above.
+        </AsyncStatus>
+        {assignments.data && assignments.data.items.length > 0 && (
+          <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
+            <table className="admin-table">
+              <caption>Assignments</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Driver</th>
+                  <th scope="col">Bus</th>
+                  <th scope="col">Route</th>
+                  <th scope="col">State</th>
+                  <th scope="col"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {assignments.data.items.map((a) => (
+                  <tr key={a.id}>
+                    <th scope="row">{a.driverName}</th>
+                    <td>{a.busCode}</td>
+                    <td>{a.routeCode}</td>
+                    <td><span className="admin-badge">{a.active ? 'Active' : 'Ended'}</span></td>
+                    <td>
+                      {a.active && (
+                        <button className="admin-btn admin-btn-danger" type="button" aria-label={`End assignment of ${a.driverName}`} onClick={() => setPendingEnd(a)}>
+                          End
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {assignments.data && <Pager label="assignments" total={assignments.data.total} limit={PAGE_SIZE} offset={assignOffset} onChange={setAssignOffset} />}
+      </section>
+
+      <Unsupported title="Schedule a future trip">
+        Schedules are departure times only. A trip starts when a driver starts it on their device, so nothing can be booked in advance from this page.
+      </Unsupported>
+      <Unsupported title="Cancel a running trip">
+        Trips are not cancelled from this page. A running trip ends when the driver ends it, or when the driver's account is disabled.
+      </Unsupported>
+      <Unsupported title="Admin-triggered trip end">
+        Administrators cannot end a trip directly. Ending an assignment is refused while its trip is running.
+      </Unsupported>
+
+      {pendingEnd && (
+        <ConfirmDialog
+          title={`End the assignment of ${pendingEnd.driverName}?`}
+          message={`${pendingEnd.driverName} will no longer be assigned to bus ${pendingEnd.busCode} on route ${pendingEnd.routeCode}. Ending is refused while a trip is running for this assignment.`}
+          confirmLabel="End assignment"
+          danger
+          onCancel={cancelEnd}
+          onConfirm={() => {
+            const target = pendingEnd;
+            setPendingEnd(null);
+            void endAssignment(target);
+          }}
+        />
+      )}
+    </div>
+  );
+}
