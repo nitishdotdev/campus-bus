@@ -5,6 +5,15 @@ on:
     workflows: [CI]
     branches: [main]
     types: [completed]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Production check to run
+        type: choice
+        required: true
+        options:
+          - verify-deployment
+          - audit-admin
 
 permissions:
   contents: read
@@ -16,25 +25,26 @@ concurrency:
 jobs:
   deploy:
     if: >-
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      vars.CAMPUSBUS_DEPLOY_ENABLED == 'true'
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' && vars.CAMPUSBUS_DEPLOY_ENABLED == 'true') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'verify-deployment')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     environment: production
     env:
-      RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+      RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
       RENDER_ORIGIN: https://campus-bus-klef.onrender.com
       FRONTEND_ORIGIN: https://ccampusbus.vercel.app
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ env.RELEASE_SHA }}
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
       - name: Check Vercel deployment credentials
+        if: github.event_name == 'workflow_run'
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
@@ -49,6 +59,7 @@ jobs:
       - name: Wait for Render to serve this revision
         run: bash scripts/wait-for-render.sh
       - name: Deploy the verified frontend to Vercel
+        if: github.event_name == 'workflow_run'
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
@@ -62,8 +73,25 @@ jobs:
         env:
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
-          SMOKE_ROLE: ${{ secrets.SMOKE_ROLE }}
           REQUIRE_SMOKE_ACCOUNT: 'true'
         run: |
           npm ci
           BASE_URL="$FRONTEND_ORIGIN" SOCKET_URL="$RENDER_ORIGIN" npm run smoke
+
+  audit-admin:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'audit-admin'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Verify the configured admin and read account status history
+        env:
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          CAMPUSBUS_AUDIT_DATABASE_URL: ${{ secrets.CAMPUSBUS_AUDIT_DATABASE_URL }}
+        run: node scripts/audit-admin.mjs

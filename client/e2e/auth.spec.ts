@@ -73,8 +73,14 @@ test('registration is student-only and opens the student dashboard', async ({ pa
 
 test('selected role cannot grant access and an expired session returns to sign-in', async ({ page, context }) => {
   await page.goto('/admin');
-  await expect(page).toHaveURL(/\/signin$/);
-  await page.goto('/signin?role=admin');
+  await expect(page).toHaveURL(/\/signin\?role=admin$/);
+  await page.getByLabel('Email').fill('student@campusbus.test');
+  await page.getByLabel('Password', { exact: true }).fill('demo-password-change-me');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('alert')).toContainText('incorrect for this sign-in role');
+  await expect(page).toHaveURL(/\/signin\?role=admin$/);
+  expect((await context.cookies()).some(({ name }) => name === 'cb_session')).toBe(false);
+  await page.goto('/signin?role=student');
   await page.getByLabel('Email').fill('student@campusbus.test');
   await page.getByLabel('Password', { exact: true }).fill('demo-password-change-me');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -87,7 +93,15 @@ test('selected role cannot grant access and an expired session returns to sign-i
   await page.getByLabel('Confirm new password').fill('unused-password-change');
   await context.clearCookies();
   await page.getByRole('button', { name: 'Save new password' }).click();
-  await expect(page).toHaveURL(/\/signin$/);
+  await expect(page).toHaveURL(/\/signin\?role=student$/);
+});
+
+test('sign-in without a valid role goes to role selection', async ({ page }) => {
+  for (const path of ['/signin', '/signin?role=operator']) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/choose-role$/);
+    await expect(page.getByRole('heading', { name: 'Choose Your Role' })).toBeVisible();
+  }
 });
 
 test('password visibility, invalid credentials and account recovery guidance', async ({ page }) => {

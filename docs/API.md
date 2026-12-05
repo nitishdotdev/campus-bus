@@ -103,10 +103,10 @@ Body (strict): `{ "email": string, "fullName": string (1–120), "password": str
 
 ### `POST /api/auth/login` (no auth, Origin required)
 
-Body (strict): `{ "email": string, "password": string }`
+Body (strict): `{ "email": string, "password": string, "role": "student" | "driver" | "admin" }`
 
 - `200` → `{ "user": {…}, "mustChangePassword": boolean, "csrfToken": string }` and sets the cookie. When `mustChangePassword` is true, the client must send the user to change-password before anything else.
-- `401 INVALID_CREDENTIALS`, `403 ACCOUNT_DISABLED`, `429 RATE_LIMITED`.
+- `400 VALIDATION_FAILED` for a missing or invalid role. A mismatch with the account's stored role returns `401 INVALID_CREDENTIALS`. A disabled account with matching credentials and role returns `403 ACCOUNT_DISABLED`. Neither response issues a session. Repeated failures can return `429 RATE_LIMITED`.
 - After 5 failed attempts for an account within the window, that account is locked for the window, even for the correct password. Limits per IP are 60 attempts per window.
 
 ### `GET /api/auth/me`

@@ -1,3 +1,4 @@
+import type { Role } from '@campusbus/shared';
 import { expect, test, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -14,8 +15,8 @@ const RECOVERY_NEW_PASSWORD = 'brand-new-pass-1';
 // Placeholder demo coordinates on route R-2 (unverified), used only to give the mock GPS a place.
 const R2_START = { lat: 28.6650, lng: 77.4470 };
 
-async function signIn(page: Page, email: string, password: string): Promise<void> {
-  await page.goto('/signin');
+async function signIn(page: Page, role: Role, email: string, password: string): Promise<void> {
+  await page.goto(`/signin?role=${role}`);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -79,7 +80,7 @@ test.describe('administrator and driver pages', () => {
   test('every admin section and the driver page pass automated WCAG 2.2 AA checks', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
-    await signIn(page, ADMIN, DEMO_PASSWORD);
+    await signIn(page, 'admin', ADMIN, DEMO_PASSWORD);
     await expect(page).toHaveURL(/\/admin/);
     const failures: string[] = [];
     for (const path of ['/admin', '/admin/buses', '/admin/drivers', '/admin/students', '/admin/routes', '/admin/assignments', '/admin/alerts']) {
@@ -89,7 +90,7 @@ test.describe('administrator and driver pages', () => {
       for (const item of v) failures.push(`${path}: ${item}`);
     }
     await page.context().clearCookies();
-    await signIn(page, 'driver1@campusbus.test', DEMO_PASSWORD);
+    await signIn(page, 'driver', 'driver1@campusbus.test', DEMO_PASSWORD);
     await page.goto('/driver');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     for (const item of await accessibilityViolations(page)) failures.push(`/driver: ${item}`);
@@ -108,7 +109,7 @@ test.describe('password recovery', () => {
 
     const adminContext = await browser.newContext({ viewport: { width: 1280, height: 860 } });
     const admin = await adminContext.newPage();
-    await signIn(admin, ADMIN, DEMO_PASSWORD);
+    await signIn(admin, 'admin', ADMIN, DEMO_PASSWORD);
     await admin.goto('/admin/students');
     await admin.getByRole('button', { name: `Issue temporary password for ${RECOVERY_NAME}` }).click();
     await admin.getByRole('button', { name: `Confirm issue temporary password for ${RECOVERY_NAME}` }).click();
@@ -120,7 +121,7 @@ test.describe('password recovery', () => {
 
     const studentContext = await browser.newContext({ viewport: { width: 1280, height: 860 } });
     const student = await studentContext.newPage();
-    await signIn(student, RECOVERY_EMAIL, temporary);
+    await signIn(student, 'student', RECOVERY_EMAIL, temporary);
     await expect(student).toHaveURL(/\/account\/password/);
     await expect(student.getByRole('heading', { name: 'Set a new password' })).toBeVisible();
 
@@ -141,7 +142,7 @@ test.describe('password recovery', () => {
     // The temporary password no longer works; the new one does.
     const retry = await browser.newContext();
     const retryPage = await retry.newPage();
-    await retryPage.goto('/signin');
+    await retryPage.goto('/signin?role=student');
     await retryPage.getByLabel('Email').fill(RECOVERY_EMAIL);
     await retryPage.getByLabel('Password').fill(temporary);
     await retryPage.getByRole('button', { name: 'Sign in' }).click();
@@ -156,7 +157,7 @@ test.describe('live GPS reliability and recovery', () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     await mockGeolocation(page, 'unavailable', R2_START);
-    await signIn(page, DRIVER_B, DEMO_PASSWORD);
+    await signIn(page, 'driver', DRIVER_B, DEMO_PASSWORD);
     await page.goto('/driver');
     await page.getByRole('button', { name: 'Start trip and share location' }).click();
     await expect(page.getByText('GPS signal is unavailable', { exact: false }).first()).toBeVisible({ timeout: 15_000 });
@@ -170,7 +171,7 @@ test.describe('live GPS reliability and recovery', () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     await mockGeolocation(page, 'fixed', R2_START);
-    await signIn(page, DRIVER_B, DEMO_PASSWORD);
+    await signIn(page, 'driver', DRIVER_B, DEMO_PASSWORD);
     await page.goto('/driver');
     await page.getByRole('button', { name: 'Start trip and share location' }).click();
     await expect(page.getByText(/Trip active since/)).toBeVisible();
@@ -191,7 +192,7 @@ test.describe('live GPS reliability and recovery', () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     await mockGeolocation(page, 'fixed', R2_START);
-    await signIn(page, DRIVER_B, DEMO_PASSWORD);
+    await signIn(page, 'driver', DRIVER_B, DEMO_PASSWORD);
     await page.goto('/driver');
     await page.getByRole('button', { name: 'Start trip and share location' }).click();
     await expect(page.getByText(/Trip active since/)).toBeVisible();
@@ -215,7 +216,7 @@ test.describe('map and live-link failure states', () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     await page.route(/tile\.openstreetmap\.org/, (route) => route.abort());
-    await signIn(page, STUDENT, DEMO_PASSWORD);
+    await signIn(page, 'student', STUDENT, DEMO_PASSWORD);
     await page.goto('/student/routes/1');
     await expect(page.getByText(/Map tiles could not load/)).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('.live-map')).toBeVisible();
@@ -246,7 +247,7 @@ test.describe('map and live-link failure states', () => {
       open.push(ws);
       ws.connectToServer();
     });
-    await signIn(page, ADMIN, DEMO_PASSWORD);
+    await signIn(page, 'admin', ADMIN, DEMO_PASSWORD);
     await page.goto('/admin');
     const liveLink = page.locator('.stat', { hasText: 'Live link' });
     await expect(liveLink).toContainText('Connected', { timeout: 20_000 });

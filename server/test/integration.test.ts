@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { io as ioClient, type Socket } from 'socket.io-client';
 import pg from 'pg';
+import { ROLES, type Role } from '@campusbus/shared';
 import { loadConfig, type Config } from '../src/config.js';
 import { createPool, type Db } from '../src/db.js';
 import { createApp } from '../src/app.js';
@@ -59,8 +60,8 @@ interface Session {
   user: { id: number; role: string };
 }
 
-async function login(email: string, password = PASSWORD): Promise<Session> {
-  const r = await call('POST', '/api/auth/login', { body: { email, password } });
+async function login(email: string, role: Role = 'student', password = PASSWORD): Promise<Session> {
+  const r = await call('POST', '/api/auth/login', { body: { email, password, role } });
   if (r.status !== 200) throw new Error(`login failed for ${email}: ${r.status}`);
   return { cookie: r.cookie!, csrf: r.body.csrfToken, user: r.body.user };
 }
@@ -154,7 +155,7 @@ describe('sign-up and sign-in', () => {
     const raw = await fetch(base + '/api/auth/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: ORIGIN },
-      body: JSON.stringify({ email: 'stu@test.dev', password: PASSWORD })
+      body: JSON.stringify({ email: 'stu@test.dev', password: PASSWORD, role: 'student' })
     });
     const setCookie = raw.headers.get('set-cookie') ?? '';
     expect(setCookie).toMatch(/HttpOnly/);
@@ -182,11 +183,63 @@ describe('sign-up and sign-in', () => {
     await call('POST', '/api/auth/signup', { body: { email: 'lock@test.dev', fullName: 'L', password: PASSWORD } });
     const statuses: number[] = [];
     for (let i = 0; i < 6; i++) {
-      statuses.push((await call('POST', '/api/auth/login', { body: { email: 'lock@test.dev', password: 'wrong-password-1' } })).status);
+      statuses.push((await call('POST', '/api/auth/login', { body: { email: 'lock@test.dev', password: 'wrong-password-1', role: 'student' } })).status);
     }
     expect(statuses.slice(0, 5).every((s) => s === 401)).toBe(true);
     expect(statuses[5]).toBe(429);
-    expect((await call('POST', '/api/auth/login', { body: { email: 'lock@test.dev', password: PASSWORD } })).status).toBe(429);
+    expect((await call('POST', '/api/auth/login', { body: { email: 'lock@test.dev', password: PASSWORD, role: 'student' } })).status).toBe(429);
+  });
+});
+
+describe('role-specific sign-in', () => {
+  const matrix = ROLES.flatMap((accountRole) => ROLES.map((loginRole) => ({ accountRole, loginRole })));
+  let passwordHash: string;
+
+  beforeAll(async () => {
+    passwordHash = await hashPassword(PASSWORD);
+  });
+
+  it.each(matrix)('checks a $accountRole account at the $loginRole portal', async ({ accountRole, loginRole }) => {
+    const email = `role-${accountRole}-${loginRole}@t.test`;
+    const [account] = await sql<{ id: number }>(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ($1, 'Role test', $2, $3) RETURNING id",
+      [email, accountRole, passwordHash]
+    );
+    const response = await call('POST', '/api/auth/login', { body: { email, password: PASSWORD, role: loginRole } });
+    const sessions = await sql('SELECT 1 FROM sessions WHERE user_id = $1', [account!.id]);
+    if (accountRole === loginRole) {
+      expect(response.status).toBe(200);
+      expect(response.body.user.role).toBe(accountRole);
+      expect(response.cookie).toBeDefined();
+      expect(sessions).toHaveLength(1);
+    } else {
+      expect(response.status).toBe(401);
+      expect(response.body.error.code).toBe('INVALID_CREDENTIALS');
+      expect(response.cookie).toBeUndefined();
+      expect(sessions).toHaveLength(0);
+    }
+  });
+
+  it.each(ROLES)('refuses disabled %s accounts even at the matching portal', async (role) => {
+    const email = `disabled-${role}@t.test`;
+    const [account] = await sql<{ id: number }>(
+      "INSERT INTO users (email, full_name, role, password_hash, status) VALUES ($1, 'Disabled test', $2, $3, 'disabled') RETURNING id",
+      [email, role, passwordHash]
+    );
+    const response = await call('POST', '/api/auth/login', { body: { email, password: PASSWORD, role } });
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('ACCOUNT_DISABLED');
+    expect(response.cookie).toBeUndefined();
+    expect(await sql('SELECT 1 FROM sessions WHERE user_id = $1', [account!.id])).toHaveLength(0);
+  });
+
+  it.each([{}, { role: 'operator' }])('requires an explicit supported role: %j', async (fields) => {
+    const response = await call('POST', '/api/auth/login', {
+      body: { email: 'admin@t.test', password: PASSWORD, ...fields }
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_FAILED');
+    expect(response.cookie).toBeUndefined();
   });
 });
 
@@ -228,7 +281,7 @@ describe('authorization and CSRF', () => {
 describe('admin provisioning and conflicts', () => {
   let admin: Session;
   beforeAll(async () => {
-    admin = await login('admin@t.test');
+    admin = await login('admin@t.test', 'admin');
   });
 
   it('admin creates a driver; disabling revokes sessions and blocks sign-in', async () => {
@@ -238,12 +291,12 @@ describe('admin provisioning and conflicts', () => {
     });
     expect(created.status).toBe(201);
     const tempId = created.body.user.id;
-    const tempSession = await login('temp.driver@t.test');
+    const tempSession = await login('temp.driver@t.test', 'driver');
     expect((await call('GET', '/api/auth/me', { cookie: tempSession.cookie })).status).toBe(200);
     const disabled = await call('PATCH', `/api/admin/users/${tempId}`, { ...writeAs(admin), body: { status: 'disabled' } });
     expect(disabled.status).toBe(200);
     expect((await call('GET', '/api/auth/me', { cookie: tempSession.cookie })).status).toBe(401);
-    expect((await call('POST', '/api/auth/login', { body: { email: 'temp.driver@t.test', password: PASSWORD } })).status).toBe(403);
+    expect((await call('POST', '/api/auth/login', { body: { email: 'temp.driver@t.test', password: PASSWORD, role: 'driver' } })).status).toBe(403);
   });
 
   it('admin cannot disable their own account', async () => {
@@ -300,9 +353,9 @@ describe('trips, telemetry and concurrency', () => {
   let t0 = 0;
 
   beforeAll(async () => {
-    d1 = await login('d1@t.test');
-    d2 = await login('d2@t.test');
-    adminSession = await login('admin@t.test');
+    d1 = await login('d1@t.test', 'driver');
+    d2 = await login('d2@t.test', 'driver');
+    adminSession = await login('admin@t.test', 'admin');
     t0 = Date.now() - 30_000;
   });
 
@@ -526,7 +579,7 @@ describe('realtime fan-out', () => {
     const student = await login(email);
     for (let count = 0; count < 30; count += 1) await ticketFor(student);
     expect((await call('POST', '/api/auth/socket-ticket', writeAs(student))).status).toBe(429);
-    expect((await call('POST', '/api/auth/socket-ticket', writeAs(await login('admin@t.test')))).status).toBe(201);
+    expect((await call('POST', '/api/auth/socket-ticket', writeAs(await login('admin@t.test', 'admin')))).status).toBe(201);
   });
 
   it('stores only a ticket hash and enforces atomic, origin-bound single use', async () => {
@@ -579,7 +632,7 @@ describe('realtime fan-out', () => {
 
   it('delivers an accepted fix to subscribed viewers and resynchronises on resubscribe', async () => {
     const student = await login('authz@test.dev');
-    const driver = await login('d1@t.test');
+    const driver = await login('d1@t.test', 'driver');
     const viewer = await connectSocket(await ticketFor(student));
     const ack = await new Promise<any>((resolve) => viewer.emit('route:subscribe', { routeId: 1 }, resolve));
     expect(ack.ok).toBe(true);
@@ -633,7 +686,7 @@ describe('administrator-managed password recovery', () => {
   let tempPassword = '';
 
   beforeAll(async () => {
-    adminCookie = await login('admin@t.test');
+    adminCookie = await login('admin@t.test', 'admin');
     const signed = await call('POST', '/api/auth/signup', {
       body: { email: 'recover.student@t.test', fullName: 'Recover Student', password: PASSWORD }
     });
@@ -649,8 +702,8 @@ describe('administrator-managed password recovery', () => {
     expect(tempPassword).toMatch(/^[A-Za-z0-9]{16}$/);
     expect(issued.body.user.role).toBe('student');
     // Shown once: sign-in with the old password is refused, and the temporary one is accepted.
-    expect((await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: PASSWORD } })).status).toBe(401);
-    const login1 = await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: tempPassword } });
+    expect((await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: PASSWORD, role: 'student' } })).status).toBe(401);
+    const login1 = await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: tempPassword, role: 'student' } });
     expect(login1.status).toBe(200);
     expect(login1.body.mustChangePassword).toBe(true);
     const gated = await call('GET', '/api/routes', { cookie: login1.cookie });
@@ -660,7 +713,7 @@ describe('administrator-managed password recovery', () => {
   });
 
   it('revokes every existing session of the account when a reset is issued', async () => {
-    const before = await login('recover.student@t.test', tempPassword);
+    const before = await login('recover.student@t.test', 'student', tempPassword);
     const again = await call('POST', `/api/admin/users/${studentId}/temporary-password`, { ...writeAs(adminCookie), body: {} });
     expect(again.status).toBe(200);
     tempPassword = again.body.temporaryPassword;
@@ -668,7 +721,7 @@ describe('administrator-managed password recovery', () => {
   });
 
   it('change-password requires the current password and rejects reuse', async () => {
-    const s = await login('recover.student@t.test', tempPassword);
+    const s = await login('recover.student@t.test', 'student', tempPassword);
     const wrong = await call('POST', '/api/auth/change-password', { ...writeAs(s), body: { currentPassword: 'not-the-one-1', newPassword: NEW_PASSWORD } });
     expect(wrong.status).toBe(401);
     const same = await call('POST', '/api/auth/change-password', { ...writeAs(s), body: { currentPassword: tempPassword, newPassword: tempPassword } });
@@ -678,8 +731,8 @@ describe('administrator-managed password recovery', () => {
   });
 
   it('a successful change clears the flag, revokes other sessions and enables the account', async () => {
-    const s = await login('recover.student@t.test', tempPassword);
-    const other = await login('recover.student@t.test', tempPassword);
+    const s = await login('recover.student@t.test', 'student', tempPassword);
+    const other = await login('recover.student@t.test', 'student', tempPassword);
     const changed = await call('POST', '/api/auth/change-password', { ...writeAs(s), body: { currentPassword: tempPassword, newPassword: NEW_PASSWORD } });
     expect(changed.status).toBe(200);
     expect(changed.body.mustChangePassword).toBe(false);
@@ -688,8 +741,8 @@ describe('administrator-managed password recovery', () => {
     expect((await call('GET', '/api/auth/me', { cookie: s.cookie })).status).toBe(401);
     const fresh = changed.cookie!;
     expect((await call('GET', '/api/routes', { cookie: fresh })).status).toBe(200);
-    expect((await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: tempPassword } })).status).toBe(401);
-    expect((await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: NEW_PASSWORD } })).status).toBe(200);
+    expect((await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: tempPassword, role: 'student' } })).status).toBe(401);
+    expect((await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: NEW_PASSWORD, role: 'student' } })).status).toBe(200);
   });
 
   it('never stores the temporary password in clear, in audit or in the database', async () => {
@@ -711,7 +764,7 @@ describe('administrator-managed password recovery', () => {
     expect(toAdmin.body.error.code).toBe('RESET_NOT_ALLOWED');
     const toSelf = await call('POST', `/api/admin/users/${adminId}/temporary-password`, { ...writeAs(adminCookie), body: {} });
     expect(toSelf.status).toBe(422);
-    const student = await login('recover.student@t.test', NEW_PASSWORD);
+    const student = await login('recover.student@t.test', 'student', NEW_PASSWORD);
     const byStudent = await call('POST', `/api/admin/users/${studentId}/temporary-password`, { ...writeAs(student), body: {} });
     expect(byStudent.status).toBe(403);
     const anonymous = await call('POST', `/api/admin/users/${studentId}/temporary-password`, { body: {} });
@@ -726,7 +779,7 @@ describe('administrator-managed password recovery', () => {
 
   it('disconnects the reset account from live sockets', async () => {
     const [d2] = await sql<{ id: number }>("SELECT id FROM users WHERE email = 'd2@t.test'");
-    const drv = await login('d2@t.test');
+    const drv = await login('d2@t.test', 'driver');
     const sock = await connectSocket(await ticketFor(drv));
     const dropped = new Promise<string>((resolve) => sock.on('disconnect', (reason: string) => resolve(reason)));
     const issued = await call('POST', `/api/admin/users/${d2!.id}/temporary-password`, { ...writeAs(adminCookie), body: {} });
@@ -740,7 +793,7 @@ describe('administrator-managed password recovery', () => {
 describe('pagination', () => {
   let admin: Session;
   beforeAll(async () => {
-    admin = await login('admin@t.test');
+    admin = await login('admin@t.test', 'admin');
   });
 
   it('pages buses with a stable order, a total and clamped limits', async () => {

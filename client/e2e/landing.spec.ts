@@ -38,7 +38,7 @@ test('desktop links reach the expected content and real account flows', async ({
   await expect(page).toHaveURL(/\/choose-role\?intent=signup$/);
   await page.goto('/');
   await page.getByRole('link', { name: 'Track Buses' }).click();
-  await expect(page).toHaveURL(/\/signin$/);
+  await expect(page).toHaveURL(/\/signin\?role=student$/);
 });
 
 test('the demo is interactive and does not request fleet data or geolocation', async ({ page, baseURL }) => {
@@ -130,11 +130,11 @@ test('landing remains usable when fonts and images are unavailable', async ({ pa
   await expect(page.locator('.lp-map-art')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole('link', { name: 'Track Buses' }).click();
-  await expect(page).toHaveURL(/\/signin$/);
+  await expect(page).toHaveURL(/\/signin\?role=student$/);
 });
 
 test('signed-in visitors land on the appropriate protected dashboard', async ({ page }) => {
-  await page.goto('/signin');
+  await page.goto('/signin?role=student');
   await page.getByLabel('Email').fill('student@campusbus.test');
   await page.getByLabel('Password').fill('demo-password-change-me');
   await page.getByRole('button', { name: 'Sign in' }).click();

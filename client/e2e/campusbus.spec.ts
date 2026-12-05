@@ -1,3 +1,4 @@
+import type { Role } from '@campusbus/shared';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -31,8 +32,8 @@ function densify(points: { lat: number; lng: number }[], stepM = 90): { lat: num
   return out;
 }
 
-async function signIn(page: Page, email: string): Promise<void> {
-  await page.goto('/signin');
+async function signIn(page: Page, role: Role, email: string): Promise<void> {
+  await page.goto(`/signin?role=${role}`);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -70,19 +71,19 @@ test.describe('CampusBus end to end', () => {
 
     try {
       // Student opens the route before the trip starts: the bus is scheduled, not live.
-      await signIn(student.page, 'student@campusbus.test');
+      await signIn(student.page, 'student', 'student@campusbus.test');
       await student.page.getByRole('link', { name: /View live map for Placeholder route A/ }).click();
       await expect(student.page.getByRole('region', { name: /Live map/ })).toBeVisible();
       await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 20_000 }).toBe('Scheduled');
 
       // Driver signs in and starts a trip; GPS comes from the browser's watchPosition.
-      await signIn(driver.page, 'driver1@campusbus.test');
+      await signIn(driver.page, 'driver', 'driver1@campusbus.test');
       await driver.page.getByRole('button', { name: 'Start trip and share location' }).click();
       await expect(driver.page.getByText(/Trip active since/)).toBeVisible();
       await expect(driver.page.getByText('Allowed')).toBeVisible({ timeout: 15_000 });
 
       // Admin fleet view.
-      await signIn(admin.page, 'admin@campusbus.test');
+      await signIn(admin.page, 'admin', 'admin@campusbus.test');
       await expect(admin.page.getByRole('heading', { name: /Admin · Fleet/ })).toBeVisible();
 
       // First accepted fix puts a marker on the student's map.
@@ -135,7 +136,7 @@ test.describe('CampusBus end to end', () => {
   test('driver without location permission sees a clear blocked state', async ({ browser }) => {
     const driver = await newSession(browser, 'driver1@campusbus.test');
     try {
-      await signIn(driver.page, 'driver1@campusbus.test');
+      await signIn(driver.page, 'driver', 'driver1@campusbus.test');
       await driver.page.getByRole('button', { name: 'Start trip and share location' }).click();
       await expect(driver.page.getByText(/Location permission is blocked/)).toBeVisible({ timeout: 15_000 });
       await driver.page.getByRole('button', { name: 'End trip' }).click();
@@ -148,10 +149,10 @@ test.describe('CampusBus end to end', () => {
     const driver = await newSession(browser, 'driver2@campusbus.test');
     const admin = await newSession(browser, 'admin@campusbus.test');
     try {
-      await signIn(driver.page, 'driver2@campusbus.test');
+      await signIn(driver.page, 'driver', 'driver2@campusbus.test');
       await driver.page.getByRole('button', { name: /Start simulated trip/ }).click();
       await expect(driver.page.getByText(/SIMULATED GPS/)).toBeVisible();
-      await signIn(admin.page, 'admin@campusbus.test');
+      await signIn(admin.page, 'admin', 'admin@campusbus.test');
       await expect(admin.page.getByRole('row', { name: /CB-02/ }).getByText('Live')).toBeVisible({ timeout: 30_000 });
       await driver.page.getByRole('button', { name: 'End trip' }).click();
       await expect(driver.page.getByText(/Trip ended/)).toBeVisible();
@@ -164,7 +165,7 @@ test.describe('CampusBus end to end', () => {
 
 test.describe('access, accessibility and layout', () => {
   test('students cannot reach admin or driver pages', async ({ page }) => {
-    await signIn(page, 'student@campusbus.test');
+    await signIn(page, 'student', 'student@campusbus.test');
     await expect(page.getByRole('heading', { name: 'Routes' })).toBeVisible();
     await page.goto('/admin');
     await expect(page).toHaveURL(/\/student$/);
@@ -173,7 +174,7 @@ test.describe('access, accessibility and layout', () => {
   });
 
   test('sign-in is fully keyboard operable with a visible focus ring', async ({ page }) => {
-    await page.goto('/signin');
+    await page.goto('/signin?role=student');
     await page.getByLabel('Email').focus();
     await page.keyboard.type('student@campusbus.test');
     await page.keyboard.press('Tab');
@@ -194,12 +195,12 @@ test.describe('access, accessibility and layout', () => {
   });
 
   test('sign-in and student pages have no serious or critical WCAG 2.2 AA violations', async ({ page }) => {
-    await page.goto('/signin');
+    await page.goto('/signin?role=student');
     const signin = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
     const blocking = signin.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(blocking.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
-    await signIn(page, 'student@campusbus.test');
+    await signIn(page, 'student', 'student@campusbus.test');
     await page.getByRole('link', { name: /View live map for Placeholder route A/ }).click();
     await expect(page.getByRole('region', { name: /Live map/ })).toBeVisible();
     const route = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
@@ -211,7 +212,7 @@ test.describe('access, accessibility and layout', () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const page = await context.newPage();
     try {
-      await signIn(page, 'student@campusbus.test');
+      await signIn(page, 'student', 'student@campusbus.test');
       await page.getByRole('link', { name: /View live map for Placeholder route A/ }).click();
       await expect(page.getByRole('region', { name: /Live map/ })).toBeVisible();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

@@ -21,7 +21,7 @@ interface AuthState {
   /** True after an administrator issued a temporary password; the user must change it first. */
   mustChangePassword: boolean;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<{ user: SessionUser; mustChangePassword: boolean }>;
+  signIn: (email: string, password: string, role: Role) => Promise<{ user: SessionUser; mustChangePassword: boolean }>;
   signUp: (email: string, fullName: string, password: string) => Promise<SessionUser>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -54,8 +54,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const r = await api<SessionResponse>('POST', '/api/auth/login', { email, password });
+  const signIn = useCallback(async (email: string, password: string, role: Role) => {
+    const r = await api<SessionResponse>('POST', '/api/auth/login', { email, password, role });
     setCsrfToken(r.csrfToken);
     setUser(r.user);
     setMustChange(Boolean(r.mustChangePassword));
