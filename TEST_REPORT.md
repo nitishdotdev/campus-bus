@@ -1,5 +1,48 @@
 # Test report
 
+## Administrator dashboard (feat/neubrutalist-admin-dashboard)
+
+Scope and coverage are in `ADMIN_DASHBOARD.md`. Only the administrator area and its server additions changed: `GET /api/admin/stats`, `GET /api/admin/reports` and an optional `q` search on `GET /api/admin/users`. No migrations, tables or dependencies were added. Student and driver pages were not restyled. Local PostgreSQL and the e2e database were used; no production data or accounts were touched.
+
+| Gate | Result |
+|---|---|
+| `npm run lint` | Passed |
+| `npm run typecheck` | Passed |
+| `npm run build` | Passed |
+| `npm test`: shared unit and property suite | 29 / 29 passed |
+| `npm test`: server unit and PostgreSQL integration suite | 118 / 118 passed |
+| `npm run test:e2e`, full Chromium suite including axe | 64 / 64 passed |
+| `admin-dashboard.spec.ts`, 10 viewports from 320 × 640 to 1920 × 1080 | Passed. No document overflow. Captures in `docs/verification/admin-dashboard/`. |
+| `npm run audit` (production tree) | 0 vulnerabilities |
+| `npm audit` (full tree) | 0 vulnerabilities |
+| The brief's 35 scenarios | 17 automated, 11 partial, 7 not automated. **Not met.** |
+
+Defects found and fixed during this run, each with a test that now covers it:
+
+- The bus marker had no `bus-marker` hook, so the fleet-marker assertion found nothing. The marker now carries that class.
+- Screen-reader-only table headings were absolutely positioned with no positioned ancestor. They extended the document past the viewport at 320 to 390 px. The table wrapper, panels and main column are now positioned, and the main column clips horizontal overflow.
+- The closed mobile sidebar sat off-screen, which the layout check flags. It is now removed from layout when closed.
+- The account button had no accessible name on phones, because its text was hidden with `display: none`. The text is now visually hidden, so it stays in the name.
+- The live-fleet bus row appeared in two tables, so two assertions were ambiguous. They are now scoped to the table with the caption "Buses with a reported position".
+
+Run notes:
+
+- The Playwright browser download is blocked by the sandbox proxy (`cdn.playwright.dev` returns 403). The run used the installed Google Chrome through the existing `CHROMIUM_PATH` setting. No proxy or TLS setting was changed.
+- The first full run reported driver failures. They were cascades from the failing admin marker test leaving a trip active. A baseline check at `HEAD` passed the same driver tests, and the same tests passed after the fixes.
+- Several sign-ins in one run can hit the sign-in rate limiter. The limiter is not relaxed. The admin screenshot spec signs in once.
+
+Not verified in this release, and why the merge is held:
+
+- Seven of the brief's 35 scenarios have no automated test: empty database state, marker selection, route and stop rendering, add bus, edit bus, create or edit route, and publish announcement.
+- Eleven scenarios are partial. Examples: the driver-specific and disabled-administrator denials, the administrator UI for stops, driver creation, assignment and trip status, the activity feed, logout, and the keyboard path.
+- No physical-device GPS test. The browser geolocation mock is used.
+- Fonts from the reference are not bundled, so the dashboard uses Inter.
+- Nothing was deployed. Production state, read on this run:
+  - Render service `campus-bus` (`srv-dc9bn5t9el5s73b8jmm0`) has a live deploy from `bbe76d8`, which is the current `origin/main`. The earlier `e821de8` deploy is deactivated.
+  - The `verify-deployment` run `47550212513` failed. Its pinned `RELEASE_SHA` (`e821de8`) is no longer `main`, so `wait-for-render.sh` exits before it queries the live service. This is a stale pin, not a live-service result.
+  - Vercel project `campus-bus` (`prj_4aJOvFiy7Kk2ai4YaIR182280xAf`) has a READY production deploy built from `9183739`. That commit is not an ancestor of `origin/main` in this checkout and was not reconciled.
+  - Production sign-in was not re-tested in this run.
+
 ## Driver dashboard release candidate
 
 The recovered implementation starts at `199d3aa031a2edf790269a715783146d007b34d8`. The older student, ZIP, and production reports below are historical snapshots.
