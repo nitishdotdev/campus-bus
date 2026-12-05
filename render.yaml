@@ -7,7 +7,7 @@ services:
     region: singapore
     # Starter plan or higher. Free instances sleep when idle, which stops live tracking.
     plan: starter
-    buildCommand: npm ci && npm run build:api
+    buildCommand: npm ci --include=dev && npm run build:api
     # New instances start serving only after the idempotent, locked migration finishes.
     startCommand: npm run db:migrate && npm start
     autoDeployTrigger: checksPass
