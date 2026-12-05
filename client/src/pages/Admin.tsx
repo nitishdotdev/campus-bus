@@ -40,12 +40,61 @@ function errText(err: unknown): string {
   return err instanceof ApiError ? err.message : 'Something went wrong. Try again.';
 }
 
-function FleetSection() {
-  const live = useLiveBuses({ kind: 'fleet' });
-  const [overview, setOverview] = useState<{ openIncidents: number; activeTrips: number } | null>(null);
+interface DashboardCounts {
+  buses: number;
+  activeTrips: number;
+  routes: number;
+  drivers: number;
+  users: number;
+}
+
+type CountsState = { state: 'loading' } | { state: 'ready'; value: DashboardCounts } | { state: 'unavailable' };
+
+/** Campus totals from the server. Loading, unavailable and a genuine zero are shown differently. */
+function DashboardStats() {
+  const [counts, setCounts] = useState<CountsState>({ state: 'loading' });
   useEffect(() => {
     let active = true;
-    const load = () => api<{ openIncidents: number; activeTrips: number }>('GET', '/api/admin/fleet').then((r) => active && setOverview(r)).catch(() => undefined);
+    const load = () =>
+      api<DashboardCounts>('GET', '/api/admin/stats')
+        .then((value) => active && setCounts({ state: 'ready', value }))
+        .catch(() => active && setCounts({ state: 'unavailable' }));
+    void load();
+    const id = setInterval(load, 15_000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, []);
+  const cards: { key: keyof DashboardCounts; label: string }[] = [
+    { key: 'buses', label: 'Total buses' },
+    { key: 'activeTrips', label: 'Active trips' },
+    { key: 'routes', label: 'Total routes' },
+    { key: 'drivers', label: 'Total drivers' },
+    { key: 'users', label: 'Total users' }
+  ];
+  return (
+    <dl className="stat-row" aria-label="Campus totals" aria-busy={counts.state === 'loading'}>
+      {cards.map((c) => (
+        <div className="card stat" key={c.key}>
+          <dt>{c.label}</dt>
+          <dd>
+            {counts.state === 'ready' && counts.value[c.key]}
+            {counts.state === 'loading' && <span className="fineprint">Loading…</span>}
+            {counts.state === 'unavailable' && <span className="fineprint">Unavailable</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function FleetSection() {
+  const live = useLiveBuses({ kind: 'fleet' });
+  const [overview, setOverview] = useState<{ openIncidents: number } | null>(null);
+  useEffect(() => {
+    let active = true;
+    const load = () => api<{ openIncidents: number }>('GET', '/api/admin/fleet').then((r) => active && setOverview(r)).catch(() => undefined);
     void load();
     const id = setInterval(load, 15_000);
     return () => {
@@ -60,8 +109,8 @@ function FleetSection() {
   );
   return (
     <div className="stack">
+      <DashboardStats />
       <dl className="stat-row">
-        <div className="card stat"><dt>Active trips</dt><dd>{overview?.activeTrips ?? '–'}</dd></div>
         <div className="card stat"><dt>Open incidents</dt><dd>{overview?.openIncidents ?? '–'}</dd></div>
         <div className="card stat"><dt>Live link</dt><dd>{live.connected ? 'Connected' : 'Paused'}</dd></div>
       </dl>

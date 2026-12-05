@@ -103,6 +103,32 @@ test.describe('administrator and driver pages', () => {
     await context.close();
     expect(failures).toEqual([]);
   });
+
+  test('the overview shows campus totals from the server, not placeholder numbers', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const page = await context.newPage();
+    await signIn(page, 'admin', ADMIN, DEMO_PASSWORD);
+    await page.goto('/admin');
+    const totals = page.locator('dl[aria-label="Campus totals"]');
+    await expect(totals.locator('dt')).toHaveText(['Total buses', 'Active trips', 'Total routes', 'Total drivers', 'Total users']);
+    for (const value of await totals.locator('dd').all()) {
+      await expect(value).toHaveText(/^\d+$/);
+    }
+    await expect(totals).toHaveAttribute('aria-busy', 'false');
+    await context.close();
+  });
+
+  test('when the statistics request fails, each card says Unavailable instead of showing zero', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const page = await context.newPage();
+    await signIn(page, 'admin', ADMIN, DEMO_PASSWORD);
+    await page.route('**/api/admin/stats', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"INTERNAL","message":"boom"}}' }));
+    await page.goto('/admin');
+    const totals = page.locator('dl[aria-label="Campus totals"]');
+    await expect(totals.getByText('Unavailable')).toHaveCount(5);
+    await expect(totals.locator('dd').filter({ hasText: /^0$/ })).toHaveCount(0);
+    await context.close();
+  });
 });
 
 test.describe('password recovery', () => {
