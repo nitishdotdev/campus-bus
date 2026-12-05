@@ -184,7 +184,7 @@ In production the server refuses to start unless `COOKIE_SECURE=true`. Simulated
 
 ## Deployment
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Target stack: one Render web service that serves the API, Socket.IO and the built client (`render.yaml`), with Neon PostgreSQL (`DATABASE_SSL=require`). Vercel is not used, for the cookie and WebSocket reasons in ADR-021. CI is in `.github/workflows/ci.yml`. **No cloud deployment has been performed.**
+[Vercel](https://ccampusbus.vercel.app) serves the SPA and proxies browser HTTP API requests on its own origin. [Render](https://campus-bus-klef.onrender.com) runs the API and direct ticket-authenticated Socket.IO connections. Render uses Neon PostgreSQL with TLS. See the [deployment and rollback instructions](docs/DEPLOYMENT.md).
 
 ## Documentation index
 

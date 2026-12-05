@@ -1,5 +1,22 @@
 # Test report
 
+## Production split verification
+
+| Gate | Isolated result |
+| --- | --- |
+| Lockfile install, lint, typecheck, API and Vercel production builds | Passed |
+| Shared unit and property suite | 29 / 29 passed |
+| Server unit and PostgreSQL integration suite | 84 / 84 passed |
+| Chromium browser and accessibility suite | 56 / 56 passed |
+| Production-mode loopback smoke | 21 / 21 for each of student, driver and administrator, and 21 / 21 after restarting the backend |
+| Backup/restore and migration | All 15 tables matched. A pre-migration user survived the additive migration. |
+| Dependency audit | Zero vulnerabilities in both full and production trees |
+| Vercel configuration and build | Provider JSON schema accepted the configuration. The Vercel production builder emitted the proxy as a Node 22 function with API routes ahead of the SPA. The client build emitted no source maps and allowed the configured Render WSS origin in CSP. |
+
+The split smoke ran the actual proxy handler and the backend in separate processes. Browser sign-in persisted in a regular Chromium profile and a fresh private context with third-party cookies blocked. Browser journeys exercise cookie-free direct sockets on a distinct origin, role checks, GPS fixtures, stale and offline states, token renewal and reconnection. The physical-device GPS procedure remains separate.
+
+Before deployment, the production Vercel origin returned HTTP 404 for the session probe and login POST. Its JavaScript advertised a source map that returned HTTP 403. The Render API readiness endpoint returned HTTP 200 and the anonymous session probe returned HTTP 401. The production database binding, TLS negotiation, live role accounts and deployed WebSockets require provider access for verification. See the [deployment and rollback procedure](docs/DEPLOYMENT.md).
+
 ## Neubrutalist authentication verification
 
 | Gate | Local result |

@@ -64,7 +64,7 @@ Scope: the repository as delivered in round 3 (`shared`, `server`, `client`, scr
 
 ### F-6 (fixed in code, untested in production): Trusted-proxy misconfiguration makes rate limits shared
 - **Impact:** with `TRUST_PROXY=0` behind a proxy, every user shares one address for limits. An attacker could lock out sign-in for everyone, or limits could be trivially bypassed by a spoofed header if `TRUST_PROXY` is set higher than the real hop count.
-- **Fix:** startup warning in production when `TRUST_PROXY=0`; documentation sets `TRUST_PROXY=1` for Render. The spoofing risk depends on the hop count being right; this must be checked on the live deployment.
+- **Fix:** startup warning in production when `TRUST_PROXY=0`; Render uses one trusted hop for direct traffic. The Vercel proxy sends its platform-provided client address with a shared credential. Render verifies that credential before using the address for rate limits. Production forwarding still requires live verification.
 
 ### F-7 (fixed): Driver UI retried the trip-ended callback on every render
 - **Impact:** not a security defect; it could restart the telemetry timer on unrelated renders. Fixed with a ref.
@@ -95,3 +95,8 @@ Scope: the repository as delivered in round 3 (`shared`, `server`, `client`, scr
 2. `npm test` and `npm run test:e2e` must pass; the recovery and admin tests cover the controls above.
 3. Review any new route against the role and CSRF rules in `docs/ARCHITECTURE.md` and `CLAUDE.md`.
 4. Re-check the production configuration on the live service: `COOKIE_SECURE`, `DATABASE_SSL`, `APP_ORIGINS`, `TRUST_PROXY`, `ALLOW_SIMULATED_GPS`, `DEMO_PASSWORD` unset.
+
+
+## Split deployment controls
+
+The frontend retains a host-only Secure, HttpOnly and SameSite=Strict cookie. The proxy preserves Origin and the CSRF token and forwards only selected headers. Render rejects foreign origins. Direct sockets require an allowlisted Origin and an origin-bound, single-use, hashed ticket issued against an active session. Tickets stay in memory on the frontend, are excluded from URLs and logs, and expire in at most 60 seconds. The database consumes a ticket atomically and the socket expires at the session deadline. Local verification covers unauthorized access, reuse, revocation and reconnection. See [deployment verification](DEPLOYMENT.md) for the remaining provider checks.

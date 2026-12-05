@@ -8,8 +8,15 @@ export type Db = pg.Pool;
 export type Queryable = Pick<pg.Pool, 'query'> | pg.PoolClient;
 
 export function createPool(config: Pick<Config, 'databaseUrl' | 'databaseSsl'>): Db {
+  const url = new URL(config.databaseUrl);
+  if (config.databaseSsl) {
+    // Connection-string SSL options can override node-postgres's explicit TLS settings.
+    for (const option of ['ssl', 'sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'uselibpqcompat']) {
+      url.searchParams.delete(option);
+    }
+  }
   return new pg.Pool({
-    connectionString: config.databaseUrl,
+    connectionString: url.toString(),
     ssl: config.databaseSsl ? { rejectUnauthorized: true } : undefined,
     max: 10,
     idleTimeoutMillis: 30_000,

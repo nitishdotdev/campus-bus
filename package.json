@@ -5,7 +5,7 @@
   "description": "CampusBus: live campus bus tracking for RKGIT, Ghaziabad",
   "type": "module",
   "engines": {
-    "node": ">=22.9.0"
+    "node": ">=22.9.0 <23"
   },
   "workspaces": [
     "shared",
@@ -14,6 +14,8 @@
   ],
   "scripts": {
     "build": "npm run build -w @campusbus/shared && npm run build -w @campusbus/server && npm run build -w @campusbus/client",
+    "build:web": "npm run build -w @campusbus/shared && npm run build -w @campusbus/client",
+    "build:api": "npm run build -w @campusbus/shared && npm run build -w @campusbus/server",
     "dev": "npm run build -w @campusbus/shared && concurrently -n api,web -c blue,magenta \"npm run dev -w @campusbus/server\" \"npm run dev -w @campusbus/client\"",
     "start": "npm run start -w @campusbus/server",
     "lint": "eslint .",

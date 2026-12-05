@@ -116,6 +116,6 @@ This PRD is kept verbatim above. The implementation makes the following decision
 | R8 | Retention (§8) | Raw telemetry older than `TELEMETRY_RETENTION_DAYS` (default 7) is purged hourly, together with expired or revoked sessions older than one day. |
 | R9 | Student location (§5) | Students' devices never send location. Only drivers transmit GPS, during an active trip. |
 | R10 | Physical GPS and cloud deployment (§10, §11) | **Not verified** in this release. Browser tests mock the geolocation API; the real-device procedure is in `docs/GPS_REAL_DEVICE_TEST.md`. No Render, Neon or GitHub deployment was performed. |
-| R11 | Deployment topology (§11) | One Render web service serves the client, API and Socket.IO on one origin. Vercel is not used: cross-site cookies would not be sent (`SameSite=Strict`), and Vercel rewrites do not carry WebSockets. See ADR-021. **Needs owner confirmation.** |
+| R11 | Deployment topology (§11) | Vercel hosts the SPA and its same-origin HTTP API proxy. Render serves the API and direct ticket-authenticated WebSockets. Render connects to Neon over verified TLS. See ADR-021. |
 | R12 | Demo data (§7) | The seed requires an explicit `DEMO_PASSWORD`, refuses production, and refuses to add fictional accounts to a database that already holds real accounts. Demo routes stay labelled UNVERIFIED. Real routes, stops, buses, drivers and schedules are entered in the admin pages. |
 | R13 | Production configuration (§8) | Startup refuses unsafe production settings and reports every problem at once (ADR-023). |

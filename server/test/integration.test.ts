@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { io as ioClient, type Socket } from 'socket.io-client';
@@ -8,11 +9,14 @@ import { createPool, type Db } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
 import { migrate } from '../src/cli/migrate.js';
+import { sha256 } from '../src/lib/sessions.js';
 import { hashPassword } from '../src/lib/passwords.js';
+import proxy from '../../client/api/proxy.js';
 import { purgeExpired } from '../src/services/retention.js';
 
 const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_test';
 const ORIGIN = 'http://localhost:5173';
+const proxyKey = randomBytes(32).toString('hex');
 const PASSWORD = 'correct-horse-1';
 
 let config: Config;
@@ -77,12 +81,13 @@ beforeAll(async () => {
     NODE_ENV: 'test',
     DATABASE_URL: TEST_DB,
     APP_ORIGINS: ORIGIN,
+    API_PROXY_SECRET: proxyKey,
     ALLOW_SIMULATED_GPS: 'true',
     GEOFENCE_DWELL_MS: '5000'
   });
   db = createPool(config);
   const httpServer = createServer();
-  hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins, sessionTtlMs: config.sessionTtlMs });
+  hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins });
   const app = createApp({
     config,
     db,
@@ -409,32 +414,169 @@ describe('trips, telemetry and concurrency', () => {
   });
 });
 
+async function ticketFor(session: Session) {
+  const response = await call('POST', '/api/auth/socket-ticket', writeAs(session));
+  expect(response.status).toBe(201);
+  return response.body.ticket as string;
+}
+
+function connectSocket(ticket?: string, origin = ORIGIN): Promise<Socket> {
+  const socket = ioClient(base, {
+    path: '/socket.io', auth: { ticket }, extraHeaders: { origin }, reconnection: false, transports: ['websocket']
+  });
+  return new Promise((resolve, reject) => {
+    socket.once('connect', () => resolve(socket));
+    socket.once('connect_error', (err) => {
+      socket.close();
+      reject(err);
+    });
+  });
+}
+
+describe('split frontend HTTP and direct realtime', () => {
+  it('forwards cookies and CSRF through the frontend and authenticates a cookie-free socket', async () => {
+    const previousBackend = process.env.CAMPUSBUS_BACKEND_ORIGIN;
+    const previousKey = process.env.API_PROXY_SECRET;
+    process.env.CAMPUSBUS_BACKEND_ORIGIN = base;
+    process.env.API_PROXY_SECRET = proxyKey;
+    const frontend = createServer((req, res) => {
+      // Model the Vercel API route before its SPA fallback.
+      const url = new URL(req.url ?? '/', ORIGIN);
+      url.searchParams.append('__campusbus_path', url.pathname.slice('/api/'.length));
+      req.url = '/api/proxy?' + url.searchParams.toString();
+      void proxy(req, res);
+    });
+    await new Promise<void>((resolve) => frontend.listen(0, '127.0.0.1', resolve));
+    const frontendBase = `http://127.0.0.1:${(frontend.address() as AddressInfo).port}`;
+    try {
+      const before = await fetch(frontendBase + '/api/auth/me');
+      expect(before.status).toBe(401);
+      const registration = await fetch(frontendBase + '/api/auth/signup', {
+        method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'split@t.test', fullName: 'Split test', password: PASSWORD })
+      });
+      expect(registration.status).toBe(201);
+      expect(registration.headers.get('cache-control')).toMatch(/no-store/);
+      const saved = registration.headers.get('set-cookie')!;
+      expect(saved).toMatch(/HttpOnly/);
+      expect(saved).toMatch(/SameSite=Strict/);
+      expect(saved).not.toMatch(/Domain=/i);
+      const cookie = saved.split(';')[0]!;
+      const me = await fetch(frontendBase + '/api/auth/me', { headers: { cookie } });
+      expect(me.status).toBe(200);
+      const { csrfToken } = await me.json() as { csrfToken: string };
+      const issue = () => fetch(frontendBase + '/api/auth/socket-ticket', {
+        method: 'POST', headers: { origin: ORIGIN, cookie, 'x-csrf-token': csrfToken }
+      });
+      const response = await issue();
+      expect(response.status).toBe(201);
+      const { ticket } = await response.json() as { ticket: string };
+      const socket = await connectSocket(ticket);
+      socket.close();
+      const fresh = await issue();
+      const reconnected = await connectSocket((await fresh.json() as { ticket: string }).ticket);
+      expect(reconnected.connected).toBe(true);
+      reconnected.close();
+
+      const badOrigin = await fetch(frontendBase + '/api/auth/me', { headers: { cookie, origin: 'https://other.example' } });
+      expect(badOrigin.status).toBe(403);
+      const unknown = await fetch(frontendBase + '/api/absent');
+      expect(unknown.status).toBe(404);
+      expect(unknown.headers.get('content-type')).toMatch(/application\/json/);
+      const logout = await fetch(frontendBase + '/api/auth/logout', { method: 'POST', headers: { origin: ORIGIN, cookie, 'x-csrf-token': csrfToken } });
+      expect(logout.status).toBe(204);
+      expect(logout.headers.get('set-cookie')).toMatch(/Expires=/i);
+      expect((await fetch(frontendBase + '/api/auth/me', { headers: { cookie } })).status).toBe(401);
+    } finally {
+      await new Promise<void>((resolve) => frontend.close(() => resolve()));
+      if (previousBackend === undefined) delete process.env.CAMPUSBUS_BACKEND_ORIGIN;
+      else process.env.CAMPUSBUS_BACKEND_ORIGIN = previousBackend;
+      if (previousKey === undefined) delete process.env.API_PROXY_SECRET;
+      else process.env.API_PROXY_SECRET = previousKey;
+    }
+  });
+});
+
 describe('realtime fan-out', () => {
   it('rejects unauthenticated sockets and restricts fleet to admins', async () => {
-    const port = (server.address() as AddressInfo).port;
-    const anon = ioClient(`http://127.0.0.1:${port}`, { path: '/socket.io', extraHeaders: { origin: ORIGIN }, reconnection: false, transports: ['websocket'] });
-    const err = await new Promise<string>((resolve) => {
-      anon.on('connect_error', (e: Error) => resolve(e.message));
-      anon.on('connect', () => resolve('connected'));
-    });
-    expect(err).toBe('UNAUTHENTICATED');
-    anon.close();
-
+    await expect(connectSocket()).rejects.toThrow('UNAUTHENTICATED');
     const student = await login('authz@test.dev');
-    const s = ioClient(`http://127.0.0.1:${port}`, { path: '/socket.io', extraHeaders: { origin: ORIGIN, cookie: student.cookie }, transports: ['websocket'] });
-    await new Promise<void>((resolve) => s.on('connect', () => resolve()));
+    const s = await connectSocket(await ticketFor(student));
     const fleetAck = await new Promise<any>((resolve) => s.emit('fleet:subscribe', {}, resolve));
     expect(fleetAck.ok).toBe(false);
     expect(fleetAck.error.code).toBe('FORBIDDEN');
     s.close();
   });
 
+  it('requires a session, the allowed origin and CSRF to issue a ticket', async () => {
+    const student = await login('authz@test.dev');
+    expect((await call('POST', '/api/auth/socket-ticket')).status).toBe(401);
+    expect((await call('POST', '/api/auth/socket-ticket', { cookie: student.cookie })).body.error.code).toBe('CSRF_FAILED');
+    expect((await call('POST', '/api/auth/socket-ticket', { ...writeAs(student), origin: 'https://other.example' })).status).toBe(403);
+    expect((await call('GET', '/api/routes', { cookie: student.cookie, origin: 'https://other.example' })).status).toBe(403);
+  });
+
+  it('limits ticket generation per authenticated user', async () => {
+    const email = 'ticket-limit@t.test';
+    await call('POST', '/api/auth/signup', { body: { email, fullName: 'Ticket limit', password: PASSWORD } });
+    const student = await login(email);
+    for (let count = 0; count < 30; count += 1) await ticketFor(student);
+    expect((await call('POST', '/api/auth/socket-ticket', writeAs(student))).status).toBe(429);
+    expect((await call('POST', '/api/auth/socket-ticket', writeAs(await login('admin@t.test')))).status).toBe(201);
+  });
+
+  it('stores only a ticket hash and enforces atomic, origin-bound single use', async () => {
+    const student = await login('authz@test.dev');
+    const ticket = await ticketFor(student);
+    const stored = await sql<{ ticket_hash: string; ttl: number }>(
+      'SELECT ticket_hash, extract(epoch FROM expires_at - now())::int AS ttl FROM socket_tickets WHERE ticket_hash = $1',
+      [sha256(ticket)]
+    );
+    expect(stored).toHaveLength(1);
+    expect(stored[0]!.ticket_hash).not.toBe(ticket);
+    expect(stored[0]!.ttl).toBeGreaterThan(0);
+    expect(stored[0]!.ttl).toBeLessThanOrEqual(60);
+    await expect(connectSocket(ticket, 'https://other.example')).rejects.toThrow();
+    const attempts = await Promise.allSettled([connectSocket(ticket), connectSocket(ticket)]);
+    for (const attempt of attempts) if (attempt.status === 'fulfilled') attempt.value.close();
+    expect(attempts.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+    await expect(connectSocket(ticket)).rejects.toThrow('UNAUTHENTICATED');
+  });
+
+  it('rejects malformed, expired and revoked tickets and disconnects on logout', async () => {
+    const student = await login('authz@test.dev');
+    const expired = await ticketFor(student);
+    await sql("UPDATE socket_tickets SET expires_at = now() - interval '1 second' WHERE ticket_hash = $1", [sha256(expired)]);
+    await expect(connectSocket(expired)).rejects.toThrow('UNAUTHENTICATED');
+    await expect(connectSocket('malformed')).rejects.toThrow('UNAUTHENTICATED');
+    const socket = await connectSocket(await ticketFor(student));
+    const unused = await ticketFor(student);
+    try {
+      const disconnected = new Promise((resolve) => socket.once('disconnect', resolve));
+      expect((await call('POST', '/api/auth/logout', writeAs(student))).status).toBe(204);
+      await expect(disconnected).resolves.toBe('io server disconnect');
+      await expect(connectSocket(unused)).rejects.toThrow('UNAUTHENTICATED');
+    } finally {
+      socket.close();
+    }
+  });
+
+  it('expires the connection at the underlying session deadline', async () => {
+    const student = await login('authz@test.dev');
+    const ticket = await ticketFor(student);
+    await sql("UPDATE sessions SET expires_at = now() + interval '2 seconds' WHERE token_hash = $1", [sha256(student.cookie.split('=')[1]!)]);
+    const socket = await connectSocket(ticket);
+    try {
+      await expect(new Promise((resolve) => socket.once('disconnect', resolve))).resolves.toBe('io server disconnect');
+    } finally {
+      socket.close();
+    }
+  });
+
   it('delivers an accepted fix to subscribed viewers and resynchronises on resubscribe', async () => {
-    const port = (server.address() as AddressInfo).port;
     const student = await login('authz@test.dev');
     const driver = await login('d1@t.test');
-    const viewer: Socket = ioClient(`http://127.0.0.1:${port}`, { path: '/socket.io', extraHeaders: { origin: ORIGIN, cookie: student.cookie }, transports: ['websocket'] });
-    await new Promise<void>((resolve) => viewer.on('connect', () => resolve()));
+    const viewer = await connectSocket(await ticketFor(student));
     const ack = await new Promise<any>((resolve) => viewer.emit('route:subscribe', { routeId: 1 }, resolve));
     expect(ack.ok).toBe(true);
     const updates: any[] = [];
@@ -581,17 +723,7 @@ describe('administrator-managed password recovery', () => {
   it('disconnects the reset account from live sockets', async () => {
     const [d2] = await sql<{ id: number }>("SELECT id FROM users WHERE email = 'd2@t.test'");
     const drv = await login('d2@t.test');
-    const port = (server.address() as AddressInfo).port;
-    const sock: Socket = ioClient(`http://127.0.0.1:${port}`, {
-      path: '/socket.io',
-      extraHeaders: { origin: ORIGIN, cookie: drv.cookie },
-      transports: ['websocket'],
-      reconnection: false
-    });
-    await new Promise<void>((resolve, reject) => {
-      sock.on('connect', () => resolve());
-      sock.on('connect_error', (e: Error) => reject(e));
-    });
+    const sock = await connectSocket(await ticketFor(drv));
     const dropped = new Promise<string>((resolve) => sock.on('disconnect', (reason: string) => resolve(reason)));
     const issued = await call('POST', `/api/admin/users/${d2!.id}/temporary-password`, { ...writeAs(adminCookie), body: {} });
     expect(issued.status).toBe(200);

@@ -9,6 +9,9 @@ import { PASSWORD_MAX, PASSWORD_MIN, burnPasswordTime, hashPassword, verifyPassw
 import { audit } from '../lib/audit.js';
 import { clearSessionCookie, createSession, revokeAllUserSessions, revokeSessionByToken, setSessionCookie, SESSION_COOKIE } from '../lib/sessions.js';
 import { requireAuth } from '../middleware/auth.js';
+import { issueSocketTicket } from '../lib/socketTickets.js';
+import { rateLimitAddress } from '../lib/rateLimitAddress.js';
+import type { LiveHub } from '../realtime/hub.js';
 import type { RateLimits } from '../app.js';
 
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
@@ -36,8 +39,8 @@ interface PublicUser {
   role: string;
 }
 
-export function authRouter(deps: { db: Db; config: Config; limits: RateLimits }): Router {
-  const { db, config, limits } = deps;
+export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits: RateLimits }): Router {
+  const { db, config, hub, limits } = deps;
   const router = Router();
 
   // Failed attempts are counted per account, so guessing one password is capped
@@ -54,6 +57,7 @@ export function authRouter(deps: { db: Db; config: Config; limits: RateLimits })
   const loginPerIp = rateLimit({
     windowMs: limits.windowMs,
     limit: limits.loginPerIp,
+    keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     skipSuccessfulRequests: true,
@@ -72,9 +76,27 @@ export function authRouter(deps: { db: Db; config: Config; limits: RateLimits })
   const signupPerIp = rateLimit({
     windowMs: limits.windowMs,
     limit: limits.signupPerIp,
+    keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-up attempts. Try again later.' } }
+  });
+
+  const socketTicketsPerUser = rateLimit({
+    windowMs: 60_000,
+    limit: 30,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => `socket:${req.user!.id}`,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many live connection attempts. Try again shortly.' } }
+  });
+
+  router.post('/socket-ticket', requireAuth(), socketTicketsPerUser, async (req, res) => {
+    const origin = req.get('origin');
+    if (!origin) throw fail(403, 'FORBIDDEN_ORIGIN', 'A browser origin is required.');
+    const ticket = await issueSocketTicket(db, req.user!.sessionTokenHash, origin);
+    if (!ticket) throw fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+    res.status(201).json({ ticket });
   });
 
   router.post('/signup', signupPerIp, async (req, res) => {
@@ -155,6 +177,7 @@ export function authRouter(deps: { db: Db; config: Config; limits: RateLimits })
       );
       return revokeAllUserSessions(c, me.id);
     });
+    hub.disconnectUser(me.id);
     await audit(db, me.id, 'user.password_changed', 'user', me.id, { revokedSessions: revoked, selfService: true });
     const session = await createSession(db, me.id, config.sessionTtlMs);
     setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
@@ -168,6 +191,7 @@ export function authRouter(deps: { db: Db; config: Config; limits: RateLimits })
   router.post('/logout', requireAuth(), async (req, res) => {
     const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
     if (token) await revokeSessionByToken(db, token);
+    hub.disconnectSession(req.user!.sessionTokenHash);
     clearSessionCookie(res, config.cookieSecure);
     res.status(204).end();
   });

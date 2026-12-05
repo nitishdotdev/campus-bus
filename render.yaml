@@ -1,5 +1,4 @@
-# Render Blueprint. One web service serves the API, Socket.IO and the built client from a
-# single origin, which keeps SameSite=Strict session cookies and WebSockets working.
+# Render Blueprint for the existing API and realtime service. Vercel hosts the frontend.
 # Database: Neon PostgreSQL (set DATABASE_URL in the Render dashboard; never commit it).
 services:
   - type: web
@@ -8,10 +7,10 @@ services:
     region: singapore
     # Starter plan or higher. Free instances sleep when idle, which stops live tracking.
     plan: starter
-    buildCommand: npm ci && npm run build
-    # Migrations run before the new version receives traffic. A failed migration stops the deploy.
-    preDeployCommand: npm run db:migrate
-    startCommand: npm start
+    buildCommand: npm ci && npm run build:api
+    # New instances start serving only after the idempotent, locked migration finishes.
+    startCommand: npm run db:migrate && npm start
+    autoDeployTrigger: checksPass
     healthCheckPath: /api/ready
     envVars:
       - key: NODE_VERSION
@@ -19,7 +18,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: SERVE_CLIENT
-        value: "true"
+        value: "false"
       - key: COOKIE_SECURE
         value: "true"
       # Render terminates TLS and forwards to the app. One proxy hop, so client IPs come from X-Forwarded-For.
@@ -29,8 +28,10 @@ services:
         value: require
       - key: DATABASE_URL
         sync: false
-      # The public https origin of this service, for example https://campus-bus.onrender.com
+      # Exact Vercel frontend origin. Keep the current database binding on Render.
       - key: APP_ORIGINS
+        value: https://ccampusbus.vercel.app
+      - key: API_PROXY_SECRET
         sync: false
       - key: ALLOW_SIMULATED_GPS
         value: "false"

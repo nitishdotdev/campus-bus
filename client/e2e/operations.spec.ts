@@ -227,6 +227,17 @@ test.describe('map and live-link failure states', () => {
     const page = await context.newPage();
     const open: WebSocketRoute[] = [];
     let blocked = false;
+    let socketOrigin: string | undefined;
+    let ticketRequests = 0;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/auth/socket-ticket') ticketRequests += 1;
+    });
+    page.on('websocket', (socket) => {
+      const url = new URL(socket.url());
+      if (!url.pathname.startsWith('/socket.io')) return;
+      socketOrigin = url.origin;
+      expect(url.searchParams.has('ticket')).toBe(false);
+    });
     await page.routeWebSocket(/socket\.io/, (ws) => {
       if (blocked) {
         void ws.close();
@@ -247,5 +258,7 @@ test.describe('map and live-link failure states', () => {
     blocked = false;
     await expect(liveLink).toContainText('Connected', { timeout: 40_000 });
     await context.close();
+    expect(socketOrigin).toBe('ws://localhost:4000');
+    expect(ticketRequests).toBeGreaterThanOrEqual(2);
   });
 });

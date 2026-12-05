@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "git": { "deploymentEnabled": { "main": false } },
+  "installCommand": "npm --prefix .. ci",
+  "buildCommand": "npm --prefix .. run build:web",
+  "outputDirectory": "dist",
+  "functions": { "api/proxy.js": { "maxDuration": 30 } },
+  "routes": [
+    { "src": "/api", "dest": "/api/proxy?__campusbus_path=" },
+    { "src": "/api/(.*)", "dest": "/api/proxy?__campusbus_path=$1" },
+    { "src": "/(.*)", "headers": { "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Permissions-Policy": "geolocation=(self), camera=(), microphone=(), payment=()" }, "continue": true },
+    { "src": "/", "dest": "/index.html", "headers": { "Link": "<https://ccampusbus.vercel.app/>; rel=\"canonical\"" } },
+    { "src": "/index.html", "headers": { "X-Robots-Tag": "noindex" }, "continue": true },
+    { "handle": "filesystem" },
+    { "src": "/assets/(.*)", "status": 404 },
+    { "src": "/(.*)", "dest": "/index.html", "headers": { "X-Robots-Tag": "noindex" } }
+  ]
+}
