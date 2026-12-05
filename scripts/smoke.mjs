@@ -81,49 +81,77 @@ if (asset) {
 }
 check('direct WebSocket rejects anonymous connections', await socketAttempt() === 'UNAUTHENTICATED');
 
-const email = process.env.SMOKE_EMAIL;
-const password = process.env.SMOKE_PASSWORD;
-if (email && password) {
+const roleChecks = [
+  { role: 'admin', env: 'SMOKE', allowed: '/api/admin/fleet', denied: '/api/driver/assignment' },
+  { role: 'student', env: 'SMOKE_STUDENT', allowed: '/api/routes', denied: '/api/admin/fleet' },
+  { role: 'driver', env: 'SMOKE_DRIVER', allowed: '/api/driver/assignment', denied: '/api/admin/fleet' }
+];
+
+async function checkAccount({ role, env, allowed, denied }) {
+  const email = process.env[env + '_EMAIL'];
+  const password = process.env[env + '_PASSWORD'];
+  if (!email || !password) {
+    if (process.env.REQUIRE_ALL_SMOKE_ROLES === 'true' || (role === 'admin' && process.env.REQUIRE_SMOKE_ACCOUNT === 'true')) {
+      check(role + ' smoke credentials are configured (' + env + '_EMAIL and ' + env + '_PASSWORD)', false);
+    } else {
+      console.log('SKIP  ' + role + ' authenticated checks (designated account required)');
+    }
+    return;
+  }
+  const verify = (name, ok) => check(role + ': ' + name, ok);
   const login = await request('/api/auth/login', {
     method: 'POST', headers: { origin: base, 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password, role: 'admin' })
+    body: JSON.stringify({ email, password, role })
   });
+  verify('sign-in through the role-specific portal', login.ok);
   if (!login.ok) {
-    const response = await login.json().catch(() => null);
-    const code = response?.error?.code;
-    const known = ['INVALID_CREDENTIALS', 'ACCOUNT_DISABLED', 'RATE_LIMITED', 'VALIDATION_FAILED'];
-    console.log(`Admin sign-in returned HTTP ${login.status}${known.includes(code) ? ` ${code}` : ''}.`);
+    const code = (await login.json().catch(() => null))?.error?.code;
+    const knownCodes = ['INVALID_CREDENTIALS', 'ACCOUNT_DISABLED', 'RATE_LIMITED', 'VALIDATION_FAILED'];
+    console.log(role + ' sign-in returned HTTP ' + login.status + (knownCodes.includes(code) ? ' ' + code : ''));
+    return;
   }
+
+  const sessionAtLogin = await login.json();
   const cookieHeader = login.headers.get('set-cookie') ?? '';
-  check('administrator signs in through the frontend', login.ok);
-  if (login.ok) {
-    check('session cookie is Secure, HttpOnly, Strict and host-only', /;\s*secure/i.test(cookieHeader) &&
-      /httponly/i.test(cookieHeader) && /samesite=strict/i.test(cookieHeader) && !/;\s*domain=/i.test(cookieHeader));
-    const cookie = cookieHeader.split(';')[0];
+  verify('session cookie is Secure, HttpOnly, Strict and host-only', /^cb_session=[^;]+;/.test(cookieHeader) &&
+    /;\s*secure\b/i.test(cookieHeader) && /;\s*httponly\b/i.test(cookieHeader) && /;\s*samesite=strict\b/i.test(cookieHeader) &&
+    /;\s*path=\//i.test(cookieHeader) && !/;\s*domain=/i.test(cookieHeader));
+  const cookie = cookieHeader.split(';')[0];
+  const headers = { origin: base, cookie, 'x-csrf-token': sessionAtLogin.csrfToken };
+  try {
     const me = await request('/api/auth/me', { headers: { cookie } });
-    check('proxied session survives a fresh request', me.ok);
-    const session = await me.json();
-    check('signed-in account has the admin role', session.user?.role === 'admin');
-    const headers = { origin: base, cookie, 'x-csrf-token': session.csrfToken };
+    const session = await me.json().catch(() => null);
+    verify('session persists and returns the intended role', me.ok && session?.user?.role === role && session.user?.id === sessionAtLogin.user?.id);
+    verify('role-authorized endpoint is available', (await request(allowed, { headers: { cookie } })).ok);
+    verify('other privileged API stays protected', await apiError(await request(denied, { headers: { cookie } }), 403, 'FORBIDDEN'));
     const noCsrf = await request('/api/auth/socket-ticket', { method: 'POST', headers: { origin: base, cookie } });
-    check('issuing a ticket requires CSRF', await apiError(noCsrf, 403, 'CSRF_FAILED'));
-    async function issue() {
+    verify('issuing a ticket requires CSRF', await apiError(noCsrf, 403, 'CSRF_FAILED'));
+    const wrongCsrf = await request('/api/auth/socket-ticket', {
+      method: 'POST', headers: { origin: base, cookie, 'x-csrf-token': 'invalid-smoke-token' }
+    });
+    verify('incorrect CSRF token is rejected', await apiError(wrongCsrf, 403, 'CSRF_FAILED'));
+    const issue = async () => {
       const response = await request('/api/auth/socket-ticket', { method: 'POST', headers });
       return response.status === 201 ? (await response.json()).ticket : undefined;
-    }
+    };
     const ticket = await issue();
-    check('direct WebSocket accepts a ticket without a cookie', Boolean(ticket) && await socketAttempt(ticket) === 'connected');
-    check('direct WebSocket refuses to reuse a ticket', Boolean(ticket) && await socketAttempt(ticket) === 'UNAUTHENTICATED');
+    verify('direct WebSocket accepts a ticket without a cookie', Boolean(ticket) && await socketAttempt(ticket) === 'connected');
+    verify('direct WebSocket refuses to reuse a ticket', Boolean(ticket) && await socketAttempt(ticket) === 'UNAUTHENTICATED');
     const next = await issue();
-    check('a fresh ticket reconnects', Boolean(next) && await socketAttempt(next) === 'connected');
+    verify('a fresh ticket reconnects', Boolean(next) && await socketAttempt(next) === 'connected');
+  } finally {
     const logout = await request('/api/auth/logout', { method: 'POST', headers });
-    check('proxied logout invalidates the session', logout.status === 204 &&
-      (await request('/api/auth/me', { headers: { cookie } })).status === 401);
+    verify('logout revokes the session', logout.status === 204 &&
+      await apiError(await request('/api/auth/me', { headers: { cookie } }), 401, 'UNAUTHENTICATED'));
   }
-} else {
-  const required = process.env.REQUIRE_SMOKE_ACCOUNT === 'true';
-  if (required) check('designated smoke account is configured (SMOKE_EMAIL and SMOKE_PASSWORD)', false);
-  else console.log('SKIP  signed-in, ticket and logout checks (requires a designated smoke account)');
+}
+
+for (const role of roleChecks) {
+  try {
+    await checkAccount(role);
+  } catch {
+    check(role.role + ': authenticated smoke completed without a transport or response error', false);
+  }
 }
 console.log(`\n${count - failures} of ${count} checks passed.`);
 process.exitCode = failures ? 1 : 0;

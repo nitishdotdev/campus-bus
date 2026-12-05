@@ -44,7 +44,7 @@ export interface DriverData {
   message: string | null;
   setMessage: (m: string | null) => void;
   startTrip: (source: TelemetrySource) => Promise<void>;
-  endTrip: () => Promise<void>;
+  endTrip: () => Promise<boolean>;
   telemetry: TelemetryState;
   stops: RouteStop[];
   simulationAllowed: boolean;
@@ -148,15 +148,17 @@ export function DriverRoot() {
   );
 
   const endTrip = useCallback(async () => {
-    if (!trip) return;
+    if (!trip) return false;
     setBusy(true);
     try {
       await api('POST', `/api/driver/trips/${trip.id}/end`, {});
       setTrip(null);
       setMessage('Trip ended. Location sharing has stopped.');
       reload();
+      return true;
     } catch (err) {
       setMessage(err instanceof ApiError ? err.message : 'Could not end the trip. Try again.');
+      return false;
     } finally {
       setBusy(false);
     }

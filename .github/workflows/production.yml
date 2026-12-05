@@ -73,7 +73,11 @@ jobs:
         env:
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
-          REQUIRE_SMOKE_ACCOUNT: 'true'
+          SMOKE_STUDENT_EMAIL: ${{ secrets.SMOKE_STUDENT_EMAIL }}
+          SMOKE_STUDENT_PASSWORD: ${{ secrets.SMOKE_STUDENT_PASSWORD }}
+          SMOKE_DRIVER_EMAIL: ${{ secrets.SMOKE_DRIVER_EMAIL }}
+          SMOKE_DRIVER_PASSWORD: ${{ secrets.SMOKE_DRIVER_PASSWORD }}
+          REQUIRE_ALL_SMOKE_ROLES: 'true'
         run: |
           npm ci
           BASE_URL="$FRONTEND_ORIGIN" SOCKET_URL="$RENDER_ORIGIN" npm run smoke

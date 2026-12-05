@@ -24,10 +24,11 @@ export function DriverDashboard() {
   const todaysTrips = route ? route.schedules.filter((s) => s.days.includes(today)).length : null;
   const dataReady = d.data !== null;
 
+  const currentBus = ownBus?.tripId === d.trip?.id ? ownBus : null;
   const nextStop = d.trip
-    ? ownBus?.nextStopName ?? d.stops[d.trip.nextStopIndex]?.name ?? (live?.loaded ? 'Unavailable' : 'Loading')
+    ? currentBus?.nextStopName ?? d.stops[d.trip.nextStopIndex]?.name ?? (live?.loaded ? 'Unavailable' : 'Loading')
     : 'None';
-  const eta = d.trip ? shortEta(ownBus?.etaToNextStopS) : 'None';
+  const eta = d.trip ? shortEta(ownStatus === 'LIVE' ? currentBus?.etaToNextStopS : null) : 'None';
 
   const mapBuses: MapBus[] = useMemo(
     () =>
@@ -63,8 +64,9 @@ export function DriverDashboard() {
         <p className="nb-empty" role="status">You have no bus assigned. Contact the transport office to be assigned a bus.</p>
       )}
 
-      <div className="nb-dash-grid nb-driver-grid">
-        <section className="nb-panel nb-map-panel" aria-labelledby="live-heading">
+      <div className="nb-driver-panels">
+        <TripControls />
+        <section className="nb-panel nb-map-panel nb-driver-map" aria-labelledby="live-heading">
           <PanelHead
             tone="yellow"
             icon="pin"
@@ -74,6 +76,11 @@ export function DriverDashboard() {
           />
           {a && route ? (
             <>
+              <div className="nb-assigned-route">
+                <label htmlFor="driver-assigned-route">Campus route</label>
+                <select id="driver-assigned-route" disabled aria-describedby="driver-route-note"><option>{route.name}</option></select>
+                <p id="driver-route-note" className="nb-muted">Only your assigned route is available.</p>
+              </div>
               {live?.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
               <LiveMap stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl />
               <p className="nb-fineprint">
@@ -143,10 +150,6 @@ export function DriverDashboard() {
             </div>
           )}
         </section>
-      </div>
-
-      <div className="nb-dash-grid nb-dash-grid-3">
-        <TripControls />
         <QuickActions />
         <RecentAnnouncements announcements={d.announcements} error={d.announcementsError} isRead={d.isRead} markRead={d.markRead} />
       </div>
@@ -159,7 +162,7 @@ function TripControls() {
   const a = d.data?.assignment ?? null;
   const canStart = Boolean(a) && !d.trip && !d.busy && d.data !== null;
   return (
-    <section className="nb-panel" aria-labelledby="controls-heading">
+    <section className="nb-panel nb-driver-controls" aria-labelledby="controls-heading">
       <PanelHead tone="sky" icon="play" title="Trip Controls" id="controls-heading" />
       <div className="nb-control-grid">
         <button
@@ -174,12 +177,15 @@ function TripControls() {
         <button type="button" className="nb-btn" disabled aria-describedby="pause-note">
           <Icon name="pause" size={20} /> Pause Trip
         </button>
+        <button type="button" className="nb-btn" disabled aria-describedby="pause-note">
+          <Icon name="play" size={20} /> Resume Trip
+        </button>
         <button type="button" className="nb-btn nb-btn-danger" disabled={!d.trip || d.busy} onClick={() => d.openDialog('end')}>
           <Icon name="stop" size={20} /> End Trip
         </button>
       </div>
       <p id="pause-note" className="nb-fineprint">
-        Pause is not available. The trip has no paused state yet, so your trip and GPS sharing stay as they are.
+        Pause and resume are unavailable. The trip has no paused state and GPS sharing continues until the trip ends.
       </p>
       {!a && d.data !== null && <p className="nb-muted">Start is unavailable until a bus is assigned.</p>}
       {d.simulationAllowed && !d.trip && a && d.data?.route && (
@@ -195,7 +201,7 @@ function TripControls() {
 function QuickActions() {
   const d = useDriver();
   return (
-    <section className="nb-panel" aria-labelledby="actions-heading">
+    <section className="nb-panel nb-driver-actions" aria-labelledby="actions-heading">
       <PanelHead tone="yellow" icon="zap" title="Quick Actions" id="actions-heading" />
       <div className="nb-tiles nb-tiles-3">
         <Link to="/driver/live-location" className="nb-tile">
@@ -227,7 +233,7 @@ function RecentAnnouncements({
   markRead: (ids: number[]) => void;
 }) {
   return (
-    <section className="nb-panel" aria-labelledby="announcements-heading">
+    <section className="nb-panel nb-driver-announcements" aria-labelledby="announcements-heading">
       <PanelHead
         tone="pink"
         icon="megaphone"

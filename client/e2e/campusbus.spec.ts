@@ -98,6 +98,7 @@ test.describe('CampusBus end to end', () => {
       await driver.context.setGeolocation(geo(ROUTE_A[0]!));
       await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 30_000 }).toBe('Live');
       const first = await markerTransform(student.page, 'CB-01');
+      const initialAdminPosition = await markerTransform(admin.page, 'CB-01');
 
       // Drive along the route: each step is one telemetry interval (5 s) plus margin.
       const path = densify(ROUTE_A);
@@ -108,6 +109,7 @@ test.describe('CampusBus end to end', () => {
       await expect.poll(async () => (await markerTransform(student.page, 'CB-01')) !== first, { timeout: 20_000 }).toBeTruthy();
       const moved = await markerTransform(student.page, 'CB-01');
       expect(moved).not.toEqual(first);
+      await expect.poll(() => markerTransform(admin.page, 'CB-01')).not.toBe(initialAdminPosition);
       await expect(student.page.locator('.bus-row', { hasText: 'CB-01' })).toContainText('Next stop');
 
       // Admin sees the same bus as live in the fleet table.

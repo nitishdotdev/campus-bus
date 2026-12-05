@@ -1,5 +1,27 @@
 # Test report
 
+## Driver dashboard release candidate
+
+The recovered implementation starts at `199d3aa031a2edf790269a715783146d007b34d8`. The older student, ZIP, and production reports below are historical snapshots.
+
+| Gate | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck` | Passed |
+| `npm run build` and Vercel production-mode frontend build | Passed. The built HTML included the expected revision and the frontend produced zero `.map` files. |
+| `npm test`, shared unit and property tests | 29 / 29 passed |
+| `npm test`, server unit and PostgreSQL integration tests | 102 / 102 passed, including REST and socket isolation for two drivers on one route |
+| `npm run test:e2e`, full Chromium suite | 62 / 62 passed, including the 11-viewport check and automated WCAG 2.2 AA axe checks |
+| `npm run audit` and `npm audit` | 0 vulnerabilities in both dependency trees |
+| `npm run verify:recovery` | Passed. All 15 tables matched after restore, and the repeat restore also matched. The drill used disposable local databases. |
+| Production-mode loopback smoke using the actual HTTP proxy handler and a separate API and Socket.IO process | 48 / 48 passed, including all 33 authenticated checks across the three roles |
+| Current deployed revision, public production smoke | 15 / 15 passed at `e821de83a983dbda744f3c5c9c7618bfdd2cacc0` on both Vercel and Render |
+| Authenticated production smoke | Blocked. The live sign-in returned HTTP 401 `INVALID_CREDENTIALS` for the designated administrator. The read-only Neon audit confirmed that the configured email matches an active administrator. |
+
+The [driver scenario matrix](docs/DRIVER_DASHBOARD.md#scenario-coverage) maps all 50 scenarios to evidence, including labelled placeholders and tests with controlled browser responses. The [screenshot gallery](docs/verification/driver-dashboard/README.md) contains all 11 viewport captures, desktop and mobile dark-theme captures, and an active-trip image. The browser suite exercises keyboard focus, automated axe checks, placeholding unsupported actions, failed trip-end recovery, GPS watcher cleanup and location fan-out. Physical GPS, recovery after real mobile signal loss, and background or screen-lock behavior remain separate [device acceptance checks](docs/GPS_REAL_DEVICE_TEST.md).
+
+The existing production deployment is still on `e821de8`. The release candidate is in [draft PR #9](https://github.com/nitishdotdev/campus-bus/pull/9). See the [production verification run](https://github.com/nitishdotdev/campus-bus/actions/runs/47512841644) and [read-only administrator audit](https://github.com/nitishdotdev/campus-bus/actions/runs/47512939737). The consumed one-time recovery workflow is manually disabled.
+
+
 ## Student dashboard redesign (feat/neubrutalist-student-dashboard)
 
 Scope and decisions are in `docs/STUDENT_DASHBOARD.md`. Only student pages and the opt-in map controls changed. The API and database are unchanged. Local PostgreSQL 16 and Google Chrome were used. The test database was seeded by the e2e global setup, and no production data was touched.
@@ -314,41 +336,3 @@ Procedure: the final `CampusBus.zip` was extracted into an empty directory. In t
 This run used the ZIP before this section was appended. The only later change is this document, so the archive now differs from the verified tree in this file alone.
 
 Total automated tests: 124 (29 shared, 71 server, 24 browser). Result: all passed.
-
-## Driver dashboard redesign
-
-Scope: driver pages, GPS hook, backend assignment fields and the new trip-history endpoint. Full scope and the feature matrix are in `docs/DRIVER_DASHBOARD.md`.
-
-Counts in this section are from this run, not carried forward. The earlier sections above record 71 server tests and 24 browser tests. The unchanged `main` branch ran 98 server tests and 58 browser tests in this sandbox, so those earlier figures do not match the current tree. This run did not reconcile the difference.
-
-### Commands and results
-
-| Gate | Command | Result |
-|---|---|---|
-| Lint | `npm run lint` | exit 0 |
-| Typecheck | `npm run typecheck` | exit 0 |
-| Build | `npm run build` | exit 0 |
-| Unit tests | `npm test` (shared) | 29 of 29 passed |
-| Integration tests | `npm test` (server) | 101 of 101 passed (98 existing, 3 new for trip history) |
-| Recovery drill | `npm run verify:recovery` | exit 0, `RECOVERY CHECK PASSED`, all 15 tables match |
-| Production audit | `npm run audit` | exit 0, 0 vulnerabilities |
-| Full audit | `npm audit` | exit 0, 0 vulnerabilities |
-| Browser end to end | `npm run test:e2e` (Chromium 131, `CHROMIUM_PATH`) | 58 of 58 passed |
-
-The browser run includes the driver journeys: sign-in, start, GPS denied and unavailable, offline and recovery, reload mid-trip, stale GPS, End Trip confirmation, student and admin marker updates, layout at 320, 360, 390, 768 and 1280 px, and axe checks on the admin and driver pages.
-
-### Defects found and fixed during this work
-
-1. Design safeguard, not a test failure: the GPS watcher depends on the stops list. The list is now memoised by content, so a route refresh with the same stops does not restart the watcher.
-2. The End Trip flow in the existing browser tests expected one button and no confirmation. The tests now confirm through the dialog.
-3. The offline-recovery test relied on a `.telemetry` container that the redesign removed. The GPS details are back in that container, with a live region.
-4. On a 390 px screen, stat values overflowed their cards and caused 6 px of horizontal scroll. Values now wrap, and the page measures 0 px of overflow.
-5. Next Stop wrapped "No active trip" across three lines. It now shows "None".
-
-### Verification limits
-
-- Physical-device GPS: not verified. Browser-mocked geolocation only.
-- Map tiles: not verified. The sandbox cannot reach a tile server, so the app's tile-failure notice was shown.
-- Screenshots: three of the eleven required viewports, at desktop idle, desktop with an active trip, and mobile. Light and dark theme screenshots are not yet taken. The comparison with the reference is visual, not pixel-level. See `docs/verification/driver-dashboard/README.md`.
-- Deployment: Render, Vercel and the production split were not run.
-- Scenario coverage: 24 of the spec's 50 scenarios have automated evidence, 8 partial, 17 none, 1 not applicable. Details are in `docs/DRIVER_DASHBOARD.md`.

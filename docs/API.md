@@ -140,7 +140,7 @@ These require any signed-in role.
 |---|---|---|
 | GET | `/api/routes` | Active routes with stops, schedules and assigned bus summary. Draft routes are visible only to admins. |
 | GET | `/api/routes/:id` | One route with ordered stops and schedules. |
-| GET | `/api/routes/:id/live` | Snapshot of every bus on the route: `{ buses: BusLive[], serverTime }`. |
+| GET | `/api/routes/:id/live` | Snapshot `{ buses: BusLive[], serverTime }`. Students and admins receive the route fleet. Drivers receive only the bus on their active assignment and get `NOT_FOUND` for other routes. |
 | GET | `/api/announcements` | Published, unexpired announcements, newest first (fixed window of 50). |
 
 ### `BusLive`
@@ -275,7 +275,7 @@ All admin routes require the admin role. Bodies are strict.
 ## Realtime (Socket.IO)
 
 - Path: `/socket.io`. **WebSocket transport only** on the client; long-polling is disabled.
-- Connection requires a valid `cb_session` cookie. Without one the handshake is refused and no events are delivered.
+- Connection requires a one-use ticket from `POST /api/auth/socket-ticket` bound to a valid session. The direct WebSocket does not send the browser session cookie.
 - An `Origin` not in `APP_ORIGINS` is refused with `FORBIDDEN_ORIGIN`.
 - On connect the socket joins `user:<id>` (used for forced disconnects when an account is disabled).
 
@@ -283,7 +283,7 @@ All admin routes require the admin role. Bodies are strict.
 
 | Event | Payload | Ack |
 |---|---|---|
-| `route:subscribe` | `{ routeId: number }` | `{ ok: true, buses: BusLive[], serverTime }` or `{ ok: false, error }`. Subscribing returns the current snapshot. Draft routes return `NOT_FOUND` to non-admins. |
+| `route:subscribe` | `{ routeId: number }` | `{ ok: true, buses: BusLive[], serverTime }` or `{ ok: false, error }`. Subscribing returns the current snapshot. Draft routes return `NOT_FOUND` to non-admins. Drivers receive only the bus on their active assignment and get `NOT_FOUND` for other routes. |
 | `route:unsubscribe` | `{ routeId }` | – |
 | `fleet:subscribe` | – | Admins only. Non-admins get `{ ok: false, error: { code: "FORBIDDEN" } }`. Ack returns `{ ok: true, buses: BusLive[], serverTime }` for every bus. |
 
@@ -291,7 +291,7 @@ All admin routes require the admin role. Bodies are strict.
 
 | Event | Payload | Notes |
 |---|---|---|
-| `bus:update` | `BusLive` | Emitted after each accepted telemetry commit to `route:<routeId>` and `fleet`. Clients keep the highest `version` per bus and ignore anything older. |
+| `bus:update` | `BusLive` | Emitted after each accepted telemetry commit to the route for students and admins, the admin fleet, and the assigned driver. Clients keep the highest `version` per bus and ignore anything older. |
 
 ## Versioning and stability
 

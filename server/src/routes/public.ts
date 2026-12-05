@@ -4,7 +4,7 @@ import type { Db } from '../db.js';
 import { fail, idParam } from '../lib/http.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getRoute, listRoutes } from '../services/catalog.js';
-import { routeSnapshot } from '../services/live.js';
+import { driverRouteSnapshot, routeSnapshot } from '../services/live.js';
 
 export function publicRouter(deps: { db: Db; config: Config }): Router {
   const { db, config } = deps;
@@ -34,6 +34,13 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
 
   router.get('/routes/:id/live', requireAuth(), async (req, res) => {
     const id = idParam(req.params.id);
+    const user = req.user!;
+    if (user.role === 'driver') {
+      const buses = await driverRouteSnapshot(db, id, user.id);
+      if (!buses) throw fail(404, 'NOT_FOUND', 'Route not found.');
+      res.json({ buses, serverTime: new Date().toISOString() });
+      return;
+    }
     const route = await getRoute(db, id, req.user?.role === 'admin');
     if (!route) throw fail(404, 'NOT_FOUND', 'Route not found.');
     res.json({ buses: await routeSnapshot(db, id), serverTime: new Date().toISOString() });

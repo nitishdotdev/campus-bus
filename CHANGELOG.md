@@ -5,20 +5,20 @@
 ### Changed
 - Driver dashboard redesigned in the neubrutalist style, sharing the student shell: header with unread bell and profile menu, eight-item sidebar, welcome banner, four statistic cards from real data, Live Trip & Location map, Current Trip panel, Trip Controls, Quick Actions and Recent Announcements (`docs/DRIVER_DASHBOARD.md`).
 - Driver pages moved to nested routes under `/driver`: Dashboard, My Trips, My Bus, Live Location, Announcements, Trip History and Settings. The old `pages/Driver.tsx` was removed.
-- Location sharing runs once for the whole driver session, so opening another driver page does not start a second GPS watcher. Behaviour and telemetry rules are unchanged.
-- End Trip asks for confirmation before it ends the trip.
+- Trip Controls appear before the map on mobile. The driver keeps one GPS watcher across internal navigation, sends at most one sample in flight, and drops stale fixes. Driver snapshots and sockets expose only the bus on the active assignment.
+- End Trip asks for confirmation, keeps map controls below the dialog, and leaves location sharing active if the end request fails.
 - The theme helpers moved to `client/src/lib/theme.ts`. The student layout re-exports them; student behaviour is unchanged.
 - `GET /api/driver/assignment` adds a `bus` object with the bus capacity and status.
 
 ### Added
 - `GET /api/driver/trips`: the signed-in driver's own trips, newest first, filterable by status and paginated. Other drivers' trips are never returned.
 - Driver GPS state adds an "insecure page" permission state.
+- The production smoke workflow verifies all three existing account roles, including role boundaries, CSRF, WebSocket ticket reuse and session revocation.
 - Icons for play, pause, stop, alert, navigate and refresh.
 
 ### Not added, on purpose
-- Pause and resume: the trip lifecycle has no paused state. The control is shown as not available.
-- Send Update to passengers: needs moderation and rate limits. Shown as not available.
-- Notification preferences and driver profile editing: not stored by the server.
+- Pause and resume stay visible as disabled controls. Private location links, vehicle registration and type, notification preferences, and passenger updates have labelled unavailable states.
+- Driver profile editing remains unavailable. Theme preference is saved on this device.
 
 ### Changed
 - Student dashboard redesigned in the neubrutalist style: header with unread bell and profile menu, sidebar navigation, welcome banner, four statistic cards from live data, Live Bus Tracking map with route and bus selection, Tracked Bus panel, Quick Actions and Latest Announcements (`docs/STUDENT_DASHBOARD.md`).

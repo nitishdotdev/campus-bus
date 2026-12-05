@@ -4,10 +4,10 @@ import { z } from 'zod';
 import type { BusLive } from '@campusbus/shared';
 import type { Db } from '../db.js';
 import { consumeSocketTicket, validSocketTicket } from '../lib/socketTickets.js';
-import { routeSnapshot, fleetRows, toBusLive } from '../services/live.js';
+import { driverRouteSnapshot, routeSnapshot, fleetRows, toBusLive } from '../services/live.js';
 
 export interface LiveHub {
-  publishBus(bus: BusLive): void;
+  publishBus(bus: BusLive, driverId?: number): void;
   disconnectUser(userId: number): void;
   disconnectSession(sessionHash: string): void;
   close(): Promise<void>;
@@ -21,11 +21,12 @@ interface SocketData {
 }
 
 const routeIdSchema = z.strictObject({ routeId: z.number().int().positive() });
+const driverRoom = (driverId: number, routeId: number) => `driver-route:${driverId}:${routeId}`;
 type Ack = (response: { ok: true; buses: BusLive[]; serverTime: string } | { ok: false; error: { code: string; message: string } }) => void;
 
 /**
  * Socket.IO fan-out. Clients exchange a one-time ticket for a connection bound to the REST session.
- * Rooms: route:<id> for anyone signed in (active routes only), fleet for admins only,
+ * Route rooms are shared by students and admins. Drivers receive only their own bus.
  * user:<id> so that disabling an account can disconnect its sockets.
  */
 export function attachRealtime(
@@ -75,6 +76,12 @@ export function attachRealtime(
     socket.on('route:subscribe', async (payload: unknown, ack?: Ack) => {
       try {
         const { routeId } = routeIdSchema.parse(payload);
+        if (me.role === 'driver') {
+          const buses = await driverRouteSnapshot(deps.db, routeId, me.userId);
+          if (!buses) return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
+          await socket.join(driverRoom(me.userId, routeId));
+          return ack?.({ ok: true, buses, serverTime: new Date().toISOString() });
+        }
         const { rows } = await deps.db.query<{ status: string }>('SELECT status FROM routes WHERE id = $1', [routeId]);
         const route = rows[0];
         if (!route || (route.status !== 'active' && me.role !== 'admin')) {
@@ -90,7 +97,7 @@ export function attachRealtime(
 
     socket.on('route:unsubscribe', (payload: unknown) => {
       const parsed = routeIdSchema.safeParse(payload);
-      if (parsed.success) void socket.leave(`route:${parsed.data.routeId}`);
+      if (parsed.success) void socket.leave(me.role === 'driver' ? driverRoom(me.userId, parsed.data.routeId) : `route:${parsed.data.routeId}`);
     });
 
     socket.on('fleet:subscribe', async (_payload: unknown, ack?: Ack) => {
@@ -133,9 +140,12 @@ export function attachRealtime(
   sweep.unref();
 
   return {
-    publishBus(bus: BusLive): void {
+    publishBus(bus: BusLive, driverId?: number): void {
       const rooms = ['fleet'];
-      if (bus.routeId !== null) rooms.push(`route:${bus.routeId}`);
+      if (bus.routeId !== null) {
+        rooms.push(`route:${bus.routeId}`);
+        if (driverId !== undefined) rooms.push(driverRoom(driverId, bus.routeId));
+      }
       io.to(rooms).emit('bus:update', bus);
     },
     disconnectUser(userId: number): void {

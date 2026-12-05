@@ -1,6 +1,6 @@
 import { STATUS_LABEL } from '@campusbus/shared';
 import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
-import { PanelHead, connectionText, gpsSummary, permissionText, shortEta, trackingSentence } from '../../components/driver/DriverParts';
+import { FeatureUnavailable, PanelHead, connectionText, gpsSummary, permissionText, shortEta, trackingSentence } from '../../components/driver/DriverParts';
 import { LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useMemo } from 'react';
@@ -65,7 +65,7 @@ export function DriverLiveLocationPage() {
                 <div><dt>Connection</dt><dd>{connectionText(t)}</dd></div>
                 <div><dt>Last successful update</dt><dd>{t.lastSuccessAgeS === null ? 'None yet' : `${t.lastSuccessAgeS}s ago`}</dd></div>
                 <div><dt>Next stop</dt><dd>{d.trip ? ownBus?.nextStopName ?? 'Unavailable' : 'No active trip'}</dd></div>
-                <div><dt>ETA</dt><dd>{d.trip ? shortEta(ownBus?.etaToNextStopS) : 'None'}</dd></div>
+                <div><dt>ETA</dt><dd>{d.trip ? shortEta(status === 'LIVE' && ownBus?.tripId === d.trip.id ? ownBus.etaToNextStopS : null) : 'None'}</dd></div>
                 <div><dt>Tracking status</dt><dd>{status ? STATUS_LABEL[status] : 'Loading'}</dd></div>
               </dl>
               </div>
@@ -91,6 +91,8 @@ export function DriverLiveLocationPage() {
           </section>
         </div>
       )}
+      <FeatureUnavailable title="Private live-location link"
+        reason="Trip location is visible through CampusBus to authorized viewers. Private links are unavailable because the app has no recipient permissions or link expiry controls." />
     </section>
   );
 }

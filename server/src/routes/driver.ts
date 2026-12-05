@@ -44,7 +44,8 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
     message: { error: { code: 'RATE_LIMITED', message: 'Location updates are arriving too quickly.' } }
   });
 
-  const tripDeps = { db, config, publish: (bus: Parameters<LiveHub['publishBus']>[0]) => hub.publishBus(bus) };
+  const tripDeps = (driverId: number) =>
+    ({ db, config, publish: (bus: Parameters<LiveHub['publishBus']>[0]) => hub.publishBus(bus, driverId) });
 
   router.get('/assignment', async (req, res) => {
     const { rows } = await db.query<{
@@ -142,14 +143,14 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
 
   router.post('/trips', async (req, res) => {
     const body = parseBody(z.strictObject({ source: sourceSchema.default('production') }), req.body ?? {});
-    const trip = await startTrip(tripDeps, req.user!.id, body.source);
+    const trip = await startTrip(tripDeps(req.user!.id), req.user!.id, body.source);
     res.status(201).json({ trip });
   });
 
   router.post('/trips/:id/telemetry', telemetryLimiter, async (req, res) => {
     const tripId = idParam(req.params.id);
     const s = parseBody(telemetrySchema, req.body);
-    const result = await recordTelemetry(tripDeps, req.user!.id, tripId, {
+    const result = await recordTelemetry(tripDeps(req.user!.id), req.user!.id, tripId, {
       seq: s.seq,
       lat: s.lat,
       lng: s.lng,
@@ -169,7 +170,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
   });
 
   router.post('/trips/:id/end', async (req, res) => {
-    const trip = await endTrip(tripDeps, req.user!.id, idParam(req.params.id));
+    const trip = await endTrip(tripDeps(req.user!.id), req.user!.id, idParam(req.params.id));
     res.json({ trip });
   });
 

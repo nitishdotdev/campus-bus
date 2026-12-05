@@ -32,9 +32,11 @@ export function DriverDialogs({ kind, onClose }: { kind: DialogKind; onClose: ()
 
 function EndTripDialog({ onClose }: { onClose: () => void }) {
   const { trip, busy, endTrip } = useDriver();
+  const [failed, setFailed] = useState(false);
   const confirm = async () => {
-    await endTrip();
-    onClose();
+    setFailed(false);
+    if (await endTrip()) onClose();
+    else setFailed(true);
   };
   return (
     <Dialog titleId="end-trip-title" title="End this trip?" onClose={onClose}>
@@ -43,6 +45,7 @@ function EndTripDialog({ onClose }: { onClose: () => void }) {
           Ending the trip stops location sharing and marks it completed for students and admins.
           {trip ? ' It cannot be restarted; start a new trip afterwards if the bus runs again.' : ''}
         </p>
+        {failed && <p role="alert" className="nb-alert nb-alert-error">The trip could not be ended. Location sharing stays active until the end request succeeds.</p>}
         <div className="nb-dialog-actions">
           <button type="button" className="nb-btn" onClick={onClose} disabled={busy}>Cancel</button>
           <button type="button" className="nb-btn nb-btn-danger" onClick={confirm} disabled={busy || !trip}>

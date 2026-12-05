@@ -69,11 +69,12 @@ export function useDriverTelemetry({
   const latestRef = useRef<Fix | null>(null);
   const sentFixRef = useRef(0);
   const seqRef = useRef(0);
-  const pendingRef = useRef<{ seq: number; body: unknown; attempts: number } | null>(null);
-  const stoppedRef = useRef(false);
+  const pendingRef = useRef<{ timestampMs: number; body: unknown; attempts: number } | null>(null);
 
   const tripId = trip?.id ?? null;
   const source = trip?.source ?? null;
+  const simulatedStops = source === 'simulated' ? stops : null;
+  const simulatedInterval = source === 'simulated' ? intervalMs : 0;
   const lastSeq = trip?.lastSeq ?? null;
 
   // A different trip (or no trip) starts a fresh session: sequence, pending sample and fix state reset.
@@ -82,7 +83,6 @@ export function useDriverTelemetry({
     sentFixRef.current = 0;
     latestRef.current = null;
     pendingRef.current = null;
-    stoppedRef.current = false;
     setFix(null);
     setLastFixAt(null);
     setLastSuccess(null);
@@ -121,7 +121,7 @@ export function useDriverTelemetry({
     if (tripId === null || source === null) return;
     if (source === 'simulated') {
       setPermission('granted');
-      const path = simulatedPath(stops);
+      const path = simulatedPath(simulatedStops ?? []);
       if (path.length === 0) return;
       let i = 0;
       const id = setInterval(() => {
@@ -129,7 +129,8 @@ export function useDriverTelemetry({
         i++;
         latestRef.current = { lat: p.lat, lng: p.lng, accuracyM: 5, headingDeg: null, speedMps: 8, timestampMs: Date.now() };
         setFix(latestRef.current);
-      }, intervalMs);
+        setLastFixAt(latestRef.current.timestampMs);
+      }, simulatedInterval);
       return () => clearInterval(id);
     }
     // Geolocation needs a secure context. Without one the browser never asks, so say so.
@@ -142,16 +143,19 @@ export function useDriverTelemetry({
       setPermission('unsupported');
       return;
     }
+    let watching = true;
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         const f = fromPosition(pos);
+        if (!watching || !Number.isFinite(f.timestampMs) || f.timestampMs <= (latestRef.current?.timestampMs ?? 0)) return;
         latestRef.current = f;
         setFix(f);
-        setLastFixAt(Date.now());
+        setLastFixAt(f.timestampMs);
         setGpsFault(null);
         setPermission('granted');
       },
       (err) => {
+        if (!watching) return;
         // Each code gets its own state. The browser keeps watching after a timeout or an outage.
         if (err.code === err.PERMISSION_DENIED) {
           setPermission('denied');
@@ -167,23 +171,32 @@ export function useDriverTelemetry({
       },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 20_000 }
     );
-    return () => navigator.geolocation.clearWatch(watchId);
-  }, [tripId, source, intervalMs, stops]);
+    return () => {
+      watching = false;
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [tripId, source, simulatedInterval, simulatedStops]);
 
   // Sender. One in-flight sample at a time, with bounded retries that reuse the same seq.
   useEffect(() => {
     if (tripId === null || source === null) return;
+    let sending = false;
+    let stopped = false;
+    const controller = new AbortController();
+    const isStale = (timestampMs: number) => Date.now() - timestampMs > FIX_STALE_S * 1000;
     const send = async () => {
-      if (stoppedRef.current) return;
+      if (stopped || sending || !navigator.onLine) return;
+      if (pendingRef.current && isStale(pendingRef.current.timestampMs)) pendingRef.current = null;
       if (!pendingRef.current) {
         const f = latestRef.current;
-        if (!f || f.timestampMs <= sentFixRef.current) return;
+        if (!f || f.timestampMs <= sentFixRef.current || isStale(f.timestampMs)) return;
         sentFixRef.current = f.timestampMs;
+        const seq = ++seqRef.current;
         pendingRef.current = {
-          seq: seqRef.current + 1,
+          timestampMs: f.timestampMs,
           attempts: 0,
           body: {
-            seq: seqRef.current + 1,
+            seq,
             lat: f.lat,
             lng: f.lng,
             accuracyM: f.accuracyM,
@@ -195,17 +208,20 @@ export function useDriverTelemetry({
         };
       }
       const pending = pendingRef.current;
+      sending = true;
       setConnection('sending');
       try {
-        const r = await api<{ accepted: boolean; reason?: string }>('POST', `/api/driver/trips/${tripId}/telemetry`, pending.body);
-        seqRef.current = pending.seq;
+        await api('POST', `/api/driver/trips/${tripId}/telemetry`, pending.body,
+          AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
+        if (controller.signal.aborted) return;
         pendingRef.current = null;
         setLastSuccess(Date.now());
         setConnection('idle');
-        if (!r.accepted && r.reason === 'DUPLICATE') setNotice(null);
+        setNotice(null);
       } catch (err) {
-        if (err instanceof ApiError && err.status === 409) {
-          stoppedRef.current = true;
+        if (controller.signal.aborted) return;
+        if (err instanceof ApiError && [401, 403, 404, 409].includes(err.status)) {
+          stopped = true;
           pendingRef.current = null;
           onTripEndedRef.current();
           return;
@@ -229,15 +245,21 @@ export function useDriverTelemetry({
           return;
         }
         pendingRef.current = null;
+        setConnection('idle');
         setNotice(err instanceof Error ? err.message : 'Unexpected error while sending location.');
+      } finally {
+        sending = false;
       }
     };
     const id = setInterval(() => void send(), intervalMs);
-    return () => clearInterval(id);
+    return () => {
+      controller.abort();
+      clearInterval(id);
+    };
   }, [tripId, source, intervalMs]);
 
-  const ageS = lastSuccess ? Math.round((now - lastSuccess) / 1000) : null;
-  const fixAgeS = lastFixAt ? Math.round((now - lastFixAt) / 1000) : null;
+  const ageS = lastSuccess ? Math.max(0, Math.round((now - lastSuccess) / 1000)) : null;
+  const fixAgeS = lastFixAt ? Math.max(0, Math.round((now - lastFixAt) / 1000)) : null;
   const fixStale = source !== 'simulated' && fixAgeS !== null && fixAgeS > FIX_STALE_S;
   return {
     permission,
