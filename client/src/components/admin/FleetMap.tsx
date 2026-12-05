@@ -1,0 +1,247 @@
+import { useEffect, useRef, useState } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { formatKolkataDateTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
+import { etaText } from './adminShared';
+
+export interface FleetRouteStops {
+  routeId: number;
+  routeCode: string;
+  stops: { name: string; lat: number; lng: number }[];
+}
+
+export interface FleetMapProps {
+  /** Buses with a position only. Buses without an accepted fix are never placed on the map. */
+  buses: BusLive[];
+  statusOf: (bus: BusLive) => TrackingStatus;
+  /** Ordered stops per route, drawn as schematic straight legs. */
+  routes: FleetRouteStops[];
+  selectedId: number | null;
+  onSelect: (busId: number | null) => void;
+  onOpenDetails: (busId: number) => void;
+  /** Increment to fit the view to every bus and route. Fitting never happens on GPS updates. */
+  fitToken: number;
+  label: string;
+}
+
+const STATUS_TEXT: Record<TrackingStatus, string> = {
+  LIVE: 'LIVE',
+  DEGRADED: 'DEGRADED',
+  STALE: 'STALE',
+  OFFLINE: 'OFFLINE',
+  SCHEDULED: 'SCHEDULED',
+  UNKNOWN: 'UNKNOWN'
+};
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Original yellow bus-shaped marker with the bus code and the status written out as text. */
+function markerIcon(code: string, status: TrackingStatus, selected: boolean): L.DivIcon {
+  return L.divIcon({
+    className: 'fleet-marker-wrap',
+    iconSize: [112, 56],
+    iconAnchor: [56, 40],
+    html: `<div class="fleet-marker bus-marker fleet-${status.toLowerCase()}${selected ? ' is-selected' : ''}">
+      <svg viewBox="0 0 48 30" width="48" height="30" aria-hidden="true" focusable="false">
+        <rect x="3" y="2" width="42" height="20" rx="5" class="fleet-body"/>
+        <rect x="7" y="6" width="34" height="8" rx="2" class="fleet-window"/>
+        <circle cx="13" cy="24" r="3.5" class="fleet-wheel"/>
+        <circle cx="35" cy="24" r="3.5" class="fleet-wheel"/>
+      </svg>
+      <span class="fleet-code">${escapeHtml(code)}</span>
+      <span class="fleet-state">${STATUS_TEXT[status]}</span>
+    </div>`
+  });
+}
+
+function popupHtml(bus: BusLive, status: TrackingStatus, nowMs: number): string {
+  const p = bus.position;
+  const eta = bus.tripActive && !bus.completed ? etaText(bus.etaToNextStopS, bus.etaUncertaintyS) : 'No active trip';
+  const speed = p?.speedMps !== null && p?.speedMps !== undefined ? `${Math.round(p.speedMps * 3.6)} km/h` : 'Not reported';
+  const age = p ? `${Math.max(0, Math.round((nowMs - Date.parse(p.receivedAt)) / 1000))} s ago` : 'No accepted fix';
+  const rows: [string, string][] = [
+    ['Bus', bus.busCode],
+    ['Registration', 'Not recorded in CampusBus'],
+    ['Route', bus.routeCode ?? 'None assigned'],
+    ['Trip', bus.tripActive ? 'Running' : 'No active trip'],
+    ['Next stop', bus.nextStopName ?? (bus.completed ? 'Route complete' : 'Unavailable')],
+    ['ETA', eta],
+    ['Tracking', status],
+    ['Last accepted fix', p ? `${formatKolkataDateTime(p.receivedAt)} (${age})` : 'No accepted fix yet'],
+    ['GPS accuracy', p ? `±${Math.round(p.accuracyM)} m, device-reported` : 'Unavailable'],
+    ['Speed', speed]
+  ];
+  const list = rows.map(([k, v]) => `<div class="fleet-pop-row"><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('');
+  return `<div class="fleet-pop">
+    <h3 class="fleet-pop-title">Bus ${escapeHtml(bus.busCode)}</h3>
+    <dl class="fleet-pop-list">${list}</dl>
+    <p class="fleet-pop-note">Positions are as reported by the driver's device. They are not guaranteed to be exact.</p>
+    <button type="button" class="admin-btn admin-btn-primary fleet-pop-details" data-bus-id="${bus.busId}">View bus details</button>
+  </div>`;
+}
+
+/**
+ * Admin fleet map. Markers are created once per bus and moved with setLatLng, so the view never
+ * resets on a GPS update. Selecting a marker opens a popup; the same bus can be chosen from the
+ * table beside the map, which is the keyboard route. The view is fitted only on first load and
+ * when fitToken changes.
+ */
+export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpenDetails, fitToken, label }: FleetMapProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const routeLayerRef = useRef<L.LayerGroup | null>(null);
+  const markersRef = useRef<Map<number, { marker: L.Marker; signature: string }>>(new Map());
+  const popupRef = useRef<L.Popup | null>(null);
+  const fittedRef = useRef(false);
+  const handlersRef = useRef({ onSelect, onOpenDetails });
+  handlersRef.current = { onSelect, onOpenDetails };
+  const [tileState, setTileState] = useState<'ok' | 'failed'>('ok');
+  const [mapReady, setMapReady] = useState(false);
+
+  // Create the map once.
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+    const markers = markersRef.current;
+    const map = L.map(containerRef.current, { scrollWheelZoom: true, zoomControl: true }).setView([28.6692, 77.4538], 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    })
+      .on('tileerror', () => setTileState('failed'))
+      .on('tileload', () => setTileState('ok'))
+      .addTo(map);
+    routeLayerRef.current = L.layerGroup().addTo(map);
+    map.on('click', () => handlersRef.current.onSelect(null));
+    mapRef.current = map;
+    setMapReady(true);
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      popupRef.current = null;
+      markers.clear();
+      setMapReady(false);
+    };
+  }, []);
+
+  // Route geometry: schematic legs between ordered stops, with numbered stops.
+  useEffect(() => {
+    const map = mapRef.current;
+    const layer = routeLayerRef.current;
+    if (!map || !layer) return;
+    layer.clearLayers();
+    for (const route of routes) {
+      if (route.stops.length < 2) continue;
+      const latlngs = route.stops.map((s): [number, number] => [s.lat, s.lng]);
+      L.polyline(latlngs, { className: 'fleet-route', color: '#111', weight: 5, dashArray: '10 8', opacity: 0.85 })
+        .bindTooltip(`Route ${escapeHtml(route.routeCode)} (schematic, straight legs)`, { sticky: true })
+        .addTo(layer);
+      route.stops.forEach((s, i) => {
+        L.circleMarker([s.lat, s.lng], { radius: 7, color: '#111', weight: 3, fillColor: '#fffdf8', fillOpacity: 1 })
+          .bindTooltip(`${route.routeCode} ${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
+          .addTo(layer);
+      });
+    }
+  }, [routes, mapReady]);
+
+  // Bus markers: create, move, restyle or remove. Only the icon is replaced when its look changes.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const seen = new Set<number>();
+    for (const bus of buses) {
+      if (!bus.position) continue;
+      seen.add(bus.busId);
+      const status = statusOf(bus);
+      const selected = bus.busId === selectedId;
+      const signature = `${bus.busCode}|${status}|${selected ? 1 : 0}`;
+      const entry = markersRef.current.get(bus.busId);
+      const latlng: [number, number] = [bus.position.lat, bus.position.lng];
+      if (entry) {
+        entry.marker.setLatLng(latlng);
+        if (entry.signature !== signature) {
+          entry.marker.setIcon(markerIcon(bus.busCode, status, selected));
+          entry.marker.setZIndexOffset(selected ? 1000 : 0);
+          entry.signature = signature;
+        }
+      } else {
+        const marker = L.marker(latlng, { icon: markerIcon(bus.busCode, status, selected), title: `Bus ${bus.busCode}, ${status}`, alt: `Bus ${bus.busCode}, ${status}`, keyboard: false });
+        marker.on('click', (e: L.LeafletMouseEvent) => {
+          L.DomEvent.stopPropagation(e);
+          handlersRef.current.onSelect(bus.busId);
+        });
+        marker.addTo(map);
+        markersRef.current.set(bus.busId, { marker, signature });
+      }
+    }
+    for (const [id, entry] of markersRef.current) {
+      if (!seen.has(id)) {
+        entry.marker.remove();
+        markersRef.current.delete(id);
+      }
+    }
+    if (!fittedRef.current && (buses.some((b) => b.position) || routes.some((r) => r.stops.length > 1))) {
+      fitAll(map, buses, routes);
+      fittedRef.current = true;
+    }
+  }, [buses, statusOf, selectedId, routes, mapReady]);
+
+  // Popup for the selected bus. Its content is refreshed as new data arrives while it is open.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const bus = selectedId === null ? undefined : buses.find((b) => b.busId === selectedId);
+    if (!bus?.position) {
+      popupRef.current?.remove();
+      popupRef.current = null;
+      return;
+    }
+    const entry = markersRef.current.get(bus.busId);
+    if (!entry) return;
+    const html = popupHtml(bus, statusOf(bus), Date.now());
+    if (!popupRef.current) {
+      popupRef.current = L.popup({ closeButton: true, autoPan: true, className: 'fleet-popup', maxWidth: 300 });
+      popupRef.current.on('remove', () => {
+        handlersRef.current.onSelect(null);
+      });
+    }
+    const popup = popupRef.current;
+    popup.setLatLng([bus.position.lat, bus.position.lng]).setContent(html);
+    if (!popup.isOpen()) popup.openOn(map);
+    const el = popup.getElement();
+    const button = el?.querySelector<HTMLButtonElement>('.fleet-pop-details');
+    if (button) {
+      button.onclick = () => handlersRef.current.onOpenDetails(bus.busId);
+    }
+  }, [buses, selectedId, statusOf]);
+
+  // Explicit fit requests only. Changing the token is the sole trigger.
+  const firstToken = useRef(fitToken);
+  useEffect(() => {
+    if (fitToken === firstToken.current) return;
+    const map = mapRef.current;
+    if (map) fitAll(map, buses, routes);
+    // Only the token should trigger a fit, not every bus update.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitToken]);
+
+  return (
+    <>
+      {tileState === 'failed' && (
+        <p className="admin-notice admin-notice-warn fleet-notice" role="status">
+          Map tiles could not load. Bus positions and stops are still shown, but the street background is missing.
+        </p>
+      )}
+      <div className="fleet-map-wrap">
+        <div ref={containerRef} className="fleet-map" role="region" aria-label={label} />
+      </div>
+    </>
+  );
+}
+
+function fitAll(map: L.Map, buses: BusLive[], routes: FleetRouteStops[]): void {
+  const points: [number, number][] = [];
+  for (const b of buses) if (b.position) points.push([b.position.lat, b.position.lng]);
+  for (const r of routes) for (const s of r.stops) points.push([s.lat, s.lng]);
+  if (points.length === 0) return;
+  map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 16 });
+}

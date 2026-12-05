@@ -1,0 +1,164 @@
+import { useState, type FormEvent } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { AsyncStatus, Notice, PageHeader, Unsupported, errText, useFocusTarget, whenText } from '../../components/admin/adminShared';
+import { PAGE_SIZE, Pager } from '../../components/Pager';
+import { ApiError, api } from '../../lib/api';
+import { useApiData } from '../../lib/useApiData';
+
+interface AnnouncementRow {
+  id: number;
+  title: string;
+  body: string;
+  severity: string;
+  published: boolean;
+  createdAt: string;
+}
+
+interface Msg {
+  tone: 'success' | 'error';
+  text: string;
+}
+
+/** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
+function failureText(err: unknown): string {
+  if (!(err instanceof ApiError)) return errText(err);
+  const reasons: string[] = [];
+  if (Array.isArray(err.details)) {
+    for (const d of err.details as { path?: unknown; message?: unknown }[]) {
+      if (d && typeof d.message === 'string') reasons.push(typeof d.path === 'string' && d.path ? `${d.path}: ${d.message}` : d.message);
+    }
+  }
+  return reasons.length > 0 ? reasons.join(' ') : err.message;
+}
+
+/** Post announcements and show or hide them. Students and drivers see every published announcement. */
+export function AnnouncementsPage() {
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  useFocusTarget('new-announcement', searchParams.get('new') === '1' || location.hash === '#new-announcement');
+
+  const [offset, setOffset] = useState(0);
+  const list = useApiData<{ items: AnnouncementRow[]; total: number }>(`/api/admin/announcements?limit=${PAGE_SIZE}&offset=${offset}`);
+  const [msg, setMsg] = useState<Msg | null>(null);
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [severity, setSeverity] = useState<'info' | 'alert'>('info');
+
+  const post = async (e: FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      await api('POST', '/api/admin/announcements', { title: title.trim(), body: body.trim(), severity });
+      setTitle('');
+      setBody('');
+      setSeverity('info');
+      setMsg({ tone: 'success', text: 'Announcement posted and published.' });
+      list.reload();
+    } catch (err) {
+      setMsg({ tone: 'error', text: failureText(err) });
+    }
+  };
+
+  const togglePublish = async (a: AnnouncementRow) => {
+    setMsg(null);
+    try {
+      await api('PATCH', `/api/admin/announcements/${a.id}`, { published: !a.published });
+      setMsg({ tone: 'success', text: a.published ? `"${a.title}" is hidden.` : `"${a.title}" is published.` });
+      list.reload();
+    } catch (err) {
+      setMsg({ tone: 'error', text: failureText(err) });
+    }
+  };
+
+  return (
+    <div className="admin-page">
+      <PageHeader
+        title="Announcements"
+        lead="Announcements go to every student and driver. Hiding one removes it from their view but keeps it in this list."
+      />
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+
+      <section className="admin-card" aria-labelledby="new-announcement-heading">
+        <h2 id="new-announcement-heading">New announcement</h2>
+        <form id="new-announcement" className="admin-form" aria-label="New announcement" onSubmit={post}>
+          <div className="admin-field">
+            <label htmlFor="ann-title">Title (120 characters at most)</label>
+            <input id="ann-title" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
+          </div>
+          <div className="admin-field">
+            <label htmlFor="ann-body">Message (2000 characters at most)</label>
+            <textarea id="ann-body" required maxLength={2000} rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
+          </div>
+          <div className="admin-field">
+            <label htmlFor="ann-severity">Severity</label>
+            <select id="ann-severity" value={severity} onChange={(e) => setSeverity(e.target.value as 'info' | 'alert')}>
+              <option value="info">Info</option>
+              <option value="alert">Alert</option>
+            </select>
+            <span className="admin-muted">Alert adds a visual flag only. It does not send an emergency broadcast.</span>
+          </div>
+          <div className="admin-row-actions">
+            <button className="admin-btn admin-btn-primary" type="submit">Post announcement</button>
+          </div>
+        </form>
+      </section>
+
+      <AsyncStatus
+        loading={list.loading || (list.data === null && list.error === null)}
+        error={list.error}
+        empty={list.data !== null && list.data.items.length === 0}
+      >
+        No announcements yet. Post the first one above.
+      </AsyncStatus>
+
+      {list.data && list.data.items.length > 0 && (
+        <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
+          <table className="admin-table">
+            <caption>Announcements</caption>
+            <thead>
+              <tr>
+                <th scope="col">Title</th>
+                <th scope="col">Severity</th>
+                <th scope="col">State</th>
+                <th scope="col">Created</th>
+                <th scope="col"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.data.items.map((a) => (
+                <tr key={a.id}>
+                  <th scope="row">
+                    {a.title}
+                    <p className="admin-muted">{a.body}</p>
+                  </th>
+                  <td>{a.severity === 'alert' ? 'Alert' : 'Info'}</td>
+                  <td><span className="admin-badge">{a.published ? 'Published' : 'Hidden'}</span></td>
+                  <td>{whenText(a.createdAt)}</td>
+                  <td>
+                    <button className="admin-btn" type="button" onClick={() => void togglePublish(a)}>
+                      {a.published ? 'Hide' : 'Publish'}<span className="sr-only"> {a.title}</span>
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {list.data && <Pager label="announcements" total={list.data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} />}
+
+      <Unsupported title="Edit announcement text">
+        There is no edit endpoint. Hide the announcement and post a corrected one.
+      </Unsupported>
+      <Unsupported title="Delete announcement">
+        There is no delete endpoint. Hide the announcement instead; it stays in this list.
+      </Unsupported>
+      <Unsupported title="Target an audience">
+        Every announcement goes to students and drivers. Audience targeting is not available.
+      </Unsupported>
+      <Unsupported title="Emergency broadcast">
+        There is no emergency system. Alert severity is only a visual flag. Use your campus's emergency procedure for urgent matters.
+      </Unsupported>
+    </div>
+  );
+}
