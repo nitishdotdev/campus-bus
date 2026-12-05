@@ -19,13 +19,22 @@ export interface MapBus {
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function busIcon(label: string, status: TrackingStatus): L.DivIcon {
+function busIcon(label: string, status: TrackingStatus, selected: boolean): L.DivIcon {
   return L.divIcon({
     className: 'bus-marker-wrap',
     iconSize: [88, 30],
     iconAnchor: [44, 15],
-    html: `<div class="bus-marker bus-${status.toLowerCase()}" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><rect x="3" y="3" width="18" height="13" rx="2" fill="currentColor"/><rect x="5" y="6" width="14" height="5" fill="#fff"/><circle cx="7" cy="18" r="2" fill="currentColor"/><circle cx="17" cy="18" r="2" fill="currentColor"/></svg><span>${escapeHtml(label)}</span></div>`
+    html: `<div class="bus-marker bus-${status.toLowerCase()}${selected ? ' bus-selected' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><rect x="3" y="3" width="18" height="13" rx="2" fill="currentColor"/><rect x="5" y="6" width="14" height="5" fill="#fff"/><circle cx="7" cy="18" r="2" fill="currentColor"/><circle cx="17" cy="18" r="2" fill="currentColor"/></svg><span>${escapeHtml(label)}</span></div>`
   });
+}
+
+export interface LiveMapOptions {
+  /** Bus currently chosen by the viewer; drawn with a selection outline. */
+  selectedId?: number | null;
+  /** Called with the bus id when a marker is clicked. Markers stay mouse-operated; keyboard users pick buses from lists. */
+  onSelect?: (id: number) => void;
+  /** Adds a "Recenter on selected bus" control. */
+  recenterControl?: boolean;
 }
 
 /**
@@ -33,13 +42,23 @@ function busIcon(label: string, status: TrackingStatus): L.DivIcon {
  * setLatLng, so zoom and pan are never reset and markers never duplicate.
  * The view is fitted to the route only once, on first load.
  */
-export function LiveMap({ stops, buses, label }: { stops: MapStop[]; buses: MapBus[]; label: string }) {
+export function LiveMap({ stops, buses, label, selectedId = null, onSelect, recenterControl = false }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const stopLayerRef = useRef<L.LayerGroup | null>(null);
   const markersRef = useRef<Map<number, L.Marker>>(new Map());
   const fittedRef = useRef(false);
+  const onSelectRef = useRef(onSelect);
+  const busesRef = useRef(buses);
   const [tileState, setTileState] = useState<'ok' | 'failed'>('ok');
+  onSelectRef.current = onSelect;
+  busesRef.current = buses;
+
+  const recenter = () => {
+    const map = mapRef.current;
+    const bus = busesRef.current.find((b) => b.id === selectedId);
+    if (map && bus) map.panTo([bus.lat, bus.lng]);
+  };
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -88,12 +107,15 @@ export function LiveMap({ stops, buses, label }: { stops: MapStop[]; buses: MapB
     const seen = new Set<number>();
     for (const b of buses) {
       seen.add(b.id);
+      const selected = b.id === selectedId;
       const existing = markersRef.current.get(b.id);
       if (existing) {
         existing.setLatLng([b.lat, b.lng]);
-        existing.setIcon(busIcon(b.label, b.status));
+        existing.setIcon(busIcon(b.label, b.status, selected));
+        existing.setZIndexOffset(selected ? 1000 : 0);
       } else {
-        const marker = L.marker([b.lat, b.lng], { icon: busIcon(b.label, b.status), keyboard: false, title: b.label });
+        const marker = L.marker([b.lat, b.lng], { icon: busIcon(b.label, b.status, selected), keyboard: false, title: `${b.label}, ${b.status}` });
+        marker.on('click', () => onSelectRef.current?.(b.id));
         marker.addTo(map);
         markersRef.current.set(b.id, marker);
       }
@@ -109,7 +131,7 @@ export function LiveMap({ stops, buses, label }: { stops: MapStop[]; buses: MapB
       map.setView([first.lat, first.lng], 15);
       fittedRef.current = true;
     }
-  }, [buses, stops.length]);
+  }, [buses, stops.length, selectedId]);
 
   const offline = typeof navigator !== 'undefined' && !navigator.onLine;
   return (
@@ -121,7 +143,14 @@ export function LiveMap({ stops, buses, label }: { stops: MapStop[]; buses: MapB
             : 'Map tiles could not load. Bus positions and stops are still shown, but the street background is missing.'}
         </p>
       )}
-      <div ref={containerRef} className="live-map" role="region" aria-label={label} />
+      <div className="live-map-wrap">
+        <div ref={containerRef} className="live-map" role="region" aria-label={label} />
+        {recenterControl && (
+          <button type="button" className="live-map-recenter" onClick={recenter} disabled={selectedId === null || !buses.some((b) => b.id === selectedId)}>
+            <span aria-hidden="true">◎</span> Recenter on selected bus
+          </button>
+        )}
+      </div>
     </>
   );
 }

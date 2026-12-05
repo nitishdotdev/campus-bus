@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Student dashboard redesigned in the neubrutalist style: header with unread bell and profile menu, sidebar navigation, welcome banner, four statistic cards from live data, Live Bus Tracking map with route and bus selection, Tracked Bus panel, Quick Actions and Latest Announcements (`docs/STUDENT_DASHBOARD.md`).
+- Student pages moved to nested routes under `/student`: Dashboard, Available Buses, Routes & Stops, Schedules, Announcements and Settings. The old `pages/Student.tsx` was removed.
+- `LiveMap` accepts optional selection, click-to-select and recenter props. Driver and admin maps are unchanged unless they opt in.
+
+### Added
+- Available Buses and Schedules pages, built from existing endpoints.
+- Per-browser read state for announcements, used by the unread count.
+
+### Not added, on purpose
+- Bus Chat and Saved Routes: not in the PRD. The Quick Action slot that the reference gives to Saved Routes now opens Available Buses.
+
 ## Release candidate: round 3 final (2026-12-04)
 
 ### Added

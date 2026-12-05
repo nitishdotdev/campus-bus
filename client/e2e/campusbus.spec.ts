@@ -72,6 +72,8 @@ test.describe('CampusBus end to end', () => {
     try {
       // Student opens the route before the trip starts: the bus is scheduled, not live.
       await signIn(student.page, 'student', 'student@campusbus.test');
+      await student.page.waitForURL(/\/student$/);
+      await student.page.goto('/student/routes');
       await student.page.getByRole('link', { name: /View live map for Placeholder route A/ }).click();
       await expect(student.page.getByRole('region', { name: /Live map/ })).toBeVisible();
       await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 20_000 }).toBe('Scheduled');
@@ -163,10 +165,36 @@ test.describe('CampusBus end to end', () => {
   });
 });
 
+test.describe('student dashboard', () => {
+  test('dashboard shows real summary values, navigates to each supported page and omits unsupported features', async ({ page }) => {
+    await signIn(page, 'student', 'student@campusbus.test');
+    await expect(page.getByRole('heading', { name: /Welcome, / })).toBeVisible();
+    // Summary tiles render a number or a state word, never the reference's placeholder values.
+    for (const label of ['Active Buses', 'Available Routes', "Today's Trips", 'New Updates']) {
+      // The link name is the visible text: label, then the value or its state, then the hint.
+      await expect(page.getByRole('link', { name: new RegExp(`^${label}\\s+(\\d+|Loading|Unavailable)\\s`) })).toBeVisible({ timeout: 20_000 });
+    }
+    const nav = page.getByRole('navigation', { name: 'Primary' });
+    for (const item of ['Dashboard', 'Available Buses', 'Routes & Stops', 'Schedules', 'Announcements', 'Settings']) {
+      await expect(nav.getByRole('link', { name: new RegExp(item) })).toBeVisible();
+    }
+    // Bus Chat and Saved Routes are not in the product requirements, so they must not appear.
+    await expect(page.getByText('Bus Chat')).toHaveCount(0);
+    await expect(page.getByText('Saved Routes')).toHaveCount(0);
+
+    await nav.getByRole('link', { name: 'Available Buses' }).click();
+    await expect(page.getByRole('heading', { name: 'Available Buses' })).toBeVisible();
+    await nav.getByRole('link', { name: 'Schedules' }).click();
+    await expect(page.getByRole('heading', { name: 'Schedules' })).toBeVisible();
+    await nav.getByRole('link', { name: 'Settings' }).click();
+    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  });
+});
+
 test.describe('access, accessibility and layout', () => {
   test('students cannot reach admin or driver pages', async ({ page }) => {
     await signIn(page, 'student', 'student@campusbus.test');
-    await expect(page.getByRole('heading', { name: 'Routes' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Welcome, / })).toBeVisible();
     await page.goto('/admin');
     await expect(page).toHaveURL(/\/student$/);
     await page.goto('/driver');
@@ -191,7 +219,7 @@ test.describe('access, accessibility and layout', () => {
     const outline = await page.getByRole('button', { name: 'Sign in' }).evaluate((el) => getComputedStyle(el).outlineStyle);
     expect(outline === 'none').toBeFalsy();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Routes' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Welcome, / })).toBeVisible();
   });
 
   test('sign-in and student pages have no serious or critical WCAG 2.2 AA violations', async ({ page }) => {
@@ -201,9 +229,11 @@ test.describe('access, accessibility and layout', () => {
     expect(blocking.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
     await signIn(page, 'student', 'student@campusbus.test');
+    await page.waitForURL(/\/student$/);
+    await page.goto('/student/routes');
     await page.getByRole('link', { name: /View live map for Placeholder route A/ }).click();
     await expect(page.getByRole('region', { name: /Live map/ })).toBeVisible();
-    const route = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+    const route =await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
     const blockingRoute = route.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(blockingRoute.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });
@@ -213,6 +243,8 @@ test.describe('access, accessibility and layout', () => {
     const page = await context.newPage();
     try {
       await signIn(page, 'student', 'student@campusbus.test');
+      await page.waitForURL(/\/student$/);
+      await page.goto('/student/routes');
       await page.getByRole('link', { name: /View live map for Placeholder route A/ }).click();
       await expect(page.getByRole('region', { name: /Live map/ })).toBeVisible();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

@@ -1,0 +1,352 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { formatKolkataTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
+import { useAuth } from '../../lib/auth';
+import { useLiveBuses } from '../../lib/live';
+import { formatEtaMinutes, kolkataIsoWeekday, useAccessibleFleet, useEverConnected, type RouteDto } from '../../lib/studentData';
+import { useStudent } from '../../components/student/StudentLayout';
+import { BannerArt, Icon, type IconName } from '../../components/student/Icons';
+import { LiveMap, type MapBus } from '../../components/LiveMap';
+import { StatusBadge } from '../../components/StatusBadge';
+
+export function StudentDashboard() {
+  const { user } = useAuth();
+  const { routes, routesError, announcements, announcementsError, unreadCount, isRead, markRead } = useStudent();
+  const fleet = useAccessibleFleet(routes);
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const routeList = routes ?? [];
+
+  // "Track Bus Live" links to #live-panel; scroll there when the hash is set on this page.
+  useEffect(() => {
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
+  }, [location.hash, routes]);
+
+  const requestedRoute = Number(params.get('route'));
+  const activeRoute = routeList.find((r) => r.id === requestedRoute) ?? routeList[0] ?? null;
+  const initialBusId = Number(params.get('bus')) || null;
+
+  const today = kolkataIsoWeekday(Date.now());
+  const todaysTrips = routeList.reduce((n, r) => n + r.schedules.filter((s) => s.days.includes(today)).length, 0);
+  const activeBuses = fleet.buses.filter((b) => b.tripActive).length;
+
+  const routesState = routes !== null ? 'ready' : routesError ? 'unavailable' : 'loading';
+  const fleetState = !fleet.loaded ? 'loading' : fleet.ok ? 'ready' : 'unavailable';
+  const updatesState = announcements !== null ? 'ready' : announcementsError ? 'unavailable' : 'loading';
+
+  return (
+    <div className="nb-dashboard">
+      <h1 className="sr-only">Dashboard</h1>
+
+      <section className="nb-welcome" aria-labelledby="welcome-heading">
+        <div className="nb-welcome-text">
+          <h2 id="welcome-heading">Welcome, {user?.fullName}! <span aria-hidden="true">👋</span></h2>
+          <p>Track campus buses live, check the next stop and ETA, and stay updated.</p>
+        </div>
+        <BannerArt />
+      </section>
+
+      {routesError && <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>}
+
+      <section className="nb-stats" aria-label="Service summary">
+        <StatCard
+          tone="yellow"
+          icon="bus"
+          label="Active Buses"
+          hint="Buses with a trip in progress"
+          to="/student/buses"
+          state={fleetState}
+          value={activeBuses}
+        />
+        <StatCard
+          tone="blue"
+          icon="route"
+          label="Available Routes"
+          hint="Routes open to students"
+          to="/student/routes"
+          state={routesState}
+          value={routeList.length}
+        />
+        <StatCard
+          tone="green"
+          icon="calendar"
+          label="Today's Trips"
+          hint="Scheduled departures today (IST)"
+          to="/student/schedules"
+          state={routesState}
+          value={todaysTrips}
+        />
+        <StatCard
+          tone="pink"
+          icon="bell"
+          label="New Updates"
+          hint="Announcements you have not read"
+          to="/student/announcements"
+          state={updatesState}
+          value={unreadCount}
+        />
+      </section>
+
+      {routes !== null && routeList.length === 0 && <p className="nb-empty">No active routes are open to students yet.</p>}
+
+      {activeRoute && (
+        <div className="nb-dash-grid">
+          <LiveRoutePanel key={activeRoute.id} route={activeRoute} routes={routeList} initialBusId={initialBusId} onRouteChange={(id) => setParams({ route: String(id) })} />
+        </div>
+      )}
+
+      <div className="nb-dash-grid nb-dash-grid-2">
+        <section className="nb-panel" aria-labelledby="actions-heading">
+          <header className="nb-panel-head nb-sky">
+            <Icon name="zap" />
+            <h2 id="actions-heading">Quick Actions</h2>
+          </header>
+          <div className="nb-tiles">
+            <QuickTile to="/student#live-panel" icon="target" label="Track Bus Live" />
+            <QuickTile to="/student/schedules" icon="calendar" label="View Schedules" />
+            <QuickTile to="/student/routes" icon="pin" label="Routes & Stops" />
+            <QuickTile to="/student/buses" icon="bus" label="Available Buses" />
+          </div>
+        </section>
+
+        <section className="nb-panel" aria-labelledby="announcements-heading">
+          <header className="nb-panel-head nb-pink">
+            <Icon name="megaphone" />
+            <h2 id="announcements-heading">Latest Announcements</h2>
+            <Link to="/student/announcements" className="nb-viewall">View All <span aria-hidden="true">→</span></Link>
+          </header>
+          {announcementsError && announcements === null && <p className="nb-alert nb-alert-error" role="alert">{announcementsError}</p>}
+          {announcements === null && !announcementsError && <p className="nb-loading-line" role="status">Loading announcements…</p>}
+          {announcements !== null && announcements.length === 0 && <p className="nb-empty">No announcements right now.</p>}
+          <ul className="nb-announce-list">
+            {announcements?.slice(0, 3).map((a) => {
+              const read = isRead(a.id);
+              return (
+                <li key={a.id} className={`nb-announce${read ? '' : ' unread'}`}>
+                  <div className="nb-announce-head">
+                    <h3>
+                      {!read && <span className="nb-dot" aria-hidden="true" />}
+                      {a.title}
+                      {!read && <span className="sr-only"> (unread)</span>}
+                    </h3>
+                    <time dateTime={a.createdAt} className="nb-muted">{formatKolkataTime(a.createdAt)}</time>
+                  </div>
+                  <p className="nb-clamp">{a.body}</p>
+                  {!read && (
+                    <button type="button" className="nb-link-btn" onClick={() => markRead([a.id])}>Mark as read</button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function LiveRoutePanel({
+  route,
+  routes,
+  initialBusId,
+  onRouteChange
+}: {
+  route: RouteDto;
+  routes: RouteDto[];
+  initialBusId: number | null;
+  onRouteChange: (id: number) => void;
+}) {
+  const live = useLiveBuses({ kind: 'route', routeId: route.id });
+  const everConnected = useEverConnected(live.connected);
+  const [chosenId, setChosenId] = useState<number | null>(initialBusId);
+  const buses = live.buses;
+  // Fall back to the first bus with a trip in progress, then the first bus on the route.
+  const selected: BusLive | null =
+    buses.find((b) => b.busId === chosenId) ?? buses.find((b) => b.tripActive && b.position) ?? buses[0] ?? null;
+
+  const mapBuses: MapBus[] = useMemo(
+    () =>
+      buses
+        .filter((b) => b.position)
+        .map((b) => ({ id: b.busId, label: b.busCode, lat: b.position!.lat, lng: b.position!.lng, status: live.statusOf(b) })),
+    // statusOf depends on connection and clock; include them so markers refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [buses, live.connected, live.nowMs]
+  );
+
+  return (
+    <>
+      <section id="live-panel" className="nb-panel nb-map-panel" aria-labelledby="live-heading">
+        <header className="nb-panel-head nb-yellow">
+          <Icon name="pin" />
+          <h2 id="live-heading">Live Bus Tracking</h2>
+          <span className={`nb-conn ${live.connected ? 'on' : 'off'}`} role="status">
+            {live.connected ? 'Connected' : 'Reconnecting…'}
+          </span>
+        </header>
+        <div className="nb-map-toolbar">
+          <label className="nb-select-label">
+            <span>Route</span>
+            <select value={route.id} onChange={(e) => onRouteChange(Number(e.target.value))}>
+              {routes.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {everConnected && !live.connected && <p className="nb-alert nb-alert-warn" role="status">Live updates paused. Positions shown are the last known.</p>}
+        {live.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
+        <LiveMap
+          stops={route.stops}
+          buses={mapBuses}
+          label={`Live map for ${route.name}`}
+          selectedId={selected?.busId ?? null}
+          onSelect={setChosenId}
+          recenterControl
+        />
+        <p className="nb-fineprint">Route lines join stops in order. They are schematic, not road directions.</p>
+      </section>
+
+      <TrackedBusPanel
+        route={route}
+        buses={buses}
+        selected={selected}
+        loaded={live.loaded}
+        statusOf={live.statusOf}
+        nowMs={live.nowMs}
+        onPick={setChosenId}
+      />
+    </>
+  );
+}
+
+function TrackedBusPanel({
+  route,
+  buses,
+  selected,
+  loaded,
+  statusOf,
+  nowMs,
+  onPick
+}: {
+  route: RouteDto;
+  buses: BusLive[];
+  selected: BusLive | null;
+  loaded: boolean;
+  statusOf: (b: BusLive) => TrackingStatus;
+  nowMs: number;
+  onPick: (id: number) => void;
+}) {
+  return (
+    <section className="nb-panel nb-tracked" aria-labelledby="tracked-heading">
+      <header className="nb-panel-head nb-yellow">
+        <Icon name="bus" />
+        <h2 id="tracked-heading">Tracked Bus</h2>
+      </header>
+      {!loaded && <p className="nb-loading-line" role="status">Loading buses…</p>}
+      {loaded && !selected && <p className="nb-empty">No bus is assigned to {route.name} yet.</p>}
+      {selected && (
+        <div className="nb-tracked-body">
+          {buses.length > 1 && (
+            <label className="nb-select-label">
+              <span>Bus</span>
+              <select value={selected.busId} onChange={(e) => onPick(Number(e.target.value))}>
+                {buses.map((b) => (
+                  <option key={b.busId} value={b.busId}>{b.busCode}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="nb-tracked-head">
+            <p className="nb-bus-code">{selected.busCode}</p>
+            <StatusBadge status={statusOf(selected)} />
+          </div>
+          <p className="nb-muted nb-status-sentence">{statusSentence(selected, statusOf(selected))}</p>
+          <dl className="nb-facts">
+            <div>
+              <dt><Icon name="pin" size={18} /> Next stop</dt>
+              <dd>{selected.completed ? 'Route complete' : selected.tripActive ? selected.nextStopName ?? 'Unknown' : 'Not started'}</dd>
+            </div>
+            <div>
+              <dt><Icon name="clock" size={18} /> ETA</dt>
+              <dd>{selected.tripActive ? formatEtaMinutes(selected.etaToNextStopS, selected.etaUncertaintyS) : 'Available when a trip starts'}</dd>
+            </div>
+            <div>
+              <dt><Icon name="check" size={18} /> Last update</dt>
+              <dd>
+                {selected.position
+                  ? `${formatKolkataTime(selected.position.receivedAt)} (${Math.max(0, Math.round((nowMs - Date.parse(selected.position.receivedAt)) / 1000))}s ago)`
+                  : 'No location reported yet'}
+              </dd>
+            </div>
+          </dl>
+          <Link className="nb-btn nb-btn-yellow nb-btn-wide" to={`/student/routes/${route.id}`}>
+            View Full Route <span aria-hidden="true">→</span>
+          </Link>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Plain-language explanation of the tracking state, so colour is never the only signal. */
+function statusSentence(bus: BusLive, status: TrackingStatus): string {
+  switch (status) {
+    case 'LIVE':
+      return 'Position received within the last 15 seconds.';
+    case 'DEGRADED':
+      return 'Position is older or less precise than usual.';
+    case 'STALE':
+      return 'No recent position. The marker shows the last known location.';
+    case 'OFFLINE':
+      return 'Live updates are disconnected. Positions may be out of date.';
+    case 'SCHEDULED':
+      return bus.completed ? 'The last trip has ended.' : 'No trip is active for this bus.';
+    default:
+      return 'The driver has not sent a location for this trip yet.';
+  }
+}
+
+/**
+ * A statistic that distinguishes loading and unavailable from a genuine zero:
+ * only state "ready" shows a number.
+ */
+function StatCard({
+  tone,
+  icon,
+  label,
+  hint,
+  value,
+  state,
+  to
+}: {
+  tone: 'yellow' | 'blue' | 'green' | 'pink';
+  icon: IconName;
+  label: string;
+  hint: string;
+  value: number;
+  state: 'loading' | 'unavailable' | 'ready';
+  to: string;
+}) {
+  const shown = state === 'ready' ? String(value) : state === 'loading' ? 'Loading' : 'Unavailable';
+  // The link name is the visible text (label, value, hint), so it matches what sighted users read.
+  return (
+    <Link to={to} className={`nb-stat nb-tone-${tone}`}>
+      <Icon name={icon} size={28} />
+      <span className="nb-stat-text">
+        <span className="nb-stat-label">{label}</span>
+        <span className={`nb-stat-value${state === 'ready' ? '' : ' nb-stat-muted'}`}>{shown}</span>
+        <span className="nb-stat-hint">{hint}</span>
+      </span>
+    </Link>
+  );
+}
+
+function QuickTile({ to, icon, label }: { to: string; icon: IconName; label: string }) {
+  return (
+    <Link to={to} className="nb-tile">
+      <Icon name={icon} size={26} />
+      <span>{label}</span>
+    </Link>
+  );
+}
