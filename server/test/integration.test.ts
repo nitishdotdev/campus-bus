@@ -835,6 +835,163 @@ describe('dashboard statistics', () => {
   });
 });
 
+describe('administrator reports', () => {
+  const TOP_KEYS = ['windowDays', 'generatedAt', 'fleet', 'trips', 'routes', 'drivers', 'incidents', 'announcements', 'telemetry'];
+  const FLEET_KEYS = ['totalBuses', 'activeBuses', 'disabledBuses', 'busesWithFixInWindow', 'busesOnTripNow', 'gpsAvailabilityPct'];
+  const TRIP_KEYS = ['active', 'ended', 'startedInWindow', 'completedInWindow', 'averageCompletedMinutes', 'byDay'];
+  const ROUTE_KEYS = ['routeId', 'routeCode', 'routeName', 'status', 'tripsInWindow', 'completedTripsInWindow', 'activeAssignments'];
+  const DRIVER_KEYS = ['driverId', 'fullName', 'status', 'tripsInWindow', 'lastTripStartedAt'];
+  const INCIDENT_KEYS = ['open', 'resolved', 'inWindow', 'byType'];
+  const ANNOUNCEMENT_KEYS = ['published', 'unpublished', 'createdInWindow'];
+  const TELEMETRY_KEYS = ['acceptedSamplesLast24h', 'retentionDays'];
+  let admin: Session;
+  let student: Session;
+  let driver: Session;
+
+  beforeAll(async () => {
+    admin = await login('admin@t.test', 'admin');
+    student = await login('authz@test.dev');
+    driver = await login('d1@t.test', 'driver');
+    // One incident so the byType count is non-zero. Removed again in afterAll.
+    await sql("INSERT INTO incidents (type, bus_id, reported_by, note) SELECT 'DELAY', b.id, $1, 'reports test' FROM buses b WHERE b.code = 'B2'", [driverId]);
+  });
+
+  afterAll(async () => {
+    await sql("DELETE FROM incidents WHERE note = 'reports test'");
+  });
+
+  it('returns the documented shape with a 30-day default window', async () => {
+    const r = await call('GET', '/api/admin/reports', { cookie: admin.cookie });
+    expect(r.status).toBe(200);
+    expect(Object.keys(r.body).sort()).toEqual([...TOP_KEYS].sort());
+    expect(r.body.windowDays).toBe(30);
+    expect(Number.isNaN(Date.parse(r.body.generatedAt))).toBe(false);
+    expect(Object.keys(r.body.fleet).sort()).toEqual([...FLEET_KEYS].sort());
+    expect(Object.keys(r.body.trips).sort()).toEqual([...TRIP_KEYS].sort());
+    expect(r.body.trips.byDay).toHaveLength(30);
+    expect(Object.keys(r.body.trips.byDay[0]).sort()).toEqual(['day', 'ended', 'started']);
+    expect(Object.keys(r.body.incidents).sort()).toEqual([...INCIDENT_KEYS].sort());
+    expect(Object.keys(r.body.announcements).sort()).toEqual([...ANNOUNCEMENT_KEYS].sort());
+    expect(Object.keys(r.body.telemetry).sort()).toEqual([...TELEMETRY_KEYS].sort());
+    for (const route of r.body.routes) expect(Object.keys(route).sort()).toEqual([...ROUTE_KEYS].sort());
+    for (const d of r.body.drivers) expect(Object.keys(d).sort()).toEqual([...DRIVER_KEYS].sort());
+  });
+
+  it('honours days and rejects out-of-range or malformed values', async () => {
+    const seven = await call('GET', '/api/admin/reports?days=7', { cookie: admin.cookie });
+    expect(seven.status).toBe(200);
+    expect(seven.body.windowDays).toBe(7);
+    expect(seven.body.trips.byDay).toHaveLength(7);
+    const ninety = await call('GET', '/api/admin/reports?days=90', { cookie: admin.cookie });
+    expect(ninety.status).toBe(200);
+    expect(ninety.body.trips.byDay).toHaveLength(90);
+    for (const bad of ['0', '91', 'abc', '7.5', '']) {
+      const r = await call('GET', `/api/admin/reports?days=${bad}`, { cookie: admin.cookie });
+      expect(r.status, `days=${bad}`).toBe(400);
+      expect(r.body.error.code).toBe('VALIDATION_FAILED');
+    }
+  });
+
+  it('agrees with figures computed directly from the tables', async () => {
+    const r = await call('GET', '/api/admin/reports', { cookie: admin.cookie });
+    expect(r.status).toBe(200);
+    const [e] = await sql(
+      `SELECT (SELECT count(*)::int FROM buses) AS total_buses,
+              (SELECT count(*)::int FROM buses WHERE status = 'active') AS active_buses,
+              (SELECT count(*)::int FROM buses WHERE status = 'disabled') AS disabled_buses,
+              (SELECT count(*)::int FROM bus_live WHERE trip_active) AS on_trip,
+              (SELECT round((100.0 * count(*) FILTER (WHERE b.status = 'active' AND l.received_at >= now() - ($1::float8 * interval '1 second')))
+                       / NULLIF(count(*) FILTER (WHERE b.status = 'active'), 0), 1)::float8
+                 FROM buses b LEFT JOIN bus_live l ON l.bus_id = b.id) AS gps_pct,
+              (SELECT count(*)::int FROM bus_live WHERE received_at >= w.start) AS fix_in_window,
+              (SELECT count(*)::int FROM trips WHERE status = 'active') AS active_trips,
+              (SELECT count(*)::int FROM trips WHERE status = 'ended') AS ended_trips,
+              (SELECT count(*)::int FROM trips WHERE started_at >= w.start) AS started,
+              (SELECT count(*)::int FROM trips WHERE status = 'ended' AND ended_at >= w.start) AS completed,
+              (SELECT round((avg(EXTRACT(EPOCH FROM (ended_at - started_at)) / 60)
+                       FILTER (WHERE status = 'ended' AND ended_at >= w.start))::numeric, 1)::float8 FROM trips) AS avg_minutes,
+              (SELECT count(*)::int FROM routes) AS routes,
+              (SELECT count(*)::int FROM users WHERE role = 'driver') AS drivers,
+              (SELECT count(*)::int FROM incidents WHERE status = 'open') AS open_incidents,
+              (SELECT count(*)::int FROM incidents WHERE status = 'resolved') AS resolved_incidents,
+              (SELECT count(*)::int FROM incidents WHERE created_at >= w.start) AS incidents_in_window,
+              (SELECT count(*)::int FROM announcements WHERE published) AS published,
+              (SELECT count(*)::int FROM announcements WHERE NOT published) AS unpublished,
+              (SELECT count(*)::int FROM announcements WHERE created_at >= w.start) AS announcements_in_window,
+              (SELECT count(*)::int FROM telemetry_samples WHERE received_at >= now() - interval '24 hours') AS samples_24h,
+              to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS today
+         FROM (SELECT (((now() AT TIME ZONE 'Asia/Kolkata')::date - 29)::timestamp AT TIME ZONE 'Asia/Kolkata') AS start) w`,
+      [config.thresholds.staleAfterS]
+    );
+    expect(r.body.fleet).toEqual({
+      totalBuses: e!.total_buses,
+      activeBuses: e!.active_buses,
+      disabledBuses: e!.disabled_buses,
+      busesWithFixInWindow: e!.fix_in_window,
+      busesOnTripNow: e!.on_trip,
+      gpsAvailabilityPct: e!.gps_pct
+    });
+    expect(r.body.trips).toMatchObject({
+      active: e!.active_trips,
+      ended: e!.ended_trips,
+      startedInWindow: e!.started,
+      completedInWindow: e!.completed,
+      averageCompletedMinutes: e!.avg_minutes
+    });
+    // Zero-filled calendar days: the series ends today (Asia/Kolkata) and steps by exactly one day.
+    const days: { day: string; started: number; ended: number }[] = r.body.trips.byDay;
+    expect(days.at(-1)!.day).toBe(e!.today);
+    for (let i = 1; i < days.length; i++) {
+      expect(Date.parse(`${days[i]!.day}T00:00:00Z`) - Date.parse(`${days[i - 1]!.day}T00:00:00Z`)).toBe(86_400_000);
+    }
+    expect(days.reduce((n, d) => n + d.started, 0)).toBe(e!.started);
+    expect(days.reduce((n, d) => n + d.ended, 0)).toBe(e!.completed);
+    expect(r.body.routes).toHaveLength(e!.routes);
+    expect(r.body.drivers).toHaveLength(e!.drivers);
+    expect(r.body.incidents.open).toBe(e!.open_incidents);
+    expect(r.body.incidents.resolved).toBe(e!.resolved_incidents);
+    expect(r.body.incidents.inWindow).toBe(e!.incidents_in_window);
+    expect(r.body.incidents.byType.map((t: { type: string }) => t.type)).toEqual(['BREAKDOWN', 'MEDICAL', 'ACCIDENT', 'DELAY', 'OTHER']);
+    expect(r.body.incidents.byType.reduce((n: number, t: { count: number }) => n + t.count, 0)).toBe(e!.incidents_in_window);
+    expect(r.body.incidents.byType.find((t: { type: string }) => t.type === 'DELAY').count).toBeGreaterThanOrEqual(1);
+    expect(r.body.announcements).toEqual({ published: e!.published, unpublished: e!.unpublished, createdInWindow: e!.announcements_in_window });
+    expect(r.body.telemetry).toEqual({ acceptedSamplesLast24h: e!.samples_24h, retentionDays: config.telemetryRetentionDays });
+    expect(r.body.telemetry.retentionDays).toBe(7);
+  });
+
+  it('reports gpsAvailabilityPct as null when no bus is active, and as a percentage otherwise', async () => {
+    const saved = await sql<{ id: number; status: string }>('SELECT id, status FROM buses');
+    try {
+      await sql("UPDATE buses SET status = 'disabled'");
+      const none = await call('GET', '/api/admin/reports', { cookie: admin.cookie });
+      expect(none.body.fleet.activeBuses).toBe(0);
+      expect(none.body.fleet.gpsAvailabilityPct).toBeNull();
+    } finally {
+      for (const b of saved) await sql('UPDATE buses SET status = $2 WHERE id = $1', [b.id, b.status]);
+    }
+    const r = await call('GET', '/api/admin/reports', { cookie: admin.cookie });
+    const pct = r.body.fleet.gpsAvailabilityPct;
+    expect(pct === null || (pct >= 0 && pct <= 100)).toBe(true);
+    expect(r.body.fleet.activeBuses).toBeGreaterThan(0);
+    expect(pct).not.toBeNull();
+  });
+
+  it('is limited to administrators', async () => {
+    expect((await call('GET', '/api/admin/reports')).status).toBe(401);
+    expect((await call('GET', '/api/admin/reports', { cookie: student.cookie })).status).toBe(403);
+    expect((await call('GET', '/api/admin/reports', { cookie: driver.cookie })).status).toBe(403);
+  });
+
+  it('returns no email address, password hash or session token', async () => {
+    const r = await call('GET', '/api/admin/reports', { cookie: admin.cookie });
+    const text = JSON.stringify(r.body);
+    expect(text).not.toContain('@');
+    expect(text).not.toMatch(/password/i);
+    expect(text).not.toMatch(/token/i);
+    for (const d of r.body.drivers) expect(d).not.toHaveProperty('email');
+  });
+});
+
 describe('pagination', () => {
   let admin: Session;
   beforeAll(async () => {

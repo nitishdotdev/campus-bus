@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { ACCOUNT_STATUSES } from '@campusbus/shared';
+import { ACCOUNT_STATUSES, INCIDENT_TYPES } from '@campusbus/shared';
 import type { Config } from '../config.js';
 import type { Db } from '../db.js';
 import { withTransaction } from '../db.js';
@@ -69,10 +69,11 @@ const schemas = {
   }),
   announcementPatch: z.strictObject({ published: z.boolean() }),
   incidentPatch: z.strictObject({ status: z.literal('resolved') }),
+  reportsQuery: z.strictObject({ days: z.coerce.number().int().min(1).max(90).default(30) }),
 };
 
 export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Router {
-  const { db, hub } = deps;
+  const { db, hub, config } = deps;
   const router = Router();
   router.use(requireAuth('admin'));
   const actor = (req: { user?: { id: number } }) => req.user!.id;
@@ -114,6 +115,184 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       drivers: counts.drivers,
       users: counts.users,
       serverTime: new Date().toISOString()
+    });
+  });
+
+  // ---- Administrator reports -------------------------------------------------
+  // Read-only. Every figure is derived from the tables when the request arrives; nothing is cached or stored.
+  //
+  // Definitions:
+  // - Window: the last `days` Asia/Kolkata calendar days, today included. It starts at local midnight of the
+  //   first day, so the byDay totals add up to the windowed totals.
+  // - Fleet total counts every bus, including disabled ones. gpsAvailabilityPct is the share of active buses
+  //   whose bus_live.received_at is within TRACKING_STALE_AFTER_S of now (one decimal); null when no bus is active.
+  //   Freshness uses the database clock, the same clock that stamps received_at.
+  // - busesWithFixInWindow: bus_live.received_at inside the window. busesOnTripNow: bus_live.trip_active.
+  // - Trips: active and ended come from trips.status. startedInWindow and completedInWindow use started_at and
+  //   ended_at. averageCompletedMinutes is the mean duration of trips that ended in the window.
+  // - byDay: one entry per calendar day, zero-filled, oldest first. "started" counts trips that began that day
+  //   and "ended" counts trips that ended that day, both in Asia/Kolkata.
+  // - Routes and drivers include disabled records. lastTripStartedAt is the latest trip ever, not limited to
+  //   the window. No email address or credential is selected.
+  // - Incidents: open and resolved are all-time totals by status. inWindow and byType count incidents created
+  //   in the window. byType lists every type from the schema CHECK constraint, zero counts included.
+  // - Announcements: published and unpublished are all-time totals; createdInWindow uses created_at.
+  // - Telemetry: acceptedSamplesLast24h counts telemetry_samples received in the last 24 hours. Retention cannot
+  //   trim that span: TELEMETRY_RETENTION_DAYS is at least 1 and purgeExpired deletes only older rows. retentionDays
+  //   is the configured value.
+  router.get('/reports', async (req, res) => {
+    const { days } = parseBody(schemas.reportsQuery, req.query);
+    // One clock read for the window boundary, so every query below shares the same start.
+    const { rows: [clock] } = await db.query<{ generatedAt: Date; windowStart: Date }>(
+      `SELECT now() AS "generatedAt",
+              (((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1))::timestamp AT TIME ZONE 'Asia/Kolkata') AS "windowStart"`,
+      [days]
+    );
+    const since = clock!.windowStart;
+    const [fleet, trips, byDay, routes, drivers, incidents, announcements, telemetry] = await Promise.all([
+      db.query<{
+        totalBuses: number; activeBuses: number; disabledBuses: number;
+        busesWithFixInWindow: number; busesOnTripNow: number; gpsAvailabilityPct: number | null;
+      }>(
+        `SELECT count(*)::int AS "totalBuses",
+                count(*) FILTER (WHERE b.status = 'active')::int AS "activeBuses",
+                count(*) FILTER (WHERE b.status = 'disabled')::int AS "disabledBuses",
+                count(*) FILTER (WHERE l.received_at >= $1::timestamptz)::int AS "busesWithFixInWindow",
+                count(*) FILTER (WHERE l.trip_active)::int AS "busesOnTripNow",
+                round((100.0 * count(*) FILTER (WHERE b.status = 'active' AND l.received_at >= now() - ($2::float8 * interval '1 second')))
+                      / NULLIF(count(*) FILTER (WHERE b.status = 'active'), 0), 1)::float8 AS "gpsAvailabilityPct"
+           FROM buses b LEFT JOIN bus_live l ON l.bus_id = b.id`,
+        [since, config.thresholds.staleAfterS]
+      ),
+      db.query<{
+        active: number; ended: number; startedInWindow: number; completedInWindow: number;
+        averageCompletedMinutes: number | null;
+      }>(
+        `SELECT count(*) FILTER (WHERE status = 'active')::int AS "active",
+                count(*) FILTER (WHERE status = 'ended')::int AS "ended",
+                count(*) FILTER (WHERE started_at >= $1::timestamptz)::int AS "startedInWindow",
+                count(*) FILTER (WHERE status = 'ended' AND ended_at >= $1::timestamptz)::int AS "completedInWindow",
+                round((avg(EXTRACT(EPOCH FROM (ended_at - started_at)) / 60)
+                       FILTER (WHERE status = 'ended' AND ended_at >= $1::timestamptz))::numeric, 1)::float8 AS "averageCompletedMinutes"
+           FROM trips`,
+        [since]
+      ),
+      db.query<{ day: string; started: number; ended: number }>(
+        `WITH days AS (
+           SELECT ($1::timestamptz AT TIME ZONE 'Asia/Kolkata')::date + g AS day
+             FROM generate_series(0, $2::int - 1) AS g
+         ),
+         started AS (
+           SELECT (started_at AT TIME ZONE 'Asia/Kolkata')::date AS day, count(*)::int AS n
+             FROM trips WHERE started_at >= $1::timestamptz GROUP BY 1
+         ),
+         ended AS (
+           SELECT (ended_at AT TIME ZONE 'Asia/Kolkata')::date AS day, count(*)::int AS n
+             FROM trips WHERE status = 'ended' AND ended_at >= $1::timestamptz GROUP BY 1
+         )
+         SELECT to_char(days.day, 'YYYY-MM-DD') AS day,
+                COALESCE(started.n, 0)::int AS started,
+                COALESCE(ended.n, 0)::int AS ended
+           FROM days
+           LEFT JOIN started ON started.day = days.day
+           LEFT JOIN ended ON ended.day = days.day
+          ORDER BY days.day`,
+        [since, days]
+      ),
+      db.query<{
+        routeId: number; routeCode: string; routeName: string; status: string;
+        tripsInWindow: number; completedTripsInWindow: number; activeAssignments: number;
+      }>(
+        `SELECT r.id AS "routeId", r.code AS "routeCode", r.name AS "routeName", r.status,
+                COALESCE(t.trips_in_window, 0)::int AS "tripsInWindow",
+                COALESCE(t.completed_in_window, 0)::int AS "completedTripsInWindow",
+                COALESCE(a.active_assignments, 0)::int AS "activeAssignments"
+           FROM routes r
+           LEFT JOIN (
+             SELECT route_id,
+                    count(*) FILTER (WHERE started_at >= $1::timestamptz) AS trips_in_window,
+                    count(*) FILTER (WHERE status = 'ended' AND ended_at >= $1::timestamptz) AS completed_in_window
+               FROM trips GROUP BY route_id
+           ) t ON t.route_id = r.id
+           LEFT JOIN (
+             SELECT route_id, count(*) AS active_assignments FROM assignments WHERE active GROUP BY route_id
+           ) a ON a.route_id = r.id
+          ORDER BY r.code, r.id`,
+        [since]
+      ),
+      db.query<{
+        driverId: number; fullName: string; status: string; tripsInWindow: number; lastTripStartedAt: Date | null;
+      }>(
+        `SELECT u.id AS "driverId", u.full_name AS "fullName", u.status,
+                COALESCE(t.trips_in_window, 0)::int AS "tripsInWindow",
+                t.last_started_at AS "lastTripStartedAt"
+           FROM users u
+           LEFT JOIN (
+             SELECT driver_id,
+                    count(*) FILTER (WHERE started_at >= $1::timestamptz) AS trips_in_window,
+                    max(started_at) AS last_started_at
+               FROM trips GROUP BY driver_id
+           ) t ON t.driver_id = u.id
+          WHERE u.role = 'driver'
+          ORDER BY u.full_name, u.id`,
+        [since]
+      ),
+      db.query<{ type: string; open: number; resolved: number; inWindow: number }>(
+        `SELECT type,
+                count(*) FILTER (WHERE status = 'open')::int AS "open",
+                count(*) FILTER (WHERE status = 'resolved')::int AS "resolved",
+                count(*) FILTER (WHERE created_at >= $1::timestamptz)::int AS "inWindow"
+           FROM incidents GROUP BY type`,
+        [since]
+      ),
+      db.query<{ published: number; unpublished: number; createdInWindow: number }>(
+        `SELECT count(*) FILTER (WHERE published)::int AS "published",
+                count(*) FILTER (WHERE NOT published)::int AS "unpublished",
+                count(*) FILTER (WHERE created_at >= $1::timestamptz)::int AS "createdInWindow"
+           FROM announcements`,
+        [since]
+      ),
+      db.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM telemetry_samples WHERE received_at >= now() - interval '24 hours'"
+      )
+    ]);
+
+    const fleetRow = fleet.rows[0]!;
+    const tripRow = trips.rows[0]!;
+    const incidentRows = incidents.rows;
+    const incidentCountByType = new Map(incidentRows.map((r) => [r.type, r.inWindow]));
+    res.json({
+      windowDays: days,
+      generatedAt: clock!.generatedAt.toISOString(),
+      fleet: {
+        totalBuses: fleetRow.totalBuses,
+        activeBuses: fleetRow.activeBuses,
+        disabledBuses: fleetRow.disabledBuses,
+        busesWithFixInWindow: fleetRow.busesWithFixInWindow,
+        busesOnTripNow: fleetRow.busesOnTripNow,
+        gpsAvailabilityPct: fleetRow.gpsAvailabilityPct
+      },
+      trips: {
+        active: tripRow.active,
+        ended: tripRow.ended,
+        startedInWindow: tripRow.startedInWindow,
+        completedInWindow: tripRow.completedInWindow,
+        averageCompletedMinutes: tripRow.averageCompletedMinutes,
+        byDay: byDay.rows
+      },
+      routes: routes.rows,
+      drivers: drivers.rows.map((d) => ({ ...d, lastTripStartedAt: d.lastTripStartedAt?.toISOString() ?? null })),
+      incidents: {
+        open: incidentRows.reduce((n, r) => n + r.open, 0),
+        resolved: incidentRows.reduce((n, r) => n + r.resolved, 0),
+        inWindow: incidentRows.reduce((n, r) => n + r.inWindow, 0),
+        byType: INCIDENT_TYPES.map((type) => ({ type, count: incidentCountByType.get(type) ?? 0 }))
+      },
+      announcements: announcements.rows[0],
+      telemetry: {
+        acceptedSamplesLast24h: telemetry.rows[0]!.n,
+        retentionDays: config.telemetryRetentionDays
+      }
     });
   });
 
