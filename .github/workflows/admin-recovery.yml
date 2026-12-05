@@ -1,0 +1,59 @@
+name: One-time administrator recovery
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Recovery step
+        type: choice
+        options: [preflight, recover]
+        required: true
+      preflight_fingerprint:
+        description: Fingerprint from the successful preflight
+        type: string
+      approve_reactivation:
+        description: Explicitly approve reactivating administrator ID 1
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: campusbus-admin-recovery
+  cancel-in-progress: false
+
+jobs:
+  recovery:
+    if: >-
+      github.repository == 'nitishdotdev/campus-bus' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      (inputs.operation == 'preflight' || (inputs.operation == 'recover' && inputs.approve_reactivation))
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - name: Inspect the existing administrator
+        if: inputs.operation == 'preflight'
+        env:
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          RECOVERY_DATABASE_URL: ${{ secrets.CAMPUSBUS_AUDIT_DATABASE_URL }}
+        run: node --import tsx server/src/cli/recover-existing-admin.ts
+      - name: Recover administrator ID 1
+        if: inputs.operation == 'recover' && inputs.approve_reactivation
+        env:
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          RECOVERY_DATABASE_URL: ${{ secrets.CAMPUSBUS_ADMIN_RECOVERY_DATABASE_URL }}
+          RECOVERY_AUDIT_DATABASE_URL: ${{ secrets.CAMPUSBUS_AUDIT_DATABASE_URL }}
+          RECOVERY_FINGERPRINT: ${{ inputs.preflight_fingerprint }}
+          RECOVERY_APPROVED: ${{ inputs.approve_reactivation }}
+        run: node --import tsx server/src/cli/recover-existing-admin.ts

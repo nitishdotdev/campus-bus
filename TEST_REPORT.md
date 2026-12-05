@@ -1,5 +1,9 @@
 # Test report
 
+## One-time administrator recovery
+
+Lint, typecheck and the API build passed. The recovery transaction was verified against a disposable local PostgreSQL database. Preflight rejected an email owned by another user. Recovery rejected a mismatched preflight fingerprint, updated only the disabled administrator, revoked that administrator's session and ticket, recorded one audit event, and rejected a repeat operation. Student and driver fixtures and their sessions were preserved.
+
 ## Role-specific authentication
 
 - The shared suite passed 29 of 29 tests and the server suite passed 98 of 98. The PostgreSQL integration matrix covers all nine combinations of stored role and requested role, disabled accounts for each role, and missing or invalid roles. Rejected requests issued neither cookies nor session rows.
