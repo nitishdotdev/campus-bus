@@ -9,6 +9,7 @@ on:
         type: choice
         options:
           - verify-deployment
+          - diagnose-bindings
 
 permissions:
   contents: read
@@ -48,3 +49,60 @@ jobs:
           SMOKE_DRIVER_PASSWORD: ${{ secrets.SMOKE_DRIVER_PASSWORD }}
           REQUIRE_ALL_SMOKE_ROLES: 'true'
         run: BASE_URL="$FRONTEND_ORIGIN" SOCKET_URL="$RENDER_ORIGIN" node scripts/smoke.mjs
+
+  diagnose-bindings:
+    if: github.ref == 'refs/heads/ops/pr9-production-preflight' && inputs.operation == 'diagnose-bindings'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6e9415b96f9ac05dc1b04ff830a99981b162a2ea
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - name: Inspect smoke bindings without disclosing their values
+        env:
+          CAMPUSBUS_AUDIT_DATABASE_URL: ${{ secrets.CAMPUSBUS_AUDIT_DATABASE_URL }}
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          SMOKE_STUDENT_EMAIL: ${{ secrets.SMOKE_STUDENT_EMAIL }}
+          SMOKE_STUDENT_PASSWORD: ${{ secrets.SMOKE_STUDENT_PASSWORD }}
+          SMOKE_DRIVER_EMAIL: ${{ secrets.SMOKE_DRIVER_EMAIL }}
+          SMOKE_DRIVER_PASSWORD: ${{ secrets.SMOKE_DRIVER_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          import pg from 'pg';
+
+          const roles = [['admin', 'SMOKE'], ['student', 'SMOKE_STUDENT'], ['driver', 'SMOKE_DRIVER']];
+          let db;
+          try {
+            const url = new URL(process.env.CAMPUSBUS_AUDIT_DATABASE_URL);
+            url.searchParams.set('sslmode', 'verify-full');
+            db = new pg.Client({ connectionString: url.href, connectionTimeoutMillis: 10000, statement_timeout: 10000 });
+            await db.connect();
+            await db.query('BEGIN READ ONLY');
+            for (const [role, prefix] of roles) {
+              const email = process.env[prefix + '_EMAIL']?.trim().toLowerCase();
+              const password = process.env[prefix + '_PASSWORD'];
+              if (!email || !password) {
+                console.log(role + ': credential binding missing');
+                continue;
+              }
+              const { rows } = await db.query('SELECT role, status FROM public.users WHERE email = $1', [email]);
+              const identity = rows[0];
+              const result = !identity ? 'email has no account' : identity.role !== role ? 'email has a different role' :
+                identity.status === 'active' ? 'email matches an active account of the requested role' : 'email matches an inactive account';
+              const format = /[\r\n]/.test(password) ? 'password binding contains a line break' : 'no line break in the password binding';
+              console.log(role + ': ' + result + '. ' + format + '.');
+            }
+            await db.query('ROLLBACK');
+          } catch {
+            console.error('Could not verify the account identities through the read-only production audit binding.');
+            process.exitCode = 1;
+          } finally {
+            if (db) await db.end().catch(() => {});
+          }
+          JS
