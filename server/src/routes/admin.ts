@@ -70,6 +70,10 @@ const schemas = {
   announcementPatch: z.strictObject({ published: z.boolean() }),
   incidentPatch: z.strictObject({ status: z.literal('resolved') }),
   reportsQuery: z.strictObject({ days: z.coerce.number().int().min(1).max(90).default(30) }),
+  // Not strict: the users list also receives role, status, limit and offset from the same query string.
+  userSearchQuery: z.object({
+    q: z.string().trim().max(100).optional().transform((v) => (v ? v : null))
+  }),
 };
 
 export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Router {
@@ -297,16 +301,22 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   // ---- Users ----------------------------------------------------------------
+  // Optional case-insensitive search on name or email. The user's text is escaped for LIKE
+  // (so % and _ match only themselves) and passed as a bound parameter, never concatenated.
   router.get('/users', async (req, res) => {
     const { limit, offset } = pagination(req.query, 100);
     const role = typeof req.query.role === 'string' ? req.query.role : null;
     const status = typeof req.query.status === 'string' ? req.query.status : null;
+    const { q } = parseBody(schemas.userSearchQuery, req.query);
+    // Backslash is PostgreSQL's default LIKE escape character.
+    const pattern = q ? `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
     const { rows } = await db.query(
       `SELECT id, email, full_name AS "fullName", role, status, created_at AS "createdAt", count(*) OVER() AS total
          FROM users
         WHERE ($1::text IS NULL OR role = $1) AND ($2::text IS NULL OR status = $2)
-        ORDER BY role, full_name, id LIMIT $3 OFFSET $4`,
-      [role, status, limit, offset]
+          AND ($3::text IS NULL OR full_name ILIKE $3 OR email ILIKE $3)
+        ORDER BY role, full_name, id LIMIT $4 OFFSET $5`,
+      [role, status, pattern, limit, offset]
     );
     res.json(page(rows, limit, offset));
   });

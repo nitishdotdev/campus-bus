@@ -790,6 +790,80 @@ describe('administrator-managed password recovery', () => {
   });
 });
 
+describe('administrator user search', () => {
+  let admin: Session;
+  let student: Session;
+  beforeAll(async () => {
+    const hash = await hashPassword(PASSWORD);
+    await sql(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ('qfrag.rider@t.test', 'Quartz Fragment Rider', 'student', $1)",
+      [hash]
+    );
+    await sql(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ('zz-mailfrag@t.test', 'Plain Name', 'driver', $1)",
+      [hash]
+    );
+    await sql(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ('wild@t.test', 'Wild Card Ok_test', 'student', $1)",
+      [hash]
+    );
+    admin = await login('admin@t.test', 'admin');
+    student = await login('authz@test.dev');
+  });
+
+  const emails = (body: any): string[] => body.items.map((u: { email: string }) => u.email);
+
+  it('matches a name fragment case-insensitively', async () => {
+    const r = await call('GET', '/api/admin/users?q=quartz%20FRAG', { cookie: admin.cookie });
+    expect(r.status).toBe(200);
+    expect(emails(r.body)).toEqual(['qfrag.rider@t.test']);
+    expect(r.body.total).toBe(1);
+  });
+
+  it('matches an email fragment', async () => {
+    const r = await call('GET', '/api/admin/users?q=mailfrag', { cookie: admin.cookie });
+    expect(r.status).toBe(200);
+    expect(emails(r.body)).toEqual(['zz-mailfrag@t.test']);
+  });
+
+  it('treats a literal percent sign in the query as text, not a wildcard', async () => {
+    // No fixture name or email contains %, so an unescaped wildcard would return every user.
+    const r = await call('GET', '/api/admin/users?q=%25', { cookie: admin.cookie });
+    expect(r.status).toBe(200);
+    expect(r.body.items).toEqual([]);
+    expect(r.body.total).toBe(0);
+  });
+
+  it('treats underscore and backslash in the query as literal characters', async () => {
+    // Unescaped, "_" would match any single character and return every user in the fixture set.
+    const underscore = await call('GET', '/api/admin/users?q=_', { cookie: admin.cookie });
+    expect(emails(underscore.body)).toEqual(['wild@t.test']);
+    const backslash = await call('GET', '/api/admin/users?q=%5C', { cookie: admin.cookie });
+    expect(backslash.status).toBe(200);
+    expect(backslash.body.items).toEqual([]);
+  });
+
+  it('keeps the role filter when a search is applied', async () => {
+    const r = await call('GET', '/api/admin/users?q=mailfrag&role=student', { cookie: admin.cookie });
+    expect(r.status).toBe(200);
+    expect(r.body.items).toEqual([]);
+  });
+
+  it('treats an empty query as no filter and rejects an overlong one', async () => {
+    const all = await call('GET', '/api/admin/users?q=', { cookie: admin.cookie });
+    const none = await call('GET', '/api/admin/users', { cookie: admin.cookie });
+    expect(all.body.total).toBe(none.body.total);
+    const tooLong = await call('GET', `/api/admin/users?q=${'a'.repeat(101)}`, { cookie: admin.cookie });
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.body.error.code).toBe('VALIDATION_FAILED');
+  });
+
+  it('refuses the search to students and anonymous callers', async () => {
+    expect((await call('GET', '/api/admin/users?q=quartz')).status).toBe(401);
+    expect((await call('GET', '/api/admin/users?q=quartz', { cookie: student.cookie })).status).toBe(403);
+  });
+});
+
 describe('dashboard statistics', () => {
   let admin: Session;
   let student: Session;
