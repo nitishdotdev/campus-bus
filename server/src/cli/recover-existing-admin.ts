@@ -6,6 +6,11 @@ import { revokeAllUserSessions, sha256 } from '../lib/sessions.js';
 
 const TARGET_ID = 1;
 const RECOVERY_EVENT = 'admin.recovered';
+const KNOWN_ACTIONS = new Set([
+  'driver.created', 'user.active', 'user.disabled', 'user.temporary_password_issued', 'user.password_changed',
+  'bus.created', 'bus.updated', 'route.created', 'route.updated', 'route.stops_replaced', 'route.schedules_replaced',
+  'assignment.created', 'assignment.ended', 'incident.resolved', 'announcement.created', 'announcement.updated'
+]);
 class RecoveryBlocked extends Error {}
 
 function databaseIdentity(value: string): string {
@@ -82,8 +87,16 @@ async function main() {
       const testAddress = /(?:@(?:example\.(?:com|net|org))$|\.(?:test|invalid)$)/.test(target.email);
       console.log(`ID 1 is a disabled administrator. Bootstrap event: ${Boolean(history?.bootstrapped)}. Reserved test address: ${testAddress}.`);
       console.log(`Recorded actions performed by ID 1: ${history?.admin_actions ?? 0}. Intended email is available.`);
-      if ((!history?.bootstrapped && !testAddress) || history?.admin_actions) {
-        throw new RecoveryBlocked('The account history needs an operator review before this account can be repurposed.');
+      if (!history?.bootstrapped && !testAddress) {
+        throw new RecoveryBlocked('The account has neither a bootstrap event nor a reserved test address.');
+      }
+      const { rows: actions } = await client.query<{ action: string; count: number; first: Date; last: Date; latest_id: string }>(
+        `SELECT action, count(*)::int AS count, min(created_at) AS first, max(created_at) AS last, max(id)::text AS latest_id
+           FROM audit_events WHERE actor_id = $1 GROUP BY action ORDER BY action`, [TARGET_ID]
+      );
+      for (const action of actions) {
+        const label = KNOWN_ACTIONS.has(action.action) ? action.action : 'Other audit action';
+        console.log(`${label}: ${action.count} from ${action.first.toISOString()} to ${action.last.toISOString()}.`);
       }
       const { rows: [disabled] } = await client.query<{ created_at: Date; actor_recorded: boolean; reason_recorded: boolean }>(
         `SELECT created_at, actor_id IS NOT NULL AS actor_recorded,
@@ -95,14 +108,18 @@ async function main() {
         ? `Last disable event: ${disabled.created_at.toISOString()}. Actor recorded: ${disabled.actor_recorded}. Reason recorded: ${disabled.reason_recorded}.`
         : 'No disable event was recorded for ID 1.');
       const fingerprint = sha256(JSON.stringify([
-        target.updated_at.toISOString(), target.email, email, testAddress, history, disabled ?? null
+        target.updated_at.toISOString(), target.email, email, testAddress, history, actions, disabled ?? null
       ]));
       if (!passwordHash) {
+        if (actions.length) console.log('Applying recovery also requires explicit operator approval of the recorded activity.');
         console.log(`Recovery preflight fingerprint: ${fingerprint}`);
         return;
       }
       if (fingerprint !== process.env.RECOVERY_FINGERPRINT) {
         throw new RecoveryBlocked('The approved preflight no longer matches. Run preflight again.');
+      }
+      if (actions.length && process.env.RECOVERY_HISTORY_APPROVED !== 'true') {
+        throw new RecoveryBlocked('Explicit approval of the recorded activity is required.');
       }
 
       const sessions = await revokeAllUserSessions(client, TARGET_ID);
@@ -118,6 +135,7 @@ async function main() {
       await audit(client, null, RECOVERY_EVENT, 'user', TARGET_ID, {
         previousStatus: 'disabled', status: 'active', emailChanged: target.email !== email,
         passwordRehashed: true, mustChangePassword: false, sessionsRevoked: sessions,
+        historicalActionsReviewed: actions.length > 0,
         ticketsRevoked: tickets.rowCount ?? 0, workflowRunId: process.env.GITHUB_RUN_ID, approvedBy: process.env.GITHUB_ACTOR
       });
     });
