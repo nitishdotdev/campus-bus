@@ -95,6 +95,28 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     });
   });
 
+  // ---- Dashboard counts ----------------------------------------------------
+  // "Total" counts every record of that type, including disabled ones, so the
+  // numbers match the management pages. Active trips counts trips still open.
+  router.get('/stats', async (_req, res) => {
+    const { rows } = await db.query<{ buses: number; routes: number; drivers: number; users: number; active_trips: number }>(
+      `SELECT (SELECT count(*)::int FROM buses)                          AS buses,
+              (SELECT count(*)::int FROM routes)                         AS routes,
+              (SELECT count(*)::int FROM users WHERE role = 'driver')    AS drivers,
+              (SELECT count(*)::int FROM users)                          AS users,
+              (SELECT count(*)::int FROM trips WHERE status = 'active')  AS active_trips`
+    );
+    const counts = rows[0]!;
+    res.json({
+      buses: counts.buses,
+      activeTrips: counts.active_trips,
+      routes: counts.routes,
+      drivers: counts.drivers,
+      users: counts.users,
+      serverTime: new Date().toISOString()
+    });
+  });
+
   // ---- Users ----------------------------------------------------------------
   router.get('/users', async (req, res) => {
     const { limit, offset } = pagination(req.query, 100);

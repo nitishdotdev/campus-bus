@@ -790,6 +790,51 @@ describe('administrator-managed password recovery', () => {
   });
 });
 
+describe('dashboard statistics', () => {
+  let admin: Session;
+  let student: Session;
+  beforeAll(async () => {
+    admin = await login('admin@t.test', 'admin');
+    student = await login('authz@test.dev');
+  });
+
+  it('returns counts that match the database, derived from the tables', async () => {
+    const r = await call('GET', '/api/admin/stats', { cookie: admin.cookie });
+    expect(r.status).toBe(200);
+    const [expected] = await sql<{ buses: number; routes: number; drivers: number; users: number; active_trips: number }>(
+      `SELECT (SELECT count(*)::int FROM buses) AS buses,
+              (SELECT count(*)::int FROM routes) AS routes,
+              (SELECT count(*)::int FROM users WHERE role = 'driver') AS drivers,
+              (SELECT count(*)::int FROM users) AS users,
+              (SELECT count(*)::int FROM trips WHERE status = 'active') AS active_trips`
+    );
+    expect(r.body).toMatchObject({
+      buses: expected!.buses,
+      routes: expected!.routes,
+      drivers: expected!.drivers,
+      users: expected!.users,
+      activeTrips: expected!.active_trips
+    });
+    expect(Number.isNaN(Date.parse(r.body.serverTime))).toBe(false);
+  });
+
+  it('counts disabled records in totals so they match the management pages', async () => {
+    const before = (await call('GET', '/api/admin/stats', { cookie: admin.cookie })).body;
+    const created = await call('POST', '/api/admin/buses', { ...writeAs(admin), body: { code: 'STAT-1', capacity: 20 } });
+    expect(created.status).toBe(201);
+    const disabled = await call('PATCH', `/api/admin/buses/${created.body.bus.id}`, { ...writeAs(admin), body: { status: 'disabled' } });
+    expect(disabled.status).toBe(200);
+    const after = (await call('GET', '/api/admin/stats', { cookie: admin.cookie })).body;
+    expect(after.buses).toBe(before.buses + 1);
+    expect(after.activeTrips).toBe(before.activeTrips);
+  });
+
+  it('refuses the statistics to students and anonymous callers', async () => {
+    expect((await call('GET', '/api/admin/stats')).status).toBe(401);
+    expect((await call('GET', '/api/admin/stats', { cookie: student.cookie })).status).toBe(403);
+  });
+});
+
 describe('pagination', () => {
   let admin: Session;
   beforeAll(async () => {
