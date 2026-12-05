@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
+import { ROLES } from '@campusbus/shared';
 import type { Config } from '../config.js';
 import type { Db } from '../db.js';
 import { fail, parseBody } from '../lib/http.js';
@@ -24,7 +25,8 @@ const signupSchema = z.strictObject({
 
 const loginSchema = z.strictObject({
   email: z.string().trim().toLowerCase().max(254),
-  password: z.string().min(1).max(PASSWORD_MAX)
+  password: z.string().min(1).max(PASSWORD_MAX),
+  role: z.enum(ROLES)
 });
 
 const changePasswordSchema = z.strictObject({
@@ -126,21 +128,30 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
       email: string;
       full_name: string;
       role: string;
-      status: string;
       password_hash: string;
-      must_change_password: boolean;
-    }>('SELECT id, email, full_name, role, status, password_hash, must_change_password FROM users WHERE email = $1', [body.email]);
+    }>('SELECT id, email, full_name, role, password_hash FROM users WHERE email = $1', [body.email]);
     const found = rows[0];
     const ok = found ? await verifyPassword(body.password, found.password_hash) : (await burnPasswordTime(body.password), false);
-    if (!found || !ok) throw fail(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
-    if (found.status !== 'active') {
-      throw fail(403, 'ACCOUNT_DISABLED', 'This account is disabled. Contact the transport office.');
+    if (!found || !ok || found.role !== body.role) {
+      throw fail(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect for this sign-in role.');
     }
-    const session = await createSession(db, found.id, config.sessionTtlMs);
+    // Serialize issuance with account updates, without holding the lock during password hashing.
+    const { session, mustChangePassword } = await withTransaction(db, async (client) => {
+      const { rows: [current] } = await client.query<{ status: string; must_change_password: boolean }>(
+        'SELECT status, must_change_password FROM users WHERE id = $1 AND role = $2 AND password_hash = $3 FOR SHARE',
+        [found.id, body.role, found.password_hash]
+      );
+      if (!current) throw fail(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect for this sign-in role.');
+      if (current.status !== 'active') {
+        throw fail(403, 'ACCOUNT_DISABLED', 'This account is disabled. Contact the transport office.');
+      }
+      const session = await createSession(client, found.id, config.sessionTtlMs);
+      return { session, mustChangePassword: current.must_change_password };
+    });
     setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
     res.json({
       user: { id: found.id, email: found.email, fullName: found.full_name, role: found.role },
-      mustChangePassword: found.must_change_password,
+      mustChangePassword,
       csrfToken: session.csrfToken
     });
   });

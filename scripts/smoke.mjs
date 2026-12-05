@@ -86,21 +86,27 @@ const password = process.env.SMOKE_PASSWORD;
 if (email && password) {
   const login = await request('/api/auth/login', {
     method: 'POST', headers: { origin: base, 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password })
+    body: JSON.stringify({ email, password, role: 'admin' })
   });
+  if (!login.ok) {
+    const response = await login.json().catch(() => null);
+    const code = response?.error?.code;
+    const known = ['INVALID_CREDENTIALS', 'ACCOUNT_DISABLED', 'RATE_LIMITED', 'VALIDATION_FAILED'];
+    console.log(`Admin sign-in returned HTTP ${login.status}${known.includes(code) ? ` ${code}` : ''}.`);
+  }
   const cookieHeader = login.headers.get('set-cookie') ?? '';
-  check('test account signs in through the frontend', login.ok);
-  check('session cookie is Secure, HttpOnly, Strict and host-only', /;\s*secure/i.test(cookieHeader) &&
-    /httponly/i.test(cookieHeader) && /samesite=strict/i.test(cookieHeader) && !/;\s*domain=/i.test(cookieHeader));
+  check('administrator signs in through the frontend', login.ok);
   if (login.ok) {
+    check('session cookie is Secure, HttpOnly, Strict and host-only', /;\s*secure/i.test(cookieHeader) &&
+      /httponly/i.test(cookieHeader) && /samesite=strict/i.test(cookieHeader) && !/;\s*domain=/i.test(cookieHeader));
     const cookie = cookieHeader.split(';')[0];
     const me = await request('/api/auth/me', { headers: { cookie } });
     check('proxied session survives a fresh request', me.ok);
     const session = await me.json();
-    if (process.env.SMOKE_ROLE) check('signed-in account has the expected role', session.user?.role === process.env.SMOKE_ROLE);
+    check('signed-in account has the admin role', session.user?.role === 'admin');
     const headers = { origin: base, cookie, 'x-csrf-token': session.csrfToken };
     const noCsrf = await request('/api/auth/socket-ticket', { method: 'POST', headers: { origin: base, cookie } });
-    check('issuing a ticket requires CSRF', noCsrf.status === 403);
+    check('issuing a ticket requires CSRF', await apiError(noCsrf, 403, 'CSRF_FAILED'));
     async function issue() {
       const response = await request('/api/auth/socket-ticket', { method: 'POST', headers });
       return response.status === 201 ? (await response.json()).ticket : undefined;

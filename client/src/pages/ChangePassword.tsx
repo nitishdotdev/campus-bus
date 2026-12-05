@@ -22,7 +22,7 @@ export function ChangePassword() {
   const [busy, setBusy] = useState(false);
 
   if (loading) return <p className="page-loading" role="status">Loading…</p>;
-  if (!user) return <Navigate to="/signin" replace />;
+  if (!user) return <Navigate to="/choose-role" replace />;
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -38,7 +38,7 @@ export function ChangePassword() {
       setError(err instanceof ApiError ? err.message : 'Could not change the password. Try again.');
       if (err instanceof ApiError && err.status === 401 && err.code === 'UNAUTHENTICATED') {
         // Reinitialize the auth provider so a stale in-memory session cannot redirect back here.
-        window.location.replace('/signin');
+        window.location.replace(`/signin?role=${user.role}`);
       }
     } finally {
       setBusy(false);

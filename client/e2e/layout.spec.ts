@@ -1,3 +1,4 @@
+import type { Role } from '@campusbus/shared';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -7,8 +8,8 @@ import AxeBuilder from '@axe-core/playwright';
 const PASSWORD = 'demo-password-change-me';
 const WIDTHS = [320, 360, 390, 768, 1280];
 
-async function signIn(page: Page, email: string, password: string) {
-  await page.goto('/signin');
+async function signIn(page: Page, role: Role, email: string, password: string) {
+  await page.goto(`/signin?role=${role}`);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -55,12 +56,12 @@ for (const width of WIDTHS) {
 
     test('sign-in, student, live route and driver pages', async ({ page, browser }) => {
       const problems: string[] = [];
-      await page.goto('/signin');
+      await page.goto('/signin?role=student');
       await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
       problems.push(...(await overflowOffenders(page)).map((o) => `/signin ${o}`));
       problems.push(...(await seriousViolations(page)).map((v) => `/signin ${v}`));
 
-      await signIn(page, 'student@campusbus.test', PASSWORD);
+      await signIn(page, 'student', 'student@campusbus.test', PASSWORD);
       for (const path of ['/student', '/student/routes/1']) {
         await page.goto(path);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -72,7 +73,7 @@ for (const width of WIDTHS) {
       const driverContext = await browser.newContext({ viewport: { width, height: 800 } });
       try {
         const driver = await driverContext.newPage();
-        await signIn(driver, 'driver1@campusbus.test', PASSWORD);
+        await signIn(driver, 'driver', 'driver1@campusbus.test', PASSWORD);
         await driver.goto('/driver');
         await expect(driver.getByRole('heading', { level: 1 })).toBeVisible();
         problems.push(...(await overflowOffenders(driver)).map((o) => `/driver ${o}`));
@@ -86,7 +87,7 @@ for (const width of WIDTHS) {
 
     test('admin pages', async ({ page }) => {
       const problems: string[] = [];
-      await signIn(page, 'admin@campusbus.test', PASSWORD);
+      await signIn(page, 'admin', 'admin@campusbus.test', PASSWORD);
       for (const path of ['/admin', '/admin/buses', '/admin/drivers', '/admin/students', '/admin/routes', '/admin/assignments', '/admin/alerts']) {
         await page.goto(path);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

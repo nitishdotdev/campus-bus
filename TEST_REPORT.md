@@ -1,5 +1,10 @@
 # Test report
 
+## Role-specific authentication
+
+- The shared suite passed 29 of 29 tests and the server suite passed 98 of 98. The PostgreSQL integration matrix covers all nine combinations of stored role and requested role, disabled accounts for each role, and missing or invalid roles. Rejected requests issued neither cookies nor session rows.
+- Lint, typecheck and the production build passed. Both dependency audits reported zero vulnerabilities. The local backup and recovery drill matched all 15 tables.
+
 ## Production release gate follow-up
 
 - Verified that the API build stamp and Vercel HTML marker match the checkout SHA. The API build rejected a mismatched Render SHA, readiness returned the stamped SHA in the PostgreSQL integration suite, and the polling script accepted the live matching Render SHA and rejected a superseded release.

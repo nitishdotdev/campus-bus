@@ -30,7 +30,8 @@ Use the existing services and database. Confirm the Render GitHub repository and
 | Render | `ALLOW_SIMULATED_GPS`, `DEMO_PASSWORD` | `false`, unset |
 | Render | Health and auto-deployment | `/api/ready`, deploy `main` after GitHub checks pass |
 | GitHub environment `production` | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `VERCEL_TOKEN` | Existing Vercel scope, project and authorized deploy token as secrets |
-| GitHub environment `production` | `SMOKE_EMAIL`, `SMOKE_PASSWORD`, optional `SMOKE_ROLE` | Existing designated production test account as secrets |
+| GitHub environment `production` | `SMOKE_EMAIL`, `SMOKE_PASSWORD` | Existing designated production administrator as secrets |
+| GitHub environment `production` | `CAMPUSBUS_AUDIT_DATABASE_URL` | Optional TLS connection for the manual admin audit, using a read-only role on the existing production branch |
 | GitHub repo variable | `CAMPUSBUS_DEPLOY_ENABLED` | Set to `true` after the deploy settings are ready |
 
 Render sets `PORT` and `RENDER_GIT_COMMIT`. The API build stamps its checkout SHA into the artifact and checks it against `RENDER_GIT_COMMIT` when available. The running API reports the artifact revision on successful readiness. The production workflow stamps the Vercel build with the same release SHA and verifies it at the production alias. Remove any old Render `PUBLIC_SITE_ORIGIN` binding from the frontend-serving release. The Vercel root sends the canonical HTTP link and serves the sitemap. SPA account routes and direct `/index.html` are marked `noindex`.
@@ -42,7 +43,7 @@ Preview deployments use Preview-scoped values with their own exact frontend orig
 1. Confirm provider access, scoped variables, repository/project bindings and the existing production database. Verify Neon recovery is available. Take a backup with the existing `db:backup` command using the backend-only binding. Keep the encrypted backup outside Git and use a separate target for recovery tests.
 2. Verify the release locally and in CI. Migration `003_socket_tickets.sql` creates a table and indexes and leaves the existing users, trips and telemetry intact. It can be applied before the traffic switch. The migration runner uses a PostgreSQL advisory lock and starts Render only after migrations succeed.
 3. Enable Render's checks-gated auto-deployment. Vercel Git deploys previews and skips production `main` deploys. The GitHub production workflow starts after a successful `main` CI run, waits for Render readiness to report that commit, and deploys Vercel. It stops when a newer commit supersedes the checked release. Keep the existing Vercel project root set to `client`. Allow files outside that root in the build so npm can resolve the shared workspace.
-4. Verify the frontend, proxy and direct sockets. Run the public smoke command, then run it with designated test accounts for each role using secure local bindings. Validate physical-device GPS separately.
+4. Verify the frontend, proxy and direct sockets. Run the smoke command with the designated administrator using secure bindings. The CI integration suite covers student, driver and administrator role combinations. Validate physical-device GPS separately.
 
 If the cutover fails, restore the previous Render release with its previous origins and frontend-serving setting, and roll Vercel back to its previous deployment. Leave the additive schema migration applied. Restore production data only under the separate recovery procedure, using a verified recovery point and explicit approval for any destructive operation. See [Backup and restore](BACKUP_AND_RESTORE.md).
 
@@ -53,7 +54,11 @@ BASE_URL=https://ccampusbus.vercel.app \
 SOCKET_URL=https://campus-bus-klef.onrender.com npm run smoke
 ```
 
-The smoke test covers HTTP route precedence, readiness, the SPA, source-map policy, origin rejection and anonymous socket rejection. With `SMOKE_EMAIL` and `SMOKE_PASSWORD` available through secure settings, it also checks cookie properties, CSRF, ticket reuse, reconnect and logout. Run the existing Playwright suites with a disposable PostgreSQL database only. Browser automation provides simulated location samples for verification. See [Physical-device GPS procedure](GPS_REAL_DEVICE_TEST.md).
+The smoke test covers HTTP route precedence, readiness, the SPA, source-map policy, origin rejection and anonymous socket rejection. With `SMOKE_EMAIL` and `SMOKE_PASSWORD` available through secure settings, it signs in through the admin portal and checks cookie properties, CSRF, ticket reuse, reconnect and logout. In GitHub Actions, run **Production frontend** on `main` with **verify-deployment** to repeat these checks against the current production deployment.
+
+Run **audit-admin** to match `SMOKE_EMAIL` against the existing production administrator and review the recorded account status changes. The database role needs SELECT on `public.users` columns `id`, `email`, `role`, `status` and `public.audit_events` columns `id`, `action`, `created_at`, `actor_id`, `meta`, `entity`, `entity_id`. The workflow uses a read-only transaction and reports whether a disable event and a reason were recorded. Review any reason privately through Neon before approving a change to the account.
+
+Run the existing Playwright suites with a disposable PostgreSQL database only. Browser automation provides simulated location samples for verification. See [Physical-device GPS procedure](GPS_REAL_DEVICE_TEST.md).
 
 ## Troubleshooting
 

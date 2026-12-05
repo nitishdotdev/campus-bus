@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useSearchParams, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useSearchParams, useNavigate } from 'react-router-dom';
+import { ROLES } from '@campusbus/shared';
 import { AuthForm } from '../components/auth/AuthLayout';
 import { PasswordField } from '../components/auth/PasswordField';
 import { ApiError } from '../lib/api';
@@ -10,18 +11,20 @@ export function SignIn() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const selectedRole = params.get('role');
-  const role = selectedRole === 'student' || selectedRole === 'driver' || selectedRole === 'admin' ? selectedRole : undefined;
+  const role = ROLES.find((candidate) => candidate === selectedRole);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  if (!role) return <Navigate to="/choose-role" replace />;
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const { user, mustChangePassword } = await signIn(email, password);
+      const { user, mustChangePassword } = await signIn(email, password, role);
       navigate(mustChangePassword ? PASSWORD_CHANGE_PATH : HOME_BY_ROLE[user.role], { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Sign-in failed. Try again.');
@@ -41,7 +44,7 @@ export function SignIn() {
         <PasswordField id="password" name="password" label="Password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         <button className="cb-auth-action" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>
-      {(!role || role === 'student') && <p>New student? <Link to="/signup">Create an account</Link>.</p>}
+      {role === 'student' && <p>New student? <Link to="/signup">Create an account</Link>.</p>}
       {role === 'driver' && <p>Your campus transport administrator provides your driver account.</p>}
       <details>
         <summary>Need help signing in?</summary>
