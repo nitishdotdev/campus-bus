@@ -1,5 +1,43 @@
 # Test report
 
+## Student dashboard redesign (feat/neubrutalist-student-dashboard)
+
+Scope and decisions are in `docs/STUDENT_DASHBOARD.md`. Only student pages and the opt-in map controls changed. The API and database are unchanged. Local PostgreSQL 16 and Google Chrome were used. The test database was seeded by the e2e global setup, and no production data was touched.
+
+| Gate | Result |
+| --- | --- |
+| `npm run lint` | Passed |
+| `npm run typecheck` | Passed |
+| `npm run build` (shared, server, client) | Passed. The student screens load as lazy chunks. |
+| `npm test`: shared unit and property suite | 29 / 29 passed |
+| `npm test`: server unit and PostgreSQL integration suite | 98 / 98 passed |
+| `npm run test:e2e` (Chromium, full suite, final run before the last notice fix) | 58 / 58 passed |
+| Targeted re-run after the last notice fix (dashboard, route page, WCAG, 390 px, 320–390 px layout) | 16 / 16 passed |
+| `npm run audit` (production tree) | 0 vulnerabilities |
+| `npm audit` (full tree) | 0 vulnerabilities |
+
+Browser checks that were added or changed in this branch:
+
+- The student dashboard test checks the summary tiles, every navigation item, and that Bus Chat and Saved Routes are absent.
+- Student flows wait for the dashboard URL after sign-in before navigating to `/student/routes`. The previous assertions on the route page and the tracking flow are unchanged.
+- The auth keyboard and theme test now also audits the dashboard in dark mode. Its console-error check ignores failed requests to the OpenStreetMap tile host, which this sandbox cannot reach.
+- Dark-theme axe colour-contrast run on every student page: no violations.
+- Horizontal overflow measured on the dashboard and the route page at 11 viewports, from 320 to 1920 px: 0 px at every size.
+
+Two defects were found and fixed during this work: a 26 px overflow in the header at 320 px, and a profile control with no accessible name once its text was hidden on mobile.
+
+Not verified in this release:
+
+- No physical-device GPS test. The tracking flow uses the browser geolocation mock, as before.
+- Real street tiles were not visible. The sandbox cannot reach the OpenStreetMap tile host, so screenshots show the map's own notice.
+- The driver and admin dashboards were not restyled. The cross-role visual comparison the brief asks for is therefore not done.
+- The reference fonts (Archivo Black, Space Grotesk) are not bundled. Headings use Inter.
+- Fresh-database migration, seed, restart and the backup and recovery drill were not repeated for this branch, because the schema did not change.
+- Only Chromium was used. Keyboard checks are automated, not a manual screen-reader pass.
+- No deployment to Vercel, Render or Neon was attempted.
+
+Screenshots from this run are in `docs/verification/student-dashboard/`: the 1536 × 1024 and 1366 × 768 desktop dashboards, the 390 × 844 phone dashboard, and the 1536 × 1024 route page.
+
 ## One-time administrator recovery
 
 Lint, typecheck and the API build passed. The recovery transaction was verified against a disposable local PostgreSQL database. Preflight rejected an email owned by another user. Recovery rejected a mismatched preflight fingerprint, updated only the disabled administrator, revoked that administrator's session and ticket, recorded one audit event, and rejected a repeat operation. Student and driver fixtures and their sessions were preserved.
