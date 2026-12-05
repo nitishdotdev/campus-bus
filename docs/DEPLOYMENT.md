@@ -22,7 +22,7 @@ Use the existing services and database. Confirm the Render GitHub repository and
 | Vercel Production | `VITE_SOCKET_URL` | `https://campus-bus-klef.onrender.com` |
 | Vercel Production | `VITE_API_BASE_URL` | Unset or empty for same-origin `/api` |
 | Vercel Production and Render | `API_PROXY_SECRET` | The same randomly generated value (at least 32 characters) |
-| Render | Build / start | `npm ci && npm run build:api` / `npm run db:migrate && npm start` |
+| Render | Build / start | `npm ci --include=dev && npm run build:api` / `npm run db:migrate && npm start` |
 | Render | `NODE_VERSION`, `NODE_ENV` | `22.23.5`, `production` |
 | Render | `APP_ORIGINS` | `https://ccampusbus.vercel.app` |
 | Render | `COOKIE_SECURE`, `SERVE_CLIENT`, `TRUST_PROXY` | `true`, `false`, `1` |
@@ -30,9 +30,10 @@ Use the existing services and database. Confirm the Render GitHub repository and
 | Render | `ALLOW_SIMULATED_GPS`, `DEMO_PASSWORD` | `false`, unset |
 | Render | Health and auto-deployment | `/api/ready`, deploy `main` after GitHub checks pass |
 | GitHub environment `production` | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `VERCEL_TOKEN` | Existing Vercel scope, project and authorized deploy token as secrets |
+| GitHub environment `production` | `SMOKE_EMAIL`, `SMOKE_PASSWORD`, optional `SMOKE_ROLE` | Existing designated production test account as secrets |
 | GitHub repo variable | `CAMPUSBUS_DEPLOY_ENABLED` | Set to `true` after the deploy settings are ready |
 
-Render sets `PORT` and `RENDER_GIT_COMMIT`. Remove any old Render `PUBLIC_SITE_ORIGIN` binding from the frontend-serving release. The Vercel root sends the canonical HTTP link and serves the sitemap. SPA account routes and direct `/index.html` are marked `noindex`.
+Render sets `PORT` and `RENDER_GIT_COMMIT`. The API build stamps its checkout SHA into the artifact and checks it against `RENDER_GIT_COMMIT` when available. The running API reports the artifact revision on successful readiness. The production workflow stamps the Vercel build with the same release SHA and verifies it at the production alias. Remove any old Render `PUBLIC_SITE_ORIGIN` binding from the frontend-serving release. The Vercel root sends the canonical HTTP link and serves the sitemap. SPA account routes and direct `/index.html` are marked `noindex`.
 
 Preview deployments use Preview-scoped values with their own exact frontend origin in the isolated Render service's `APP_ORIGINS`. The proxied API requires a backend and shared secret and returns a safe unavailable response for unconfigured previews. Keep Preview deployments away from the production database, and leave the preview's socket URL unset until an isolated backend exists. Local development continues using the Vite proxy.
 

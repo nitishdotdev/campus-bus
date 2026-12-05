@@ -17,6 +17,7 @@ import { purgeExpired } from '../src/services/retention.js';
 const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_test';
 const ORIGIN = 'http://localhost:5173';
 const proxyKey = randomBytes(32).toString('hex');
+const releaseRevision = randomBytes(20).toString('hex');
 const PASSWORD = 'correct-horse-1';
 
 let config: Config;
@@ -92,6 +93,7 @@ beforeAll(async () => {
     config,
     db,
     hub,
+    releaseRevision,
     limits: { loginFailuresPerAccount: 5, loginPerIp: 10_000, signupPerIp: 10_000, telemetryPerMinute: 100_000, apiPerMinuteIp: 1_000_000 }
   });
   httpServer.on('request', app);
@@ -131,7 +133,9 @@ afterAll(async () => {
 describe('health and public surface', () => {
   it('reports liveness and readiness', async () => {
     expect((await call('GET', '/api/health')).status).toBe(200);
-    expect((await call('GET', '/api/ready')).status).toBe(200);
+    const ready = await fetch(base + '/api/ready');
+    expect(ready.status).toBe(200);
+    expect(ready.headers.get('X-CampusBus-Revision')).toBe(releaseRevision);
   });
   it('requires sign-in for route data and announcements', async () => {
     expect((await call('GET', '/api/routes')).status).toBe(401);

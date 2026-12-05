@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
@@ -13,6 +14,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 export async function start(): Promise<void> {
   const config = loadConfig();
+  const releaseFile = new URL('./release-revision', import.meta.url);
+  const releaseRevision = existsSync(releaseFile) ? readFileSync(releaseFile, 'utf8').trim() : '';
+  if ((releaseRevision || process.env.RENDER === 'true') && !/^[a-f0-9]{40}$/.test(releaseRevision)) {
+    throw new Error('The API build is missing a valid release revision.');
+  }
   if (config.env === 'production' && config.trustProxy === 0) {
     // Without a trusted proxy every client address is the proxy's, so per-address limits are shared by all users.
     logger.warn({ trustProxy: config.trustProxy }, 'TRUST_PROXY is 0 in production; rate limits will treat all clients as one address behind a proxy');
@@ -22,7 +28,7 @@ export async function start(): Promise<void> {
   // and handle its own requests without also passing them to Express.
   const httpServer = createServer((req, res) => app(req, res));
   const hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins });
-  const app = createApp({ config, db, hub, clientDir: path.resolve(here, '../../client/dist') });
+  const app = createApp({ config, db, hub, releaseRevision, clientDir: path.resolve(here, '../../client/dist') });
 
   const retention = setInterval(() => {
     purgeExpired(db, config.telemetryRetentionDays).catch((err: unknown) => logger.error({ err: String(err) }, 'retention failed'));
