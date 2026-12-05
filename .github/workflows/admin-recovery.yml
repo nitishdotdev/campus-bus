@@ -15,6 +15,10 @@ on:
         description: Explicitly approve reactivating administrator ID 1
         type: boolean
         default: false
+      approve_historical_activity:
+        description: Confirm that the historical actions in preflight are expected and the account can be repurposed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,4 +60,5 @@ jobs:
           RECOVERY_AUDIT_DATABASE_URL: ${{ secrets.CAMPUSBUS_AUDIT_DATABASE_URL }}
           RECOVERY_FINGERPRINT: ${{ inputs.preflight_fingerprint }}
           RECOVERY_APPROVED: ${{ inputs.approve_reactivation }}
+          RECOVERY_HISTORY_APPROVED: ${{ inputs.approve_historical_activity }}
         run: node --import tsx server/src/cli/recover-existing-admin.ts
