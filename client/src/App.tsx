@@ -9,9 +9,14 @@ import { SignIn } from './pages/SignIn';
 import { SignUp } from './pages/SignUp';
 import { ChangePassword } from './pages/ChangePassword';
 
-const StudentHome = lazy(() => import('./pages/Student').then((page) => ({ default: page.StudentHome })));
-const RouteDetail = lazy(() => import('./pages/Student').then((page) => ({ default: page.RouteDetail })));
-const StudentAnnouncements = lazy(() => import('./pages/Student').then((page) => ({ default: page.StudentAnnouncements })));
+const StudentRoot = lazy(() => import('./components/student/StudentLayout').then((m) => ({ default: m.StudentRoot })));
+const StudentDashboard = lazy(() => import('./pages/student/Dashboard').then((m) => ({ default: m.StudentDashboard })));
+const AvailableBusesPage = lazy(() => import('./pages/student/AvailableBuses').then((m) => ({ default: m.AvailableBusesPage })));
+const StudentRoutesPage = lazy(() => import('./pages/student/Routes').then((m) => ({ default: m.StudentRoutesPage })));
+const StudentRouteDetailPage = lazy(() => import('./pages/student/Routes').then((m) => ({ default: m.StudentRouteDetailPage })));
+const SchedulesPage = lazy(() => import('./pages/student/Schedules').then((m) => ({ default: m.SchedulesPage })));
+const StudentAnnouncementsPage = lazy(() => import('./pages/student/Announcements').then((m) => ({ default: m.StudentAnnouncementsPage })));
+const StudentSettingsPage = lazy(() => import('./pages/student/Settings').then((m) => ({ default: m.StudentSettingsPage })));
 const Driver = lazy(() => import('./pages/Driver').then((page) => ({ default: page.Driver })));
 const Admin = lazy(() => import('./pages/Admin').then((page) => ({ default: page.Admin })));
 
@@ -26,9 +31,15 @@ export function App() {
             <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />
             <Route path="/signup" element={<PublicAuth><SignUp /></PublicAuth>} />
             <Route path="/account/password" element={<ChangePassword />} />
-            <Route path="/student" element={<RequireRole role="student"><StudentHome /></RequireRole>} />
-            <Route path="/student/routes/:id" element={<RequireRole role="student"><RouteDetail /></RequireRole>} />
-            <Route path="/student/announcements" element={<RequireRole role="student"><StudentAnnouncements /></RequireRole>} />
+            <Route path="/student" element={<RequireRole role="student"><StudentRoot /></RequireRole>}>
+              <Route index element={<StudentDashboard />} />
+              <Route path="buses" element={<AvailableBusesPage />} />
+              <Route path="routes" element={<StudentRoutesPage />} />
+              <Route path="routes/:id" element={<StudentRouteDetailPage />} />
+              <Route path="schedules" element={<SchedulesPage />} />
+              <Route path="announcements" element={<StudentAnnouncementsPage />} />
+              <Route path="settings" element={<StudentSettingsPage />} />
+            </Route>
             <Route path="/driver" element={<RequireRole role="driver"><Driver /></RequireRole>} />
             <Route path="/admin" element={<RequireRole role="admin"><Admin /></RequireRole>} />
             <Route path="/admin/:section" element={<RequireRole role="admin"><Admin /></RequireRole>} />
