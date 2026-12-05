@@ -1,0 +1,109 @@
+import { useState } from 'react';
+import { formatKolkataDateTime } from '@campusbus/shared';
+import { useApiData } from '../../lib/useApiData';
+import { formatDuration } from '../../components/driver/DriverParts';
+import { PanelHead } from '../../components/driver/DriverParts';
+
+export interface TripHistoryItem {
+  id: number;
+  status: 'active' | 'ended';
+  source: 'production' | 'simulated';
+  startedAt: string;
+  endedAt: string | null;
+  busCode: string;
+  routeCode: string;
+  routeName: string;
+  nextStopIndex: number;
+}
+
+interface HistoryPage {
+  items: TripHistoryItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+const PAGE_SIZE = 20;
+type Filter = 'all' | 'active' | 'ended';
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: 'all', label: 'All trips' },
+  { value: 'ended', label: 'Completed' },
+  { value: 'active', label: 'In progress' }
+];
+
+/** Your own trips, newest first. Only the server's records are shown; no tracks are reconstructed. */
+export function DriverHistoryPage() {
+  const [filter, setFilter] = useState<Filter>('all');
+  const [offset, setOffset] = useState(0);
+  const path = `/api/driver/trips?status=${filter}&limit=${PAGE_SIZE}&offset=${offset}`;
+  const history = useApiData<HistoryPage>(path);
+  const now = Date.now();
+  const page = history.data;
+  const from = page && page.total > 0 ? page.offset + 1 : 0;
+  const to = page ? Math.min(page.offset + page.items.length, page.total) : 0;
+
+  return (
+    <section className="nb-page" aria-labelledby="history-title">
+      <div className="nb-page-head">
+        <div>
+          <h1 id="history-title" className="nb-page-title">Trip History</h1>
+          <p className="nb-muted">Your past and current trips, in Asia/Kolkata time.</p>
+        </div>
+      </div>
+
+      <fieldset className="nb-filter">
+        <legend>Show</legend>
+        {FILTERS.map((f) => (
+          <label key={f.value} className="nb-radio">
+            <input
+              type="radio"
+              name="trip-filter"
+              value={f.value}
+              checked={filter === f.value}
+              onChange={() => {
+                setFilter(f.value);
+                setOffset(0);
+              }}
+            />
+            {f.label}
+          </label>
+        ))}
+      </fieldset>
+
+      {history.error && <p className="nb-alert nb-alert-error" role="alert">Trip history could not load: {history.error}</p>}
+      {history.loading && !page && <p className="nb-loading-line" role="status">Loading trips…</p>}
+      {page && page.total === 0 && !history.loading && (
+        <p className="nb-empty">{filter === 'all' ? 'No trips yet. Completed trips appear here after you end them.' : 'No trips match this filter.'}</p>
+      )}
+
+      {page && page.items.length > 0 && (
+        <>
+          <p className="nb-muted" role="status">Showing {from}–{to} of {page.total}</p>
+          <ul className="nb-stack" aria-label="Trips">
+            {page.items.map((t) => (
+              <li key={t.id} className="nb-card nb-trip-row">
+                <PanelHead tone={t.status === 'active' ? 'green' : 'sky'} icon="route" title={t.routeName} id={`trip-${t.id}`} right={<span className="nb-tag">{t.status === 'active' ? 'In progress' : 'Completed'}</span>} />
+                <dl className="nb-kv-grid">
+                  <div><dt>Bus</dt><dd>{t.busCode}</dd></div>
+                  <div><dt>Route</dt><dd>{t.routeCode}</dd></div>
+                  <div><dt>Started</dt><dd><time dateTime={t.startedAt}>{formatKolkataDateTime(t.startedAt)}</time></dd></div>
+                  <div><dt>Ended</dt><dd>{t.endedAt ? <time dateTime={t.endedAt}>{formatKolkataDateTime(t.endedAt)}</time> : 'Still running'}</dd></div>
+                  <div><dt>Duration</dt><dd>{formatDuration(t.startedAt, t.endedAt, now)}</dd></div>
+                  <div><dt>GPS source</dt><dd>{t.source === 'simulated' ? 'Simulated (development only)' : 'Device GPS'}</dd></div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+          <nav className="nb-pager" aria-label="Trip history pages">
+            <button type="button" className="nb-btn" disabled={offset === 0 || history.loading} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+              Previous
+            </button>
+            <button type="button" className="nb-btn" disabled={offset + PAGE_SIZE >= page.total || history.loading} onClick={() => setOffset(offset + PAGE_SIZE)}>
+              Next
+            </button>
+          </nav>
+        </>
+      )}
+    </section>
+  );
+}

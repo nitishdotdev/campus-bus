@@ -44,18 +44,22 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
     message: { error: { code: 'RATE_LIMITED', message: 'Location updates are arriving too quickly.' } }
   });
 
-  const tripDeps = { db, config, publish: (bus: Parameters<LiveHub['publishBus']>[0]) => hub.publishBus(bus) };
+  const tripDeps = (driverId: number) =>
+    ({ db, config, publish: (bus: Parameters<LiveHub['publishBus']>[0]) => hub.publishBus(bus, driverId) });
 
   router.get('/assignment', async (req, res) => {
     const { rows } = await db.query<{
       id: number;
       bus_id: number;
       bus_code: string;
+      bus_capacity: number;
+      bus_status: string;
       route_id: number;
       route_code: string;
       route_name: string;
     }>(
-      `SELECT a.id, a.bus_id, b.code AS bus_code, a.route_id, r.code AS route_code, r.name AS route_name
+      `SELECT a.id, a.bus_id, b.code AS bus_code, b.capacity AS bus_capacity, b.status AS bus_status,
+              a.route_id, r.code AS route_code, r.name AS route_name
          FROM assignments a JOIN buses b ON b.id = a.bus_id JOIN routes r ON r.id = a.route_id
         WHERE a.driver_id = $1 AND a.active`,
       [req.user!.id]
@@ -70,22 +74,83 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
       assignment: a
         ? { id: a.id, busId: a.bus_id, busCode: a.bus_code, routeId: a.route_id, routeCode: a.route_code, routeName: a.route_name }
         : null,
+      bus: a ? { capacity: a.bus_capacity, status: a.bus_status } : null,
       route,
       activeTrip: trip.rows[0] ? toTripSummary(trip.rows[0]) : null,
       telemetryIntervalMs: 5000
     });
   });
 
+  /**
+   * The signed-in driver's own trips, newest first. Only rows with driver_id = the caller
+   * are read, so another driver's history is never returned.
+   */
+  router.get('/trips', async (req, res) => {
+    const q = parseBody(
+      z.strictObject({
+        status: z.enum(['all', 'active', 'ended']).default('all'),
+        limit: z.coerce.number().int().min(1).max(50).default(20),
+        offset: z.coerce.number().int().min(0).max(1_000_000).default(0)
+      }),
+      req.query
+    );
+    const params: unknown[] = [req.user!.id];
+    let statusClause = '';
+    if (q.status !== 'all') {
+      params.push(q.status);
+      statusClause = `AND t.status = $${params.length}`;
+    }
+    params.push(q.limit, q.offset);
+    const { rows } = await db.query<{
+      id: number;
+      status: 'active' | 'ended';
+      source: 'production' | 'simulated';
+      started_at: string;
+      ended_at: string | null;
+      next_stop_index: number;
+      bus_code: string;
+      route_code: string;
+      route_name: string;
+      total: number;
+    }>(
+      `SELECT t.id, t.status, t.source, t.started_at, t.ended_at, t.next_stop_index,
+              b.code AS bus_code, r.code AS route_code, r.name AS route_name,
+              count(*) OVER() AS total
+         FROM trips t JOIN buses b ON b.id = t.bus_id JOIN routes r ON r.id = t.route_id
+        WHERE t.driver_id = $1 ${statusClause}
+        ORDER BY t.started_at DESC, t.id DESC
+        LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params
+    );
+    const total = rows[0] ? Number(rows[0].total) : 0;
+    res.json({
+      items: rows.map(({ total: _total, ...t }) => ({
+        id: t.id,
+        status: t.status,
+        source: t.source,
+        startedAt: new Date(t.started_at).toISOString(),
+        endedAt: t.ended_at ? new Date(t.ended_at).toISOString() : null,
+        busCode: t.bus_code,
+        routeCode: t.route_code,
+        routeName: t.route_name,
+        nextStopIndex: t.next_stop_index
+      })),
+      total,
+      limit: q.limit,
+      offset: q.offset
+    });
+  });
+
   router.post('/trips', async (req, res) => {
     const body = parseBody(z.strictObject({ source: sourceSchema.default('production') }), req.body ?? {});
-    const trip = await startTrip(tripDeps, req.user!.id, body.source);
+    const trip = await startTrip(tripDeps(req.user!.id), req.user!.id, body.source);
     res.status(201).json({ trip });
   });
 
   router.post('/trips/:id/telemetry', telemetryLimiter, async (req, res) => {
     const tripId = idParam(req.params.id);
     const s = parseBody(telemetrySchema, req.body);
-    const result = await recordTelemetry(tripDeps, req.user!.id, tripId, {
+    const result = await recordTelemetry(tripDeps(req.user!.id), req.user!.id, tripId, {
       seq: s.seq,
       lat: s.lat,
       lng: s.lng,
@@ -105,7 +170,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
   });
 
   router.post('/trips/:id/end', async (req, res) => {
-    const trip = await endTrip(tripDeps, req.user!.id, idParam(req.params.id));
+    const trip = await endTrip(tripDeps(req.user!.id), req.user!.id, idParam(req.params.id));
     res.json({ trip });
   });
 

@@ -857,3 +857,99 @@ describe('API rate limit', () => {
     }
   });
 });
+
+describe('driver trip history', () => {
+  let studentCookie = '';
+  let d1Session: Session;
+  let d1Id = 0;
+
+  beforeAll(async () => {
+    const hash = await hashPassword(PASSWORD);
+    await sql(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ('history.student@t.test', 'History Student', 'student', $1) ON CONFLICT (email) DO NOTHING",
+      [hash]
+    );
+    studentCookie = (await login('history.student@t.test', 'student')).cookie;
+    d1Session = await login('d1@t.test', 'driver');
+    [{ id: d1Id }] = await sql<{ id: number }>("SELECT id FROM users WHERE email = 'd1@t.test'");
+  });
+
+  it('returns only the signed-in driver\'s own trips, newest first, with an accurate total', async () => {
+    const res = await call('GET', '/api/driver/trips?limit=50', { cookie: d1Session.cookie });
+    expect(res.status).toBe(200);
+    const ids: number[] = res.body.items.map((t: { id: number }) => t.id);
+    if (ids.length > 0) {
+      const owned = await sql<{ id: number }>('SELECT id FROM trips WHERE driver_id = $1 AND id = ANY($2::bigint[])', [d1Id, ids]);
+      expect(owned).toHaveLength(ids.length);
+    }
+    const times: number[] = res.body.items.map((t: { startedAt: string }) => Date.parse(t.startedAt));
+    expect([...times].sort((a, b) => b - a)).toEqual(times);
+    const [{ n }] = await sql<{ n: number }>('SELECT count(*)::int AS n FROM trips WHERE driver_id = $1', [d1Id]);
+    expect(res.body.total).toBe(n);
+    for (const t of res.body.items) {
+      expect(Object.keys(t).sort()).toEqual(
+        ['busCode', 'endedAt', 'id', 'nextStopIndex', 'routeCode', 'routeName', 'source', 'startedAt', 'status'].sort()
+      );
+      expect(t).not.toHaveProperty('lat');
+      expect(t).not.toHaveProperty('lng');
+    }
+  });
+
+  it('filters by status and rejects unknown filters', async () => {
+    const ended = await call('GET', '/api/driver/trips?status=ended&limit=50', { cookie: d1Session.cookie });
+    expect(ended.status).toBe(200);
+    expect(ended.body.items.every((t: { status: string }) => t.status === 'ended')).toBe(true);
+    const bogus = await call('GET', '/api/driver/trips?status=paused', { cookie: d1Session.cookie });
+    expect(bogus.status).toBe(400);
+    expect(bogus.body.error.code).toBe('VALIDATION_FAILED');
+  });
+
+  it('refuses students and anonymous callers', async () => {
+    expect((await call('GET', '/api/driver/trips', { cookie: studentCookie })).status).toBe(403);
+    expect((await call('GET', '/api/driver/trips')).status).toBe(401);
+  });
+});
+
+describe('driver route privacy', () => {
+  it('isolates driver snapshots and socket updates for buses on the same route', async () => {
+    const passwordHash = await hashPassword(PASSWORD);
+    const [route] = await sql<{ id: number }>("INSERT INTO routes (code, name) VALUES ('DRIVER-SCOPE', 'Driver scope') RETURNING id");
+    for (const [index, lat] of [28.6692, 28.6730].entries()) {
+      await sql('INSERT INTO stops (route_id, position, name, lat, lng) VALUES ($1, $2, $3, $4, 77.4538)',
+        [route!.id, index, `Scope stop ${index}`, lat]);
+    }
+    const sessions: { session: Session; busId: number; tripId: number }[] = [];
+    for (const index of [1, 2]) {
+      const email = `scope-driver${index}@t.test`;
+      const [user] = await sql<{ id: number }>("INSERT INTO users (email, full_name, role, password_hash) VALUES ($1, 'Scope driver', 'driver', $2) RETURNING id", [email, passwordHash]);
+      const [bus] = await sql<{ id: number }>('INSERT INTO buses (code, capacity) VALUES ($1, 40) RETURNING id', [`SCOPE-${index}`]);
+      await sql('INSERT INTO bus_live (bus_id, route_id) VALUES ($1, $2)', [bus!.id, route!.id]);
+      await sql('INSERT INTO assignments (driver_id, bus_id, route_id) VALUES ($1, $2, $3)', [user!.id, bus!.id, route!.id]);
+      const session = await login(email, 'driver');
+      const trip = await call('POST', '/api/driver/trips', { ...writeAs(session), body: { source: 'production' } });
+      expect(trip.status).toBe(201);
+      sessions.push({ session, busId: bus!.id, tripId: trip.body.trip.id });
+    }
+    const [own, other] = sessions;
+    const snapshot = await call('GET', `/api/routes/${route!.id}/live`, { cookie: own!.session.cookie });
+    expect(snapshot.body.buses.map((bus: { busId: number }) => bus.busId)).toEqual([own!.busId]);
+    expect((await call('GET', '/api/routes/1/live', { cookie: own!.session.cookie })).status).toBe(404);
+    const socket = await connectSocket(await ticketFor(own!.session));
+    try {
+      const ack = await socket.timeout(2000).emitWithAck('route:subscribe', { routeId: route!.id });
+      expect(ack.buses.map((bus: { busId: number }) => bus.busId)).toEqual([own!.busId]);
+      expect((await socket.timeout(2000).emitWithAck('route:subscribe', { routeId: 1 })).error.code).toBe('NOT_FOUND');
+      const firstUpdate = new Promise<number>((resolve) => socket.once('bus:update', (bus) => resolve(bus.busId)));
+      for (const view of [other!, own!]) {
+        const accepted = await call('POST', `/api/driver/trips/${view.tripId}/telemetry`, {
+          ...writeAs(view.session), body: { seq: 1, lat: 28.6692, lng: 77.4538, accuracyM: 6, recordedAt: new Date().toISOString() }
+        });
+        expect(accepted.body.accepted).toBe(true);
+      }
+      await expect(firstUpdate).resolves.toBe(own!.busId);
+    } finally {
+      socket.close();
+      for (const view of sessions) await call('POST', `/api/driver/trips/${view.tripId}/end`, { ...writeAs(view.session), body: {} });
+    }
+  });
+});

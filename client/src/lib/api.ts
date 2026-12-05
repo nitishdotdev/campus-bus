@@ -25,7 +25,7 @@ export function isNetworkError(err: unknown): boolean {
 export const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || undefined;
 const BASE = import.meta.env.VITE_API_BASE_URL || '';
 
-export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
@@ -34,6 +34,7 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
     res = await fetch(`${BASE}${path}`, {
       method,
       credentials: 'same-origin',
+      signal,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body)
     });

@@ -17,7 +17,14 @@ const StudentRouteDetailPage = lazy(() => import('./pages/student/Routes').then(
 const SchedulesPage = lazy(() => import('./pages/student/Schedules').then((m) => ({ default: m.SchedulesPage })));
 const StudentAnnouncementsPage = lazy(() => import('./pages/student/Announcements').then((m) => ({ default: m.StudentAnnouncementsPage })));
 const StudentSettingsPage = lazy(() => import('./pages/student/Settings').then((m) => ({ default: m.StudentSettingsPage })));
-const Driver = lazy(() => import('./pages/Driver').then((page) => ({ default: page.Driver })));
+const DriverRoot = lazy(() => import('./components/driver/DriverLayout').then((m) => ({ default: m.DriverRoot })));
+const DriverDashboard = lazy(() => import('./pages/driver/Dashboard').then((m) => ({ default: m.DriverDashboard })));
+const DriverTripsPage = lazy(() => import('./pages/driver/Trips').then((m) => ({ default: m.DriverTripsPage })));
+const DriverBusPage = lazy(() => import('./pages/driver/Bus').then((m) => ({ default: m.DriverBusPage })));
+const DriverLiveLocationPage = lazy(() => import('./pages/driver/LiveLocation').then((m) => ({ default: m.DriverLiveLocationPage })));
+const DriverAnnouncementsPage = lazy(() => import('./pages/driver/Announcements').then((m) => ({ default: m.DriverAnnouncementsPage })));
+const DriverHistoryPage = lazy(() => import('./pages/driver/History').then((m) => ({ default: m.DriverHistoryPage })));
+const DriverSettingsPage = lazy(() => import('./pages/driver/Settings').then((m) => ({ default: m.DriverSettingsPage })));
 const Admin = lazy(() => import('./pages/Admin').then((page) => ({ default: page.Admin })));
 
 export function App() {
@@ -40,7 +47,15 @@ export function App() {
               <Route path="announcements" element={<StudentAnnouncementsPage />} />
               <Route path="settings" element={<StudentSettingsPage />} />
             </Route>
-            <Route path="/driver" element={<RequireRole role="driver"><Driver /></RequireRole>} />
+            <Route path="/driver" element={<RequireRole role="driver"><DriverRoot /></RequireRole>}>
+              <Route index element={<DriverDashboard />} />
+              <Route path="trips" element={<DriverTripsPage />} />
+              <Route path="bus" element={<DriverBusPage />} />
+              <Route path="live-location" element={<DriverLiveLocationPage />} />
+              <Route path="announcements" element={<DriverAnnouncementsPage />} />
+              <Route path="history" element={<DriverHistoryPage />} />
+              <Route path="settings" element={<DriverSettingsPage />} />
+            </Route>
             <Route path="/admin" element={<RequireRole role="admin"><Admin /></RequireRole>} />
             <Route path="/admin/:section" element={<RequireRole role="admin"><Admin /></RequireRole>} />
             <Route path="*" element={<main id="main" className="page"><h1>Page not found</h1><p><a href="/">Go to the start page</a></p></main>} />

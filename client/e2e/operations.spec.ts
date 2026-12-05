@@ -2,6 +2,12 @@ import type { Role } from '@campusbus/shared';
 import { expect, test, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
+/** End Trip opens a confirmation dialog; the first End Trip control is the dashboard's. */
+async function confirmEndTrip(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'End Trip' }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm end trip' }).click();
+}
+
 // Demo accounts are seeded by global-setup with this password. Students and drivers in
 // this file are created or used only here, so the first spec's fixtures are not disturbed.
 const DEMO_PASSWORD = 'demo-password-change-me';
@@ -161,8 +167,8 @@ test.describe('live GPS reliability and recovery', () => {
     await page.goto('/driver');
     await page.getByRole('button', { name: 'Start trip and share location' }).click();
     await expect(page.getByText('GPS signal is unavailable', { exact: false }).first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('button', { name: 'End trip' })).toBeVisible();
-    await page.getByRole('button', { name: 'End trip' }).click();
+    await expect(page.getByRole('button', { name: 'End Trip' }).first()).toBeVisible();
+    await confirmEndTrip(page);
     await expect(page.getByRole('button', { name: 'Start trip and share location' })).toBeVisible();
     await context.close();
   });
@@ -184,7 +190,7 @@ test.describe('live GPS reliability and recovery', () => {
     await expect.poll(async () => (await activeTrip(context))?.lastSeq ?? 0, { timeout: 30_000 }).toBeGreaterThan(before!.lastSeq!);
     expect((await activeTrip(context))?.id).toBe(before!.id);
 
-    await page.getByRole('button', { name: 'End trip' }).click();
+    await confirmEndTrip(page);
     await context.close();
   });
 
@@ -206,7 +212,7 @@ test.describe('live GPS reliability and recovery', () => {
     await expect.poll(async () => (await activeTrip(context))?.lastSeq ?? 0, { timeout: 40_000 }).toBeGreaterThan(whileOffline);
     await expect(page.locator('.telemetry').getByText(/Connected/).first()).toBeVisible({ timeout: 20_000 });
 
-    await page.getByRole('button', { name: 'End trip' }).click();
+    await confirmEndTrip(page);
     await context.close();
   });
 });

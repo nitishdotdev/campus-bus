@@ -1,5 +1,27 @@
 # Test report
 
+## Driver dashboard release candidate
+
+The recovered implementation starts at `199d3aa031a2edf790269a715783146d007b34d8`. The older student, ZIP, and production reports below are historical snapshots.
+
+| Gate | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck` | Passed |
+| `npm run build` and Vercel production-mode frontend build | Passed. The built HTML included the expected revision and the frontend produced zero `.map` files. |
+| `npm test`, shared unit and property tests | 29 / 29 passed |
+| `npm test`, server unit and PostgreSQL integration tests | 102 / 102 passed, including REST and socket isolation for two drivers on one route |
+| `npm run test:e2e`, full Chromium suite | 62 / 62 passed, including the 11-viewport check and automated WCAG 2.2 AA axe checks |
+| `npm run audit` and `npm audit` | 0 vulnerabilities in both dependency trees |
+| `npm run verify:recovery` | Passed. All 15 tables matched after restore, and the repeat restore also matched. The drill used disposable local databases. |
+| Production-mode loopback smoke using the actual HTTP proxy handler and a separate API and Socket.IO process | 48 / 48 passed, including all 33 authenticated checks across the three roles |
+| Current deployed revision, public production smoke | 15 / 15 passed at `e821de83a983dbda744f3c5c9c7618bfdd2cacc0` on both Vercel and Render |
+| Authenticated production smoke | Blocked. The live sign-in returned HTTP 401 `INVALID_CREDENTIALS` for the designated administrator. The read-only Neon audit confirmed that the configured email matches an active administrator. |
+
+The [driver scenario matrix](docs/DRIVER_DASHBOARD.md#scenario-coverage) maps all 50 scenarios to evidence, including labelled placeholders and tests with controlled browser responses. The [screenshot gallery](docs/verification/driver-dashboard/README.md) contains all 11 viewport captures, desktop and mobile dark-theme captures, and an active-trip image. The browser suite exercises keyboard focus, automated axe checks, placeholding unsupported actions, failed trip-end recovery, GPS watcher cleanup and location fan-out. Physical GPS, recovery after real mobile signal loss, and background or screen-lock behavior remain separate [device acceptance checks](docs/GPS_REAL_DEVICE_TEST.md).
+
+The existing production deployment is still on `e821de8`. The release candidate is in [draft PR #9](https://github.com/nitishdotdev/campus-bus/pull/9). See the [production verification run](https://github.com/nitishdotdev/campus-bus/actions/runs/47512841644) and [read-only administrator audit](https://github.com/nitishdotdev/campus-bus/actions/runs/47512939737). The consumed one-time recovery workflow is manually disabled.
+
+
 ## Student dashboard redesign (feat/neubrutalist-student-dashboard)
 
 Scope and decisions are in `docs/STUDENT_DASHBOARD.md`. Only student pages and the opt-in map controls changed. The API and database are unchanged. Local PostgreSQL 16 and Google Chrome were used. The test database was seeded by the e2e global setup, and no production data was touched.

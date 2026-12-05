@@ -1,0 +1,275 @@
+import { useEffect, useRef, useState } from 'react';
+import type { TelemetrySource } from '@campusbus/shared';
+import { ApiError, api, isNetworkError } from './api';
+import { fromPosition, simulatedPath, type Fix, type GpsPermission } from './gps';
+
+export interface TelemetryTrip {
+  id: number;
+  source: TelemetrySource;
+  lastSeq: number | null;
+}
+
+export interface TelemetryStop {
+  lat: number;
+  lng: number;
+}
+
+export type TelemetryConnection = 'idle' | 'sending' | 'retrying' | 'offline';
+export type GpsFault = 'denied' | 'unavailable' | 'timeout';
+
+export interface TelemetryState {
+  permission: GpsPermission;
+  fix: Fix | null;
+  /** Seconds since the device reported the last fix; null before the first fix. */
+  fixAgeS: number | null;
+  fixStale: boolean;
+  gpsFault: GpsFault | null;
+  connection: TelemetryConnection;
+  online: boolean;
+  /** Seconds since the server last accepted a sample; null before the first success. */
+  lastSuccessAgeS: number | null;
+  notice: string | null;
+}
+
+const MAX_RETRIES = 3;
+/** A fix older than this is shown as possibly stale. The server applies its own freshness rules. */
+const FIX_STALE_S = 30;
+
+/**
+ * Shares location for the active trip, once, for the whole driver session.
+ * Production trips use the browser's watchPosition; simulated trips (development only)
+ * replay a route. Every sample carries a sequence number; retries reuse it, so a repeated
+ * send is a harmless duplicate on the server.
+ *
+ * Mounted by the driver layout, so navigating between driver pages never starts a second
+ * watcher or a second sender.
+ */
+export function useDriverTelemetry({
+  trip,
+  stops,
+  intervalMs,
+  onTripEnded
+}: {
+  trip: TelemetryTrip | null;
+  stops: TelemetryStop[];
+  intervalMs: number;
+  onTripEnded: () => void;
+}): TelemetryState {
+  const [permission, setPermission] = useState<GpsPermission>('unknown');
+  const [fix, setFix] = useState<Fix | null>(null);
+  const [connection, setConnection] = useState<TelemetryConnection>('idle');
+  const [lastSuccess, setLastSuccess] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [lastFixAt, setLastFixAt] = useState<number | null>(null);
+  const [gpsFault, setGpsFault] = useState<GpsFault | null>(null);
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const onTripEndedRef = useRef(onTripEnded);
+  onTripEndedRef.current = onTripEnded;
+  const latestRef = useRef<Fix | null>(null);
+  const sentFixRef = useRef(0);
+  const seqRef = useRef(0);
+  const pendingRef = useRef<{ timestampMs: number; body: unknown; attempts: number } | null>(null);
+
+  const tripId = trip?.id ?? null;
+  const source = trip?.source ?? null;
+  const simulatedStops = source === 'simulated' ? stops : null;
+  const simulatedInterval = source === 'simulated' ? intervalMs : 0;
+  const lastSeq = trip?.lastSeq ?? null;
+
+  // A different trip (or no trip) starts a fresh session: sequence, pending sample and fix state reset.
+  useEffect(() => {
+    seqRef.current = lastSeq ?? 0;
+    sentFixRef.current = 0;
+    latestRef.current = null;
+    pendingRef.current = null;
+    setFix(null);
+    setLastFixAt(null);
+    setLastSuccess(null);
+    setGpsFault(null);
+    setNotice(null);
+    setConnection('idle');
+    setPermission('unknown');
+    // lastSeq is read once per trip; the trip id is what defines a new session.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tripId]);
+
+  // Ages on screen update once a second, and only while a trip is active.
+  useEffect(() => {
+    if (tripId === null) return;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [tripId]);
+
+  // Browser connectivity. Sending resumes on the next tick once the network returns.
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => {
+      setOnline(false);
+      setConnection('offline');
+    };
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+
+  // Position source. Permission and errors are surfaced, never hidden.
+  useEffect(() => {
+    if (tripId === null || source === null) return;
+    if (source === 'simulated') {
+      setPermission('granted');
+      const path = simulatedPath(simulatedStops ?? []);
+      if (path.length === 0) return;
+      let i = 0;
+      const id = setInterval(() => {
+        const p = path[i % path.length]!;
+        i++;
+        latestRef.current = { lat: p.lat, lng: p.lng, accuracyM: 5, headingDeg: null, speedMps: 8, timestampMs: Date.now() };
+        setFix(latestRef.current);
+        setLastFixAt(latestRef.current.timestampMs);
+      }, simulatedInterval);
+      return () => clearInterval(id);
+    }
+    // Geolocation needs a secure context. Without one the browser never asks, so say so.
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      setPermission('insecure');
+      setNotice('Location needs a secure (https) page. Open CampusBus over https to share GPS.');
+      return;
+    }
+    if (!navigator.geolocation) {
+      setPermission('unsupported');
+      return;
+    }
+    let watching = true;
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const f = fromPosition(pos);
+        if (!watching || !Number.isFinite(f.timestampMs) || f.timestampMs <= (latestRef.current?.timestampMs ?? 0)) return;
+        latestRef.current = f;
+        setFix(f);
+        setLastFixAt(f.timestampMs);
+        setGpsFault(null);
+        setPermission('granted');
+      },
+      (err) => {
+        if (!watching) return;
+        // Each code gets its own state. The browser keeps watching after a timeout or an outage.
+        if (err.code === err.PERMISSION_DENIED) {
+          setPermission('denied');
+          setGpsFault('denied');
+          setNotice('Location permission is blocked. Allow location for this site, then end and restart the trip.');
+        } else if (err.code === err.POSITION_UNAVAILABLE) {
+          setGpsFault('unavailable');
+          setNotice('GPS signal is unavailable. Move to an open area. Sending resumes when a fix arrives.');
+        } else {
+          setGpsFault('timeout');
+          setNotice('GPS did not respond in time. Still trying.');
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 20_000 }
+    );
+    return () => {
+      watching = false;
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [tripId, source, simulatedInterval, simulatedStops]);
+
+  // Sender. One in-flight sample at a time, with bounded retries that reuse the same seq.
+  useEffect(() => {
+    if (tripId === null || source === null) return;
+    let sending = false;
+    let stopped = false;
+    const controller = new AbortController();
+    const isStale = (timestampMs: number) => Date.now() - timestampMs > FIX_STALE_S * 1000;
+    const send = async () => {
+      if (stopped || sending || !navigator.onLine) return;
+      if (pendingRef.current && isStale(pendingRef.current.timestampMs)) pendingRef.current = null;
+      if (!pendingRef.current) {
+        const f = latestRef.current;
+        if (!f || f.timestampMs <= sentFixRef.current || isStale(f.timestampMs)) return;
+        sentFixRef.current = f.timestampMs;
+        const seq = ++seqRef.current;
+        pendingRef.current = {
+          timestampMs: f.timestampMs,
+          attempts: 0,
+          body: {
+            seq,
+            lat: f.lat,
+            lng: f.lng,
+            accuracyM: f.accuracyM,
+            recordedAt: new Date(f.timestampMs).toISOString(),
+            headingDeg: f.headingDeg,
+            speedMps: f.speedMps,
+            source
+          }
+        };
+      }
+      const pending = pendingRef.current;
+      sending = true;
+      setConnection('sending');
+      try {
+        await api('POST', `/api/driver/trips/${tripId}/telemetry`, pending.body,
+          AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
+        if (controller.signal.aborted) return;
+        pendingRef.current = null;
+        setLastSuccess(Date.now());
+        setConnection('idle');
+        setNotice(null);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        if (err instanceof ApiError && [401, 403, 404, 409].includes(err.status)) {
+          stopped = true;
+          pendingRef.current = null;
+          onTripEndedRef.current();
+          return;
+        }
+        if (err instanceof ApiError && err.status === 422) {
+          // The server rejected this sample. Drop it; the next fix goes out with a new seq.
+          pendingRef.current = null;
+          setNotice(`Sample not used: ${err.message}`);
+          setConnection('idle');
+          return;
+        }
+        if (isNetworkError(err) || (err instanceof ApiError && err.status >= 500)) {
+          pending.attempts += 1;
+          if (pending.attempts >= MAX_RETRIES) {
+            pendingRef.current = null;
+            setConnection('offline');
+            setNotice('Cannot reach the server. Location will resume when the connection returns.');
+          } else {
+            setConnection('retrying');
+          }
+          return;
+        }
+        pendingRef.current = null;
+        setConnection('idle');
+        setNotice(err instanceof Error ? err.message : 'Unexpected error while sending location.');
+      } finally {
+        sending = false;
+      }
+    };
+    const id = setInterval(() => void send(), intervalMs);
+    return () => {
+      controller.abort();
+      clearInterval(id);
+    };
+  }, [tripId, source, intervalMs]);
+
+  const ageS = lastSuccess ? Math.max(0, Math.round((now - lastSuccess) / 1000)) : null;
+  const fixAgeS = lastFixAt ? Math.max(0, Math.round((now - lastFixAt) / 1000)) : null;
+  const fixStale = source !== 'simulated' && fixAgeS !== null && fixAgeS > FIX_STALE_S;
+  return {
+    permission,
+    fix,
+    fixAgeS,
+    fixStale,
+    gpsFault,
+    connection,
+    online,
+    lastSuccessAgeS: ageS,
+    notice
+  };
+}

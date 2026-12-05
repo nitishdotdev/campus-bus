@@ -95,6 +95,15 @@ export async function routeSnapshot(db: Queryable, routeId: number): Promise<Bus
   return rows.map((r) => toBusLive(r));
 }
 
+/** A driver can observe live data only for the bus on their own active assignment. */
+export async function driverRouteSnapshot(db: Queryable, routeId: number, driverId: number): Promise<BusLive[] | null> {
+  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT}
+    WHERE bl.route_id = $1 AND r.status = 'active' AND EXISTS (
+      SELECT 1 FROM assignments a WHERE a.bus_id = b.id AND a.route_id = $1 AND a.driver_id = $2 AND a.active
+    )`, [routeId, driverId]);
+  return rows.length ? rows.map((row) => toBusLive(row)) : null;
+}
+
 export async function fleetRows(db: Queryable): Promise<LiveRow[]> {
   const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} ORDER BY b.code`);
   return rows;
