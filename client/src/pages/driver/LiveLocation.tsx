@@ -1,0 +1,96 @@
+import { STATUS_LABEL } from '@campusbus/shared';
+import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
+import { PanelHead, connectionText, gpsSummary, permissionText, shortEta, trackingSentence } from '../../components/driver/DriverParts';
+import { LiveMap, type MapBus } from '../../components/LiveMap';
+import { StatusBadge } from '../../components/StatusBadge';
+import { useMemo } from 'react';
+import { formatKolkataTime } from '@campusbus/shared';
+
+/**
+ * Live Location: the full-size map and the sharing status. It reads the same GPS state as the
+ * dashboard, so opening this page never starts a second watcher.
+ */
+export function DriverLiveLocationPage() {
+  const d = useDriver();
+  const live = useLiveRoute();
+  const a = d.data?.assignment ?? null;
+  const route = d.data?.route ?? null;
+  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
+  const status = ownBus && live ? live.statusOf(ownBus) : null;
+  const t = d.telemetry;
+
+  const mapBuses: MapBus[] = useMemo(
+    () => (ownBus?.position && status ? [{ id: ownBus.busId, label: ownBus.busCode, lat: ownBus.position.lat, lng: ownBus.position.lng, status }] : []),
+    [ownBus, status]
+  );
+
+  return (
+    <section className="nb-page" aria-labelledby="live-title">
+      <div className="nb-page-head">
+        <div>
+          <h1 id="live-title" className="nb-page-title">Live Location</h1>
+          <p className="nb-muted">Your bus on its route, with GPS sharing status.</p>
+        </div>
+        {status && <StatusBadge status={status} />}
+      </div>
+
+      {d.data === null && !d.loadError && <p className="nb-loading-line" role="status">Loading…</p>}
+      {d.loadError && <p className="nb-alert nb-alert-error" role="alert">Location could not load: {d.loadError}</p>}
+      {d.data !== null && !a && <p className="nb-empty">No bus is assigned, so there is no location to share.</p>}
+
+      {a && route && (
+        <div className="nb-live-layout">
+          <section className="nb-panel nb-map-panel" aria-labelledby="map-heading">
+            <PanelHead tone="yellow" icon="pin" title={`${a.busCode} · ${route.name}`} id="map-heading" />
+            <LiveMap stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl />
+            <p className="nb-fineprint">
+              {ownBus?.position
+                ? status && trackingSentence(status)
+                : 'No GPS position yet. The bus is not drawn until a valid location is shared.'}{' '}
+              Route lines join stops in order; they are schematic, not road directions.
+            </p>
+          </section>
+
+          <section className="nb-panel" aria-labelledby="gps-heading">
+            <PanelHead tone="sky" icon="navigate" title="GPS sharing" id="gps-heading" />
+            <div className="nb-panel-body">
+              {!d.trip && (
+                <p className="nb-empty">Location sharing starts with a trip. No position is sent while no trip is active.</p>
+              )}
+              <div className="telemetry" aria-live="polite">
+              <dl className="nb-kv-grid">
+                <div><dt>Trip</dt><dd>{d.trip ? `Active since ${formatKolkataTime(d.trip.startedAt)}` : 'No active trip'}</dd></div>
+                <div><dt>Permission</dt><dd>{permissionText(t)}</dd></div>
+                <div><dt>GPS accuracy</dt><dd>{gpsSummary(t)}</dd></div>
+                <div><dt>Connection</dt><dd>{connectionText(t)}</dd></div>
+                <div><dt>Last successful update</dt><dd>{t.lastSuccessAgeS === null ? 'None yet' : `${t.lastSuccessAgeS}s ago`}</dd></div>
+                <div><dt>Next stop</dt><dd>{d.trip ? ownBus?.nextStopName ?? 'Unavailable' : 'No active trip'}</dd></div>
+                <div><dt>ETA</dt><dd>{d.trip ? shortEta(ownBus?.etaToNextStopS) : 'None'}</dd></div>
+                <div><dt>Tracking status</dt><dd>{status ? STATUS_LABEL[status] : 'Loading'}</dd></div>
+              </dl>
+              </div>
+              {d.trip && t.notice && <p className="nb-alert nb-alert-warn" role="status">{t.notice}</p>}
+              <h3 className="nb-section-label">If sharing stops</h3>
+              <ul className="nb-plain-list">
+                <li>Allow location for this site in your browser settings, then end and restart the trip.</li>
+                <li>Move to an open area if GPS says the signal is unavailable.</li>
+                <li>Keep this page open with the screen on. Browsers pause GPS when the screen locks.</li>
+              </ul>
+              <div className="nb-inline-actions">
+                {!d.trip ? (
+                  <button type="button" className="nb-btn nb-btn-go" disabled={d.busy} onClick={() => void d.startTrip('production')}>
+                    Start Trip
+                  </button>
+                ) : (
+                  <button type="button" className="nb-btn nb-btn-danger" disabled={d.busy} onClick={() => d.openDialog('end')}>
+                    End Trip
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+    </section>
+  );
+}

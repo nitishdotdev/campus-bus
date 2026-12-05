@@ -1,0 +1,293 @@
+import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import { formatKolkataTime, STATUS_LABEL, type TrackingStatus } from '@campusbus/shared';
+import { useAuth } from '../../lib/auth';
+import { kolkataIsoWeekday, type AnnouncementDto } from '../../lib/studentData';
+import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
+import { BannerArt, Icon, type IconName } from '../../components/student/Icons';
+import { LiveMap, type MapBus } from '../../components/LiveMap';
+import { StatusBadge } from '../../components/StatusBadge';
+import { PanelHead, TripBadge, connectionText, gpsSummary, permissionText, shortEta } from '../../components/driver/DriverParts';
+
+
+export function DriverDashboard() {
+  const { user } = useAuth();
+  const d = useDriver();
+  const live = useLiveRoute();
+  const a = d.data?.assignment ?? null;
+  const route = d.data?.route ?? null;
+  const firstName = user?.fullName.split(' ')[0] ?? 'Driver';
+
+  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
+  const ownStatus: TrackingStatus = ownBus && live ? live.statusOf(ownBus) : 'SCHEDULED';
+  const today = kolkataIsoWeekday(Date.now());
+  const todaysTrips = route ? route.schedules.filter((s) => s.days.includes(today)).length : null;
+  const dataReady = d.data !== null;
+
+  const nextStop = d.trip
+    ? ownBus?.nextStopName ?? d.stops[d.trip.nextStopIndex]?.name ?? (live?.loaded ? 'Unavailable' : 'Loading')
+    : 'None';
+  const eta = d.trip ? shortEta(ownBus?.etaToNextStopS) : 'None';
+
+  const mapBuses: MapBus[] = useMemo(
+    () =>
+      ownBus?.position
+        ? [{ id: ownBus.busId, label: ownBus.busCode, lat: ownBus.position.lat, lng: ownBus.position.lng, status: ownStatus }]
+        : [],
+    [ownBus, ownStatus]
+  );
+
+  return (
+    <div className="nb-dashboard">
+      <h1 className="sr-only">Dashboard</h1>
+
+      <section className="nb-welcome nb-welcome-driver" aria-labelledby="welcome-heading">
+        <div className="nb-welcome-text">
+          <h2 id="welcome-heading">Welcome back, {firstName}! <span aria-hidden="true">👋</span></h2>
+          <p>Manage your trips, share your live location and keep students updated.</p>
+        </div>
+        <BannerArt />
+      </section>
+
+      {d.loadError && <p className="nb-alert nb-alert-error" role="alert">Your assignment could not load: {d.loadError}</p>}
+
+      <section className="nb-stats nb-driver-stats" aria-label="Today at a glance">
+        <StatCard tone="yellow" icon="bus" label="My Bus" hint={a ? `${a.routeName}` : 'No bus assigned'} to="/driver/bus" value={a ? a.busCode : null} ready={dataReady} />
+        <StatCard tone="green" icon="route" label="Today's Trips" hint="Scheduled departures today (IST)" to="/driver/trips" value={todaysTrips === null ? null : String(todaysTrips)} ready={dataReady} />
+        <StatCard tone="pink" icon="pin" label="Next Stop" hint={d.trip ? 'From live GPS progress' : 'Shown during a trip'} to="/driver/live-location" value={nextStop} ready={dataReady} />
+        <StatCard tone="blue" icon="clock" label="ETA" hint={d.trip ? 'To the next stop' : 'Shown during a trip'} to="/driver/live-location" value={eta} ready={dataReady} />
+      </section>
+
+      {!dataReady && !d.loadError && <p className="nb-loading-line" role="status">Loading your assignment…</p>}
+      {dataReady && !a && (
+        <p className="nb-empty" role="status">You have no bus assigned. Contact the transport office to be assigned a bus.</p>
+      )}
+
+      <div className="nb-dash-grid nb-driver-grid">
+        <section className="nb-panel nb-map-panel" aria-labelledby="live-heading">
+          <PanelHead
+            tone="yellow"
+            icon="pin"
+            title="Live Trip & Location"
+            id="live-heading"
+            right={a ? <StatusBadge status={ownStatus} /> : undefined}
+          />
+          {a && route ? (
+            <>
+              {live?.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
+              <LiveMap stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl />
+              <p className="nb-fineprint">
+                {ownBus?.position
+                  ? `Bus position from GPS. Status: ${STATUS_LABEL[ownStatus]}. ${connectionText(d.telemetry)}`
+                  : 'No GPS position yet. The bus is not drawn until the driver shares a valid location.'}
+              </p>
+            </>
+          ) : (
+            <p className="nb-empty">The map appears once a bus and route are assigned.</p>
+          )}
+        </section>
+
+        <section className="nb-panel nb-current-trip" aria-labelledby="current-trip-heading">
+          <PanelHead
+            tone="green"
+            icon="bus"
+            title="Current Trip"
+            id="current-trip-heading"
+            right={<TripBadge live={Boolean(d.trip)} label={d.trip ? 'IN PROGRESS' : 'NO ACTIVE TRIP'} />}
+          />
+          {!a && <p className="nb-empty">No bus assigned, so no trip can be shown.</p>}
+          {a && route && (
+            <div className="nb-trip-body">
+              {!d.trip && <p className="nb-empty">No active trip. Start a trip from Trip Controls when the bus is ready.</p>}
+              <ol className="nb-trip-route" aria-label="Route">
+                <li>{route.stops[0]?.name ?? 'Origin unavailable'} <span className="nb-muted">Origin</span></li>
+                <li>{route.stops[route.stops.length - 1]?.name ?? 'Destination unavailable'} <span className="nb-muted">Destination</span></li>
+              </ol>
+              <dl className="nb-trip-facts">
+                <div>
+                  <dt><Icon name="pin" size={18} /> Next stop</dt>
+                  <dd>{nextStop}</dd>
+                </div>
+                <div>
+                  <dt><Icon name="clock" size={18} /> ETA</dt>
+                  <dd>{eta}</dd>
+                </div>
+              </dl>
+              {d.trip && (
+                <p className="nb-trip-since">
+                  Trip active since {formatKolkataTime(d.trip.startedAt)}
+                  {d.trip.source === 'simulated' ? ' · SIMULATED GPS (development)' : ''}
+                </p>
+              )}
+              {d.trip && (
+                <div className="telemetry" aria-live="polite">
+                  <dl className="nb-gps-facts">
+                    <dt>Permission</dt>
+                    <dd>{permissionText(d.telemetry)}</dd>
+                    <dt>GPS</dt>
+                    <dd>{gpsSummary(d.telemetry)}</dd>
+                    <dt>Connection</dt>
+                    <dd>{connectionText(d.telemetry)}</dd>
+                  </dl>
+                </div>
+              )}
+              {d.trip && d.telemetry.notice && <p className="nb-alert nb-alert-warn" role="status">{d.telemetry.notice}</p>}
+              <div className="nb-trip-actions">
+                <button type="button" className="nb-btn nb-btn-danger" disabled={!d.trip || d.busy} onClick={() => d.openDialog('end')}>
+                  <Icon name="stop" size={18} /> End Trip
+                </button>
+                <button type="button" className="nb-btn" disabled={!d.trip} onClick={() => d.openDialog('status')}>
+                  <Icon name="refresh" size={18} /> Update Status
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <div className="nb-dash-grid nb-dash-grid-3">
+        <TripControls />
+        <QuickActions />
+        <RecentAnnouncements announcements={d.announcements} error={d.announcementsError} isRead={d.isRead} markRead={d.markRead} />
+      </div>
+    </div>
+  );
+}
+
+function TripControls() {
+  const d = useDriver();
+  const a = d.data?.assignment ?? null;
+  const canStart = Boolean(a) && !d.trip && !d.busy && d.data !== null;
+  return (
+    <section className="nb-panel" aria-labelledby="controls-heading">
+      <PanelHead tone="sky" icon="play" title="Trip Controls" id="controls-heading" />
+      <div className="nb-control-grid">
+        <button
+          type="button"
+          className="nb-btn nb-btn-go"
+          aria-label="Start trip and share location"
+          disabled={!canStart}
+          onClick={() => void d.startTrip('production')}
+        >
+          <Icon name="play" size={20} /> Start Trip
+        </button>
+        <button type="button" className="nb-btn" disabled aria-describedby="pause-note">
+          <Icon name="pause" size={20} /> Pause Trip
+        </button>
+        <button type="button" className="nb-btn nb-btn-danger" disabled={!d.trip || d.busy} onClick={() => d.openDialog('end')}>
+          <Icon name="stop" size={20} /> End Trip
+        </button>
+      </div>
+      <p id="pause-note" className="nb-fineprint">
+        Pause is not available. The trip has no paused state yet, so your trip and GPS sharing stay as they are.
+      </p>
+      {!a && d.data !== null && <p className="nb-muted">Start is unavailable until a bus is assigned.</p>}
+      {d.simulationAllowed && !d.trip && a && d.data?.route && (
+        <button type="button" className="nb-btn nb-btn-quiet" onClick={() => void d.startTrip('simulated')} disabled={d.busy}>
+          Start simulated trip (dev only)
+          <span className="sr-only"> Uses a simulated route, not GPS. Available only in development.</span>
+        </button>
+      )}
+    </section>
+  );
+}
+
+function QuickActions() {
+  const d = useDriver();
+  return (
+    <section className="nb-panel" aria-labelledby="actions-heading">
+      <PanelHead tone="yellow" icon="zap" title="Quick Actions" id="actions-heading" />
+      <div className="nb-tiles nb-tiles-3">
+        <Link to="/driver/live-location" className="nb-tile">
+          <Icon name="navigate" size={26} />
+          <span>Share Live Location</span>
+        </Link>
+        <button type="button" className="nb-tile" onClick={() => d.openDialog('update')}>
+          <Icon name="megaphone" size={26} />
+          <span>Send Update</span>
+        </button>
+        <button type="button" className="nb-tile" onClick={() => d.openDialog('issue')}>
+          <Icon name="alert" size={26} />
+          <span>Report Issue</span>
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function RecentAnnouncements({
+  announcements,
+  error,
+  isRead,
+  markRead
+}: {
+  announcements: AnnouncementDto[] | null;
+  error: string | null;
+  isRead: (id: number) => boolean;
+  markRead: (ids: number[]) => void;
+}) {
+  return (
+    <section className="nb-panel" aria-labelledby="announcements-heading">
+      <PanelHead
+        tone="pink"
+        icon="megaphone"
+        title="Recent Announcements"
+        id="announcements-heading"
+        right={<Link to="/driver/announcements" className="nb-viewall">View All <span aria-hidden="true">→</span></Link>}
+      />
+      {error && announcements === null && <p className="nb-alert nb-alert-error" role="alert">{error}</p>}
+      {announcements === null && !error && <p className="nb-loading-line" role="status">Loading announcements…</p>}
+      {announcements !== null && announcements.length === 0 && <p className="nb-empty">No announcements right now.</p>}
+      <ul className="nb-announce-list">
+        {announcements?.slice(0, 3).map((a) => {
+          const read = isRead(a.id);
+          return (
+            <li key={a.id} className={`nb-announce${read ? '' : ' unread'}`}>
+              <div className="nb-announce-head">
+                <h3>
+                  {!read && <span className="nb-dot" aria-hidden="true" />}
+                  {a.title}
+                  {!read && <span className="sr-only"> (unread)</span>}
+                </h3>
+                <time dateTime={a.createdAt} className="nb-muted">{formatKolkataTime(a.createdAt)}</time>
+              </div>
+              {!read && (
+                <button type="button" className="nb-link-btn" onClick={() => markRead([a.id])}>Mark as read</button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function StatCard({
+  tone,
+  icon,
+  label,
+  hint,
+  value,
+  ready,
+  to
+}: {
+  tone: 'yellow' | 'green' | 'pink' | 'blue';
+  icon: IconName;
+  label: string;
+  hint: string;
+  value: string | null;
+  ready: boolean;
+  to: string;
+}) {
+  const shown = !ready ? 'Loading' : value ?? 'Unavailable';
+  return (
+    <Link to={to} className={`nb-stat nb-tone-${tone}`}>
+      <Icon name={icon} size={28} />
+      <span className="nb-stat-text">
+        <span className="nb-stat-label">{label}</span>
+        <span className={`nb-stat-value${ready && value !== null ? '' : ' nb-stat-muted'}`}>{shown}</span>
+        <span className="nb-stat-hint">{hint}</span>
+      </span>
+    </Link>
+  );
+}

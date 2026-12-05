@@ -73,7 +73,13 @@ const PATHS = {
       <circle cx="12" cy="12" r="2.5" />
       <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
     </>
-  )
+  ),
+  play: <path d="M8 5v14l11-7z" />,
+  pause: <path d="M7 5h4v14H7zM13 5h4v14h-4z" />,
+  stop: <rect x="6" y="6" width="12" height="12" rx="1.5" />,
+  alert: <path d="M12 3 2.5 19.5h19L12 3zM12 10v4.5M12 17.2v.3" />,
+  navigate: <path d="M12 3 5 20l7-4 7 4z" />,
+  refresh: <path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" />
 } as const;
 
 export type IconName = keyof typeof PATHS;

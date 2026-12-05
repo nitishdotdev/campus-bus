@@ -857,3 +857,55 @@ describe('API rate limit', () => {
     }
   });
 });
+
+describe('driver trip history', () => {
+  let studentCookie = '';
+  let d1Session: Session;
+  let d1Id = 0;
+
+  beforeAll(async () => {
+    const hash = await hashPassword(PASSWORD);
+    await sql(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ('history.student@t.test', 'History Student', 'student', $1) ON CONFLICT (email) DO NOTHING",
+      [hash]
+    );
+    studentCookie = (await login('history.student@t.test', 'student')).cookie;
+    d1Session = await login('d1@t.test', 'driver');
+    [{ id: d1Id }] = await sql<{ id: number }>("SELECT id FROM users WHERE email = 'd1@t.test'");
+  });
+
+  it('returns only the signed-in driver\'s own trips, newest first, with an accurate total', async () => {
+    const res = await call('GET', '/api/driver/trips?limit=50', { cookie: d1Session.cookie });
+    expect(res.status).toBe(200);
+    const ids: number[] = res.body.items.map((t: { id: number }) => t.id);
+    if (ids.length > 0) {
+      const owned = await sql<{ id: number }>('SELECT id FROM trips WHERE driver_id = $1 AND id = ANY($2::bigint[])', [d1Id, ids]);
+      expect(owned).toHaveLength(ids.length);
+    }
+    const times: number[] = res.body.items.map((t: { startedAt: string }) => Date.parse(t.startedAt));
+    expect([...times].sort((a, b) => b - a)).toEqual(times);
+    const [{ n }] = await sql<{ n: number }>('SELECT count(*)::int AS n FROM trips WHERE driver_id = $1', [d1Id]);
+    expect(res.body.total).toBe(n);
+    for (const t of res.body.items) {
+      expect(Object.keys(t).sort()).toEqual(
+        ['busCode', 'endedAt', 'id', 'nextStopIndex', 'routeCode', 'routeName', 'source', 'startedAt', 'status'].sort()
+      );
+      expect(t).not.toHaveProperty('lat');
+      expect(t).not.toHaveProperty('lng');
+    }
+  });
+
+  it('filters by status and rejects unknown filters', async () => {
+    const ended = await call('GET', '/api/driver/trips?status=ended&limit=50', { cookie: d1Session.cookie });
+    expect(ended.status).toBe(200);
+    expect(ended.body.items.every((t: { status: string }) => t.status === 'ended')).toBe(true);
+    const bogus = await call('GET', '/api/driver/trips?status=paused', { cookie: d1Session.cookie });
+    expect(bogus.status).toBe(400);
+    expect(bogus.body.error.code).toBe('VALIDATION_FAILED');
+  });
+
+  it('refuses students and anonymous callers', async () => {
+    expect((await call('GET', '/api/driver/trips', { cookie: studentCookie })).status).toBe(403);
+    expect((await call('GET', '/api/driver/trips')).status).toBe(401);
+  });
+});

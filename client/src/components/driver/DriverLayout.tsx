@@ -1,0 +1,341 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import type { TelemetrySource } from '@campusbus/shared';
+import { useAuth } from '../../lib/auth';
+import { ApiError, api } from '../../lib/api';
+import { useLiveBuses } from '../../lib/live';
+import { useDriverTelemetry, type TelemetryState } from '../../lib/driverTelemetry';
+import { useApiData } from '../../lib/useApiData';
+import { useAnnouncements, useReadAnnouncements, type AnnouncementDto, type RouteDto, type RouteStop } from '../../lib/studentData';
+import { ThemeToggle } from '../auth/AuthLayout';
+import { BusLogo, Icon, type IconName } from '../student/Icons';
+import '../student/student.css';
+import './driver.css';
+import { DriverPortrait } from './DriverPortrait';
+import { DriverDialogs } from './DriverDialogs';
+
+export type DialogKind = 'end' | 'status' | 'issue' | 'update';
+
+export interface ActiveTrip {
+  id: number;
+  source: TelemetrySource;
+  lastSeq: number | null;
+  nextStopIndex: number;
+  startedAt: string;
+}
+
+export interface DriverAssignmentData {
+  assignment: { id: number; busId: number; busCode: string; routeId: number; routeCode: string; routeName: string } | null;
+  bus: { capacity: number; status: string } | null;
+  route: RouteDto | null;
+  activeTrip: ActiveTrip | null;
+  telemetryIntervalMs: number;
+}
+
+export type LiveRoute = ReturnType<typeof useLiveBuses>;
+
+export interface DriverData {
+  data: DriverAssignmentData | null;
+  loading: boolean;
+  loadError: string | null;
+  reload: () => void;
+  trip: ActiveTrip | null;
+  busy: boolean;
+  message: string | null;
+  setMessage: (m: string | null) => void;
+  startTrip: (source: TelemetrySource) => Promise<void>;
+  endTrip: () => Promise<void>;
+  telemetry: TelemetryState;
+  stops: RouteStop[];
+  simulationAllowed: boolean;
+  announcements: AnnouncementDto[] | null;
+  announcementsError: string | null;
+  unreadCount: number;
+  isRead: (id: number) => boolean;
+  markRead: (ids: number[]) => void;
+  openDialog: (kind: DialogKind) => void;
+  displayName: string;
+}
+
+const DriverContext = createContext<DriverData | null>(null);
+const LiveContext = createContext<LiveRoute | null | undefined>(undefined);
+const EMPTY_STOPS: RouteStop[] = [];
+
+export function useDriver(): DriverData {
+  const value = useContext(DriverContext);
+  if (!value) throw new Error('useDriver must be used inside DriverRoot.');
+  return value;
+}
+
+/** Live state for the driver's own route, or null when no bus is assigned. */
+export function useLiveRoute(): LiveRoute | null {
+  const value = useContext(LiveContext);
+  if (value === undefined) throw new Error('useLiveRoute must be used inside DriverRoot.');
+  return value;
+}
+
+const NAV: { to: string; label: string; icon: IconName; end?: boolean; badge?: boolean }[] = [
+  { to: '/driver', label: 'Dashboard', icon: 'home', end: true },
+  { to: '/driver/trips', label: 'My Trips', icon: 'route' },
+  { to: '/driver/bus', label: 'My Bus', icon: 'bus' },
+  { to: '/driver/live-location', label: 'Live Location', icon: 'pin' },
+  { to: '/driver/announcements', label: 'Announcements', icon: 'megaphone', badge: true },
+  { to: '/driver/history', label: 'Trip History', icon: 'clock' },
+  { to: '/driver/settings', label: 'Settings', icon: 'gear' }
+];
+
+/** Loads the route's live bus state only when a bus is assigned. */
+function LiveRouteProvider({ routeId, children }: { routeId: number; children: ReactNode }) {
+  const live = useLiveBuses({ kind: 'route', routeId });
+  return <LiveContext.Provider value={live}>{children}</LiveContext.Provider>;
+}
+
+/**
+ * Driver route wrapper. It owns the state shared by every driver page: the assignment, the
+ * active trip, the single GPS watcher and sender, and the announcement read state. Pages
+ * read it through useDriver(), so moving between pages never starts a second watcher.
+ */
+export function DriverRoot() {
+  const { user } = useAuth();
+  const assignment = useApiData<DriverAssignmentData>('/api/driver/assignment');
+  const config = useApiData<{ simulatedGpsAllowed: boolean }>('/api/config');
+  const { reload } = assignment;
+  const [trip, setTrip] = useState<ActiveTrip | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dialog, setDialog] = useState<DialogKind | null>(null);
+  const reads = useReadAnnouncements(user?.id);
+  const announcements = useAnnouncements();
+
+  const aData = assignment.data;
+  // The server is the source of truth for the active trip. Each reload replaces the local copy.
+  useEffect(() => {
+    if (aData) setTrip(aData.activeTrip);
+  }, [aData]);
+
+  // Stops are memoised by content, so a refreshed route with the same stops keeps the GPS watcher.
+  const route = aData?.route ?? null;
+  const stopsKey = route ? route.stops.map((s) => `${s.lat},${s.lng}`).join('|') : '';
+  const stops = useMemo(() => route?.stops ?? EMPTY_STOPS, [stopsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onTripEnded = useCallback(() => {
+    setTrip(null);
+    setMessage('The server closed this trip. Start a new trip to share location.');
+  }, []);
+
+  const telemetry = useDriverTelemetry({
+    trip,
+    stops,
+    intervalMs: aData?.telemetryIntervalMs ?? 5000,
+    onTripEnded
+  });
+
+  const startTrip = useCallback(
+    async (source: TelemetrySource) => {
+      setBusy(true);
+      setMessage(null);
+      try {
+        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source });
+        setTrip(r.trip);
+        reload();
+      } catch (err) {
+        setMessage(err instanceof ApiError ? err.message : 'Could not start the trip.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [reload]
+  );
+
+  const endTrip = useCallback(async () => {
+    if (!trip) return;
+    setBusy(true);
+    try {
+      await api('POST', `/api/driver/trips/${trip.id}/end`, {});
+      setTrip(null);
+      setMessage('Trip ended. Location sharing has stopped.');
+      reload();
+    } catch (err) {
+      setMessage(err instanceof ApiError ? err.message : 'Could not end the trip. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }, [trip, reload]);
+
+  const unreadCount = useMemo(
+    () => (announcements.items ?? []).filter((a) => !reads.readIds.has(a.id)).length,
+    [announcements.items, reads.readIds]
+  );
+
+  const value: DriverData = {
+    data: aData,
+    loading: assignment.loading,
+    loadError: assignment.error,
+    reload,
+    trip,
+    busy,
+    message,
+    setMessage,
+    startTrip,
+    endTrip,
+    telemetry,
+    stops,
+    simulationAllowed: Boolean(config.data?.simulatedGpsAllowed),
+    announcements: announcements.items,
+    announcementsError: announcements.error,
+    unreadCount,
+    isRead: (id: number) => reads.readIds.has(id),
+    markRead: reads.markRead,
+    openDialog: setDialog,
+    displayName: user?.fullName ?? 'Driver'
+  };
+
+  const busRoute = aData?.assignment?.routeId ?? null;
+  const shell = <DriverShell unreadCount={unreadCount} />;
+
+  return (
+    <DriverContext.Provider value={value}>
+      {busRoute !== null ? <LiveRouteProvider routeId={busRoute}>{shell}</LiveRouteProvider> : <LiveContext.Provider value={null}>{shell}</LiveContext.Provider>}
+      {dialog && <DriverDialogs kind={dialog} onClose={() => setDialog(null)} />}
+    </DriverContext.Provider>
+  );
+}
+
+function DriverShell({ unreadCount }: { unreadCount: number }) {
+  const { user, signOut } = useAuth();
+  const { message, setMessage, displayName } = useDriver();
+  const navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const profileRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!profileOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setProfileOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [profileOpen]);
+
+  const doSignOut = useCallback(async () => {
+    setSigningOut(true);
+    setSignOutError(null);
+    try {
+      await signOut();
+      navigate('/', { replace: true });
+    } catch {
+      setSignOutError('Sign-out failed. Check your connection and try again.');
+    } finally {
+      setSigningOut(false);
+    }
+  }, [navigate, signOut]);
+
+  const firstName = displayName.split(' ')[0] ?? 'Driver';
+
+  return (
+    <div className="nb nb-driver">
+      <header className="nb-header">
+        <Link to="/driver" className="nb-brand" aria-label="CampusBus driver home">
+          <BusLogo />
+          <span className="nb-wordmark">CampusBus</span>
+        </Link>
+        <span className="nb-divider" aria-hidden="true" />
+        <span className="nb-header-label">Driver Dashboard</span>
+        <div className="nb-header-end">
+          <Link to="/driver/announcements" className="nb-bell" aria-label={`Announcements, ${unreadCount} unread`}>
+            <Icon name="bell" />
+            {unreadCount > 0 && <span className="nb-count" aria-hidden="true">{unreadCount}</span>}
+          </Link>
+          <ThemeToggle />
+          <div className="nb-profile" ref={profileRef}>
+            <button
+              type="button"
+              className="nb-profile-btn"
+              aria-expanded={profileOpen}
+              aria-controls="nb-driver-profile-menu"
+              onClick={() => setProfileOpen((o) => !o)}
+            >
+              <DriverPortrait className="nb-avatar" />
+              <span className="nb-profile-text">
+                <span className="nb-profile-role">Driver</span>
+                <span className="nb-profile-name" title={user?.email}>{firstName}</span>
+              </span>
+              <span className="nb-chevron" aria-hidden="true">▾</span>
+            </button>
+            {profileOpen && (
+              <div id="nb-driver-profile-menu" className="nb-profile-menu">
+                <p className="nb-menu-who">
+                  <strong>{user?.fullName}</strong>
+                  <span className="nb-muted">{user?.email}</span>
+                </p>
+                <Link to="/driver/settings" onClick={() => setProfileOpen(false)}>Account settings</Link>
+                <Link to="/account/password" onClick={() => setProfileOpen(false)}>Change password</Link>
+                <button type="button" onClick={doSignOut} disabled={signingOut}>
+                  {signingOut ? 'Signing out…' : 'Sign out'}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <div className="nb-body">
+        <button type="button" className="nb-menu-toggle" aria-expanded={menuOpen} aria-controls="nb-sidebar" onClick={() => setMenuOpen((o) => !o)}>
+          <Icon name={menuOpen ? 'close' : 'menu'} size={20} />
+          <span>{menuOpen ? 'Close menu' : 'Menu'}</span>
+        </button>
+
+        <aside id="nb-sidebar" className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Driver navigation">
+          <div className="nb-sidebar-top">
+            <DriverPortrait className="nb-sidebar-portrait" />
+            <span className="nb-driver-tag">DRIVER</span>
+          </div>
+          <nav aria-label="Primary">
+            <ul className="nb-nav">
+              {NAV.map((item) => (
+                <li key={item.to}>
+                  <NavLink to={item.to} end={item.end} className={({ isActive }) => `nb-navlink${isActive ? ' active' : ''}`} onClick={() => setMenuOpen(false)}>
+                    <Icon name={item.icon} />
+                    <span>{item.label}</span>
+                    {item.badge && unreadCount > 0 && (
+                      <span className="nb-badge">
+                        {unreadCount}
+                        <span className="sr-only"> unread</span>
+                      </span>
+                    )}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <button type="button" className="nb-logout" onClick={doSignOut} disabled={signingOut}>
+            <Icon name="logout" />
+            <span>{signingOut ? 'Signing out…' : 'Logout'}</span>
+          </button>
+          {signOutError && <p className="nb-alert nb-alert-error" role="alert">{signOutError}</p>}
+          <div className="nb-foliage" aria-hidden="true" />
+        </aside>
+
+        <main id="main" tabIndex={-1} className="nb-main">
+          {message && (
+            <p className="nb-alert nb-alert-info" role="status">
+              {message}{' '}
+              <button type="button" className="nb-link-btn" onClick={() => setMessage(null)}>Dismiss</button>
+            </p>
+          )}
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

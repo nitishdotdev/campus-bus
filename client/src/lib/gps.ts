@@ -10,7 +10,7 @@ export interface Fix {
   timestampMs: number;
 }
 
-export type GpsPermission = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unsupported';
+export type GpsPermission = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unsupported' | 'insecure';
 
 /** Converts a Geolocation position into the telemetry shape used by the API. */
 export function fromPosition(p: GeolocationPosition): Fix {

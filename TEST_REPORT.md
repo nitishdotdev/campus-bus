@@ -314,3 +314,41 @@ Procedure: the final `CampusBus.zip` was extracted into an empty directory. In t
 This run used the ZIP before this section was appended. The only later change is this document, so the archive now differs from the verified tree in this file alone.
 
 Total automated tests: 124 (29 shared, 71 server, 24 browser). Result: all passed.
+
+## Driver dashboard redesign
+
+Scope: driver pages, GPS hook, backend assignment fields and the new trip-history endpoint. Full scope and the feature matrix are in `docs/DRIVER_DASHBOARD.md`.
+
+Counts in this section are from this run, not carried forward. The earlier sections above record 71 server tests and 24 browser tests. The unchanged `main` branch ran 98 server tests and 58 browser tests in this sandbox, so those earlier figures do not match the current tree. This run did not reconcile the difference.
+
+### Commands and results
+
+| Gate | Command | Result |
+|---|---|---|
+| Lint | `npm run lint` | exit 0 |
+| Typecheck | `npm run typecheck` | exit 0 |
+| Build | `npm run build` | exit 0 |
+| Unit tests | `npm test` (shared) | 29 of 29 passed |
+| Integration tests | `npm test` (server) | 101 of 101 passed (98 existing, 3 new for trip history) |
+| Recovery drill | `npm run verify:recovery` | exit 0, `RECOVERY CHECK PASSED`, all 15 tables match |
+| Production audit | `npm run audit` | exit 0, 0 vulnerabilities |
+| Full audit | `npm audit` | exit 0, 0 vulnerabilities |
+| Browser end to end | `npm run test:e2e` (Chromium 131, `CHROMIUM_PATH`) | 58 of 58 passed |
+
+The browser run includes the driver journeys: sign-in, start, GPS denied and unavailable, offline and recovery, reload mid-trip, stale GPS, End Trip confirmation, student and admin marker updates, layout at 320, 360, 390, 768 and 1280 px, and axe checks on the admin and driver pages.
+
+### Defects found and fixed during this work
+
+1. Design safeguard, not a test failure: the GPS watcher depends on the stops list. The list is now memoised by content, so a route refresh with the same stops does not restart the watcher.
+2. The End Trip flow in the existing browser tests expected one button and no confirmation. The tests now confirm through the dialog.
+3. The offline-recovery test relied on a `.telemetry` container that the redesign removed. The GPS details are back in that container, with a live region.
+4. On a 390 px screen, stat values overflowed their cards and caused 6 px of horizontal scroll. Values now wrap, and the page measures 0 px of overflow.
+5. Next Stop wrapped "No active trip" across three lines. It now shows "None".
+
+### Verification limits
+
+- Physical-device GPS: not verified. Browser-mocked geolocation only.
+- Map tiles: not verified. The sandbox cannot reach a tile server, so the app's tile-failure notice was shown.
+- Screenshots: three of the eleven required viewports, at desktop idle, desktop with an active trip, and mobile. Light and dark theme screenshots are not yet taken. The comparison with the reference is visual, not pixel-level. See `docs/verification/driver-dashboard/README.md`.
+- Deployment: Render, Vercel and the production split were not run.
+- Scenario coverage: 24 of the spec's 50 scenarios have automated evidence, 8 partial, 17 none, 1 not applicable. Details are in `docs/DRIVER_DASHBOARD.md`.

@@ -2,6 +2,12 @@ import type { Role } from '@campusbus/shared';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
+/** End Trip opens a confirmation dialog; the first End Trip control is the dashboard's. */
+async function confirmEndTrip(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'End Trip' }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm end trip' }).click();
+}
+
 const PASSWORD = 'demo-password-change-me';
 // Placeholder demo coordinates (unverified) on the seeded route R-1, in order.
 const ROUTE_A = [
@@ -124,7 +130,7 @@ test.describe('CampusBus end to end', () => {
       await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 20_000 }).toBe('Live');
 
       // Ending the trip removes live status everywhere.
-      await driver.page.getByRole('button', { name: 'End trip' }).click();
+      await confirmEndTrip(driver.page);
       await expect(driver.page.getByText(/Trip ended/)).toBeVisible();
       await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 15_000 }).toBe('Scheduled');
       await expect(admin.page.getByRole('row', { name: /CB-01/ }).getByText('Scheduled')).toBeVisible({ timeout: 15_000 });
@@ -141,7 +147,7 @@ test.describe('CampusBus end to end', () => {
       await signIn(driver.page, 'driver', 'driver1@campusbus.test');
       await driver.page.getByRole('button', { name: 'Start trip and share location' }).click();
       await expect(driver.page.getByText(/Location permission is blocked/)).toBeVisible({ timeout: 15_000 });
-      await driver.page.getByRole('button', { name: 'End trip' }).click();
+      await confirmEndTrip(driver.page);
     } finally {
       await driver.context.close();
     }
@@ -156,7 +162,7 @@ test.describe('CampusBus end to end', () => {
       await expect(driver.page.getByText(/SIMULATED GPS/)).toBeVisible();
       await signIn(admin.page, 'admin', 'admin@campusbus.test');
       await expect(admin.page.getByRole('row', { name: /CB-02/ }).getByText('Live')).toBeVisible({ timeout: 30_000 });
-      await driver.page.getByRole('button', { name: 'End trip' }).click();
+      await confirmEndTrip(driver.page);
       await expect(driver.page.getByText(/Trip ended/)).toBeVisible();
     } finally {
       await driver.context.close();

@@ -1,0 +1,119 @@
+/* Driver dashboard. Scoped under .nb so it matches the neubrutalist student dashboard exactly. */
+.nb .nb-green { background: var(--nb-green); }
+[data-theme='dark'] .nb :is(.nb-green, .nb-tone-green, .nb-tag-yellow, .nb-trip-badge.on) { color: #000; }
+
+.nb .nb-driver-tag { white-space: nowrap; }
+
+.nb .nb-btn-go { background: var(--nb-green); }
+.nb .nb-btn-danger { background: var(--nb-coral); }
+.nb .nb-btn-quiet { background: #fff; }
+.nb .nb-btn:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; transform: none; }
+.nb .nb-control-grid .nb-btn:disabled { background: #d9d6cc; opacity: 1; }
+[data-theme='dark'] .nb .nb-control-grid .nb-btn:disabled { background: #3a382f; color: var(--nb-ink); }
+[data-theme='dark'] .nb :is(.nb-btn-go, .nb-btn-danger) { color: #000; }
+
+.nb .nb-alert-info { background: var(--nb-sky); color: #000; }
+.nb .nb-alert-warn { background: var(--nb-light-yellow); color: #000; }
+
+.nb .nb-dash-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.nb .nb-driver-grid { margin-bottom: 20px; }
+.nb .nb-current-trip { display: flex; flex-direction: column; }
+
+.nb .nb-trip-badge { display: inline-block; padding: 4px 12px; border: 2px solid var(--nb-ink); border-radius: 999px; background: #fff; color: #000; font-size: 12px; font-weight: 800; letter-spacing: 0.02em; }
+.nb .nb-trip-badge.on { background: var(--nb-green); }
+
+.nb .nb-trip-body, .nb .nb-panel-body { padding: 16px; display: grid; gap: 14px; }
+.nb .nb-trip-route { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-weight: 800; }
+.nb .nb-trip-route li { display: flex; flex-direction: column; gap: 2px; padding-left: 14px; border-left: 4px solid var(--nb-ink); }
+.nb .nb-trip-facts { display: grid; grid-template-columns: 1fr 1fr; margin: 0; border: var(--nb-border); border-radius: var(--nb-radius); background: var(--nb-cream); }
+.nb .nb-trip-facts > div { padding: 10px 12px; }
+.nb .nb-trip-facts > div + div { border-left: 2px solid var(--nb-ink); }
+.nb .nb-trip-facts dt { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; color: var(--nb-muted); }
+.nb .nb-trip-facts dd { margin: 4px 0 0; font-size: 18px; font-weight: 800; }
+.nb .nb-trip-since { margin: 0; font-weight: 700; }
+.nb .nb-gps-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 14px; }
+.nb .nb-gps-facts dt { font-weight: 800; color: var(--nb-muted); }
+.nb .nb-gps-facts dd { margin: 0; font-weight: 700; }
+.nb .nb-trip-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.nb .nb-trip-actions .nb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+
+.nb .nb-control-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 16px 16px 4px; }
+.nb .nb-control-grid .nb-btn { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; min-height: 84px; font-size: 14px; padding: 8px; }
+.nb .nb-control-grid .nb-btn:disabled, .nb .nb-control-grid .nb-btn[disabled] { font-weight: 700; }
+.nb .nb-fineprint { margin: 0 16px 16px; }
+.nb .nb-panel-body > .nb-fineprint, .nb .nb-trip-body > .nb-fineprint { margin: 0; }
+
+.nb .nb-tiles-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.nb .nb-tiles-3 .nb-tile { min-height: 96px; justify-content: center; text-align: center; font: inherit; color: inherit; cursor: pointer; }
+button.nb-tile { font: inherit; color: inherit; cursor: pointer; }
+.nb button.nb-tile:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.nb .nb-live-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 20px; align-items: start; }
+
+.nb .nb-kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 20px; margin: 0; }
+.nb .nb-kv-grid dt { font-size: 13px; font-weight: 800; color: var(--nb-muted); }
+.nb .nb-kv-grid dd { margin: 2px 0 0; font-weight: 700; overflow-wrap: anywhere; }
+
+.nb .nb-section-label { font-size: 15px; margin: 6px 0 0; }
+.nb .nb-plain-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.nb .nb-day-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.nb .nb-day-list li { border: var(--nb-border); border-radius: var(--nb-radius); padding: 10px 12px; background: var(--nb-cream); }
+.nb .nb-day-list h3 { margin: 0 0 4px; font-size: 16px; display: flex; gap: 8px; align-items: center; }
+.nb .nb-day-list p { margin: 0; font-weight: 700; }
+
+.nb .nb-filter { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; }
+.nb .nb-filter legend { font-weight: 800; margin-right: 10px; }
+.nb .nb-filter .nb-radio { min-height: 40px; }
+
+.nb .nb-trip-row { padding: 0; overflow: hidden; }
+.nb .nb-trip-row > .nb-panel-head { border-bottom: var(--nb-border); }
+.nb .nb-trip-row .nb-kv-grid { padding: 14px 16px; }
+.nb .nb-pager { display: flex; gap: 12px; justify-content: flex-end; margin-top: 4px; }
+.nb .nb-inline-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.nb .nb-inline-actions > p { margin: 0; }
+
+.nb .nb-form { display: grid; gap: 12px; }
+.nb .nb-option-row h3 { margin: 0; font-size: 16px; }
+.nb .nb-option-row p { margin: 2px 0 0; }
+.nb .nb-radio-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.nb .nb-unavail-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.nb .nb-unavail-list li { display: grid; gap: 6px; }
+.nb .nb-unavail-list .nb-btn { justify-self: start; }
+
+.nb .nb-unavailable { display: flex; gap: 14px; align-items: flex-start; padding: 16px; margin-top: 8px; border: 3px dashed var(--nb-ink); border-radius: var(--nb-radius); background: var(--nb-paper); }
+.nb .nb-unavailable h2 { margin: 0 0 4px; font-size: 17px; font-family: var(--nb-heading); }
+.nb .nb-unavailable p { margin: 0; }
+.nb .nb-unavailable-status { font-weight: 600; }
+.nb .nb-unavailable-icon { flex: 0 0 auto; display: grid; place-items: center; width: 48px; height: 48px; border: var(--nb-border); border-radius: 50%; background: var(--nb-light-yellow); }
+
+/* Dialogs */
+.nb-dialog-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: grid; place-items: center; padding: 16px; z-index: 50; }
+.nb-dialog { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--nb-paper); color: var(--nb-ink); border: var(--nb-border); border-radius: var(--nb-radius); box-shadow: var(--nb-card-shadow); }
+.nb-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; background: var(--nb-yellow); border-bottom: var(--nb-border); }
+.nb-dialog-head h2 { margin: 0; font-size: 19px; font-family: var(--nb-display); font-weight: 400; color: #000; }
+.nb-dialog-body { padding: 16px; display: grid; gap: 14px; }
+.nb-dialog-body > p { margin: 0; }
+.nb-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.nb-icon-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; border: var(--nb-border); border-radius: var(--nb-radius); background: #fff; color: #000; cursor: pointer; }
+.nb-icon-btn:focus-visible, .nb .nb-btn:focus-visible, .nb .nb-tile:focus-visible, .nb .nb-navlink:focus-visible, .nb .nb-stat:focus-visible { outline: 3px solid #0a2fd1; outline-offset: 3px; }
+
+/* Stat values wrap inside their card instead of overflowing it on small screens. */
+.nb .nb-driver-stats .nb-stat-value, .nb .nb-stats .nb-stat-value { overflow-wrap: anywhere; min-width: 0; }
+.nb .nb-stats .nb-stat-text { min-width: 0; }
+
+/* Responsive */
+@media (max-width: 1100px) {
+  .nb .nb-dash-grid-3, .nb .nb-live-layout { grid-template-columns: 1fr; }
+  .nb .nb-tiles-3 { grid-template-columns: 1fr; }
+}
+@media (max-width: 767px) {
+  .nb .nb-stats .nb-stat-value { font-size: 22px; }
+  .nb .nb-control-grid { grid-template-columns: 1fr 1fr; }
+  .nb .nb-control-grid .nb-btn:nth-child(3) { grid-column: span 2; }
+  .nb .nb-trip-actions, .nb .nb-radio-grid { grid-template-columns: 1fr; }
+  .nb .nb-trip-facts { grid-template-columns: 1fr 1fr; }
+  .nb .nb-trip-facts dd { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nb .nb-btn, .nb .nb-tile { transition: none; }
+}
