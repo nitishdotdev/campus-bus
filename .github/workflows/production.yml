@@ -20,7 +20,7 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       vars.CAMPUSBUS_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     environment: production
     env:
       RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -34,28 +34,36 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - name: Wait for Render to serve this revision
+      - name: Check Vercel deployment credentials
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          set -euo pipefail
-          for attempt in {1..45}; do
-            test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_SHA"
-            if curl -fsS --max-time 8 -D "$RUNNER_TEMP/campusbus-render-headers" -o /dev/null "$RENDER_ORIGIN/api/ready" &&
-              tr -d '\r' < "$RUNNER_TEMP/campusbus-render-headers" | grep -ixF "x-campusbus-revision: $RELEASE_SHA"; then
-              exit 0
+          for name in VERCEL_ORG_ID VERCEL_PROJECT_ID VERCEL_TOKEN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing $name in the GitHub production environment."
+              exit 1
             fi
-            sleep 15
           done
-          echo 'Render did not report this revision ready.' >&2
-          exit 1
+      - name: Wait for Render to serve this revision
+        run: bash scripts/wait-for-render.sh
       - name: Deploy the verified frontend to Vercel
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_SHA"
-          npm exec --yes --package=vercel@68.6.0 -- vercel deploy --prod --yes --token "$VERCEL_TOKEN"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          bash scripts/wait-for-render.sh 1
+          npm exec --yes --package=vercel@68.6.0 -- vercel deploy --prod --yes \
+            --build-env "VITE_RELEASE_REVISION=$RELEASE_SHA" --token "$VERCEL_TOKEN"
       - name: Verify the production frontend and backend
+        env:
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          SMOKE_ROLE: ${{ secrets.SMOKE_ROLE }}
+          REQUIRE_SMOKE_ACCOUNT: 'true'
         run: |
           npm ci
           BASE_URL="$FRONTEND_ORIGIN" SOCKET_URL="$RENDER_ORIGIN" npm run smoke

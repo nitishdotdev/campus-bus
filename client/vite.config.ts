@@ -7,7 +7,11 @@ const productionFrontend = 'https://ccampusbus.vercel.app';
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd());
   const socketUrl = env.VITE_SOCKET_URL;
+  const releaseRevision = env.VITE_RELEASE_REVISION;
   const apiBase = env.VITE_API_BASE_URL;
+  if (releaseRevision && !/^[a-f0-9]{40}$/.test(releaseRevision)) {
+    throw new Error('VITE_RELEASE_REVISION must be a full Git commit SHA.');
+  }
   if (apiBase && !/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(apiBase)) {
     throw new Error('VITE_API_BASE_URL must be empty or a same-origin path prefix without a trailing slash.');
   }
@@ -38,7 +42,10 @@ export default defineConfig(({ command, mode }) => {
         ].join('; ');
         return {
           html: html.replace('content="/campusbus-social.png"', `content="${productionFrontend}/campusbus-social.png"`),
-          tags: [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: csp }, injectTo: 'head-prepend' }]
+          tags: [
+            { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: csp }, injectTo: 'head-prepend' },
+            ...(releaseRevision ? [{ tag: 'meta', attrs: { name: 'campusbus-revision', content: releaseRevision } }] : [])
+          ]
         };
       }
     }],

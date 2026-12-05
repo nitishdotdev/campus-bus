@@ -58,16 +58,20 @@ jobs:
         run: npm run typecheck
 
       - name: Production build
-        run: npm run build
+        run: |
+          npm run build
+          test "$(cat server/dist/release-revision)" = "$GITHUB_SHA"
 
       - name: Verify Vercel production build and source-map policy
         env:
           VERCEL_ENV: production
           VITE_SOCKET_URL: https://campus-bus-klef.onrender.com
+          VITE_RELEASE_REVISION: ${{ github.sha }}
         run: |
           npm run build:web
           test -z "$(find client/dist -name '*.map' -print -quit)"
           grep -F 'wss://campus-bus-klef.onrender.com' client/dist/index.html
+          grep -F "name=\"campusbus-revision\" content=\"$GITHUB_SHA\"" client/dist/index.html
       - name: Unit, property and integration tests
         run: npm test
 

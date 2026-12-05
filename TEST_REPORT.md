@@ -1,5 +1,11 @@
 # Test report
 
+## Production release gate follow-up
+
+- Verified that the API build stamp and Vercel HTML marker match the checkout SHA. The API build rejected a mismatched Render SHA, readiness returned the stamped SHA in the PostgreSQL integration suite, and the polling script accepted the live matching Render SHA and rejected a superseded release.
+- Lint, typecheck and the production build passed. The client output contained zero `.map` files. The shared suite passed 29 of 29 tests and the server suite passed 84 of 84. Both dependency audits reported zero vulnerabilities. The local recovery drill matched all 15 tables.
+- The public Render deployment returned HTTP 200 and reported `e44c56ae2a37bc8bbd5c5b90e322a1555cad5bb9`. The corresponding GitHub workflow passed readiness and stopped at Vercel because its production deploy token was missing. The Vercel alias still returned HTTP 404 for anonymous session and login requests at the time of the check.
+
 ## Production split verification
 
 | Gate | Isolated result |

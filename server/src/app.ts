@@ -44,6 +44,7 @@ export interface AppOptions {
   config: Config;
   db: Db;
   hub: LiveHub;
+  releaseRevision?: string;
   limits?: Partial<RateLimits>;
   /** Built client directory, served when SERVE_CLIENT=true. */
   clientDir?: string;
@@ -132,7 +133,6 @@ export function createApp(opts: AppOptions): express.Express {
   // Ready only when the database answers and every migration file on disk has been applied.
   // A new release that ships a migration is not ready until the migration step has run.
   const expectedMigrations = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).length;
-  const renderRevision = process.env.RENDER_GIT_COMMIT;
   app.get('/api/ready', async (_req, res, next) => {
     try {
       await db.query('SELECT 1');
@@ -146,8 +146,8 @@ export function createApp(opts: AppOptions): express.Express {
         res.status(503).json({ status: 'not_ready', reason: 'migrations_pending', applied: applied.rows[0]?.n ?? 0, expected: expectedMigrations });
         return;
       }
-      if (renderRevision && /^[a-f0-9]{40}$/.test(renderRevision)) {
-        res.setHeader('X-CampusBus-Revision', renderRevision);
+      if (opts.releaseRevision) {
+        res.setHeader('X-CampusBus-Revision', opts.releaseRevision);
       }
       res.json({ status: 'ready' });
     } catch (err) {
