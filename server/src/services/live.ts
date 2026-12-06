@@ -7,6 +7,8 @@ export interface LiveRow {
   bus_code: string;
   bus_status: 'active' | 'disabled';
   capacity: number;
+  registration_number: string | null;
+  passenger_count: number | null;
   driver_name: string | null;
   route_id: number | null;
   route_code: string | null;
@@ -29,9 +31,10 @@ export interface LiveRow {
 }
 
 export const LIVE_SELECT = `
-  SELECT b.id AS bus_id, b.code AS bus_code, b.status AS bus_status, b.capacity,
+  SELECT b.id AS bus_id, b.code AS bus_code, b.status AS bus_status, b.capacity, b.registration_number,
          (SELECT u.full_name FROM assignments a JOIN users u ON u.id = a.driver_id
            WHERE a.bus_id = b.id AND a.active) AS driver_name,
+         CASE WHEN bl.trip_active THEN t.passenger_count END AS passenger_count,
          bl.route_id, r.code AS route_code, bl.trip_id, bl.trip_active, bl.source,
          bl.lat, bl.lng, bl.accuracy_m, bl.heading_deg, bl.speed_mps, bl.recorded_at, bl.received_at,
          bl.next_stop_index, bl.version,
@@ -39,6 +42,7 @@ export const LIVE_SELECT = `
          (SELECT count(*)::int FROM stops s WHERE s.route_id = bl.route_id) AS stop_count
     FROM buses b
     JOIN bus_live bl ON bl.bus_id = b.id
+    LEFT JOIN trips t ON t.id = bl.trip_id
     LEFT JOIN routes r ON r.id = bl.route_id
     LEFT JOIN stops ns ON ns.route_id = bl.route_id AND ns.position = bl.next_stop_index`;
 
@@ -66,6 +70,11 @@ export function toBusLive(row: LiveRow, nowMs: number = Date.now()): BusLive {
   return {
     busId: row.bus_id,
     busCode: row.bus_code,
+    capacity: row.capacity,
+    registrationNumber: row.registration_number,
+    busStatus: row.bus_status,
+    driverName: row.driver_name,
+    passengerCount: row.passenger_count,
     routeId: row.route_id,
     routeCode: row.route_code,
     tripId: row.trip_id,
@@ -102,6 +111,11 @@ export async function driverRouteSnapshot(db: Queryable, routeId: number, driver
       SELECT 1 FROM assignments a WHERE a.bus_id = b.id AND a.route_id = $1 AND a.driver_id = $2 AND a.active
     )`, [routeId, driverId]);
   return rows.length ? rows.map((row) => toBusLive(row)) : null;
+}
+
+export async function studentFleetRows(db: Queryable): Promise<LiveRow[]> {
+  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE bl.route_id IS NULL OR r.status = 'active' ORDER BY b.code`);
+  return rows;
 }
 
 export async function fleetRows(db: Queryable): Promise<LiveRow[]> {

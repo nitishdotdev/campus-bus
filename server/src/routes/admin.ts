@@ -2,13 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { ACCOUNT_STATUSES, INCIDENT_TYPES } from '@campusbus/shared';
 import type { Config } from '../config.js';
-import type { Db } from '../db.js';
-import { withTransaction } from '../db.js';
+import { type Db } from '../db.js';
+import { collegeDb, withTransaction } from '../db.js';
 import type { LiveHub } from '../realtime/hub.js';
 import { audit } from '../lib/audit.js';
 import { fail, idParam, page, pagination, parseBody, trimmed } from '../lib/http.js';
 import { generateTemporaryPassword, hashPassword, PASSWORD_MAX, PASSWORD_MIN } from '../lib/passwords.js';
-import { revokeAllUserSessions, revokeUserSessions } from '../lib/sessions.js';
+import { randomToken, sha256, revokeAllUserSessions, revokeUserSessions } from '../lib/sessions.js';
 import { requireAuth } from '../middleware/auth.js';
 import { countRoutes, getRoute, listRoutes } from '../services/catalog.js';
 import { fleetRows, getBusLive, toBusLive } from '../services/live.js';
@@ -24,11 +24,12 @@ const schemas = {
     password: z.string().min(PASSWORD_MIN).max(PASSWORD_MAX)
   }),
   userPatch: z.strictObject({ status: z.enum(ACCOUNT_STATUSES) }),
-  busCreate: z.strictObject({ code: trimmed(1, 30), capacity: z.number().int().min(1).max(200) }),
+  busCreate: z.strictObject({ code: trimmed(1, 30), capacity: z.number().int().min(1).max(200), registrationNumber: trimmed(1, 32).optional() }),
   busPatch: z
     .strictObject({
       code: trimmed(1, 30).optional(),
       capacity: z.number().int().min(1).max(200).optional(),
+      registrationNumber: trimmed(1, 32).nullable().optional(),
       status: z.enum(ACCOUNT_STATUSES).optional()
     })
     .refine((v) => Object.keys(v).length > 0, 'Nothing to update'),
@@ -54,6 +55,8 @@ const schemas = {
       .array(
         z.strictObject({
           departureTime: clock,
+          arrivalTime: clock.nullable().optional(),
+          direction: trimmed(1, 60).nullable().optional(),
           days: z.array(z.number().int().min(1).max(7)).min(1).max(7)
         })
       )
@@ -77,13 +80,30 @@ const schemas = {
 };
 
 export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Router {
-  const { db, hub, config } = deps;
+  const { db: pool, hub, config } = deps;
   const router = Router();
   router.use(requireAuth('admin'));
   const actor = (req: { user?: { id: number } }) => req.user!.id;
 
+  router.patch('/campus', async (req, res) => {
+    const user = req.user!;
+    const db = collegeDb(pool, user.collegeId);
+    const body = parseBody(z.strictObject({
+      name: trimmed(1, 120),
+      transportEmail: z.string().trim().toLowerCase().max(254).pipe(z.email()).nullable(),
+      chatRetentionDays: z.number().int().min(1).max(90)
+    }), req.body);
+    await withTransaction(db, async (client) => {
+      await client.query('UPDATE colleges SET name = $2, transport_email = $3, chat_retention_days = $4 WHERE id = $1',
+        [user.collegeId, body.name, body.transportEmail, body.chatRetentionDays]);
+      await audit(client, user.id, 'college.settings_updated', 'college', user.collegeId);
+    });
+    res.sendStatus(204);
+  });
+
   // ---- Fleet overview ----------------------------------------------------
-  router.get('/fleet', async (_req, res) => {
+  router.get('/fleet', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const rows = await fleetRows(db);
     const now = Date.now();
     const openIncidents = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM incidents WHERE status = 'open'");
@@ -103,7 +123,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   // ---- Dashboard counts ----------------------------------------------------
   // "Total" counts every record of that type, including disabled ones, so the
   // numbers match the management pages. Active trips counts trips still open.
-  router.get('/stats', async (_req, res) => {
+  router.get('/stats', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const { rows } = await db.query<{ buses: number; routes: number; drivers: number; users: number; active_trips: number }>(
       `SELECT (SELECT count(*)::int FROM buses)                          AS buses,
               (SELECT count(*)::int FROM routes)                         AS routes,
@@ -145,6 +166,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   //   trim that span: TELEMETRY_RETENTION_DAYS is at least 1 and purgeExpired deletes only older rows. retentionDays
   //   is the configured value.
   router.get('/reports', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const { days } = parseBody(schemas.reportsQuery, req.query);
     // One clock read for the window boundary, so every query below shares the same start.
     const { rows: [clock] } = await db.query<{ generatedAt: Date; windowStart: Date }>(
@@ -304,6 +326,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   // Optional case-insensitive search on name or email. The user's text is escaped for LIKE
   // (so % and _ match only themselves) and passed as a bound parameter, never concatenated.
   router.get('/users', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const { limit, offset } = pagination(req.query, 100);
     const role = typeof req.query.role === 'string' ? req.query.role : null;
     const status = typeof req.query.status === 'string' ? req.query.status : null;
@@ -321,7 +344,19 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     res.json(page(rows, limit, offset));
   });
 
+  router.post('/student-invitations', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
+    const body = parseBody(z.strictObject({ email: z.string().trim().toLowerCase().max(254).pipe(z.email()) }), req.body);
+    const invitation = randomToken();
+    const { rows } = await db.query<{ expires_at: Date }>(
+      'INSERT INTO student_invitations (token_hash, email, created_by) VALUES ($1, $2, $3) RETURNING expires_at',
+      [sha256(invitation), body.email, actor(req)]
+    );
+    res.set('Cache-Control', 'no-store').status(201).json({ invitation, expiresAt: rows[0]!.expires_at });
+  });
+
   router.post('/drivers', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const body = parseBody(schemas.createDriver, req.body);
     const passwordHash = await hashPassword(body.password);
     const created = await db
@@ -339,6 +374,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.patch('/users/:id', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     const body = parseBody(schemas.userPatch, req.body);
     if (id === actor(req) && body.status === 'disabled') {
@@ -376,7 +412,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     if (body.status === 'disabled') hub.disconnectUser(id);
     for (const busId of affectedBusIds) {
       const live = await getBusLive(db, busId);
-      if (live) hub.publishBus(live);
+      if (live) hub.publishBus(live, req.user!.collegeId);
     }
     await audit(db, actor(req), `user.${body.status}`, 'user', id, { role: updated.role });
     res.json({ user: { id: updated.id, email: updated.email, fullName: updated.full_name, role: updated.role, status: updated.status } });
@@ -389,6 +425,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
    * themselves, so no account can use this path to gain a role it does not hold.
    */
   router.post('/users/:id/temporary-password', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     if (id === actor(req)) {
       throw fail(422, 'CANNOT_RESET_SELF', 'Use the change-password page for your own account.');
@@ -420,9 +457,10 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
 
   // ---- Buses ------------------------------------------------------------
   router.get('/buses', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const { limit, offset } = pagination(req.query, 100);
     const { rows } = await db.query(
-      `SELECT b.id, b.code, b.capacity, b.status,
+      `SELECT b.id, b.code, b.capacity, b.status, b.registration_number AS "registrationNumber",
               (SELECT u.full_name FROM assignments a JOIN users u ON u.id = a.driver_id WHERE a.bus_id = b.id AND a.active) AS "driverName",
               (SELECT r.code FROM assignments a JOIN routes r ON r.id = a.route_id WHERE a.bus_id = b.id AND a.active) AS "routeCode",
               count(*) OVER() AS total
@@ -433,13 +471,14 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.post('/buses', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const body = parseBody(schemas.busCreate, req.body);
     const bus = await withTransaction(db, async (c) => {
       const inserted = await c.query<{ id: number; code: string; capacity: number; status: string }>(
-        `INSERT INTO buses (code, capacity) VALUES ($1, $2) RETURNING id, code, capacity, status`,
-        [body.code, body.capacity]
+        `INSERT INTO buses (code, capacity, registration_number) VALUES ($1, $2, $3) RETURNING id, code, capacity, status, registration_number AS "registrationNumber"`,
+        [body.code, body.capacity, body.registrationNumber?.toUpperCase() ?? null]
       ).catch((err: { code?: string }) => {
-        if (err.code === '23505') throw fail(409, 'CODE_TAKEN', 'A bus with this code already exists.');
+        if (err.code === '23505') throw fail(409, 'CODE_TAKEN', 'A bus with this code or registration number already exists.');
         throw err;
       });
       await c.query('INSERT INTO bus_live (bus_id) VALUES ($1)', [inserted.rows[0]!.id]);
@@ -450,11 +489,16 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.patch('/buses/:id', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     const body = parseBody(schemas.busPatch, req.body);
     const bus = await withTransaction(db, async (c) => {
       const current = await c.query<{ id: number }>('SELECT id FROM buses WHERE id = $1 FOR UPDATE', [id]);
       if (!current.rows[0]) throw fail(404, 'NOT_FOUND', 'Bus not found.');
+      if (body.capacity !== undefined) {
+        const overCapacity = await c.query("SELECT 1 FROM trips WHERE bus_id = $1 AND status = 'active' AND passenger_count > $2", [id, body.capacity]);
+        if (overCapacity.rowCount) throw fail(409, 'CAPACITY_EXCEEDED', 'Capacity cannot be below the reported passenger count.');
+      }
       if (body.status === 'disabled') {
         const live = await c.query('SELECT 1 FROM trips WHERE bus_id = $1 AND status = \'active\'', [id]);
         if (live.rowCount) throw fail(409, 'TRIP_ACTIVE', 'End the active trip before disabling this bus.');
@@ -462,11 +506,11 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       }
       const updated = await c.query(
         `UPDATE buses SET code = COALESCE($2, code), capacity = COALESCE($3, capacity),
-                status = COALESCE($4, status), updated_at = now()
-          WHERE id = $1 RETURNING id, code, capacity, status`,
-        [id, body.code ?? null, body.capacity ?? null, body.status ?? null]
+                status = COALESCE($4, status), registration_number = CASE WHEN $5 THEN $6 ELSE registration_number END, updated_at = now()
+          WHERE id = $1 RETURNING id, code, capacity, status, registration_number AS "registrationNumber"`,
+        [id, body.code ?? null, body.capacity ?? null, body.status ?? null, body.registrationNumber !== undefined, body.registrationNumber?.toUpperCase() ?? null]
       ).catch((err: { code?: string }) => {
-        if (err.code === '23505') throw fail(409, 'CODE_TAKEN', 'A bus with this code already exists.');
+        if (err.code === '23505') throw fail(409, 'CODE_TAKEN', 'A bus with this code or registration number already exists.');
         throw err;
       });
       return updated.rows[0];
@@ -477,6 +521,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
 
   // ---- Routes, stops and schedules ------------------------------------
   router.get('/routes', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const { limit, offset } = pagination(req.query, 100);
     const [routes, total] = await Promise.all([
       listRoutes(db, { includeDisabled: true, limit, offset }),
@@ -486,6 +531,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.post('/routes', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const body = parseBody(schemas.routeCreate, req.body);
     const { rows } = await db.query<{ id: number }>(
       'INSERT INTO routes (code, name) VALUES ($1, $2) RETURNING id',
@@ -499,12 +545,14 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.get('/routes/:id', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const route = await getRoute(db, idParam(req.params.id), true);
     if (!route) throw fail(404, 'NOT_FOUND', 'Route not found.');
     res.json({ route });
   });
 
   router.patch('/routes/:id', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     const body = parseBody(schemas.routePatch, req.body);
     await withTransaction(db, async (c) => {
@@ -525,6 +573,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.put('/routes/:id/stops', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     const body = parseBody(schemas.stopsReplace, req.body);
     const positions = body.stops.map((s) => s.position).sort((a, b) => a - b);
@@ -550,6 +599,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.put('/routes/:id/schedules', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     const body = parseBody(schemas.schedulesReplace, req.body);
     const times = body.schedules.map((s) => s.departureTime);
@@ -559,10 +609,13 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     await withTransaction(db, async (c) => {
       const current = await c.query('SELECT id FROM routes WHERE id = $1 FOR UPDATE', [id]);
       if (!current.rowCount) throw fail(404, 'NOT_FOUND', 'Route not found.');
-      await c.query('DELETE FROM schedules WHERE route_id = $1', [id]);
+      await c.query('DELETE FROM schedules WHERE route_id = $1 AND NOT (departure_time = ANY($2::time[]))', [id, times]);
       for (const s of body.schedules) {
         const days = [...new Set(s.days)].sort((a, b) => a - b);
-        await c.query('INSERT INTO schedules (route_id, departure_time, days) VALUES ($1, $2, $3)', [id, s.departureTime, days]);
+        const updated = await c.query('UPDATE schedules SET days = $3, arrival_time = $4, direction = $5 WHERE route_id = $1 AND departure_time = $2', [id, s.departureTime, days, s.arrivalTime ?? null, s.direction ?? null]);
+        if (!updated.rowCount) {
+          await c.query('INSERT INTO schedules (route_id, departure_time, days, arrival_time, direction) VALUES ($1, $2, $3, $4, $5)', [id, s.departureTime, days, s.arrivalTime ?? null, s.direction ?? null]);
+        }
       }
     });
     await audit(db, actor(req), 'route.schedules_replaced', 'route', id, { count: body.schedules.length });
@@ -571,6 +624,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
 
   // ---- Assignments ------------------------------------------------------
   router.get('/assignments', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const { limit, offset } = pagination(req.query, 100);
     const { rows } = await db.query(
       `SELECT a.id, a.active, a.created_at AS "createdAt", a.ended_at AS "endedAt",
@@ -584,6 +638,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.post('/assignments', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const body = parseBody(schemas.assignmentCreate, req.body);
     const created = await withTransaction(db, async (c) => {
       const driver = await c.query<{ role: string; status: string }>('SELECT role, status FROM users WHERE id = $1', [body.driverId]);
@@ -601,7 +656,14 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
         'INSERT INTO assignments (driver_id, bus_id, route_id) VALUES ($1, $2, $3) RETURNING id',
         [body.driverId, body.busId, body.routeId]
       );
-      await c.query('UPDATE bus_live SET route_id = $2 WHERE bus_id = $1 AND NOT trip_active', [body.busId, body.routeId]);
+      await c.query(
+        `UPDATE bus_live SET route_id = $2, trip_id = NULL, source = NULL,
+                lat = NULL, lng = NULL, accuracy_m = NULL, heading_deg = NULL, speed_mps = NULL,
+                recorded_at = NULL, received_at = NULL, next_stop_index = 0,
+                version = version + 1, updated_at = now()
+          WHERE bus_id = $1 AND NOT trip_active`,
+        [body.busId, body.routeId]
+      );
       return inserted.rows[0]!;
     });
     await audit(db, actor(req), 'assignment.created', 'assignment', created.id, body);
@@ -609,6 +671,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.patch('/assignments/:id', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     parseBody(schemas.assignmentPatch, req.body);
     await withTransaction(db, async (c) => {
@@ -624,6 +687,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
 
   // ---- Trips and incidents ----------------------------------------------
   router.get('/trips', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const status = req.query.status === 'ended' ? 'ended' : 'active';
     const { limit, offset } = pagination(req.query, 100);
     const { rows } = await db.query(
@@ -638,6 +702,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.get('/incidents', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const status = req.query.status === 'resolved' ? 'resolved' : 'open';
     const { limit, offset } = pagination(req.query, 100);
     const { rows } = await db.query(
@@ -651,6 +716,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.patch('/incidents/:id', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     parseBody(schemas.incidentPatch, req.body);
     const { rows } = await db.query(
@@ -665,6 +731,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
 
   // ---- Announcements ----------------------------------------------------
   router.get('/announcements', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const { limit, offset } = pagination(req.query, 100);
     const { rows } = await db.query(
       `SELECT id, title, body, severity, published, expires_at AS "expiresAt", created_at AS "createdAt",
@@ -676,6 +743,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.post('/announcements', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const body = parseBody(schemas.announcementCreate, req.body);
     const { rows } = await db.query(
       `INSERT INTO announcements (title, body, severity, expires_at, created_by)
@@ -687,6 +755,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   });
 
   router.patch('/announcements/:id', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     const body = parseBody(schemas.announcementPatch, req.body);
     const { rows } = await db.query('UPDATE announcements SET published = $2 WHERE id = $1 RETURNING id, published', [id, body.published]);
@@ -697,6 +766,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
 
   // ---- Audit ---------------------------------------------------------------
   router.get('/audit', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const { limit, offset } = pagination(req.query, 200);
     const { rows } = await db.query(
       `SELECT e.id, e.action, e.entity, e.entity_id AS "entityId", e.meta, e.created_at AS "createdAt",

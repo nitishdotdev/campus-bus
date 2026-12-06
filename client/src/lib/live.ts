@@ -24,6 +24,7 @@ const RELEASE_GRACE_MS = 250;
 interface Subscriber {
   subscribe: () => void;
   onUpdate: (bus: BusLive) => void;
+  onChatChange?: (tripId: number) => void;
   onConnection: (connected: boolean) => void;
   onAuthError: (message: string) => void;
 }
@@ -85,6 +86,9 @@ class LiveConnection {
     socket.on('connect_error', () => this.handleDown(socket));
     socket.on('bus:update', (bus: BusLive) => {
       for (const subscriber of this.subscribers) subscriber.onUpdate(bus);
+    });
+    socket.on('chat:changed', (tripId: number) => {
+      for (const subscriber of this.subscribers) subscriber.onChatChange?.(tripId);
     });
     void this.authenticateAndConnect();
   }
@@ -278,4 +282,29 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
     });
 
   return { buses: Object.values(buses).sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, loaded, error, statusOf, nowMs };
+}
+
+
+export function useChatUpdates(tripId: number, reload: () => void) {
+  const [connected, setConnected] = useState(false);
+  useEffect(() => {
+    const subscriber: Subscriber = {
+      subscribe: () => liveConnection.emit('chat:subscribe', { tripId }, (ack) => {
+        setConnected(ack.ok);
+        if (ack.ok) reload();
+      }),
+      onChatChange: (changed) => { if (changed === tripId) reload(); },
+      onUpdate: () => undefined,
+      onConnection: (up) => { if (!up) setConnected(false); },
+      onAuthError: () => setConnected(false)
+    };
+    liveConnection.add(subscriber);
+    const poll = setInterval(reload, POLL_MS);
+    return () => {
+      clearInterval(poll);
+      liveConnection.emit('chat:unsubscribe', { tripId }, () => undefined);
+      liveConnection.remove(subscriber);
+    };
+  }, [tripId, reload]);
+  return connected;
 }

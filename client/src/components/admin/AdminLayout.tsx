@@ -24,6 +24,7 @@ export const ADMIN_NAV: NavEntry[] = [
   { to: '/admin/routes', label: 'Routes & Stops', icon: 'route' },
   { to: '/admin/drivers', label: 'Drivers', icon: 'driver' },
   { to: '/admin/trips', label: 'Trip Management', icon: 'trip' },
+  { to: '/admin/chat-reports', label: 'Chat reports', icon: 'megaphone' },
   { to: '/admin/announcements', label: 'Announcements', icon: 'megaphone' },
   { to: '/admin/users', label: 'Users', icon: 'users' },
   { to: '/admin/reports', label: 'Reports & Analytics', icon: 'chart' },

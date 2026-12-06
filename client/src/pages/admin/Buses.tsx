@@ -11,6 +11,7 @@ interface BusRow {
   id: number;
   code: string;
   capacity: number;
+  registrationNumber: string | null;
   status: string;
   driverName: string | null;
   routeCode: string | null;
@@ -45,13 +46,14 @@ export function BusesPage() {
   const [msg, setMsg] = useState<Msg | null>(null);
 
   const [code, setCode] = useState('');
+  const [registration, setRegistration] = useState('');
   const [capacity, setCapacity] = useState('40');
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
 
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [draft, setDraft] = useState({ code: '', capacity: '' });
+  const [draft, setDraft] = useState({ code: '', capacity: '', registration: '' });
   const [editError, setEditError] = useState<string | null>(null);
 
   const [pendingDisable, setPendingDisable] = useState<BusRow | null>(null);
@@ -68,8 +70,9 @@ export function BusesPage() {
     e.preventDefault();
     setMsg(null);
     try {
-      await api('POST', '/api/admin/buses', { code: code.trim(), capacity: Number(capacity) });
+      await api('POST', '/api/admin/buses', { code: code.trim(), capacity: Number(capacity), registrationNumber: registration.trim() || undefined });
       setCode('');
+      setRegistration('');
       setMsg({ tone: 'success', text: 'Bus added.' });
       list.reload();
     } catch (err) {
@@ -79,7 +82,7 @@ export function BusesPage() {
 
   const startEdit = (b: BusRow) => {
     setEditingId(b.id);
-    setDraft({ code: b.code, capacity: String(b.capacity) });
+    setDraft({ code: b.code, capacity: String(b.capacity), registration: b.registrationNumber ?? '' });
     setEditError(null);
   };
 
@@ -88,7 +91,7 @@ export function BusesPage() {
     setEditError(null);
     const nextCode = draft.code.trim();
     try {
-      await api('PATCH', `/api/admin/buses/${b.id}`, { code: nextCode, capacity: Number(draft.capacity) });
+      await api('PATCH', `/api/admin/buses/${b.id}`, { code: nextCode, capacity: Number(draft.capacity), registrationNumber: draft.registration.trim() || null });
       setEditingId(null);
       setMsg({ tone: 'success', text: `Bus ${nextCode} saved.` });
       list.reload();
@@ -139,6 +142,10 @@ export function BusesPage() {
             <label htmlFor="bus-capacity">Capacity (1 to 200 seats)</label>
             <input id="bus-capacity" type="number" min={1} max={200} required value={capacity} onChange={(e) => setCapacity(e.target.value)} />
           </div>
+          <div className="admin-field">
+            <label htmlFor="bus-registration">Registration number</label>
+            <input id="bus-registration" maxLength={32} value={registration} onChange={(e) => setRegistration(e.target.value)} />
+          </div>
           <button className="admin-btn admin-btn-primary" type="submit">Add bus</button>
         </form>
       </section>
@@ -188,7 +195,7 @@ export function BusesPage() {
               {rows.map((b) => (
                 <Fragment key={b.id}>
                   <tr>
-                    <th scope="row">{b.code}</th>
+                    <th scope="row">{b.code}{b.registrationNumber && <p className="admin-muted">{b.registrationNumber}</p>}</th>
                     <td>{b.capacity}</td>
                     <td>{b.driverName ?? '—'}</td>
                     <td>{b.routeCode ?? '—'}</td>
@@ -229,6 +236,10 @@ export function BusesPage() {
                               value={draft.capacity}
                               onChange={(e) => setDraft((d) => ({ ...d, capacity: e.target.value }))}
                             />
+                          </div>
+                          <div className="admin-field">
+                            <label htmlFor={`edit-registration-${b.id}`}>Registration number</label>
+                            <input id={`edit-registration-${b.id}`} maxLength={32} value={draft.registration} onChange={(e) => setDraft((d) => ({ ...d, registration: e.target.value }))} />
                           </div>
                           <div className="admin-row-actions">
                             <button className="admin-btn admin-btn-primary" type="submit">Save changes</button>

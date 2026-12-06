@@ -1,13 +1,15 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
+import { isChatMember } from '../services/chat.js';
 import type { BusLive } from '@campusbus/shared';
-import type { Db } from '../db.js';
+import { collegeDb, type Db } from '../db.js';
 import { consumeSocketTicket, validSocketTicket } from '../lib/socketTickets.js';
 import { driverRouteSnapshot, routeSnapshot, fleetRows, toBusLive } from '../services/live.js';
 
 export interface LiveHub {
-  publishBus(bus: BusLive, driverId?: number): void;
+  publishBus(bus: BusLive, collegeId: number, driverId?: number): void;
+  publishChat(collegeId: number, tripId: number): void;
   disconnectUser(userId: number): void;
   disconnectSession(sessionHash: string): void;
   close(): Promise<void>;
@@ -15,11 +17,14 @@ export interface LiveHub {
 
 interface SocketData {
   userId: number;
+  collegeId: number;
   role: 'student' | 'driver' | 'admin';
   expiresAt: number;
   sessionHash: string;
 }
 
+const chatRoom = (collegeId: number, tripId: number) => `college:${collegeId}:chat:${tripId}`;
+const chatSchema = z.strictObject({ tripId: z.number().int().positive() });
 const routeIdSchema = z.strictObject({ routeId: z.number().int().positive() });
 const driverRoom = (driverId: number, routeId: number) => `driver-route:${driverId}:${routeId}`;
 type Ack = (response: { ok: true; buses: BusLive[]; serverTime: string } | { ok: false; error: { code: string; message: string } }) => void;
@@ -57,7 +62,7 @@ export function attachRealtime(
       const session = await consumeSocketTicket(deps.db, ticket, origin);
       if (!session) return next(new Error('UNAUTHENTICATED'));
       const data: SocketData = {
-        userId: session.user_id, role: session.role, sessionHash: session.token_hash, expiresAt: session.expires_at.getTime()
+        userId: session.user_id, collegeId: session.college_id, role: session.role, sessionHash: session.token_hash, expiresAt: session.expires_at.getTime()
       };
       socket.data = data;
       next();
@@ -68,6 +73,7 @@ export function attachRealtime(
 
   io.on('connection', (socket: Socket) => {
     const me = socket.data as unknown as SocketData;
+    const db = collegeDb(deps.db, me.collegeId);
     socket.join([`user:${me.userId}`, `session:${me.sessionHash}`]);
     const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, me.expiresAt - Date.now()));
     expiry.unref();
@@ -77,18 +83,18 @@ export function attachRealtime(
       try {
         const { routeId } = routeIdSchema.parse(payload);
         if (me.role === 'driver') {
-          const buses = await driverRouteSnapshot(deps.db, routeId, me.userId);
+          const buses = await driverRouteSnapshot(db, routeId, me.userId);
           if (!buses) return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
           await socket.join(driverRoom(me.userId, routeId));
           return ack?.({ ok: true, buses, serverTime: new Date().toISOString() });
         }
-        const { rows } = await deps.db.query<{ status: string }>('SELECT status FROM routes WHERE id = $1', [routeId]);
+        const { rows } = await db.query<{ status: string }>('SELECT status FROM routes WHERE id = $1', [routeId]);
         const route = rows[0];
         if (!route || (route.status !== 'active' && me.role !== 'admin')) {
           return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
         }
-        await socket.join(`route:${routeId}`);
-        const buses = await routeSnapshot(deps.db, routeId);
+        await socket.join(`college:${me.collegeId}:route:${routeId}`);
+        const buses = await routeSnapshot(db, routeId);
         ack?.({ ok: true, buses, serverTime: new Date().toISOString() });
       } catch {
         ack?.({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'Invalid route.' } });
@@ -97,7 +103,23 @@ export function attachRealtime(
 
     socket.on('route:unsubscribe', (payload: unknown) => {
       const parsed = routeIdSchema.safeParse(payload);
-      if (parsed.success) void socket.leave(me.role === 'driver' ? driverRoom(me.userId, parsed.data.routeId) : `route:${parsed.data.routeId}`);
+      if (parsed.success) void socket.leave(me.role === 'driver' ? driverRoom(me.userId, parsed.data.routeId) : `college:${me.collegeId}:route:${parsed.data.routeId}`);
+    });
+
+    socket.on('chat:subscribe', async (payload: unknown, ack?: (result: { ok: boolean }) => void) => {
+      try {
+        const { tripId } = chatSchema.parse(payload);
+        const authorized = me.role === 'student' && await isChatMember(db, tripId, me.userId);
+        if (authorized) await socket.join(chatRoom(me.collegeId, tripId));
+        ack?.({ ok: authorized });
+      } catch {
+        ack?.({ ok: false });
+      }
+    });
+
+    socket.on('chat:unsubscribe', (payload: unknown) => {
+      const chat = chatSchema.safeParse(payload);
+      if (chat.success) void socket.leave(chatRoom(me.collegeId, chat.data.tripId));
     });
 
     socket.on('fleet:subscribe', async (_payload: unknown, ack?: Ack) => {
@@ -105,8 +127,8 @@ export function attachRealtime(
         return ack?.({ ok: false, error: { code: 'FORBIDDEN', message: 'Admins only.' } });
       }
       try {
-        const rows = await fleetRows(deps.db);
-        await socket.join('fleet');
+        const rows = await fleetRows(db);
+        await socket.join(`college:${me.collegeId}:fleet`);
         const now = Date.now();
         ack?.({ ok: true, buses: rows.map((r) => toBusLive(r, now)), serverTime: new Date(now).toISOString() });
       } catch {
@@ -140,13 +162,16 @@ export function attachRealtime(
   sweep.unref();
 
   return {
-    publishBus(bus: BusLive, driverId?: number): void {
-      const rooms = ['fleet'];
+    publishBus(bus: BusLive, collegeId: number, driverId?: number): void {
+      const rooms = [`college:${collegeId}:fleet`];
       if (bus.routeId !== null) {
-        rooms.push(`route:${bus.routeId}`);
+        rooms.push(`college:${collegeId}:route:${bus.routeId}`);
         if (driverId !== undefined) rooms.push(driverRoom(driverId, bus.routeId));
       }
       io.to(rooms).emit('bus:update', bus);
+    },
+    publishChat(collegeId: number, tripId: number): void {
+      io.to(chatRoom(collegeId, tripId)).emit('chat:changed', tripId);
     },
     disconnectUser(userId: number): void {
       io.in(`user:${userId}`).disconnectSockets(true);

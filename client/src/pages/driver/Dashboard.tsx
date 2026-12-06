@@ -1,6 +1,8 @@
-import { useMemo } from 'react';
+import { ServiceNotices } from '../../components/ServiceNotices';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatKolkataTime, STATUS_LABEL, type TrackingStatus } from '@campusbus/shared';
+import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { kolkataIsoWeekday, type AnnouncementDto } from '../../lib/studentData';
 import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
@@ -41,6 +43,7 @@ export function DriverDashboard() {
   return (
     <div className="nb-dashboard">
       <h1 className="sr-only">Dashboard</h1>
+      <ServiceNotices />
 
       <section className="nb-welcome nb-welcome-driver" aria-labelledby="welcome-heading">
         <div className="nb-welcome-text">
@@ -106,6 +109,7 @@ export function DriverDashboard() {
           {a && route && (
             <div className="nb-trip-body">
               {!d.trip && <p className="nb-empty">No active trip. Start a trip from Trip Controls when the bus is ready.</p>}
+              {d.trip && d.data?.bus && <OccupancyForm key={d.trip.id} tripId={d.trip.id} capacity={d.data.bus.capacity} passengers={currentBus?.passengerCount ?? null} />}
               <ol className="nb-trip-route" aria-label="Route">
                 <li>{route.stops[0]?.name ?? 'Origin unavailable'} <span className="nb-muted">Origin</span></li>
                 <li>{route.stops[route.stops.length - 1]?.name ?? 'Destination unavailable'} <span className="nb-muted">Destination</span></li>
@@ -160,17 +164,26 @@ export function DriverDashboard() {
 function TripControls() {
   const d = useDriver();
   const a = d.data?.assignment ?? null;
+  const [scheduleId, setScheduleId] = useState('');
+  const todaysDepartures = d.data?.route?.schedules.filter((entry) => entry.days.includes(kolkataIsoWeekday(Date.now()))) ?? [];
   const canStart = Boolean(a) && !d.trip && !d.busy && d.data !== null;
   return (
     <section className="nb-panel nb-driver-controls" aria-labelledby="controls-heading">
       <PanelHead tone="sky" icon="play" title="Trip Controls" id="controls-heading" />
+      {canStart && todaysDepartures.length > 0 && <label className="nb-field">
+        <span>Published departure</span>
+        <select value={scheduleId} onChange={(event) => setScheduleId(event.target.value)}>
+          <option value="">Unscheduled trip</option>
+          {todaysDepartures.map((entry) => <option key={entry.id} value={entry.id}>{entry.departureTime} IST</option>)}
+        </select>
+      </label>}
       <div className="nb-control-grid">
         <button
           type="button"
           className="nb-btn nb-btn-go"
           aria-label="Start trip and share location"
           disabled={!canStart}
-          onClick={() => void d.startTrip('production')}
+          onClick={() => void d.startTrip('production', Number(scheduleId) || undefined)}
         >
           <Icon name="play" size={20} /> Start Trip
         </button>
@@ -295,5 +308,33 @@ function StatCard({
         <span className="nb-stat-hint">{hint}</span>
       </span>
     </Link>
+  );
+}
+
+function OccupancyForm({ tripId, capacity, passengers }: { tripId: number; capacity: number; passengers: number | null }) {
+  const [entered, setEntered] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  return (
+    <form className="nb-toolbar" onSubmit={async (event) => {
+      event.preventDefault();
+      setBusy(true);
+      setMessage('');
+      try {
+        await api('PUT', `/api/driver/trips/${tripId}/occupancy`, { passengers: Number(entered) });
+        setMessage('Passenger count updated.');
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : 'Could not update passenger count.');
+      } finally {
+        setBusy(false);
+      }
+    }}>
+      <label className="nb-field">
+        <span>Passengers ({passengers ?? 'unreported'} / {capacity})</span>
+        <input type="number" inputMode="numeric" min={0} max={capacity} value={entered} onChange={(event) => setEntered(event.target.value)} required />
+      </label>
+      <button className="nb-btn" disabled={busy} type="submit">Update occupancy</button>
+      {message && <p role="status">{message}</p>}
+    </form>
   );
 }

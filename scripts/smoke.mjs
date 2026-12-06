@@ -123,6 +123,18 @@ async function checkAccount({ role, env, allowed, denied }) {
     const session = await me.json().catch(() => null);
     verify('session persists and returns the intended role', me.ok && session?.user?.role === role && session.user?.id === sessionAtLogin.user?.id);
     verify('role-authorized endpoint is available', (await request(allowed, { headers: { cookie } })).ok);
+    const campus = await request('/api/campus', { headers: { cookie } });
+    verify('college settings are available', campus.ok && typeof (await campus.json().catch(() => null))?.campus?.name === 'string');
+    if (role === 'student') {
+      for (const [path, key] of [
+        ['/api/buses', 'buses'], ['/api/saved-routes', 'routeIds'], ['/api/scheduled-trips', 'trips'],
+        ['/api/chat', 'rooms'], ['/api/service-notices', 'notices'], ['/api/notifications', 'items']
+      ]) {
+        const result = await request(path, { headers: { cookie } });
+        verify(path + ' returns a college-scoped snapshot', result.ok && Array.isArray((await result.json().catch(() => null))?.[key]));
+      }
+    }
+
     verify('other privileged API stays protected', await apiError(await request(denied, { headers: { cookie } }), 403, 'FORBIDDEN'));
     const noCsrf = await request('/api/auth/socket-ticket', { method: 'POST', headers: { origin: base, cookie } });
     verify('issuing a ticket requires CSRF', await apiError(noCsrf, 403, 'CSRF_FAILED'));

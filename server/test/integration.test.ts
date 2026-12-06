@@ -6,7 +6,7 @@ import { io as ioClient, type Socket } from 'socket.io-client';
 import pg from 'pg';
 import { ROLES, type Role } from '@campusbus/shared';
 import { loadConfig, type Config } from '../src/config.js';
-import { createPool, type Db } from '../src/db.js';
+import { collegeDb, createPool } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
 import { migrate } from '../src/cli/migrate.js';
@@ -22,7 +22,7 @@ const releaseRevision = randomBytes(20).toString('hex');
 const PASSWORD = 'correct-horse-1';
 
 let config: Config;
-let db: Db;
+let db: ReturnType<typeof createPool>;
 let hub: LiveHub;
 let server: Server;
 let base: string;
@@ -75,7 +75,7 @@ async function sql<T = any>(text: string, params: unknown[] = []): Promise<T[]> 
 beforeAll(async () => {
   const admin = new pg.Client({ connectionString: TEST_DB });
   await admin.connect();
-  await admin.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await admin.query('DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await admin.end();
   await migrate(TEST_DB, false, () => undefined);
 
@@ -393,6 +393,24 @@ describe('trips, telemetry and concurrency', () => {
     ...extra
   });
 
+  it('records a college cancellation and refuses to start the cancelled departure', async () => {
+    const timetable = await call('PUT', '/api/admin/routes/1/schedules', {
+      ...writeAs(adminSession), body: { schedules: [{ departureTime: '13:30', days: [1, 2, 3, 4, 5, 6, 7], arrivalTime: '14:00', direction: 'To campus' }] }
+    });
+    expect(timetable.status).toBe(200);
+    const schedule = timetable.body.route.schedules[0];
+    expect(schedule).toMatchObject({ arrivalTime: '14:00', direction: 'To campus' });
+    const dateIso = (await db.query<{ day: string }>("SELECT to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day")).rows[0]!.day;
+    const body = { scheduleId: schedule.id, date: dateIso, status: 'cancelled', note: 'Road closure' };
+    expect((await call('PUT', '/api/admin/routes/1/service-notice', { ...writeAs(adminSession), body })).status).toBe(204);
+    const student = await login('authz@test.dev');
+    const notices = await call('GET', '/api/service-notices', writeAs(student));
+    expect(notices.body.notices[0]).toMatchObject({ status: 'cancelled', note: 'Road closure' });
+    const rejected = await call('POST', '/api/driver/trips', { ...writeAs(d1), body: { scheduleId: schedule.id } });
+    expect(rejected.body.error.code).toBe('TRIP_CANCELLED');
+    expect((await call('PUT', '/api/admin/routes/1/service-notice', { ...writeAs(adminSession), body: { ...body, status: 'clear' } })).status).toBe(204);
+  });
+
   it('concurrent trip start requests yield exactly one success', async () => {
     const results = await Promise.all(
       Array.from({ length: 6 }, () => call('POST', '/api/driver/trips', { ...writeAs(d1), body: {} }))
@@ -401,6 +419,17 @@ describe('trips, telemetry and concurrency', () => {
     expect(created.length).toBe(1);
     expect(results.filter((r) => r.status === 409).length).toBe(5);
     tripId = created[0]!.body.trip.id;
+  });
+
+  it('reports occupancy only on the assigned active trip and exposes it in the campus fleet', async () => {
+    const driver = await login('d1@t.test', 'driver');
+    const admin = await login('admin@t.test', 'admin');
+    const path = `/api/driver/trips/${tripId}/occupancy`;
+    expect((await call('PUT', path, { ...writeAs(await login('d2@t.test', 'driver')), body: { passengers: 3 } })).status).toBe(404);
+    expect((await call('PUT', path, { ...writeAs(driver), body: { passengers: 200 } })).status).toBe(422);
+    expect((await call('PUT', path, { ...writeAs(driver), body: { passengers: 3 } })).status).toBe(200);
+    const fleet = await call('GET', '/api/admin/fleet', writeAs(admin));
+    expect(fleet.body.buses.find((bus: { tripId: number }) => bus.tripId === tripId).passengerCount).toBe(3);
   });
 
   it('a second driver cannot start a trip on the same bus', async () => {
@@ -465,6 +494,30 @@ describe('trips, telemetry and concurrency', () => {
     expect(fleet.body.activeTrips).toBe(1);
   });
 
+  it('opens an eligible live trip chat, delivers updates and scopes posted messages', async () => {
+    const student = await login('authz@test.dev');
+    const room = `/api/chat/${tripId}`;
+    const discovery = await call('GET', '/api/chat', writeAs(student));
+    expect(discovery.status).toBe(200);
+    expect(discovery.body.rooms.some((entry: { tripId: number }) => entry.tripId === tripId)).toBe(true);
+    expect((await call('GET', `${room}/messages`, writeAs(student))).status).toBe(404);
+    expect((await call('PUT', `${room}/membership`, writeAs(student))).status).toBe(204);
+    const socket = await connectSocket(await ticketFor(student));
+    try {
+      expect(await socket.timeout(2000).emitWithAck('chat:subscribe', { tripId })).toEqual({ ok: true });
+      const delivered = new Promise<number>((resolve) => socket.once('chat:changed', resolve));
+      expect((await call('POST', `${room}/messages`, {
+        ...writeAs(student), body: { message: 'Waiting at the main gate' }
+      })).status).toBe(201);
+      expect(await delivered).toBe(tripId);
+      const history = await call('GET', `${room}/messages`, writeAs(student));
+      expect(history.body.messages[0]).toMatchObject({ body: 'Waiting at the main gate', own: true });
+      expect((await call('GET', `${room}/messages`, writeAs(d1))).status).toBe(404);
+    } finally {
+      socket.close();
+    }
+  });
+
   it('ending the trip removes live status and rejects further telemetry', async () => {
     const ended = await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(d1), body: {} });
     expect(ended.status).toBe(200);
@@ -475,6 +528,9 @@ describe('trips, telemetry and concurrency', () => {
     const student = await login('authz@test.dev');
     const r = await call('GET', '/api/routes/1/live', { cookie: student.cookie });
     expect(r.body.buses.find((b: any) => b.busCode === 'B1').tripActive).toBe(false);
+    expect((await call('POST', `/api/chat/${tripId}/messages`, { ...writeAs(student), body: { message: 'Too late' } })).status).toBe(409);
+    expect((await call('GET', `/api/chat/${tripId}/messages`, writeAs(d1))).status).toBe(200);
+    expect((await call('GET', `/api/chat/${tripId}/messages`, writeAs(d2))).status).toBe(404);
   });
 
   it('refuses simulated trips when simulation is disabled', async () => {
@@ -1251,6 +1307,66 @@ describe('driver route privacy', () => {
     } finally {
       socket.close();
       for (const view of sessions) await call('POST', `/api/driver/trips/${view.tripId}/end`, { ...writeAs(view.session), body: {} });
+    }
+  });
+});
+
+
+describe('college boundaries', () => {
+  it('binds a single-use enrollment to its institution and scopes reads, writes and sockets', async () => {
+    const college = await db.query("INSERT INTO colleges (slug, name) VALUES ('second-test', 'Second test college') RETURNING id");
+    const collegeId = Number(college.rows[0].id);
+    const second = collegeDb(db, collegeId);
+    await second.query("INSERT INTO users (email, full_name, role, password_hash) VALUES ('other-admin@t.test', 'Second Admin', 'admin', $1)", [await hashPassword(PASSWORD)]);
+    const otherAdmin = await login('other-admin@t.test', 'admin');
+    const campusAdmin = await login('admin@t.test', 'admin');
+    const otherRoute = await call('POST', '/api/admin/routes', { ...writeAs(otherAdmin), body: { code: 'SECOND', name: 'Second college route' } });
+    expect(otherRoute.status).toBe(201);
+    const id = otherRoute.body.route.id;
+    expect((await call('GET', `/api/routes/${id}`, writeAs(campusAdmin))).status).toBe(404);
+    expect((await call('PATCH', `/api/admin/routes/${id}`, { ...writeAs(campusAdmin), body: { name: 'Foreign edit' } })).status).toBe(404);
+    await expect(second.query(
+      "INSERT INTO routes (code, name, college_id) SELECT 'FOREIGN', 'Foreign route', id FROM public.colleges WHERE slug = 'existing-campus'"
+    )).rejects.toMatchObject({ code: '44000' });
+    const invite = await call('POST', '/api/admin/student-invitations', { ...writeAs(otherAdmin), body: { email: 'other-student@t.test' } });
+    expect(invite.status).toBe(201);
+    const body = { fullName: 'Other Student', email: 'other-student@t.test', password: PASSWORD, invitation: invite.body.invitation };
+    expect((await call('POST', '/api/auth/signup', { body: { ...body, email: 'wrong@t.test' } })).status).toBe(400);
+    expect((await call('POST', '/api/auth/signup', { body })).status).toBe(201);
+    expect((await call('POST', '/api/auth/signup', { body })).status).toBe(400);
+    const otherStudent = await login(body.email);
+    const campusTrip = await db.query<{ id: number }>('SELECT trip_id AS id FROM chat_members ORDER BY trip_id LIMIT 1');
+    const tripId = campusTrip.rows[0]!.id;
+    expect((await call('PUT', `/api/chat/${tripId}/membership`, writeAs(otherStudent))).status).toBe(404);
+    expect((await call('GET', `/api/chat/${tripId}/messages`, writeAs(otherStudent))).status).toBe(404);
+    const studentSocket = await connectSocket(await ticketFor(otherStudent));
+    try {
+      expect(await studentSocket.timeout(2000).emitWithAck('chat:subscribe', { tripId })).toEqual({ ok: false });
+    } finally {
+      studentSocket.close();
+    }
+    const toggles = { trips: false, service: true, announcements: false, chat: false };
+    expect((await call('PUT', '/api/notifications/preferences', { ...writeAs(otherStudent), body: toggles })).status).toBe(200);
+    const otherDevice = await login(body.email);
+    expect((await call('GET', '/api/notifications/preferences', writeAs(otherDevice))).body.preferences).toEqual(toggles);
+    expect((await call('GET', '/api/notifications', writeAs(otherDevice))).body.items).toEqual([]);
+    const catalog = await call('GET', '/api/buses', writeAs(otherStudent));
+    expect(catalog.body.buses).toEqual([]);
+    expect((await call('PUT', '/api/boarding-preference', { ...writeAs(otherStudent), body: { routeId: id, stopId: null } })).status).toBe(204);
+    expect((await call('GET', '/api/boarding-preference', writeAs(otherStudent))).body.preference).toEqual({ routeId: id, stopId: null });
+    const routes = await call('GET', '/api/routes', writeAs(otherStudent));
+    expect(routes.body.routes.map((route: { id: number }) => route.id)).toEqual([id]);
+    expect((await call('PUT', `/api/saved-routes/${id}`, writeAs(otherStudent))).status).toBe(204);
+    expect((await call('PUT', `/api/saved-routes/${id}`, writeAs(otherStudent))).status).toBe(204);
+    expect((await call('GET', '/api/saved-routes', writeAs(otherStudent))).body.routeIds).toEqual([id]);
+    expect((await call('DELETE', `/api/saved-routes/${id}`, writeAs(otherStudent))).status).toBe(204);
+    expect((await call('GET', '/api/saved-routes', writeAs(otherStudent))).body.routeIds).toEqual([]);
+    const socket = await connectSocket(await ticketFor(campusAdmin));
+    try {
+      const result = await socket.timeout(2000).emitWithAck('route:subscribe', { routeId: id });
+      expect(result).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    } finally {
+      socket.close();
     }
   });
 });

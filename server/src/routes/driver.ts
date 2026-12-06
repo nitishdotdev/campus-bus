@@ -3,10 +3,11 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { INCIDENT_TYPES, TELEMETRY_SOURCES } from '@campusbus/shared';
 import type { Config } from '../config.js';
-import type { Db } from '../db.js';
+import { collegeDb, withTransaction, type Db } from '../db.js';
 import type { LiveHub } from '../realtime/hub.js';
 import { fail, idParam, parseBody } from '../lib/http.js';
 import { requireAuth } from '../middleware/auth.js';
+import { getBusLive } from '../services/live.js';
 import { getRoute } from '../services/catalog.js';
 import { endTrip, recordTelemetry, startTrip, toTripSummary, type TripRow } from '../services/trips.js';
 import type { RateLimits } from '../app.js';
@@ -31,7 +32,7 @@ const incidentSchema = z.strictObject({
 });
 
 export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limits: RateLimits }): Router {
-  const { db, config, hub, limits } = deps;
+  const { db: pool, config, hub, limits } = deps;
   const router = Router();
   router.use(requireAuth('driver'));
 
@@ -44,10 +45,11 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
     message: { error: { code: 'RATE_LIMITED', message: 'Location updates are arriving too quickly.' } }
   });
 
-  const tripDeps = (driverId: number) =>
-    ({ db, config, publish: (bus: Parameters<LiveHub['publishBus']>[0]) => hub.publishBus(bus, driverId) });
+  const tripDeps = (db: Db, driverId: number, collegeId: number) =>
+    ({ db, config, publish: (bus: Parameters<LiveHub['publishBus']>[0]) => hub.publishBus(bus, collegeId, driverId) });
 
   router.get('/assignment', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const { rows } = await db.query<{
       id: number;
       bus_id: number;
@@ -86,6 +88,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
    * are read, so another driver's history is never returned.
    */
   router.get('/trips', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const q = parseBody(
       z.strictObject({
         status: z.enum(['all', 'active', 'ended']).default('all'),
@@ -142,15 +145,17 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
   });
 
   router.post('/trips', async (req, res) => {
-    const body = parseBody(z.strictObject({ source: sourceSchema.default('production') }), req.body ?? {});
-    const trip = await startTrip(tripDeps(req.user!.id), req.user!.id, body.source);
+    const db = collegeDb(pool, req.user!.collegeId);
+    const body = parseBody(z.strictObject({ source: sourceSchema.default('production'), scheduleId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional() }), req.body ?? {});
+    const trip = await startTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, body.source, body.scheduleId);
     res.status(201).json({ trip });
   });
 
   router.post('/trips/:id/telemetry', telemetryLimiter, async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const tripId = idParam(req.params.id);
     const s = parseBody(telemetrySchema, req.body);
-    const result = await recordTelemetry(tripDeps(req.user!.id), req.user!.id, tripId, {
+    const result = await recordTelemetry(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, tripId, {
       seq: s.seq,
       lat: s.lat,
       lng: s.lng,
@@ -169,12 +174,41 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
     });
   });
 
+  router.put('/trips/:id/occupancy', async (req, res) => {
+    const me = req.user!;
+    const db = collegeDb(pool, me.collegeId);
+    const id = idParam(req.params.id);
+    const { passengers } = parseBody(z.strictObject({ passengers: z.number().int().min(0).max(200) }), req.body);
+    const busId = await withTransaction(db, async (client) => {
+      const { rows } = await client.query<{ id: number; capacity: number }>(
+        `SELECT b.id, b.capacity FROM buses b JOIN trips t ON t.bus_id = b.id
+         WHERE t.id = $1 AND t.driver_id = $2 AND t.status = 'active' FOR UPDATE OF b`,
+        [id, me.id]
+      );
+      const bus = rows[0];
+      if (!bus) throw fail(404, 'NOT_FOUND', 'Active trip not found.');
+      if (passengers > bus.capacity) throw fail(422, 'CAPACITY_EXCEEDED', 'Passenger count exceeds bus capacity.');
+      const update = await client.query(
+        `UPDATE trips SET passenger_count = $3, occupancy_reported_at = now()
+         WHERE id = $1 AND driver_id = $2 AND status = 'active'`, [id, me.id, passengers]
+      );
+      if (!update.rowCount) throw fail(404, 'NOT_FOUND', 'Active trip not found.');
+      await client.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE bus_id = $1 AND trip_id = $2', [bus.id, id]);
+      return bus.id;
+    });
+    const bus = await getBusLive(db, busId);
+    if (bus) hub.publishBus(bus, me.collegeId, me.id);
+    res.json({ passengers });
+  });
+
   router.post('/trips/:id/end', async (req, res) => {
-    const trip = await endTrip(tripDeps(req.user!.id), req.user!.id, idParam(req.params.id));
+    const db = collegeDb(pool, req.user!.collegeId);
+    const trip = await endTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, idParam(req.params.id));
     res.json({ trip });
   });
 
   router.post('/incidents', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
     const body = parseBody(incidentSchema, req.body);
     const { rows } = await db.query<{ bus_id: number }>(
       'SELECT bus_id FROM assignments WHERE driver_id = $1 AND active',

@@ -12,6 +12,7 @@ export function SignUp() {
   const tracking = prefersTracking(params);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [invitation, setInvitation] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -25,7 +26,7 @@ export function SignUp() {
     }
     setBusy(true);
     try {
-      await signUp(email, fullName, password);
+      await signUp(email, fullName, password, invitation.trim() || undefined);
       navigate(accountDestination('student', false, tracking), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Sign-up failed. Try again.');
@@ -45,6 +46,10 @@ export function SignUp() {
           <div className="field">
             <label htmlFor="email">Email</label>
             <input id="email" name="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="invitation">College invitation code</label>
+            <input id="invitation" name="invitation" autoComplete="off" maxLength={43} value={invitation} onChange={(e) => setInvitation(e.target.value)} />
           </div>
           <PasswordField id="password" name="password" label="Password (10+ characters)" autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} />
           <button className="cb-auth-action" type="submit" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>

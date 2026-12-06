@@ -43,7 +43,7 @@ export interface DriverData {
   busy: boolean;
   message: string | null;
   setMessage: (m: string | null) => void;
-  startTrip: (source: TelemetrySource) => Promise<void>;
+  startTrip: (source: TelemetrySource, scheduleId?: number) => Promise<void>;
   endTrip: () => Promise<boolean>;
   telemetry: TelemetryState;
   stops: RouteStop[];
@@ -131,11 +131,11 @@ export function DriverRoot() {
   });
 
   const startTrip = useCallback(
-    async (source: TelemetrySource) => {
+    async (source: TelemetrySource, scheduleId?: number) => {
       setBusy(true);
       setMessage(null);
       try {
-        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source });
+        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source, scheduleId });
         setTrip(r.trip);
         reload();
       } catch (err) {

@@ -6,6 +6,7 @@ import { fail } from '../lib/http.js';
 
 export interface AuthUser {
   id: number;
+  collegeId: number;
   email: string;
   fullName: string;
   role: Role;
@@ -31,6 +32,7 @@ export function loadSession(db: Db) {
     if (s && s.userStatus === 'active') {
       req.user = {
         id: s.userId,
+        collegeId: s.collegeId,
         email: s.email,
         fullName: s.fullName,
         role: s.role,

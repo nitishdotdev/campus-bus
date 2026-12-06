@@ -12,6 +12,8 @@ import { SignIn } from './pages/SignIn';
 import { SignUp } from './pages/SignUp';
 import { ChangePassword } from './pages/ChangePassword';
 
+const BusChat = lazy(() => import('./pages/student/BusChat').then((m) => ({ default: m.BusChat })));
+const ChatReports = lazy(() => import('./pages/admin/ChatReports').then((m) => ({ default: m.ChatReports })));
 const StudentRoot = lazy(() => import('./components/student/StudentLayout').then((m) => ({ default: m.StudentRoot })));
 const StudentDashboard = lazy(() => import('./pages/student/Dashboard').then((m) => ({ default: m.StudentDashboard })));
 const AvailableBusesPage = lazy(() => import('./pages/student/AvailableBuses').then((m) => ({ default: m.AvailableBusesPage })));
@@ -63,6 +65,7 @@ export function App() {
             <Route path="/student" element={<RequireRole role="student"><StudentRoot /></RequireRole>}>
               <Route index element={<StudentDashboard />} />
               <Route path="buses" element={<AvailableBusesPage />} />
+              <Route path="chat" element={<BusChat />} />
               <Route path="routes" element={<StudentRoutesPage />} />
               <Route path="routes/:id" element={<StudentRouteDetailPage />} />
               <Route path="schedules" element={<SchedulesPage />} />
@@ -91,6 +94,7 @@ export function App() {
               <Route path="reports" element={<AdminReportsPage />} />
               <Route path="settings" element={<AdminSettingsPage />} />
               <Route path="alerts" element={<AdminAlertsPage />} />
+              <Route path="chat-reports" element={<ChatReports />} />
               <Route path="activity" element={<AdminActivityPage />} />
               <Route path="*" element={<section className="admin-page"><h1>Page not found</h1><p><a href="/admin">Return to the dashboard</a></p></section>} />
             </Route>

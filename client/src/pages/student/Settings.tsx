@@ -1,15 +1,13 @@
 import { Link } from 'react-router-dom';
+import { api } from '../../lib/api';
+import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
 import { applyTheme, currentTheme } from '../../components/student/StudentLayout';
 import { useState } from 'react';
 
-/**
- * Account settings the server supports: account details, theme on this device, and the
- * password change flow. Notification and profile preferences are not offered because the
- * backend does not store them.
- */
 export function StudentSettingsPage() {
   const { user } = useAuth();
+  const college = useApiData<{ campus: { name: string; transportEmail: string | null } }>('/api/campus');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => currentTheme());
 
   const choose = (next: 'light' | 'dark') => {
@@ -38,10 +36,14 @@ export function StudentSettingsPage() {
             <dt>Role</dt>
             <dd>Student</dd>
           </div>
+          <div><dt>College</dt><dd>{college.data?.campus.name ?? 'Unavailable'}</dd></div>
+          <div><dt>Transport contact</dt><dd>{college.data?.campus.transportEmail ? <a href={`mailto:${college.data.campus.transportEmail}`}>{college.data.campus.transportEmail}</a> : 'Unpublished'}</dd>
+          </div>
         </dl>
         <p><Link className="nb-btn" to="/account/password">Change password</Link></p>
       </section>
 
+      <NotificationSettings />
       <section className="nb-panel nb-form-panel" aria-labelledby="theme-heading">
         <header className="nb-panel-head nb-yellow">
           <h2 id="theme-heading">Theme</h2>
@@ -59,6 +61,54 @@ export function StudentSettingsPage() {
         </fieldset>
         <p className="nb-fineprint">The theme is saved on this device only.</p>
       </section>
+    </section>
+  );
+}
+
+type Preferences = { trips: boolean; service: boolean; announcements: boolean; chat: boolean };
+const labels = {
+  trips: 'Trip starts and boarding stop approaches',
+  service: 'Route changes, delays and cancellations',
+  announcements: 'Important campus announcements',
+  chat: 'Unread trip chat'
+} satisfies Record<keyof Preferences, string>;
+
+function NotificationSettings() {
+  const saved = useApiData<{ preferences: Preferences }>('/api/notifications/preferences');
+  const [draft, setDraft] = useState<Preferences | null>(null);
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const values = draft ?? saved.data?.preferences;
+  return (
+    <section className="nb-panel nb-form-panel" aria-labelledby="notices-heading">
+      <header className="nb-panel-head nb-sky"><h2 id="notices-heading">Notifications</h2></header>
+      {saved.error && <p role="alert">{saved.error}</p>}
+      {saved.loading && !values && <p role="status">Loading notification settings…</p>}
+      {values && <form onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        try {
+          await api('PUT', '/api/notifications/preferences', values);
+          setNotice('Notification settings saved.');
+          saved.reload();
+        } catch (error) {
+          setNotice(error instanceof Error ? error.message : 'Could not save notification settings.');
+        } finally {
+          setBusy(false);
+        }
+      }}>
+        <fieldset className="nb-fieldset" disabled={busy}>
+          <legend>Show transport updates for</legend>
+          {(Object.keys(labels) as (keyof Preferences)[]).map((key) =>
+            <label className="nb-radio" key={key}>
+              <input type="checkbox" checked={values[key]} onChange={(event) => setDraft({ ...values, [key]: event.target.checked })} />
+              {labels[key]}
+            </label>
+          )}
+        </fieldset>
+        <button type="submit" className="nb-btn" disabled={busy}>Save notification settings</button>
+      </form>}
+      {notice && <p role="status">{notice}</p>}
     </section>
   );
 }

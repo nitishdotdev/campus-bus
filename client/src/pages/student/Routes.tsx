@@ -1,8 +1,10 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { formatKolkataTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
+import { api } from '../../lib/api';
+import { useApiData } from '../../lib/useApiData';
 import { useLiveBuses } from '../../lib/live';
-import { formatEtaMinutes, useEverConnected, type RouteDto } from '../../lib/studentData';
+import { formatEtaMinutes, useEverConnected, type BoardingPreference, type RouteDto } from '../../lib/studentData';
 import { useStudent } from '../../components/student/StudentLayout';
 import { Icon } from '../../components/student/Icons';
 import { LiveMap, type MapBus } from '../../components/LiveMap';
@@ -10,15 +12,19 @@ import { StatusBadge } from '../../components/StatusBadge';
 
 export function StudentRoutesPage() {
   const { routes, routesError } = useStudent();
+  const saved = useApiData<{ routeIds: number[] }>('/api/saved-routes');
+  const visible = routes?.filter((route) => saved.data?.routeIds.includes(route.id));
   return (
     <section className="nb-page" aria-labelledby="routes-title">
-      <h1 id="routes-title" className="nb-page-title">Routes &amp; Stops</h1>
-      <p className="nb-muted">Choose a route to see its stops and live buses.</p>
+      <h1 id="routes-title" className="nb-page-title">Saved Routes</h1>
+      <p className="nb-muted">Open a route you saved to see its stops and live buses.</p>
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>}
       {routes === null && !routesError && <p className="nb-loading-line" role="status">Loading routes…</p>}
-      {routes?.length === 0 && <p className="nb-empty">No active routes yet.</p>}
+      {saved.error && <p role="alert">{saved.error}</p>}
+      {saved.loading && <p role="status">Loading saved routes…</p>}
+      {saved.data && visible?.length === 0 && <p className="nb-empty">No active saved routes. Open a route from <Link to="/student/buses">Available Buses</Link> to save it.</p>}
       <ul className="nb-card-grid" aria-label="Routes">
-        {routes?.map((r) => (
+        {visible?.map((r) => (
           <li key={r.id} className="nb-card">
             <h2 className="nb-card-title">{r.name}</h2>
             <p className="nb-muted">
@@ -53,7 +59,7 @@ export function StudentRouteDetailPage() {
     return (
       <section className="nb-page">
         <h1 className="nb-page-title">Route not found</h1>
-        <p>This route is not open to students. <Link to="/student/routes">Back to Routes &amp; Stops</Link></p>
+        <p>This route is not open to students. <Link to="/student/routes">Back to Saved Routes</Link></p>
       </section>
     );
   }
@@ -75,8 +81,10 @@ function RouteDetail({ route }: { route: RouteDto }) {
 
   return (
     <section className="nb-page" aria-labelledby="route-title">
-      <p><Link to="/student/routes" className="nb-backlink">← All routes</Link></p>
+      <p><Link to="/student/routes" className="nb-backlink">← Saved Routes</Link></p>
       <h1 id="route-title" className="nb-page-title">{route.name}</h1>
+      <SaveRouteButton routeId={route.id} />
+      <BoardingForm key={route.id} route={route} />
       <div className="nb-route-layout">
         <div className="nb-panel nb-map-panel">
           <header className="nb-panel-head nb-yellow">
@@ -134,5 +142,69 @@ export function BusRow({ bus, status, nowMs }: { bus: BusLive; status: TrackingS
           : 'Location unknown until the driver sends a first fix.'}
       </p>
     </li>
+  );
+}
+
+function SaveRouteButton({ routeId }: { routeId: number }) {
+  const saved = useApiData<{ routeIds: number[] }>('/api/saved-routes');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const active = saved.data?.routeIds.includes(routeId) ?? false;
+  return (
+    <div>
+      <button type="button" className="nb-btn" aria-pressed={active} disabled={!saved.data || busy} onClick={async () => {
+        setBusy(true);
+        setError(null);
+        try {
+          await api(active ? 'DELETE' : 'PUT', `/api/saved-routes/${routeId}`);
+          saved.reload();
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : 'Could not update saved routes.');
+        } finally {
+          setBusy(false);
+        }
+      }}>{active ? 'Remove saved route' : 'Save route'}</button>
+      {(error || saved.error) && <p role="alert">{error || saved.error}</p>}
+    </div>
+  );
+}
+
+function BoardingForm({ route }: { route: RouteDto }) {
+  const preferences = useApiData<BoardingPreference>('/api/boarding-preference');
+  const [stop, setStop] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const current = preferences.data?.preference;
+  const preferred = current?.routeId === route.id;
+  const chosen = stop ?? (preferred && current.stopId !== null ? String(current.stopId) : '');
+  async function update(remove: boolean) {
+    setBusy(true);
+    setMessage('');
+    try {
+      if (remove) await api('DELETE', '/api/boarding-preference');
+      else await api('PUT', '/api/boarding-preference', { routeId: route.id, stopId: chosen ? Number(chosen) : null });
+      preferences.reload();
+      setMessage(remove ? 'Boarding preference cleared.' : 'Boarding preference saved.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not update boarding preference.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="nb-toolbar" onSubmit={(event) => { event.preventDefault(); void update(false); }}>
+      <label className="nb-field">
+        <span>Preferred boarding stop</span>
+        <select value={chosen} onChange={(event) => setStop(event.target.value)}>
+          <option value="">No specific stop</option>
+          {route.stops.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      <button className="nb-btn" type="submit" disabled={busy || !preferences.data}>Set as preferred route</button>
+      {preferred && <button className="nb-btn" type="button" disabled={busy} onClick={() => void update(true)}>Clear preference</button>}
+      {message && <p role="status">{message}</p>}
+      {preferences.error && <p role="alert">{preferences.error}</p>}
+    </form>
   );
 }

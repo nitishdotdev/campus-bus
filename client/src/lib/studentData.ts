@@ -5,6 +5,7 @@ import { useThresholds } from './config';
 
 /** Route shape returned by GET /api/routes (students only receive active routes). */
 export interface RouteStop {
+  id: number;
   position: number;
   name: string;
   lat: number;
@@ -14,6 +15,8 @@ export interface RouteStop {
 export interface RouteSchedule {
   id: number;
   departureTime: string;
+  arrivalTime: string | null;
+  direction: string | null;
   /** ISO weekdays: 1 = Monday ... 7 = Sunday. */
   days: number[];
 }
@@ -25,6 +28,10 @@ export interface RouteDto {
   status: 'active' | 'disabled';
   stops: RouteStop[];
   schedules: RouteSchedule[];
+}
+
+export interface BoardingPreference {
+  preference: { routeId: number; stopId: number | null } | null;
 }
 
 export interface AnnouncementDto {
@@ -51,6 +58,25 @@ export function kolkataIsoWeekday(epochMs: number): number {
   return index + 1;
 }
 
+export function nextDeparture(routes: RouteDto[], nowMs = Date.now(), excluded?: (scheduleId: number, date: string) => boolean) {
+  const today = kolkataIsoWeekday(nowMs);
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).format(nowMs);
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+  for (let offset = 0; offset < 8; offset++) {
+    const weekday = (today - 1 + offset) % 7 + 1;
+    const serviceDate = date.format(nowMs + offset * 86_400_000);
+    const options = routes.flatMap((route) => route.schedules
+      .filter((schedule) => schedule.days.includes(weekday)
+        && (offset > 0 || schedule.departureTime >= time) && !excluded?.(schedule.id, serviceDate))
+      .map((schedule) => ({ route, schedule, offset, weekday })));
+    const [first] = options.sort((a, b) => a.schedule.departureTime.localeCompare(b.schedule.departureTime));
+    if (first) return first;
+  }
+  return undefined;
+}
+
 export function daysLabel(days: number[]): string {
   const sorted = [...days].sort((a, b) => a - b);
   if (sorted.length === 7) return 'Every day';
@@ -66,16 +92,19 @@ export function formatEtaMinutes(etaS: number | null, uncertaintyS: number | nul
   return `About ${minutes} min (±${spread} min)`;
 }
 
-/** Route list for the signed-in student. Loaded once per dashboard session. */
+/** Refresh the signed-in student’s route catalog alongside live bus data. */
 export function useRoutes() {
   const [state, setState] = useState<{ routes: RouteDto[] | null; error: string | null }>({ routes: null, error: null });
   useEffect(() => {
     let cancelled = false;
-    api<{ routes: RouteDto[] }>('GET', '/api/routes')
+    const load = () => api<{ routes: RouteDto[] }>('GET', '/api/routes')
       .then((r) => !cancelled && setState({ routes: r.routes, error: null }))
-      .catch((e: Error) => !cancelled && setState({ routes: null, error: e.message }));
+      .catch((e: Error) => !cancelled && setState((current) => ({ ...current, error: e.message })));
+    void load();
+    const timer = setInterval(load, 30_000);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
   }, []);
   return state;
@@ -100,45 +129,37 @@ export function useAnnouncements() {
   return state;
 }
 
-const readKey = (userId: number) => `campusbus:read-announcements:${userId}`;
-
-function loadReadIds(userId: number): number[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(readKey(userId)) ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter((n): n is number => Number.isInteger(n)) : [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Per-browser read state for announcements. The server does not record reads, so this is
- * stored locally per signed-in user; it is documented as a browser-level limitation.
- */
 export function useReadAnnouncements(userId: number | undefined) {
-  const [readIds, setReadIds] = useState<number[]>(() => (userId === undefined ? [] : loadReadIds(userId)));
+  const [state, setState] = useState<{ userId?: number; ids: number[]; error: string | null }>({ ids: [], error: null });
 
   useEffect(() => {
-    setReadIds(userId === undefined ? [] : loadReadIds(userId));
+    if (userId === undefined) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const { ids } = await api<{ ids: number[] }>('GET', '/api/announcement-reads');
+        if (active) setState({ userId, ids, error: null });
+      } catch (error) {
+        if (active) setState((previous) => ({ userId, ids: previous.userId === userId ? previous.ids : [],
+          error: error instanceof Error ? error.message : 'Could not refresh read status.' }));
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 20_000);
+    return () => { active = false; clearInterval(timer); };
   }, [userId]);
 
-  const markRead = useCallback(
-    (ids: number[]) => {
-      if (userId === undefined) return;
-      setReadIds((prev) => {
-        const next = [...new Set([...prev, ...ids])].slice(-500);
-        try {
-          localStorage.setItem(readKey(userId), JSON.stringify(next));
-        } catch {
-          // Read state stays for this page session when storage is unavailable.
-        }
-        return next;
-      });
-    },
-    [userId]
-  );
+  const markRead = useCallback((ids: number[]) => {
+    if (userId === undefined || !ids.length) return;
+    void api('PUT', '/api/announcement-reads', { ids }).then(() => setState((previous) => (
+      { userId, ids: [...new Set([...(previous.userId === userId ? previous.ids : []), ...ids])], error: null }
+    ))).catch((error: Error) => setState((previous) => ({
+      userId, ids: previous.userId === userId ? previous.ids : [], error: error.message
+    })));
+  }, [userId]);
 
-  return { readIds: useMemo(() => new Set(readIds), [readIds]), markRead };
+  return { readIds: useMemo(() => new Set(state.userId === userId ? state.ids : []), [state.ids, state.userId, userId]),
+    markRead, readError: state.userId === userId ? state.error : null };
 }
 
 /**
@@ -155,7 +176,6 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
     error: null
   });
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const routeKey = routes?.map((r) => r.id).join(',') ?? '';
 
   useEffect(() => {
     const tick = setInterval(() => setNowMs(Date.now()), 1000);
@@ -163,17 +183,11 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
   }, []);
 
   useEffect(() => {
-    if (routeKey === '') {
-      // No routes means no buses; this is a genuine zero once the route list has arrived.
-      setSnapshot({ buses: [], ok: true, loaded: routes !== null, error: null });
-      return;
-    }
     let cancelled = false;
-    const ids = routeKey.split(',').map(Number);
     const load = () =>
-      Promise.all(ids.map((id) => api<{ buses: BusLive[] }>('GET', `/api/routes/${id}/live`)))
-        .then((results) => {
-          if (!cancelled) setSnapshot({ buses: results.flatMap((r) => r.buses), ok: true, loaded: true, error: null });
+      api<{ buses: BusLive[] }>('GET', '/api/buses')
+        .then((result) => {
+          if (!cancelled) setSnapshot({ buses: result.buses, ok: true, loaded: true, error: null });
         })
         .catch((e: Error) => {
           if (!cancelled) setSnapshot((prev) => ({ ...prev, ok: false, loaded: true, error: e.message }));
@@ -184,7 +198,7 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
       cancelled = true;
       clearInterval(poll);
     };
-  }, [routeKey, routes]);
+  }, []);
 
   const buses: FleetBus[] = useMemo(() => {
     const names = new Map((routes ?? []).map((r) => [r.id, r.name]));

@@ -298,3 +298,24 @@ All admin routes require the admin role. Bodies are strict.
 - Route and event names are stable within version 1.
 - Adding optional response fields is non-breaking. Clients must ignore unknown fields.
 - Renaming a field or changing an error code is breaking.
+
+## College-scoped transport
+
+Operational requests use the college associated with the authenticated account.
+The client does not supply a college selector or override. Route and fleet socket
+subscriptions use the same college boundary.
+
+- `POST /api/admin/student-invitations` issues a one-time code for a verified
+  student email. Send the code to that address privately. It expires after 48 hours.
+- `POST /api/auth/signup` accepts the code in `invitation`. Production registration
+  requires a valid invite for the submitted email.
+- `PUT /api/driver/trips/:id/occupancy` accepts `{ "passengers": 12 }` for the
+  driver's own active trip. The server validates the value against bus capacity
+  and broadcasts the updated live snapshot after commit.
+- `GET /api/saved-routes` returns the signed-in student's saved route IDs.
+  `PUT /api/saved-routes/:id` saves an active route and
+  `DELETE /api/saved-routes/:id` removes it.
+
+Platform operators can provision an institution and administrator together using
+`npm run bootstrap:admin -- --college-slug example --create-college "Example College" --email admin@example.org --name "Transport Administrator"`.
+The college and administrator are created in one transaction.
