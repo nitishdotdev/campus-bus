@@ -4,7 +4,7 @@ CampusBus is a web app for RKGIT (Ghaziabad). Students see campus buses on a map
 
 The product requirements are in [PRD.md](PRD.md). Engineering rules for contributors and agents are in [CLAUDE.md](CLAUDE.md) and [AGENTS.md](AGENTS.md). Verification results are in [TEST_REPORT.md](TEST_REPORT.md).
 
-**Status:** Automated verification passes locally and in CI configuration (see TEST_REPORT.md). Physical-device GPS, cloud deployment and production readiness are **not verified**. Forgotten passwords are handled by an administrator; there is no email reset.
+**Status:** Automated verification passes locally and in CI. The production smoke suite passed 48 of 48 checks at `1a68765` (see TEST_REPORT.md). Physical-device GPS testing is **not run**, so GPS-dependent production readiness is **not verified**. Forgotten passwords are handled by an administrator; there is no email reset.
 
 ## Stack
 
@@ -174,6 +174,7 @@ In production the server refuses to start unless `COOKIE_SECURE=true`. Simulated
 | Port 4000 or 5173 in use | Stop the other process or change `PORT` and the Vite port. |
 | Changes fail with 403 `FORBIDDEN_ORIGIN` | The page origin is not in `APP_ORIGINS` (comma-separated, no trailing slash). Write requests are checked against it. |
 | Sign-in succeeds on HTTP production but the session is lost | Production requires HTTPS for the `Secure` cookie. Serve the app over TLS. |
+| Every request returns 403 `PASSWORD_CHANGE_REQUIRED` after sign-in | The account has a temporary password. Change it on the password screen. Until then only `/api/auth/me`, `/api/auth/logout` and `/api/auth/change-password` are allowed. |
 | Driver sees "Location permission is blocked" | Allow location for this site in browser settings, then restart the trip. |
 | Bus shows "Weak signal" | The last accepted sample is 15–60 s old, or its accuracy is worse than 50 m. Check the driver's GPS. |
 | Bus shows "Last known" or "Offline" | No fresh sample for more than 60 s, or the viewer's live connection is down. The position shown is the last one accepted. |

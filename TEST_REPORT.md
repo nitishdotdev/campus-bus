@@ -47,6 +47,8 @@ Not verified, and why:
 
 ### Production state after merge
 
+> **Superseded.** This snapshot describes `96da4da` and the failures seen then. The current result is in [Final production acceptance](#final-production-acceptance-main-at-1a68765-48-of-48) below (48 of 48 at `1a68765`). The rows are kept as history.
+
 | Item | Result |
 |---|---|
 | Render `campus-bus` readiness for `96da4da` | Ready (`wait-for-render` passed in runs `47606381746` and `47606756361`) |
@@ -63,6 +65,51 @@ Blockers that need the owner (no account or secret was changed here):
 
 After both are fixed, run **Production release** on `main` with `verify-deployment` to complete the 48-check suite.
 
+### Final production acceptance (`main` at `1a68765`, 48 of 48)
+
+Result: automated production acceptance **passed**. The three-role smoke suite passed 48 of 48 checks on the release commit, in two separate workflow runs. Physical-device GPS testing has **not been run** and remains pending.
+
+| Item | Result | Evidence |
+|---|---|---|
+| CI on the release commit | Passed on `main` for `1a68765`. | CI run `47647798427` (push, success) |
+| Production release (`deploy-release` on `main`) | Succeeded. The Vercel production deploy, the frontend revision check, Render readiness and the three-role smoke suite all passed. The job ran, so the `CAMPUSBUS_DEPLOY_ENABLED` gate evaluated to `true` at that time. | Run `47652279006`, job `release` |
+| Three-role smoke suite (release job) | **48 of 48 checks passed.** | Run `47652279006`, log line "48 of 48 checks passed." |
+| Independent production verification (`verify-deployment` on `main`) | **48 of 48 checks passed.** Render reported `1a68765` ready and the frontend served `1a68765`. | Run `47652296063`, log line "48 of 48 checks passed." |
+| Frontend and Render serve the same revision | Passed. The frontend revision meta tag and Render readiness both report `1a68765`. | Runs `47652279006` and `47652296063` |
+
+Earlier failing rounds, kept for history: 26 of 28 checks at `96da4da` (run `47606381746`), and 32 of 38 checks at `4bd456a` (run `47615682321`). Between `4bd456a` and `1a68765`, the only repository change to the deployed code path was the production workflow file. The server code did not change, so the fix lay in the GitHub `production` secrets or in the production accounts. This session did not change either and cannot read them, so the specific correction is not recorded here. The owner should record what was changed.
+
+The driver-side `403` seen in the earlier round matched the password-change gate (`PASSWORD_CHANGE_REQUIRED`). Its exact cause was not captured then, so that match is a hypothesis, not a confirmed root cause.
+
+The release trigger was disabled temporarily in PR #14. This change restores the `workflow_run` trigger, so a successful CI run on `main` starts the release again while `CAMPUSBUS_DEPLOY_ENABLED` is `true`.
+
+Not verified: physical-device GPS, real mobile signal loss, and background or screen-lock behaviour. Browser GPS mocks are not physical-device evidence. The checklist below covers these and has not been run.
+
+#### Physical-device GPS checklist (manual; not run)
+
+Run each device once on the production frontend with a real driver account and a real route. Do not use simulated trips for this checklist. Record device model, OS, browser version, date and time (IST), and the run ID or screenshot for each step.
+
+**Android Chrome**
+1. Sign in as the driver on a phone outdoors with GPS enabled. Grant location when prompted. Confirm the permission shows "Allow" in site settings.
+2. Start a trip on an assigned bus. Confirm the status shows LIVE within 10 seconds and the reported accuracy is shown.
+3. Walk or drive for at least 3 minutes. Confirm the admin fleet map on a second device moves the marker and the timestamp advances.
+4. Turn Wi-Fi and mobile data off for about 60 seconds. Confirm the driver UI shows the offline or retry state, not a false success. Restore the connection. Confirm samples resume with no duplicate or out-of-order positions on the admin map.
+5. Deny location permission. Confirm the driver sees a clear error and no position is sent. Restore the permission.
+6. Lock the screen for 2 minutes during a trip. Note whether tracking pauses. This is expected behaviour to record, not necessarily a failure.
+7. End the trip. Confirm the bus shows STALE or OFFLINE after the freshness threshold, not LIVE.
+
+**iOS Safari**
+1. Repeat steps 1–3 above. Note whether Safari asks for "While Using the App" or "Allow Once" and record the choice.
+2. Repeat step 4 (network loss and recovery). Confirm no duplicate or out-of-order positions.
+3. Switch to another app for 2 minutes and return. Record whether tracking resumes automatically or requires the driver to act.
+4. Check Settings → Privacy & Security → Location Services for Safari. Record the setting observed.
+5. Repeat step 7 (end trip, stale state).
+
+**Both devices, pass criteria**
+- No driver position is shown at (0, 0) or any invented location.
+- Accuracy values above the configured threshold do not advance a stop or show as LIVE.
+- Screenshots of the driver and admin views are attached to the test record.
+
 ## Driver dashboard release candidate
 
 The recovered implementation starts at `199d3aa031a2edf790269a715783146d007b34d8`. The older student, ZIP, and production reports below are historical snapshots.
@@ -78,11 +125,11 @@ The recovered implementation starts at `199d3aa031a2edf790269a715783146d007b34d8
 | `npm run verify:recovery` | Passed. All 15 tables matched after restore, and the repeat restore also matched. The drill used disposable local databases. |
 | Production-mode loopback smoke using the actual HTTP proxy handler and a separate API and Socket.IO process | 48 / 48 passed, including all 33 authenticated checks across the three roles |
 | Current deployed revision, public production smoke | 15 / 15 passed at `e821de83a983dbda744f3c5c9c7618bfdd2cacc0` on both Vercel and Render |
-| Authenticated production smoke | Blocked. The live sign-in returned HTTP 401 `INVALID_CREDENTIALS` for the designated administrator. The read-only Neon audit confirmed that the configured email matches an active administrator. |
+| Authenticated production smoke | Superseded. This was blocked by HTTP 401 `INVALID_CREDENTIALS` for the designated administrator at the time. The current result is 48 of 48 at `1a68765`, see [Final production acceptance](#final-production-acceptance-main-at-1a68765-48-of-48). |
 
 The [driver scenario matrix](docs/DRIVER_DASHBOARD.md#scenario-coverage) maps all 50 scenarios to evidence, including labelled placeholders and tests with controlled browser responses. The [screenshot gallery](docs/verification/driver-dashboard/README.md) contains all 11 viewport captures, desktop and mobile dark-theme captures, and an active-trip image. The browser suite exercises keyboard focus, automated axe checks, placeholding unsupported actions, failed trip-end recovery, GPS watcher cleanup and location fan-out. Physical GPS, recovery after real mobile signal loss, and background or screen-lock behavior remain separate [device acceptance checks](docs/GPS_REAL_DEVICE_TEST.md).
 
-The existing production deployment is still on `e821de8`. The release candidate is in [draft PR #9](https://github.com/nitishdotdev/campus-bus/pull/9). See the [production verification run](https://github.com/nitishdotdev/campus-bus/actions/runs/47512841644) and [read-only administrator audit](https://github.com/nitishdotdev/campus-bus/actions/runs/47512939737). The consumed one-time recovery workflow is manually disabled.
+Superseded: the production deployment at the time of this round was `e821de8`. The current production revision is `1a68765`, see [Final production acceptance](#final-production-acceptance-main-at-1a68765-48-of-48). The release candidate is in [draft PR #9](https://github.com/nitishdotdev/campus-bus/pull/9). See the [production verification run](https://github.com/nitishdotdev/campus-bus/actions/runs/47512841644) and [read-only administrator audit](https://github.com/nitishdotdev/campus-bus/actions/runs/47512939737). The consumed one-time recovery workflow is manually disabled.
 
 
 ## Student dashboard redesign (feat/neubrutalist-student-dashboard)
