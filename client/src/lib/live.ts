@@ -11,12 +11,165 @@ interface Snapshot {
   serverTime: string;
 }
 
+type AckPayload = { ok: boolean; buses?: BusLive[]; serverTime?: string; error?: { message: string } };
+
 const POLL_MS = 10_000;
+const RETRY_MIN_MS = 800;
+const RETRY_MAX_MS = 20_000;
+// A release waits this long before closing the socket, so a component that unmounts and mounts again
+// in the same tick (React StrictMode in development) keeps the connection instead of issuing a ticket.
+const RELEASE_GRACE_MS = 250;
+
+/** One consumer of the shared connection: a mounted hook instance. */
+interface Subscriber {
+  subscribe: () => void;
+  onUpdate: (bus: BusLive) => void;
+  onConnection: (connected: boolean) => void;
+  onAuthError: (message: string) => void;
+}
+
+/**
+ * The single Socket.IO connection the browser uses for live tracking. Every hook instance shares it,
+ * so navigating between pages reuses one socket and one-use ticket instead of opening a new one per page.
+ * A ticket is requested only when a connection is established or genuinely re-established after a drop,
+ * with exponential backoff between attempts. A 401 or 403 from the ticket endpoint ends the connection and
+ * reports the error to every subscriber, so a revoked session stops reconnecting.
+ */
+class LiveConnection {
+  private socket: Socket | null = null;
+  private subscribers = new Set<Subscriber>();
+  private connected = false;
+  private attempting = false;
+  private delay = RETRY_MIN_MS;
+  private releaseTimer: ReturnType<typeof setTimeout> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  isConnected(): boolean {
+    return this.connected;
+  }
+
+  add(subscriber: Subscriber): void {
+    this.subscribers.add(subscriber);
+    clearTimeout(this.releaseTimer);
+    this.releaseTimer = undefined;
+    if (!this.socket) {
+      this.open();
+    } else if (this.connected) {
+      subscriber.onConnection(true);
+      subscriber.subscribe();
+    }
+  }
+
+  remove(subscriber: Subscriber): void {
+    this.subscribers.delete(subscriber);
+    if (this.subscribers.size === 0 && !this.releaseTimer) {
+      this.releaseTimer = setTimeout(() => this.close(), RELEASE_GRACE_MS);
+    }
+  }
+
+  emit(event: string, payload: unknown, ack: (response: AckPayload) => void): void {
+    if (this.socket && this.connected) this.socket.emit(event, payload, ack);
+  }
+
+  private open(): void {
+    const socket = io(SOCKET_URL, {
+      path: '/socket.io',
+      transports: ['websocket'],
+      autoConnect: false,
+      reconnection: false,
+      timeout: 10_000
+    });
+    this.socket = socket;
+    socket.on('connect', () => this.handleConnect(socket));
+    socket.on('disconnect', () => this.handleDown(socket));
+    socket.on('connect_error', () => this.handleDown(socket));
+    socket.on('bus:update', (bus: BusLive) => {
+      for (const subscriber of this.subscribers) subscriber.onUpdate(bus);
+    });
+    void this.authenticateAndConnect();
+  }
+
+  private async authenticateAndConnect(): Promise<void> {
+    const socket = this.socket;
+    if (!socket || this.attempting) return;
+    this.attempting = true;
+    try {
+      // Each attempt exchanges the same-origin session for a fresh one-use ticket.
+      const { ticket } = await api<{ ticket: string }>('POST', '/api/auth/socket-ticket');
+      if (this.socket !== socket) return;
+      socket.auth = { ticket };
+      socket.connect();
+    } catch (err) {
+      if (this.socket !== socket) return;
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        this.fail(err.message);
+        return;
+      }
+      this.scheduleRetry();
+    } finally {
+      this.attempting = false;
+    }
+  }
+
+  private handleConnect(socket: Socket): void {
+    if (this.socket !== socket) return;
+    socket.auth = {};
+    this.connected = true;
+    this.delay = RETRY_MIN_MS;
+    for (const subscriber of this.subscribers) {
+      subscriber.onConnection(true);
+      subscriber.subscribe();
+    }
+  }
+
+  private handleDown(socket: Socket): void {
+    if (this.socket !== socket) return;
+    socket.auth = {};
+    this.connected = false;
+    for (const subscriber of this.subscribers) subscriber.onConnection(false);
+    this.scheduleRetry();
+  }
+
+  private scheduleRetry(): void {
+    if (this.subscribers.size === 0 || this.retryTimer) return;
+    const socket = this.socket;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      if (this.socket === socket && this.subscribers.size > 0 && !this.connected) void this.authenticateAndConnect();
+    }, this.delay);
+    this.delay = Math.min(this.delay * 2, RETRY_MAX_MS);
+  }
+
+  private fail(message: string): void {
+    this.teardown();
+    for (const subscriber of this.subscribers) subscriber.onAuthError(message);
+  }
+
+  private close(): void {
+    this.releaseTimer = undefined;
+    this.teardown();
+  }
+
+  private teardown(): void {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    const socket = this.socket;
+    this.socket = null;
+    this.connected = false;
+    this.delay = RETRY_MIN_MS;
+    if (socket) {
+      socket.off();
+      socket.close();
+    }
+  }
+}
+
+const liveConnection = new LiveConnection();
 
 /**
  * Live bus state for a route or the whole fleet.
  * 1. Loads a REST snapshot for the first paint.
- * 2. Subscribes over Socket.IO, and the subscribe acknowledgement carries a fresh snapshot.
+ * 2. Joins the shared Socket.IO connection, and the subscribe acknowledgement carries a fresh snapshot.
  * 3. Merges updates by per-bus version, so a late or replayed message never overwrites newer state.
  * 4. Falls back to polling the snapshot while the socket is down.
  * Freshness is computed on the server's clock (offset learned from serverTime).
@@ -53,7 +206,7 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    let active = true;
     const fetchSnapshot = async (): Promise<Snapshot> => {
       if (scope.kind === 'route') {
         const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', `/api/routes/${scope.routeId}/live`);
@@ -63,82 +216,49 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       return { buses: r.buses, serverTime: r.serverTime };
     };
 
-    fetchSnapshot()
-      .then((s) => !cancelled && merge(s.buses, s.serverTime))
-      .catch((e: Error) => !cancelled && setError(e.message));
-
-    // Each attempt exchanges the same-origin session for a fresh one-use ticket.
-    const socket: Socket = io(SOCKET_URL, {
-      path: '/socket.io', transports: ['websocket'], autoConnect: false, reconnection: false, timeout: 10_000
-    });
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let delay = 800;
-
-    function reconnect() {
-      if (cancelled || retry) return;
-      retry = setTimeout(() => {
-        retry = undefined;
-        void connect();
-      }, delay);
-      delay = Math.min(delay * 2, 20_000);
-    }
-
-    async function connect() {
-      try {
-        const { ticket } = await api<{ ticket: string }>('POST', '/api/auth/socket-ticket');
-        if (cancelled) return;
-        socket.auth = { ticket };
-        socket.connect();
-      } catch (err) {
-        if (cancelled) return;
-        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-          setBuses({});
-          setError(err.message);
-          return;
-        }
-        reconnect();
+    const subscriber: Subscriber = {
+      subscribe: () => {
+        const event = scope.kind === 'route' ? 'route:subscribe' : 'fleet:subscribe';
+        const payload = scope.kind === 'route' ? { routeId: scope.routeId } : {};
+        liveConnection.emit(event, payload, (ack) => {
+          if (!active) return;
+          if (ack.ok && ack.buses && ack.serverTime) merge(ack.buses, ack.serverTime);
+          else if (ack.error) setError(ack.error.message);
+        });
+      },
+      onUpdate: (b) => {
+        if (!active) return;
+        if (scope.kind === 'route' && b.routeId !== scope.routeId) return;
+        merge([b], b.serverTime);
+      },
+      onConnection: (isConnected) => {
+        if (active) setConnected(isConnected);
+      },
+      onAuthError: (message) => {
+        if (!active) return;
+        setBuses({});
+        setConnected(false);
+        setError(message);
       }
-    }
-    const subscribe = () => {
-      const event = scope.kind === 'route' ? 'route:subscribe' : 'fleet:subscribe';
-      const payload = scope.kind === 'route' ? { routeId: scope.routeId } : {};
-      socket.emit(event, payload, (ack: { ok: boolean; buses?: BusLive[]; serverTime?: string; error?: { message: string } }) => {
-        if (cancelled) return;
-        if (ack.ok && ack.buses && ack.serverTime) merge(ack.buses, ack.serverTime);
-        else if (ack.error) setError(ack.error.message);
-      });
     };
-    socket.on('connect', () => {
-      socket.auth = {};
-      delay = 800;
-      setConnected(true);
-      subscribe();
-    });
-    const disconnected = () => {
-      socket.auth = {};
-      setConnected(false);
-      reconnect();
-    };
-    socket.on('disconnect', disconnected);
-    socket.on('connect_error', disconnected);
-    void connect();
-    socket.on('bus:update', (b: BusLive) => {
-      if (scope.kind === 'route' && b.routeId !== scope.routeId) return;
-      merge([b], b.serverTime);
-    });
+
+    fetchSnapshot()
+      .then((s) => active && merge(s.buses, s.serverTime))
+      .catch((e: Error) => active && setError(e.message));
+    liveConnection.add(subscriber);
 
     const poll = setInterval(() => {
-      if (socket.connected) return;
+      if (liveConnection.isConnected()) return;
       fetchSnapshot()
-        .then((s) => !cancelled && merge(s.buses, s.serverTime))
+        .then((s) => active && merge(s.buses, s.serverTime))
         .catch(() => undefined);
     }, POLL_MS);
 
     return () => {
-      cancelled = true;
+      active = false;
       clearInterval(poll);
-      clearTimeout(retry);
-      socket.close();
+      if (scope.kind === 'route') liveConnection.emit('route:unsubscribe', { routeId: scope.routeId }, () => undefined);
+      liveConnection.remove(subscriber);
       setConnected(false);
       setBuses({});
       setLoaded(false);

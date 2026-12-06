@@ -25,7 +25,18 @@ const DriverLiveLocationPage = lazy(() => import('./pages/driver/LiveLocation').
 const DriverAnnouncementsPage = lazy(() => import('./pages/driver/Announcements').then((m) => ({ default: m.DriverAnnouncementsPage })));
 const DriverHistoryPage = lazy(() => import('./pages/driver/History').then((m) => ({ default: m.DriverHistoryPage })));
 const DriverSettingsPage = lazy(() => import('./pages/driver/Settings').then((m) => ({ default: m.DriverSettingsPage })));
-const Admin = lazy(() => import('./pages/Admin').then((page) => ({ default: page.Admin })));
+const AdminLayout = lazy(() => import('./components/admin/AdminLayout').then((m) => ({ default: m.AdminLayout })));
+const AdminOverview = lazy(() => import('./pages/admin/Overview').then((m) => ({ default: m.AdminOverview })));
+const AdminBusesPage = lazy(() => import('./pages/admin/Buses').then((m) => ({ default: m.BusesPage })));
+const AdminRoutesPage = lazy(() => import('./pages/admin/Routes').then((m) => ({ default: m.RoutesPage })));
+const AdminDriversPage = lazy(() => import('./pages/admin/Drivers').then((m) => ({ default: m.DriversPage })));
+const AdminTripsPage = lazy(() => import('./pages/admin/Trips').then((m) => ({ default: m.TripsPage })));
+const AdminAnnouncementsPage = lazy(() => import('./pages/admin/Announcements').then((m) => ({ default: m.AnnouncementsPage })));
+const AdminUsersPage = lazy(() => import('./pages/admin/Users').then((m) => ({ default: m.UsersPage })));
+const AdminReportsPage = lazy(() => import('./pages/admin/Reports').then((m) => ({ default: m.ReportsPage })));
+const AdminSettingsPage = lazy(() => import('./pages/admin/Settings').then((m) => ({ default: m.SettingsPage })));
+const AdminAlertsPage = lazy(() => import('./pages/admin/Alerts').then((m) => ({ default: m.AlertsPage })));
+const AdminActivityPage = lazy(() => import('./pages/admin/Activity').then((m) => ({ default: m.ActivityPage })));
 
 export function App() {
   return (
@@ -56,8 +67,22 @@ export function App() {
               <Route path="history" element={<DriverHistoryPage />} />
               <Route path="settings" element={<DriverSettingsPage />} />
             </Route>
-            <Route path="/admin" element={<RequireRole role="admin"><Admin /></RequireRole>} />
-            <Route path="/admin/:section" element={<RequireRole role="admin"><Admin /></RequireRole>} />
+            <Route path="/admin" element={<RequireRole role="admin"><AdminLayout /></RequireRole>}>
+              <Route index element={<AdminOverview />} />
+              <Route path="buses" element={<AdminBusesPage />} />
+              <Route path="routes" element={<AdminRoutesPage />} />
+              <Route path="drivers" element={<AdminDriversPage />} />
+              <Route path="trips" element={<AdminTripsPage />} />
+              <Route path="assignments" element={<AdminTripsPage />} />
+              <Route path="announcements" element={<AdminAnnouncementsPage />} />
+              <Route path="users" element={<AdminUsersPage />} />
+              <Route path="students" element={<AdminUsersPage initialRole="student" />} />
+              <Route path="reports" element={<AdminReportsPage />} />
+              <Route path="settings" element={<AdminSettingsPage />} />
+              <Route path="alerts" element={<AdminAlertsPage />} />
+              <Route path="activity" element={<AdminActivityPage />} />
+              <Route path="*" element={<section className="admin-page"><h1>Page not found</h1><p><a href="/admin">Return to the dashboard</a></p></section>} />
+            </Route>
             <Route path="*" element={<main id="main" className="page"><h1>Page not found</h1><p><a href="/">Go to the start page</a></p></main>} />
           </Routes>
         </Suspense>

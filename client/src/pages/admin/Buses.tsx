@@ -1,0 +1,270 @@
+import { Fragment, useCallback, useState, type FormEvent } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { useAdminLive } from '../../components/admin/adminContext';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, errText, useFocusTarget, whenText } from '../../components/admin/adminShared';
+import { PAGE_SIZE, Pager } from '../../components/Pager';
+import { StatusBadge } from '../../components/StatusBadge';
+import { ApiError, api } from '../../lib/api';
+import { useApiData } from '../../lib/useApiData';
+
+interface BusRow {
+  id: number;
+  code: string;
+  capacity: number;
+  status: string;
+  driverName: string | null;
+  routeCode: string | null;
+}
+
+interface Msg {
+  tone: 'success' | 'error';
+  text: string;
+}
+
+/** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
+function failureText(err: unknown): string {
+  if (!(err instanceof ApiError)) return errText(err);
+  const reasons: string[] = [];
+  if (Array.isArray(err.details)) {
+    for (const d of err.details as { path?: unknown; message?: unknown }[]) {
+      if (d && typeof d.message === 'string') reasons.push(typeof d.path === 'string' && d.path ? `${d.path}: ${d.message}` : d.message);
+    }
+  }
+  return reasons.length > 0 ? reasons.join(' ') : err.message;
+}
+
+/** Fleet management: add, rename, change capacity, and disable or enable buses. */
+export function BusesPage() {
+  const live = useAdminLive();
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  useFocusTarget('new-bus', searchParams.get('new') === '1' || location.hash === '#new-bus');
+
+  const [offset, setOffset] = useState(0);
+  const list = useApiData<{ items: BusRow[]; total: number }>(`/api/admin/buses?limit=${PAGE_SIZE}&offset=${offset}`);
+  const [msg, setMsg] = useState<Msg | null>(null);
+
+  const [code, setCode] = useState('');
+  const [capacity, setCapacity] = useState('40');
+
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
+
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [draft, setDraft] = useState({ code: '', capacity: '' });
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const [pendingDisable, setPendingDisable] = useState<BusRow | null>(null);
+  // Stable so the dialog does not re-run its focus logic on every live tick.
+  const cancelDisable = useCallback(() => setPendingDisable(null), []);
+
+  const liveById = new Map(live.buses.map((b) => [b.busId, b] as const));
+  const q = query.trim().toLowerCase();
+  const rows = (list.data?.items ?? []).filter(
+    (b) => (statusFilter === 'all' || b.status === statusFilter) && (q === '' || b.code.toLowerCase().includes(q))
+  );
+
+  const create = async (e: FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      await api('POST', '/api/admin/buses', { code: code.trim(), capacity: Number(capacity) });
+      setCode('');
+      setMsg({ tone: 'success', text: 'Bus added.' });
+      list.reload();
+    } catch (err) {
+      setMsg({ tone: 'error', text: failureText(err) });
+    }
+  };
+
+  const startEdit = (b: BusRow) => {
+    setEditingId(b.id);
+    setDraft({ code: b.code, capacity: String(b.capacity) });
+    setEditError(null);
+  };
+
+  const saveEdit = async (e: FormEvent, b: BusRow) => {
+    e.preventDefault();
+    setEditError(null);
+    const nextCode = draft.code.trim();
+    try {
+      await api('PATCH', `/api/admin/buses/${b.id}`, { code: nextCode, capacity: Number(draft.capacity) });
+      setEditingId(null);
+      setMsg({ tone: 'success', text: `Bus ${nextCode} saved.` });
+      list.reload();
+    } catch (err) {
+      setEditError(failureText(err));
+    }
+  };
+
+  const setBusStatus = async (b: BusRow, next: 'active' | 'disabled') => {
+    setMsg(null);
+    try {
+      await api('PATCH', `/api/admin/buses/${b.id}`, { status: next });
+      setMsg({ tone: 'success', text: next === 'active' ? `Bus ${b.code} enabled.` : `Bus ${b.code} disabled.` });
+      list.reload();
+    } catch (err) {
+      setMsg({ tone: 'error', text: failureText(err) });
+    }
+  };
+
+  const gpsCell = (b: BusRow) => {
+    if (!live.loaded) return 'Checking…';
+    const lb = liveById.get(b.id);
+    return lb ? <StatusBadge status={live.statusOf(lb)} /> : 'Location unknown';
+  };
+
+  const lastFixCell = (b: BusRow) => {
+    const lb = liveById.get(b.id);
+    if (!lb) return '—';
+    return lb.position ? whenText(lb.position.receivedAt) : 'No fix yet';
+  };
+
+  return (
+    <div className="admin-page">
+      <PageHeader
+        title="Buses"
+        lead="Add buses, correct their code or capacity, and take a bus out of service. Positions come only from accepted GPS fixes."
+      />
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+
+      <section className="admin-card" aria-labelledby="add-bus-heading">
+        <h2 id="add-bus-heading">Add a bus</h2>
+        <form id="new-bus" className="admin-form admin-toolbar" aria-label="Add bus" onSubmit={create}>
+          <div className="admin-field">
+            <label htmlFor="bus-code">Bus code</label>
+            <input id="bus-code" required maxLength={30} value={code} onChange={(e) => setCode(e.target.value)} />
+          </div>
+          <div className="admin-field">
+            <label htmlFor="bus-capacity">Capacity (1 to 200 seats)</label>
+            <input id="bus-capacity" type="number" min={1} max={200} required value={capacity} onChange={(e) => setCapacity(e.target.value)} />
+          </div>
+          <button className="admin-btn admin-btn-primary" type="submit">Add bus</button>
+        </form>
+      </section>
+
+      <div className="admin-toolbar">
+        <div className="admin-field">
+          <label htmlFor="bus-search">Search buses</label>
+          <input id="bus-search" type="search" value={query} placeholder="Bus code" onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <div className="admin-field">
+          <label htmlFor="bus-status-filter">Status</label>
+          <select id="bus-status-filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'disabled')}>
+            <option value="all">All</option>
+            <option value="active">Active</option>
+            <option value="disabled">Disabled</option>
+          </select>
+        </div>
+      </div>
+      <p className="admin-muted">Search and status filters apply to the buses on this page.</p>
+      {!live.connected && <p className="admin-muted">The live link is paused, so GPS status may be out of date.</p>}
+
+      <AsyncStatus
+        loading={list.loading || (list.data === null && list.error === null)}
+        error={list.error}
+        empty={list.data !== null && rows.length === 0}
+      >
+        {list.data && list.data.total === 0 ? 'No buses yet. Add the first bus above.' : 'No buses match these filters.'}
+      </AsyncStatus>
+
+      {list.data && rows.length > 0 && (
+        <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
+          <table className="admin-table">
+            <caption>Buses</caption>
+            <thead>
+              <tr>
+                <th scope="col">Bus</th>
+                <th scope="col">Capacity</th>
+                <th scope="col">Driver</th>
+                <th scope="col">Route</th>
+                <th scope="col">Status</th>
+                <th scope="col">GPS status</th>
+                <th scope="col">Last fix</th>
+                <th scope="col"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((b) => (
+                <Fragment key={b.id}>
+                  <tr>
+                    <th scope="row">{b.code}</th>
+                    <td>{b.capacity}</td>
+                    <td>{b.driverName ?? '—'}</td>
+                    <td>{b.routeCode ?? '—'}</td>
+                    <td><span className="admin-badge">{b.status === 'active' ? 'Active' : 'Disabled'}</span></td>
+                    <td>{gpsCell(b)}</td>
+                    <td>{lastFixCell(b)}</td>
+                    <td className="admin-row-actions">
+                      <button className="admin-btn" type="button" aria-label={`Edit bus ${b.code}`} aria-expanded={editingId === b.id} onClick={() => startEdit(b)}>
+                        Edit
+                      </button>
+                      {b.status === 'active' ? (
+                        <button className="admin-btn admin-btn-danger" type="button" aria-label={`Disable bus ${b.code}`} onClick={() => setPendingDisable(b)}>
+                          Disable
+                        </button>
+                      ) : (
+                        <button className="admin-btn" type="button" aria-label={`Enable bus ${b.code}`} onClick={() => void setBusStatus(b, 'active')}>
+                          Enable
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                  {editingId === b.id && (
+                    <tr>
+                      <td colSpan={8}>
+                        <form className="admin-form admin-toolbar" aria-label={`Edit bus ${b.code}`} onSubmit={(e) => saveEdit(e, b)}>
+                          <div className="admin-field">
+                            <label htmlFor={`edit-code-${b.id}`}>Bus code</label>
+                            <input id={`edit-code-${b.id}`} required maxLength={30} value={draft.code} onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value }))} />
+                          </div>
+                          <div className="admin-field">
+                            <label htmlFor={`edit-capacity-${b.id}`}>Capacity (1 to 200 seats)</label>
+                            <input
+                              id={`edit-capacity-${b.id}`}
+                              type="number"
+                              min={1}
+                              max={200}
+                              required
+                              value={draft.capacity}
+                              onChange={(e) => setDraft((d) => ({ ...d, capacity: e.target.value }))}
+                            />
+                          </div>
+                          <div className="admin-row-actions">
+                            <button className="admin-btn admin-btn-primary" type="submit">Save changes</button>
+                            <button className="admin-btn" type="button" onClick={() => setEditingId(null)}>Cancel edit</button>
+                          </div>
+                          {editError && <Notice tone="error">{editError}</Notice>}
+                        </form>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {list.data && <Pager label="buses" total={list.data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} />}
+
+      <Unsupported title="Delete a bus">
+        There is no delete endpoint, so buses cannot be removed. Disable the bus instead. Disabled buses keep their trip history and can be enabled again.
+      </Unsupported>
+
+      {pendingDisable && (
+        <ConfirmDialog
+          title={`Disable bus ${pendingDisable.code}?`}
+          message="Its current assignment ends and the bus is no longer offered for new assignments. Disabling is refused while a trip is running on it."
+          confirmLabel="Disable bus"
+          danger
+          onCancel={cancelDisable}
+          onConfirm={() => {
+            const target = pendingDisable;
+            setPendingDisable(null);
+            void setBusStatus(target, 'disabled');
+          }}
+        />
+      )}
+    </div>
+  );
+}

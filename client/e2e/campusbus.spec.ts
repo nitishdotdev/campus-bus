@@ -92,7 +92,7 @@ test.describe('CampusBus end to end', () => {
 
       // Admin fleet view.
       await signIn(admin.page, 'admin', 'admin@campusbus.test');
-      await expect(admin.page.getByRole('heading', { name: /Admin · Fleet/ })).toBeVisible();
+      await expect(admin.page.getByRole('heading', { name: 'Live Fleet Tracking' })).toBeVisible();
 
       // First accepted fix puts a marker on the student's map.
       await driver.context.setGeolocation(geo(ROUTE_A[0]!));
@@ -113,7 +113,18 @@ test.describe('CampusBus end to end', () => {
       await expect(student.page.locator('.bus-row', { hasText: 'CB-01' })).toContainText('Next stop');
 
       // Admin sees the same bus as live in the fleet table.
-      await expect(admin.page.getByRole('row', { name: /CB-01/ }).getByText('Live')).toBeVisible({ timeout: 20_000 });
+      await expect(admin.page.getByRole('table', { name: 'Buses with a reported position' }).getByRole('row', { name: /CB-01/ }).getByText('Live')).toBeVisible({ timeout: 20_000 });
+
+      // Selecting the marker opens its popup with the trip, stop, ETA, accuracy and speed.
+      await admin.page.locator('.leaflet-marker-icon', { has: admin.page.locator('.bus-marker', { hasText: 'CB-01' }) }).click();
+      const popup = admin.page.locator('.fleet-popup .leaflet-popup-content');
+      await expect(popup).toBeVisible();
+      await expect(popup).toContainText('CB-01');
+      await expect(popup).toContainText('Trip');
+      await expect(popup).toContainText('Next stop');
+      await expect(popup).toContainText('ETA');
+      await expect(popup).toContainText('GPS accuracy');
+      await expect(popup).toContainText('Speed');
 
       // Driver loses connectivity: first weak signal, then last known position.
       await driver.context.setOffline(true);
@@ -135,7 +146,7 @@ test.describe('CampusBus end to end', () => {
       await confirmEndTrip(driver.page);
       await expect(driver.page.getByText(/Trip ended/)).toBeVisible();
       await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 15_000 }).toBe('Scheduled');
-      await expect(admin.page.getByRole('row', { name: /CB-01/ }).getByText('Scheduled')).toBeVisible({ timeout: 15_000 });
+      await expect(admin.page.getByRole('table', { name: 'Buses with a reported position' }).getByRole('row', { name: /CB-01/ }).getByText('Scheduled')).toBeVisible({ timeout: 15_000 });
     } finally {
       await driver.context.close();
       await student.context.close();
@@ -163,7 +174,7 @@ test.describe('CampusBus end to end', () => {
       await driver.page.getByRole('button', { name: /Start simulated trip/ }).click();
       await expect(driver.page.getByText(/SIMULATED GPS/)).toBeVisible();
       await signIn(admin.page, 'admin', 'admin@campusbus.test');
-      await expect(admin.page.getByRole('row', { name: /CB-02/ }).getByText('Live')).toBeVisible({ timeout: 30_000 });
+      await expect(admin.page.getByRole('table', { name: 'Buses with a reported position' }).getByRole('row', { name: /CB-02/ }).getByText('Live')).toBeVisible({ timeout: 30_000 });
       await confirmEndTrip(driver.page);
       await expect(driver.page.getByText(/Trip ended/)).toBeVisible();
     } finally {

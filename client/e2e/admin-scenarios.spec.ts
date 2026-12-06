@@ -1,0 +1,269 @@
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import type { Role } from '@campusbus/shared';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+
+// Administrator acceptance scenarios from the brief, run against the isolated e2e database.
+// The administrator signs in once; later tests reuse that session through stored state so the
+// sign-in rate limiter is not exhausted. Each test that creates records uses a unique suffix.
+const PASSWORD = 'demo-password-change-me';
+const STATE = path.resolve('test-results', 'admin-storage-state.json');
+const stamp = String(Date.now()).slice(-6);
+
+async function signIn(page: Page, role: Role, email: string, password: string) {
+  await page.goto(`/signin?role=${role}`);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith('/signin'), { timeout: 20_000 });
+}
+
+async function adminPage(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({ storageState: STATE, viewport: { width: 1280, height: 860 } });
+  const page = await context.newPage();
+  return { context, page };
+}
+
+test.beforeAll(async ({ browser }) => {
+  await mkdir(path.dirname(STATE), { recursive: true });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await signIn(page, 'admin', 'admin@campusbus.test', PASSWORD);
+  await context.storageState({ path: STATE });
+  await context.close();
+});
+
+test.describe('administrator scenarios', () => {
+  test('scenario 8: an empty fleet, no trips and no activity render their empty states', async ({ browser }) => {
+    const { context, page } = await adminPage(browser);
+    await page.route('**/api/admin/fleet', (route) =>
+      route.fulfill({ json: { buses: [], openIncidents: 0, activeTrips: 0, serverTime: new Date().toISOString() } }));
+    await page.route('**/api/admin/trips*', (route) => route.fulfill({ json: { items: [], total: 0, limit: 10, offset: 0 } }));
+    await page.route('**/api/admin/audit*', (route) => route.fulfill({ json: { items: [], total: 0, limit: 10, offset: 0 } }));
+    await page.goto('/admin');
+    await expect(page.getByText('No bus has an accepted GPS fix yet')).toBeVisible();
+    await expect(page.getByText('No trips are running right now.')).toBeVisible();
+    await expect(page.getByText('No administrative activity has been recorded yet.')).toBeVisible();
+    await context.close();
+  });
+
+  test('scenarios 22, 23 and 32: add a bus, edit it, and see both in the activity feed', async ({ browser }) => {
+    const { context, page } = await adminPage(browser);
+    const code = `B-${stamp}`;
+    await page.goto('/admin/buses');
+    await page.locator('#bus-code').fill(code);
+    await page.locator('#bus-capacity').fill('40');
+    await page.getByRole('button', { name: 'Add bus' }).click();
+    const row = page.getByRole('row', { name: new RegExp(`^${code} `) });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('40');
+
+    await page.getByRole('button', { name: `Edit bus ${code}` }).click();
+    const editForm = page.getByRole('form', { name: `Edit bus ${code}` });
+    await editForm.getByLabel('Capacity (1 to 200 seats)').fill('45');
+    await editForm.getByRole('button', { name: 'Save changes' }).click();
+    await expect(row).toContainText('45');
+
+    await page.goto('/admin/activity');
+    await expect(page.getByText('Bus added').first()).toBeVisible();
+    await expect(page.getByText('Bus updated').first()).toBeVisible();
+    await context.close();
+  });
+
+  test('scenarios 21, 24 and 25: create a route, order its stops, and see the order persist', async ({ browser }) => {
+    const { context, page } = await adminPage(browser);
+    const routeCode = `RT-${stamp}`;
+    await page.goto('/admin/routes');
+    await page.locator('#route-code').fill(routeCode);
+    await page.locator('#route-name').fill(`Route ${stamp}`);
+    await page.getByRole('button', { name: 'Create route' }).click();
+    await expect(page.getByRole('row', { name: new RegExp(routeCode) })).toBeVisible();
+    await page.getByRole('row', { name: new RegExp(routeCode) }).getByRole('button', { name: 'Edit' }).click();
+
+    const stops = [['Alpha Gate', '28.6700', '77.4500'], ['Beta Hall', '28.6710', '77.4510'], ['Gamma Lab', '28.6720', '77.4520']] as const;
+    const existing = await page.locator('input[id^="stop-name-"]').count();
+    for (let i = existing; i < stops.length; i++) await page.getByRole('button', { name: 'Add stop' }).click();
+    for (const [i, [name, lat, lng]] of stops.entries()) {
+      await page.locator(`#stop-name-${i}`).fill(name);
+      await page.locator(`#stop-lat-${i}`).fill(lat);
+      await page.locator(`#stop-lng-${i}`).fill(lng);
+    }
+    await page.getByRole('button', { name: 'Save stops' }).click();
+    await expect(page.locator('#stop-name-2')).toHaveValue('Gamma Lab');
+
+    // Move the last stop up one place, so the order is Alpha, Gamma, Beta.
+    await page.getByRole('button', { name: 'Move stop 3 up' }).click();
+    await page.getByRole('button', { name: 'Save stops' }).click();
+
+    await page.reload();
+    await page.getByRole('row', { name: new RegExp(routeCode) }).getByRole('button', { name: 'Edit' }).click();
+    await expect(page.locator('#stop-name-0')).toHaveValue('Alpha Gate');
+    await expect(page.locator('#stop-name-1')).toHaveValue('Gamma Lab');
+    await expect(page.locator('#stop-name-2')).toHaveValue('Beta Hall');
+    await context.close();
+  });
+
+  test('scenario 21: the seeded route shows its stops in stored order', async ({ browser }) => {
+    const { context, page } = await adminPage(browser);
+    await page.goto('/admin/routes');
+    await page.getByRole('row', { name: /R-1/ }).getByRole('button', { name: 'Edit' }).click();
+    const names = await page.locator('input[id^="stop-name-"]').evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
+    expect(names).toEqual(['Main Gate (placeholder)', 'Hostel Block (placeholder)', 'Library (placeholder)', 'Academic Block (placeholder)']);
+    await context.close();
+  });
+
+  test('scenario 24: an administrator renames a route and the name persists after reload', async ({ browser }) => {
+    const { context, page } = await adminPage(browser);
+    const routeCode = `RN-${stamp}`;
+    const original = `Original ${stamp}`;
+    const renamed = `Renamed ${stamp}`;
+    await page.goto('/admin/routes');
+    await page.locator('#route-code').fill(routeCode);
+    await page.locator('#route-name').fill(original);
+    await page.getByRole('button', { name: 'Create route' }).click();
+    const row = page.getByRole('row', { name: new RegExp(routeCode) });
+    await expect(row).toBeVisible();
+    await row.getByRole('button', { name: 'Edit' }).click();
+    const rename = page.getByRole('form', { name: 'Rename route' });
+    await rename.getByLabel('Route name').fill(renamed);
+    await rename.getByRole('button', { name: 'Save name' }).click();
+    await expect(page.getByText('Route name saved.')).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('row', { name: new RegExp(renamed) })).toBeVisible();
+    await expect(page.getByRole('row', { name: new RegExp(routeCode) })).toContainText(renamed);
+    await context.close();
+  });
+
+  test('scenario 26: an administrator creates a driver account', async ({ browser }) => {
+    const { context, page } = await adminPage(browser);
+    const email = `driver-${stamp}@campusbus.test`;
+    await page.goto('/admin/drivers');
+    await page.locator('#driver-name').fill(`Driver ${stamp}`);
+    await page.locator('#driver-email').fill(email);
+    await page.locator('#driver-password').fill('a-long-initial-password-1');
+    await page.getByRole('button', { name: /Create driver|Create account|Add driver/ }).click();
+    await expect(page.getByRole('row', { name: new RegExp(email) })).toBeVisible();
+    await context.close();
+  });
+
+  test('scenarios 27 and 28: an assignment is created, and a second assignment for the same driver is refused', async ({ browser }) => {
+    const { context, page } = await adminPage(browser);
+    await page.goto('/admin/trips');
+    const form = page.getByRole('form', { name: 'Create assignment' });
+    const pick = async (id: string) => {
+      // The selects are filled after the page loads, so wait for a real option to appear.
+      await expect.poll(async () => (await page.locator(`#${id} option`).evaluateAll((els) => els.map((el) => (el as HTMLOptionElement).value).filter(Boolean))).length, { timeout: 15_000 }).toBeGreaterThan(0);
+      const options = await page.locator(`#${id} option`).evaluateAll((els) => els.map((el) => (el as HTMLOptionElement).value).filter(Boolean));
+      await page.locator(`#${id}`).selectOption(options[0]!);
+    };
+    await pick('assign-driver');
+    await pick('assign-bus');
+    await pick('assign-route');
+    await form.getByRole('button', { name: 'Assign' }).click();
+    await expect(page.getByRole('status').or(page.getByRole('alert')).first()).toBeVisible();
+    await pick('assign-bus');
+    await pick('assign-route');
+    await form.getByRole('button', { name: 'Assign' }).click();
+    await expect(page.getByText(/already|conflict|active assignment/i).first()).toBeVisible();
+    await context.close();
+  });
+
+  test('scenario 30: an announcement is posted, published, and stays published after reload', async ({ browser }) => {
+    const { context, page } = await adminPage(browser);
+    const title = `Notice ${stamp}`;
+    await page.goto('/admin/announcements');
+    await page.locator('#ann-title').fill(title);
+    await page.locator('#ann-body').fill('Scheduled maintenance on the Hostel route.');
+    await page.getByRole('button', { name: 'Post announcement' }).click();
+    const row = page.getByRole('row', { name: new RegExp(title) });
+    await expect(row).toBeVisible();
+    if (await row.getByText('Hidden', { exact: true }).count()) {
+      await row.getByRole('button', { name: /Publish/ }).click();
+    }
+    await expect(row.getByText('Published', { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('row', { name: new RegExp(title) }).getByText('Published', { exact: true })).toBeVisible();
+    await context.close();
+  });
+
+  test('scenario 4: a driver is denied the administrator area', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const page = await context.newPage();
+    await signIn(page, 'driver', 'driver1@campusbus.test', PASSWORD);
+    await page.goto('/admin');
+    await expect(page).not.toHaveURL(/\/admin/, { timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: 'Live Fleet Tracking' })).toHaveCount(0);
+    await context.close();
+  });
+
+  test('scenario 35: keyboard navigation reaches every destination and no browser errors occur', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const { context, page } = await adminPage(browser);
+    await page.goto('/admin');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const errors: string[] = [];
+    let rateLimited = 0;
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('response', (r) => {
+      if (r.status() === 429) rateLimited += 1;
+    });
+    page.on('console', (m) => {
+      // Map tiles come from an external host that the sandbox cannot reach; only local failures count.
+      const origin = m.location().url;
+      if (m.type() === 'error' && (origin === '' || /127\.0\.0\.1|localhost/.test(origin))) errors.push(m.text());
+    });
+    for (const name of ['Fleet (Buses)', 'Routes & Stops', 'Drivers', 'Trip Management', 'Announcements', 'Users', 'Reports & Analytics', 'Settings', 'Dashboard']) {
+      await page.getByRole('link', { name, exact: true }).first().focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    }
+    expect(rateLimited).toBe(0);
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
+  test('scenarios 34 and accessibility: the overview has no serious axe violations', async ({ browser }) => {
+    const { context, page } = await adminPage(browser);
+    await page.goto('/admin');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    const serious = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+    expect(serious.map((v) => `${v.id}: ${v.nodes.length} node(s)`)).toEqual([]);
+    await context.close();
+  });
+
+  test('light and dark themes: the console switches, remembers the choice, and passes contrast checks in dark', async ({ browser }) => {
+    const { context, page } = await adminPage(browser);
+    await page.goto('/admin/settings');
+    const toggle = page.getByRole('button', { name: 'Dark theme' });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Dark theme' })).toHaveAttribute('aria-pressed', 'true');
+    await page.goto('/admin');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const results = await new AxeBuilder({ page }).withTags(['wcag2aa']).include('.admin-app').analyze();
+    const contrast = results.violations.filter((v) => v.id === 'color-contrast');
+    expect(contrast.map((v) => `${v.nodes.length} node(s)`)).toEqual([]);
+
+    await page.goto('/admin/settings');
+    await page.getByRole('button', { name: 'Dark theme' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await context.close();
+  });
+
+  // Last in the file: logging out revokes the session that the stored state shares with other tests.
+  test('scenario 33: logout ends the session and the administrator area is no longer reachable', async ({ browser }) => {
+    const { context, page } = await adminPage(browser);
+    await page.goto('/admin');
+    await page.getByRole('button', { name: 'Logout' }).click();
+    await expect(page).not.toHaveURL(/\/admin/, { timeout: 20_000 });
+    await page.goto('/admin');
+    await expect(page).toHaveURL(/\/signin|\/choose-role|\/$/, { timeout: 20_000 });
+    await context.close();
+  });
+});
