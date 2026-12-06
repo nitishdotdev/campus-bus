@@ -63,6 +63,56 @@ Blockers that need the owner (no account or secret was changed here):
 
 After both are fixed, run **Production release** on `main` with `verify-deployment` to complete the 48-check suite.
 
+### Final production acceptance (after secret correction, `main` at `4bd456a`)
+
+Result: automated production acceptance is **not complete**. The smoke suite reached 32 of 38 checks on the latest run. The 48-check target was not reached. Acceptance is not declared.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Read-only account-binding diagnosis | Passed for all three roles: each email matches an active account of the requested role, and no password binding contains a line break. | Run `47615626129` (success) |
+| Vercel serves the intended revision | Passed. The frontend revision check matches `4bd456a`. | Run `47615682321` |
+| Render serves the intended revision | Passed. Readiness reports `4bd456a`. | Run `47615682321` ("Render is ready at 4bd456a…") |
+| Anonymous, security-header, source-map and WebSocket-anonymous checks | Passed (15 checks). | Run `47615682321` |
+| Administrator sign-in | **Failed.** HTTP 401 `INVALID_CREDENTIALS` on every attempt, including after the secret was corrected. Administrator-scope checks therefore did not run. | Run `47615682321`; Render log entry `POST /api/auth/login` 401 at 06:00:13 UTC |
+| Student role (sign-in, cookie, session, authorization, CSRF, WebSocket ticket, reconnection, logout revocation) | Passed (12 checks). | Run `47615682321` |
+| Driver sign-in and cookie | Passed (sign-in, cookie flags, session persistence). | Run `47615682321` |
+| Driver role-authorized endpoint, privileged-API denial, WebSocket ticket acceptance, ticket reuse refusal, reconnection | **Failed.** `GET /api/driver/assignment` returns 403 for the driver session. The driver WebSocket checks therefore could not obtain a ticket. | Run `47615682321`; Render log entry `GET /api/driver/assignment` 403 at 06:00:20 UTC |
+| Production log scan | Partial. Render logs show the expected 401 and 403 responses above. No 5xx or uncaught application errors were found in the 06:00–06:10 UTC window reviewed. A full 24-hour scan was not performed. | Render service `campus-bus` |
+
+Open points and what they mean:
+
+1. **Administrator sign-in.** The diagnosis confirms the email binds to an active administrator, yet the password submitted through `SMOKE_PASSWORD` is rejected. The secret value and the account password still disagree. Only the owner can resolve this (correct the secret, or set the account password through the approved administrator process). This was not changed here.
+2. **Driver 403.** The cause is not yet confirmed. The server's password-change gate returns 403 `PASSWORD_CHANGE_REQUIRED` for every API call while an account has `must_change_password` set. That would fit the log pattern and the failing checks, but the 403 response body was not captured, so this is a hypothesis. The owner should confirm the driver account's state and whether a password change is pending, using the approved administrator process. Do not modify the account from the test suite.
+
+Not verified by the automated suite: physical-device GPS, real mobile signal loss, and background or screen-lock behaviour. Browser GPS mocks are not physical-device evidence. The checklist below covers these.
+
+Re-run plan once both items above are fixed: dispatch `Production release` with `verify-deployment` on `main` and require 48 of 48 checks, then re-confirm the Render log window and record the new run ID here.
+
+#### Physical-device GPS checklist (manual; not run)
+
+Run each device once on the production frontend with a real driver account and a real route. Do not use simulated trips for this checklist. Record device model, OS, browser version, date and time (IST), and the run ID or screenshot for each step.
+
+**Android Chrome**
+1. Sign in as the driver on a phone outdoors with GPS enabled. Grant location when prompted. Confirm the permission shows "Allow" in site settings.
+2. Start a trip on an assigned bus. Confirm the status shows LIVE within 10 seconds and the reported accuracy is shown.
+3. Walk or drive for at least 3 minutes. Confirm the admin fleet map on a second device moves the marker and the timestamp advances.
+4. Turn Wi-Fi and mobile data off for about 60 seconds. Confirm the driver UI shows the offline or retry state, not a false success. Restore the connection. Confirm samples resume with no duplicate or out-of-order positions on the admin map.
+5. Deny location permission. Confirm the driver sees a clear error and no position is sent. Restore the permission.
+6. Lock the screen for 2 minutes during a trip. Note whether tracking pauses. This is expected behaviour to record, not necessarily a failure.
+7. End the trip. Confirm the bus shows STALE or OFFLINE after the freshness threshold, not LIVE.
+
+**iOS Safari**
+1. Repeat steps 1–3 above. Note whether Safari asks for "While Using the App" or "Allow Once" and record the choice.
+2. Repeat step 4 (network loss and recovery). Confirm no duplicate or out-of-order positions.
+3. Switch to another app for 2 minutes and return. Record whether tracking resumes automatically or requires the driver to act.
+4. Check Settings → Privacy & Security → Location Services for Safari. Record the setting observed.
+5. Repeat step 7 (end trip, stale state).
+
+**Both devices, pass criteria**
+- No driver position is shown at (0, 0) or any invented location.
+- Accuracy values above the configured threshold do not advance a stop or show as LIVE.
+- Screenshots of the driver and admin views are attached to the test record.
+
 ## Driver dashboard release candidate
 
 The recovered implementation starts at `199d3aa031a2edf790269a715783146d007b34d8`. The older student, ZIP, and production reports below are historical snapshots.
