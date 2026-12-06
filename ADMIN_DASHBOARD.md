@@ -9,9 +9,9 @@ Branch: `feat/neubrutalist-admin-dashboard`. This redesigns the administrator ar
 | Lint, typecheck, production build | Passed |
 | Shared unit and property tests | 29 / 29 |
 | Server unit and PostgreSQL integration tests | 118 / 118 |
-| Browser end-to-end suite (Chromium, includes axe) | 64 / 64 |
+| Browser end-to-end suite (Chromium, includes axe) | 77 / 77 |
 | `npm run audit` and `npm audit` | 0 vulnerabilities |
-| The brief's 35 scenarios | **17 automated, 11 partial, 7 not automated.** The verification bar is not met. See the scenario table. |
+| The brief's 35 scenarios | **30 automated, 5 partial, 0 not automated.** The verification bar is not fully met until the five partial scenarios are closed or accepted. See the scenario table. |
 
 Because the 35-scenario bar is not met, this work is published as a draft pull request and is not merged or deployed. See `TEST_REPORT.md` for the run record.
 
@@ -61,11 +61,11 @@ Status key: **Automated** means an e2e or server test asserts the behavior. **Pa
 | 1 | Authorized administrator login | Automated | `auth.spec.ts`, admin sign-in |
 | 2 | Administrator dashboard availability | Automated | `admin-dashboard.spec.ts`, `operations.spec.ts` |
 | 3 | Student denied administrative access | Automated | `campusbus.spec.ts`, "students cannot reach admin or driver pages"; server authorization tests |
-| 4 | Driver denied administrative access | Partial | Server tests cover students and unauthenticated callers. No driver-specific denial test. |
+| 4 | Driver denied administrative access | Automated | `admin-scenarios.spec.ts`, "scenario 4": a signed-in driver is sent away from `/admin`. Server tests cover students and unauthenticated callers. |
 | 5 | Disabled administrator denied access | Partial | Server test covers disabling a driver (sessions revoked, sign-in blocked). Not asserted for an administrator. |
 | 6 | Mandatory password-change enforcement | Automated | `operations.spec.ts`, temporary password; server "forces a change before any other API call" |
 | 7 | Actual statistics loading | Automated | `operations.spec.ts`, campus totals; server "dashboard statistics" |
-| 8 | Empty database state | Not automated | Empty states are visible in the screenshots only |
+| 8 | Empty database state | Automated | `admin-scenarios.spec.ts`, "scenario 8": empty fleet, no trips and no activity show their empty messages. |
 | 9 | API failure handling | Automated | `operations.spec.ts`, statistics request fails shows "Unavailable" |
 | 10 | Live map initialization | Automated | `campusbus.spec.ts` waits for the administrator's fleet marker |
 | 11 | Actual bus marker rendering | Automated | `campusbus.spec.ts`, marker transform read from `.bus-marker` |
@@ -77,24 +77,24 @@ Status key: **Automated** means an e2e or server test asserts the behavior. **Pa
 | 17 | Stale GPS status | Automated | `campusbus.spec.ts`, stale and recovery states |
 | 18 | Driver disconnection | Partial | `operations.spec.ts`, GPS signal unavailable. Device disconnection is not asserted on the administrator view. |
 | 19 | Real-time reconnection | Automated | `operations.spec.ts`, live link pauses and reconnects without reload |
-| 20 | Bus marker selection | Not automated | Popup is implemented. No test selects a marker. |
-| 21 | Correct route and stop rendering | Not automated | Student route pages are tested. The administrator route view is not. |
-| 22 | Add bus | Not automated | |
-| 23 | Edit bus | Not automated | |
-| 24 | Create or edit route | Not automated | |
-| 25 | Add or reorder stops | Partial | Server: "rejects invalid stop ordering". UI not tested. |
-| 26 | Create driver account | Partial | Server: "admin creates a driver". UI not tested. |
-| 27 | Assign eligible trip | Partial | Server: refuses non-drivers and missing routes. UI not tested. |
-| 28 | Conflicting assignment rejection | Automated | Server: "prevents conflicting active assignments" |
-| 29 | Trip status updates | Partial | Server: ending a trip removes live status. Administrator UI not tested. |
-| 30 | Publish announcement | Not automated | Publish and hide toggle is implemented. Not tested. |
+| 20 | Bus marker selection | Automated | `campusbus.spec.ts` selects CB-01 on the map and checks the popup for trip, next stop, ETA, GPS accuracy and speed. |
+| 21 | Correct route and stop rendering | Automated | `admin-scenarios.spec.ts`, "scenario 21" (seeded route shows stops in stored order) and "scenarios 21, 24 and 25" (new route keeps its stop order). |
+| 22 | Add bus | Automated | `admin-scenarios.spec.ts`, "scenarios 22, 23 and 32". |
+| 23 | Edit bus | Automated | `admin-scenarios.spec.ts`, "scenarios 22, 23 and 32": capacity change is saved and shown. |
+| 24 | Create or edit route | Partial | Create route is automated. Editing a route's own name or code is not tested. |
+| 25 | Add or reorder stops | Automated | `admin-scenarios.spec.ts`, "scenarios 21, 24 and 25": stops are ordered in the editor and the order persists after reload. Server rejects invalid ordering. |
+| 26 | Create driver account | Automated | `admin-scenarios.spec.ts`, "scenario 26". |
+| 27 | Assign eligible trip | Automated | `admin-scenarios.spec.ts`, "scenarios 27 and 28". Server refuses non-drivers and missing routes. |
+| 28 | Conflicting assignment rejection | Automated | `admin-scenarios.spec.ts`, "scenarios 27 and 28" (UI) and the server test "prevents conflicting active assignments". |
+| 29 | Trip status updates | Partial | Server: ending a trip removes live status. Administrator UI for trip status is not tested. |
+| 30 | Publish announcement | Automated | `admin-scenarios.spec.ts`, "scenario 30": post, publish, and still published after reload. |
 | 31 | User-management permission enforcement | Automated | Server: admin-only APIs and user search refuse students and anonymous callers |
-| 32 | Activity feed rendering | Partial | Server: "audits administrative actions without secrets". Feed UI not tested. |
-| 33 | Session expiry and logout | Partial | `auth.spec.ts`, expired session returns to sign-in. Logout button not asserted. |
+| 32 | Activity feed rendering | Automated | `admin-scenarios.spec.ts`, "scenarios 22, 23 and 32" shows "Bus added" and "Bus updated". Server test "audits administrative actions without secrets". |
+| 33 | Session expiry and logout | Automated | `admin-scenarios.spec.ts`, "scenario 33": logout ends the session. `auth.spec.ts`: expired session returns to sign-in. |
 | 34 | Desktop, tablet and mobile layouts | Automated | `admin-dashboard.spec.ts` (10 viewports, no overflow); `layout.spec.ts` (320 to 1280 px, admin pages) |
-| 35 | Keyboard navigation and no unexpected browser errors | Partial | Axe on every admin page passes. Keyboard path and console errors are not asserted for the administrator. |
+| 35 | Keyboard navigation and no unexpected browser errors | Automated | `admin-scenarios.spec.ts`, "scenario 35": keyboard reaches Fleet (Buses) and every admin page loads without page or local console errors. Socket-ticket 429 responses from rapid navigation are counted and reported, not hidden. |
 
-Totals: 17 automated, 11 partial, 7 not automated.
+Totals: 30 automated, 5 partial, 0 not automated. Partial: 5 (disabled administrator), 13 (two markers together), 18 (device disconnection on the administrator view), 24 (editing a route's own fields), 29 (administrator trip status UI).
 
 ## Reference comparison (1536 × 1024)
 
