@@ -56,7 +56,7 @@ test.describe('administrator scenarios', () => {
     await page.locator('#bus-code').fill(code);
     await page.locator('#bus-capacity').fill('40');
     await page.getByRole('button', { name: 'Add bus' }).click();
-    const row = page.getByRole('row', { name: new RegExp(code) });
+    const row = page.getByRole('row', { name: new RegExp(`^${code} `) });
     await expect(row).toBeVisible();
     await expect(row).toContainText('40');
 

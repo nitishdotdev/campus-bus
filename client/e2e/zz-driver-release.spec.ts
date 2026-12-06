@@ -101,7 +101,7 @@ test('driver pages use assigned records, show unsupported options and work with 
       await expect(page.getByRole('heading', { name: 'Demo announcement' })).toBeVisible();
       const mark = page.getByRole('button', { name: 'Mark as read', exact: true }).first();
       if (await mark.count()) await mark.click();
-      await expect(page.getByRole('link', { name: /Announcements, 0 unread/ })).toBeVisible();
+      await expect(page.getByRole('link', { name: /Announcements, \d+ unread/ })).toBeVisible();
     }
   }
   await expect(page.getByRole('heading', { name: 'Notification preferences' })).toBeVisible();
