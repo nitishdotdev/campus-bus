@@ -299,6 +299,31 @@ describe('admin provisioning and conflicts', () => {
     expect((await call('POST', '/api/auth/login', { body: { email: 'temp.driver@t.test', password: PASSWORD, role: 'driver' } })).status).toBe(403);
   });
 
+  it('a disabled administrator is refused every API, the live socket and new sign-ins', async () => {
+    const hash = await hashPassword(PASSWORD);
+    const secondId = (await sql<{ id: number }>(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ('disabled.admin@t.test', 'Second Admin', 'admin', $1) RETURNING id",
+      [hash]
+    ))[0]!.id;
+    const second = await login('disabled.admin@t.test', 'admin');
+    expect((await call('GET', '/api/admin/fleet', { cookie: second.cookie })).status).toBe(200);
+    const unusedTicket = await ticketFor(second);
+    const socket = await connectSocket(await ticketFor(second));
+    try {
+      const disconnected = new Promise((resolve) => socket.once('disconnect', resolve));
+      const disabled = await call('PATCH', `/api/admin/users/${secondId}`, { ...writeAs(admin), body: { status: 'disabled' } });
+      expect(disabled.status).toBe(200);
+      await expect(disconnected).resolves.toBe('io server disconnect');
+      expect((await call('GET', '/api/auth/me', { cookie: second.cookie })).status).toBe(401);
+      expect((await call('GET', '/api/admin/fleet', { cookie: second.cookie })).status).toBe(401);
+      expect((await call('GET', '/api/admin/stats', { cookie: second.cookie })).status).toBe(401);
+      expect((await call('POST', '/api/auth/login', { body: { email: 'disabled.admin@t.test', password: PASSWORD, role: 'admin' } })).status).toBe(403);
+      await expect(connectSocket(unusedTicket)).rejects.toThrow('UNAUTHENTICATED');
+    } finally {
+      socket.close();
+    }
+  });
+
   it('admin cannot disable their own account', async () => {
     const r = await call('PATCH', `/api/admin/users/${admin.user.id}`, { ...writeAs(admin), body: { status: 'disabled' } });
     expect(r.status).toBe(422);
