@@ -15,6 +15,8 @@ import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { driverRouter } from './routes/driver.js';
 import { chatRouter } from './routes/chat.js';
+import { serviceNoticesRouter } from './routes/serviceNotices.js';
+import { notificationsRouter } from './routes/notifications.js';
 import { publicRouter } from './routes/public.js';
 
 export interface RateLimits {
@@ -157,7 +159,9 @@ export function createApp(opts: AppOptions): express.Express {
   });
 
   app.use('/api', publicRouter({ db, config }));
+  app.use('/api', serviceNoticesRouter(db));
   app.use('/api', chatRouter({ db, config, hub }));
+  app.use('/api/notifications', notificationsRouter(db, config));
   app.use('/api/auth', authRouter({ db, config, hub, limits }));
   app.use('/api/driver', driverRouter({ db, config, hub, limits }));
   app.use('/api/admin', adminRouter({ db, config, hub }));

@@ -22,6 +22,15 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
     });
   });
 
+  router.get('/campus', requireAuth(), async (req, res) => {
+    const user = req.user!;
+    const db = collegeDb(pool, user.collegeId);
+    const { rows } = await db.query(
+      'SELECT name, transport_email AS "transportEmail", chat_retention_days AS "chatRetentionDays" FROM colleges WHERE id = $1', [user.collegeId]
+    );
+    res.json({ campus: rows[0] });
+  });
+
   router.get('/routes', requireAuth(), async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const includeDisabled = req.user?.role === 'admin';
@@ -55,6 +64,19 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
     const rows = await studentFleetRows(db);
     const now = Date.now();
     res.json({ buses: rows.map((row) => toBusLive(row, now)), serverTime: new Date(now).toISOString() });
+  });
+
+  router.get('/scheduled-trips', requireAuth('student'), async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
+    const { rows } = await db.query(
+      `SELECT t.id, t.schedule_id AS "scheduleId", t.status, t.bus_id AS "busId", t.route_id AS "routeId",
+              t.service_date::text AS "serviceDate"
+       FROM trips t JOIN routes r ON r.id = t.route_id
+       WHERE r.status = 'active' AND t.source = 'production' AND t.schedule_id IS NOT NULL
+         AND t.service_date = (now() AT TIME ZONE 'Asia/Kolkata')::date
+       ORDER BY t.id DESC LIMIT 250`
+    );
+    res.json({ trips: rows });
   });
 
   router.get('/saved-routes', requireAuth('student'), async (req, res) => {

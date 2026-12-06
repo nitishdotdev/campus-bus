@@ -1,3 +1,5 @@
+import { TransportNotifications } from '../../components/student/TransportNotifications';
+import { ServiceNotices } from '../../components/ServiceNotices';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { formatKolkataTime, haversineMeters, type BusLive, type TrackingStatus } from '@campusbus/shared';
@@ -46,6 +48,7 @@ export function StudentDashboard() {
   return (
     <div className="nb-dashboard">
       <h1 className="sr-only">Dashboard</h1>
+      <ServiceNotices />
 
       <section className="nb-welcome" aria-labelledby="welcome-heading">
         <div className="nb-welcome-text">
@@ -120,6 +123,7 @@ export function StudentDashboard() {
         </div>
       )}
 
+      <TransportNotifications />
       <div className="nb-dash-grid nb-dash-grid-2 nb-student-secondary">
         <section className="nb-panel" aria-labelledby="actions-heading">
           <header className="nb-panel-head nb-sky">

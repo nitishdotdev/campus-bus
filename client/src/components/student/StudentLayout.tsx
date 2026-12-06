@@ -2,9 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { useAnnouncements, useReadAnnouncements, useRoutes, type AnnouncementDto, type RouteDto } from '../../lib/studentData';
-import { Wordmark } from '../landing/Wordmark';
+import studentWordmark from '../../assets/student/campusbus-wordmark.png';
+import studentIllustration from '../../assets/student/student-illustration.png';
 import { ThemeToggle } from '../auth/AuthLayout';
-import { BusLogo, Icon, StudentPortrait, type IconName } from './Icons';
+import { Icon, type IconName } from './Icons';
 import './student.css';
 
 interface StudentData {
@@ -137,8 +138,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
     <div className="nb">
       <header className="nb-header">
         <Link to="/student" className="nb-brand" aria-label="CampusBus home">
-          <BusLogo />
-          <span className="nb-wordmark"><Wordmark /></span>
+          <img className="nb-student-wordmark" alt="" src={studentWordmark} />
         </Link>
         <span className="nb-divider" aria-hidden="true" />
         <span className="nb-header-label">Student Dashboard</span>
@@ -156,7 +156,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
               aria-controls="nb-profile-menu"
               onClick={() => setProfileOpen((o) => !o)}
             >
-              <StudentPortrait className="nb-avatar" />
+              <img className="nb-avatar" alt="" src={studentIllustration} />
               <span className="nb-profile-text">
                 <span className="nb-profile-role">Student</span>
                 <span className="nb-profile-name" title={user?.email}>{firstName}</span>
@@ -195,7 +195,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
       <div className="nb-body">
         <aside id="nb-sidebar" ref={sidebar} className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Student navigation">
           <div className="nb-sidebar-top">
-            <StudentPortrait className="nb-sidebar-portrait" />
+            <img className="nb-sidebar-portrait" alt="" src={studentIllustration} />
             <span className="nb-student-tag">STUDENT</span>
             <strong className="nb-mobile-name">{user?.fullName}</strong>
           </div>

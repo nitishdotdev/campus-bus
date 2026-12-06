@@ -37,6 +37,7 @@ export interface BusLive {
   busCode: string;
   busStatus?: 'active' | 'disabled';
   capacity?: number;
+  registrationNumber?: string | null;
   driverName?: string | null;
   passengerCount?: number | null;
   routeId: number | null;

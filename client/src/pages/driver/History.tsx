@@ -91,6 +91,7 @@ export function DriverHistoryPage() {
                   <div><dt>Duration</dt><dd>{formatDuration(t.startedAt, t.endedAt, now)}</dd></div>
                   <div><dt>GPS source</dt><dd>{t.source === 'simulated' ? 'Simulated (development only)' : 'Device GPS'}</dd></div>
                 </dl>
+                {t.status === 'ended' && t.source === 'production' && <TripChatArchive id={t.id} />}
               </li>
             ))}
           </ul>
@@ -105,5 +106,32 @@ export function DriverHistoryPage() {
         </>
       )}
     </section>
+  );
+}
+
+function TripChatArchive({ id }: { id: number }) {
+  const [open, setOpen] = useState(false);
+  const [before, setBefore] = useState<number | null>(null);
+  const { data, error, loading } = useApiData<{
+    messages: { id: number; senderName: string; body: string; createdAt: string }[];
+    nextBefore: number | null;
+  }>(open ? `/api/chat/${id}/messages${before === null ? '' : `?before=${before}`}` : null);
+  return (
+    <details onToggle={(event) => { setOpen(event.currentTarget.open); if (!event.currentTarget.open) setBefore(null); }}>
+      <summary>Read archived trip chat</summary>
+      {open && <>
+        {loading && <p role="status">Loading archive…</p>}
+        {error && <p role="alert">{error}</p>}
+        {data?.messages.length === 0 && <p>No retained messages.</p>}
+        <ul className="nb-chat-messages">
+          {data?.messages.map((message) => <li key={message.id}>
+            <strong>{message.senderName}</strong> · <time dateTime={message.createdAt}>{formatKolkataDateTime(message.createdAt)}</time>
+            <p>{message.body}</p>
+          </li>)}
+        </ul>
+        {data?.nextBefore && <button className="nb-btn" type="button" onClick={() => setBefore(data.nextBefore)}>Older messages</button>}
+        {before !== null && <button className="nb-btn" type="button" onClick={() => setBefore(null)}>Latest messages</button>}
+      </>}
+    </details>
   );
 }

@@ -1,3 +1,4 @@
+import { ServiceNotices } from '../../components/ServiceNotices';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatKolkataTime, STATUS_LABEL, type TrackingStatus } from '@campusbus/shared';
@@ -42,6 +43,7 @@ export function DriverDashboard() {
   return (
     <div className="nb-dashboard">
       <h1 className="sr-only">Dashboard</h1>
+      <ServiceNotices />
 
       <section className="nb-welcome nb-welcome-driver" aria-labelledby="welcome-heading">
         <div className="nb-welcome-text">
@@ -162,17 +164,26 @@ export function DriverDashboard() {
 function TripControls() {
   const d = useDriver();
   const a = d.data?.assignment ?? null;
+  const [scheduleId, setScheduleId] = useState('');
+  const todaysDepartures = d.data?.route?.schedules.filter((entry) => entry.days.includes(kolkataIsoWeekday(Date.now()))) ?? [];
   const canStart = Boolean(a) && !d.trip && !d.busy && d.data !== null;
   return (
     <section className="nb-panel nb-driver-controls" aria-labelledby="controls-heading">
       <PanelHead tone="sky" icon="play" title="Trip Controls" id="controls-heading" />
+      {canStart && todaysDepartures.length > 0 && <label className="nb-field">
+        <span>Published departure</span>
+        <select value={scheduleId} onChange={(event) => setScheduleId(event.target.value)}>
+          <option value="">Unscheduled trip</option>
+          {todaysDepartures.map((entry) => <option key={entry.id} value={entry.id}>{entry.departureTime} IST</option>)}
+        </select>
+      </label>}
       <div className="nb-control-grid">
         <button
           type="button"
           className="nb-btn nb-btn-go"
           aria-label="Start trip and share location"
           disabled={!canStart}
-          onClick={() => void d.startTrip('production')}
+          onClick={() => void d.startTrip('production', Number(scheduleId) || undefined)}
         >
           <Icon name="play" size={20} /> Start Trip
         </button>

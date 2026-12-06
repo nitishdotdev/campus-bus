@@ -24,11 +24,12 @@ const schemas = {
     password: z.string().min(PASSWORD_MIN).max(PASSWORD_MAX)
   }),
   userPatch: z.strictObject({ status: z.enum(ACCOUNT_STATUSES) }),
-  busCreate: z.strictObject({ code: trimmed(1, 30), capacity: z.number().int().min(1).max(200) }),
+  busCreate: z.strictObject({ code: trimmed(1, 30), capacity: z.number().int().min(1).max(200), registrationNumber: trimmed(1, 32).optional() }),
   busPatch: z
     .strictObject({
       code: trimmed(1, 30).optional(),
       capacity: z.number().int().min(1).max(200).optional(),
+      registrationNumber: trimmed(1, 32).nullable().optional(),
       status: z.enum(ACCOUNT_STATUSES).optional()
     })
     .refine((v) => Object.keys(v).length > 0, 'Nothing to update'),
@@ -54,6 +55,8 @@ const schemas = {
       .array(
         z.strictObject({
           departureTime: clock,
+          arrivalTime: clock.nullable().optional(),
+          direction: trimmed(1, 60).nullable().optional(),
           days: z.array(z.number().int().min(1).max(7)).min(1).max(7)
         })
       )
@@ -81,6 +84,22 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   const router = Router();
   router.use(requireAuth('admin'));
   const actor = (req: { user?: { id: number } }) => req.user!.id;
+
+  router.patch('/campus', async (req, res) => {
+    const user = req.user!;
+    const db = collegeDb(pool, user.collegeId);
+    const body = parseBody(z.strictObject({
+      name: trimmed(1, 120),
+      transportEmail: z.string().trim().toLowerCase().max(254).pipe(z.email()).nullable(),
+      chatRetentionDays: z.number().int().min(1).max(90)
+    }), req.body);
+    await withTransaction(db, async (client) => {
+      await client.query('UPDATE colleges SET name = $2, transport_email = $3, chat_retention_days = $4 WHERE id = $1',
+        [user.collegeId, body.name, body.transportEmail, body.chatRetentionDays]);
+      await audit(client, user.id, 'college.settings_updated', 'college', user.collegeId);
+    });
+    res.sendStatus(204);
+  });
 
   // ---- Fleet overview ----------------------------------------------------
   router.get('/fleet', async (req, res) => {
@@ -441,7 +460,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const db = collegeDb(pool, req.user!.collegeId);
     const { limit, offset } = pagination(req.query, 100);
     const { rows } = await db.query(
-      `SELECT b.id, b.code, b.capacity, b.status,
+      `SELECT b.id, b.code, b.capacity, b.status, b.registration_number AS "registrationNumber",
               (SELECT u.full_name FROM assignments a JOIN users u ON u.id = a.driver_id WHERE a.bus_id = b.id AND a.active) AS "driverName",
               (SELECT r.code FROM assignments a JOIN routes r ON r.id = a.route_id WHERE a.bus_id = b.id AND a.active) AS "routeCode",
               count(*) OVER() AS total
@@ -456,10 +475,10 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const body = parseBody(schemas.busCreate, req.body);
     const bus = await withTransaction(db, async (c) => {
       const inserted = await c.query<{ id: number; code: string; capacity: number; status: string }>(
-        `INSERT INTO buses (code, capacity) VALUES ($1, $2) RETURNING id, code, capacity, status`,
-        [body.code, body.capacity]
+        `INSERT INTO buses (code, capacity, registration_number) VALUES ($1, $2, $3) RETURNING id, code, capacity, status, registration_number AS "registrationNumber"`,
+        [body.code, body.capacity, body.registrationNumber?.toUpperCase() ?? null]
       ).catch((err: { code?: string }) => {
-        if (err.code === '23505') throw fail(409, 'CODE_TAKEN', 'A bus with this code already exists.');
+        if (err.code === '23505') throw fail(409, 'CODE_TAKEN', 'A bus with this code or registration number already exists.');
         throw err;
       });
       await c.query('INSERT INTO bus_live (bus_id) VALUES ($1)', [inserted.rows[0]!.id]);
@@ -487,11 +506,11 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       }
       const updated = await c.query(
         `UPDATE buses SET code = COALESCE($2, code), capacity = COALESCE($3, capacity),
-                status = COALESCE($4, status), updated_at = now()
-          WHERE id = $1 RETURNING id, code, capacity, status`,
-        [id, body.code ?? null, body.capacity ?? null, body.status ?? null]
+                status = COALESCE($4, status), registration_number = CASE WHEN $5 THEN $6 ELSE registration_number END, updated_at = now()
+          WHERE id = $1 RETURNING id, code, capacity, status, registration_number AS "registrationNumber"`,
+        [id, body.code ?? null, body.capacity ?? null, body.status ?? null, body.registrationNumber !== undefined, body.registrationNumber?.toUpperCase() ?? null]
       ).catch((err: { code?: string }) => {
-        if (err.code === '23505') throw fail(409, 'CODE_TAKEN', 'A bus with this code already exists.');
+        if (err.code === '23505') throw fail(409, 'CODE_TAKEN', 'A bus with this code or registration number already exists.');
         throw err;
       });
       return updated.rows[0];
@@ -590,10 +609,13 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     await withTransaction(db, async (c) => {
       const current = await c.query('SELECT id FROM routes WHERE id = $1 FOR UPDATE', [id]);
       if (!current.rowCount) throw fail(404, 'NOT_FOUND', 'Route not found.');
-      await c.query('DELETE FROM schedules WHERE route_id = $1', [id]);
+      await c.query('DELETE FROM schedules WHERE route_id = $1 AND NOT (departure_time = ANY($2::time[]))', [id, times]);
       for (const s of body.schedules) {
         const days = [...new Set(s.days)].sort((a, b) => a - b);
-        await c.query('INSERT INTO schedules (route_id, departure_time, days) VALUES ($1, $2, $3)', [id, s.departureTime, days]);
+        const updated = await c.query('UPDATE schedules SET days = $3, arrival_time = $4, direction = $5 WHERE route_id = $1 AND departure_time = $2', [id, s.departureTime, days, s.arrivalTime ?? null, s.direction ?? null]);
+        if (!updated.rowCount) {
+          await c.query('INSERT INTO schedules (route_id, departure_time, days, arrival_time, direction) VALUES ($1, $2, $3, $4, $5)', [id, s.departureTime, days, s.arrivalTime ?? null, s.direction ?? null]);
+        }
       }
     });
     await audit(db, actor(req), 'route.schedules_replaced', 'route', id, { count: body.schedules.length });

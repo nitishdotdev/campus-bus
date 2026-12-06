@@ -440,3 +440,15 @@
 }
 .nb-chat-messages time { display: block; }
 .nb-chat-messages p { white-space: pre-wrap; }
+
+.nb-student-wordmark {
+  display: block;
+  width: clamp(110px, 36vw, 185px);
+  height: auto;
+  border-radius: 6px;
+}
+.nb-sidebar-portrait, .nb-profile-btn .nb-avatar {
+  display: block;
+  object-fit: contain;
+  border-radius: 6px;
+}

@@ -16,6 +16,8 @@ interface StopDto {
 interface ScheduleDto {
   id: number;
   departureTime: string;
+  arrivalTime: string | null;
+  direction: string | null;
   days: number[];
 }
 
@@ -102,6 +104,7 @@ export function RoutesPage() {
   const routeId = route?.id ?? null;
   const [renameDraft, setRenameDraft] = useState('');
   const [drafts, setDrafts] = useState<StopDraft[]>([]);
+  const [departureSettings, setDepartureSettings] = useState<Record<string, Pick<ScheduleDto, 'days' | 'arrivalTime' | 'direction'>>>({});
   const [timesDraft, setTimesDraft] = useState('');
   const [editorMsg, setEditorMsg] = useState<Msg | null>(null);
   const [pendingDisable, setPendingDisable] = useState<RouteRow | null>(null);
@@ -129,6 +132,7 @@ export function RoutesPage() {
     setRenameDraft(r.name);
     setDrafts(toDrafts(r.stops));
     setTimesDraft(r.schedules.map((s) => s.departureTime).join(', '));
+    setDepartureSettings(Object.fromEntries(r.schedules.map((schedule) => [schedule.departureTime, schedule])));
     setEditorMsg(null);
   };
 
@@ -192,11 +196,16 @@ export function RoutesPage() {
     }
     try {
       const r = await api<{ route: RouteRow }>('PUT', `/api/admin/routes/${route.id}/schedules`, {
-        schedules: entries.map((departureTime) => ({ departureTime, days: MONDAY_TO_FRIDAY }))
+        schedules: entries.map((departureTime) => ({
+          departureTime,
+          days: departureSettings[departureTime]?.days ?? MONDAY_TO_FRIDAY,
+          arrivalTime: departureSettings[departureTime]?.arrivalTime || null,
+          direction: departureSettings[departureTime]?.direction?.trim() || null
+        }))
       });
       setRoute(r.route);
       setTimesDraft(r.route.schedules.map((s) => s.departureTime).join(', '));
-      setEditorMsg({ tone: 'success', text: 'Departure times saved (Monday to Friday, Asia/Kolkata).' });
+      setEditorMsg({ tone: 'success', text: 'Departure times saved (Asia/Kolkata).' });
       list.reload();
     } catch (err) {
       setEditorMsg({ tone: 'error', text: failureText(err) });
@@ -357,18 +366,33 @@ export function RoutesPage() {
                 <label htmlFor="route-times">Departure times (HH:MM, comma separated, Asia/Kolkata)</label>
                 <input id="route-times" value={timesDraft} onChange={(e) => setTimesDraft(e.target.value)} />
               </div>
-              <p className="admin-muted">Departures run Monday to Friday.</p>
+              {Array.from(new Set(timesDraft.split(',').map((time) => time.trim()).filter((time) => CLOCK.test(time)))).map((time) => {
+                const settings = departureSettings[time] ?? { days: MONDAY_TO_FRIDAY, arrivalTime: null, direction: null };
+                const update = (change: Partial<typeof settings>) => setDepartureSettings((before) =>
+                  ({ ...before, [time]: { ...settings, ...change } }));
+                return <fieldset key={time} className="admin-field">
+                  <legend>{time} departure settings</legend>
+                  <div className="admin-row-actions">
+                    {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, index) => (
+                      <label key={day}><input type="checkbox" checked={settings.days.includes(index + 1)} onChange={(event) =>
+                        update({ days: event.target.checked ? [...settings.days, index + 1] : settings.days.filter((value) => value !== index + 1) })
+                      } /> {day}</label>
+                    ))}
+                  </div>
+                  <label>Expected arrival <input type="time" value={settings.arrivalTime ?? ''} onChange={(event) => update({ arrivalTime: event.target.value || null })} /></label>
+                  <label>Direction <input maxLength={60} value={settings.direction ?? ''} onChange={(event) => update({ direction: event.target.value || null })} /></label>
+                </fieldset>;
+              })}
               <button className="admin-btn admin-btn-primary" type="button" onClick={() => void saveTimes()}>Save departure times</button>
 
+              {route.schedules.length > 0 && <ServiceNoticeForm key={route.id} route={route} />}
               <Unsupported title="Pick a stop on the map">
                 Stops are entered as typed coordinates from a survey. Clicking the map to place a stop is not available, because a guessed position would be stored as if it were surveyed.
               </Unsupported>
               <Unsupported title="Road-following route shape">
                 The road path between stops is not stored, so the map draws straight legs between stops and cannot show turns along streets.
               </Unsupported>
-              <Unsupported title="Edit schedule per day">
-                Departure times apply to Monday to Friday only. Different times for different days are not available yet.
-              </Unsupported>
+
             </div>
 
             <div>
@@ -395,5 +419,44 @@ export function RoutesPage() {
         />
       )}
     </div>
+  );
+}
+
+function ServiceNoticeForm({ route }: { route: RouteRow }) {
+  const [schedule, setSchedule] = useState('');
+  const [date, setDate] = useState('');
+  const [status, setStatus] = useState('delayed');
+  const [note, setNote] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <form className="admin-form admin-toolbar" onSubmit={async (event) => {
+      event.preventDefault();
+      setBusy(true);
+      setFeedback('');
+      try {
+        await api('PUT', `/api/admin/routes/${route.id}/service-notice`, {
+          scheduleId: Number(schedule), date, status, note: note.trim() || undefined
+        });
+        setFeedback(status === 'clear' ? 'Service notice cleared.' : 'Service notice published.');
+      } catch (error) {
+        setFeedback(failureText(error));
+      } finally {
+        setBusy(false);
+      }
+    }}>
+      <h3>Service delay or cancellation</h3>
+      <label className="admin-field">Departure <select required value={schedule} onChange={(e) => setSchedule(e.target.value)}>
+        <option value="">Choose a departure</option>
+        {route.schedules.map((item) => <option key={item.id} value={item.id}>{item.departureTime} IST</option>)}
+      </select></label>
+      <label className="admin-field">Service date <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      <label className="admin-field">Change <select value={status} onChange={(e) => setStatus(e.target.value)}>
+        <option value="delayed">Confirmed delay</option><option value="cancelled">Cancel departure</option><option value="clear">Clear notice</option>
+      </select></label>
+      {status !== 'clear' && <label className="admin-field">Note to passengers <input required maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></label>}
+      <button className="admin-btn" disabled={busy} type="submit">Save service notice</button>
+      {feedback && <p role="status">{feedback}</p>}
+    </form>
   );
 }

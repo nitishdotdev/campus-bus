@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { type TrackingStatus } from '@campusbus/shared';
+import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
 import { api } from '../../lib/api';
 import { AdminIcon, type AdminIconName } from '../../components/admin/AdminIcons';
@@ -106,6 +107,7 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
   const [fitToken, setFitToken] = useState(0);
   const placed = useMemo(() => live.buses.filter((b) => b.position), [live.buses]);
   const liveLabel = live.connected ? 'Connected' : 'Paused';
+  const campus = useApiData<{ campus: { name: string } }>('/api/campus');
   return (
     <section className="admin-panel admin-live" aria-labelledby="live-fleet-title">
       <header className="admin-panel-head tone-yellow-head">
@@ -130,8 +132,7 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
       </header>
 
       <div className="admin-campus-chip" role="note">
-        <span className="admin-campus-chip-name">RKGIT Campus</span>
-        <span>Only one campus is supported. Multi-campus selection is not available.</span>
+        <span className="admin-campus-chip-name">{campus.data?.campus.name ?? 'Your college'}</span>
       </div>
 
       {live.error && <p className="admin-notice admin-notice-warn" role="status">Live updates are unavailable ({live.error}). Positions refresh when the connection returns.</p>}

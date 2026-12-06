@@ -146,8 +146,8 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
 
   router.post('/trips', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
-    const body = parseBody(z.strictObject({ source: sourceSchema.default('production') }), req.body ?? {});
-    const trip = await startTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, body.source);
+    const body = parseBody(z.strictObject({ source: sourceSchema.default('production'), scheduleId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional() }), req.body ?? {});
+    const trip = await startTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, body.source, body.scheduleId);
     res.status(201).json({ trip });
   });
 

@@ -1,87 +1,128 @@
-import { useMemo, useState } from 'react';
-import { kolkataIsoWeekday, ISO_DAY_SHORT, daysLabel, type RouteDto } from '../../lib/studentData';
+import { ServiceNotices } from '../../components/ServiceNotices';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { daysLabel, ISO_DAY_SHORT, kolkataIsoWeekday, useAccessibleFleet } from '../../lib/studentData';
+import { useApiData } from '../../lib/useApiData';
 import { useStudent } from '../../components/student/StudentLayout';
 
-interface Row {
-  key: string;
-  time: string;
+interface LinkedTrip {
+  id: number;
+  scheduleId: number;
+  status: 'active' | 'ended';
+  busId: number;
   routeId: number;
-  routeName: string;
-  days: number[];
+  serviceDate: string;
+}
+
+function serviceTime(now: number) {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
 }
 
 export function SchedulesPage() {
   const { routes, routesError } = useStudent();
-  const [routeFilter, setRouteFilter] = useState<'all' | number>('all');
-  const [dayFilter, setDayFilter] = useState<'all' | number>('all');
-  const today = kolkataIsoWeekday(Date.now());
+  const fleet = useAccessibleFleet(routes);
+  const saved = useApiData<{ routeIds: number[] }>('/api/saved-routes');
+  const linked = useApiData<{ trips: LinkedTrip[] }>('/api/scheduled-trips');
+  useEffect(() => {
+    const poll = setInterval(linked.reload, 15_000);
+    return () => clearInterval(poll);
+  }, [linked.reload]);
+  const [period, setPeriod] = useState('weekly');
+  const [query, setQuery] = useState('');
+  const [routeFilter, setRouteFilter] = useState('');
+  const [busFilter, setBusFilter] = useState('');
+  const [dayFilter, setDayFilter] = useState('');
+  const [stopFilter, setStopFilter] = useState('');
+  const [savedOnly, setSavedOnly] = useState(false);
+  const now = Date.now();
+  const today = kolkataIsoWeekday(now);
+  const clock = serviceTime(now);
+  const routeList = useMemo(() => routes ?? [], [routes]);
 
-  const rows: Row[] = useMemo(() => {
-    const list: RouteDto[] = routes ?? [];
-    return list
-      .flatMap((r) =>
-        r.schedules.map((s) => ({ key: `${r.id}-${s.id}`, time: s.departureTime, routeId: r.id, routeName: r.name, days: s.days }))
-      )
-      .filter((row) => routeFilter === 'all' || row.routeId === routeFilter)
-      .filter((row) => dayFilter === 'all' || row.days.includes(dayFilter))
-      .sort((a, b) => a.time.localeCompare(b.time) || a.routeName.localeCompare(b.routeName));
-  }, [routes, routeFilter, dayFilter]);
+  const rows = useMemo(() => {
+    const search = query.trim().toLowerCase();
+    return routeList.flatMap((route) => {
+      if (routeFilter && String(route.id) !== routeFilter) return [];
+      if (savedOnly && !saved.data?.routeIds.includes(route.id)) return [];
+      if (stopFilter && !route.stops.some((stop) => stop.name === stopFilter)) return [];
+      const assigned = fleet.buses.filter((bus) => bus.routeId === route.id && bus.busStatus !== 'disabled');
+      if (busFilter && !assigned.some((bus) => String(bus.busId) === busFilter)) return [];
+      if (search && ![route.name, route.code, ...route.stops.map((stop) => stop.name), ...assigned.map((bus) => bus.busCode)]
+        .some((name) => name.toLowerCase().includes(search))) return [];
+      return route.schedules.flatMap((schedule) => {
+        if (dayFilter && !schedule.days.includes(Number(dayFilter))) return [];
+        if (period === 'today' && !schedule.days.includes(today)) return [];
+        const offset = Array.from({ length: 8 }, (_, day) => day).find((day) => {
+          const weekday = (today - 1 + day) % 7 + 1;
+          return schedule.days.includes(weekday) && (day > 0 || schedule.departureTime >= clock);
+        }) ?? 8;
+        return [{ route, schedule, assigned, offset }];
+      });
+    }).sort((a, b) => (period === 'upcoming' ? a.offset - b.offset : 0)
+      || a.schedule.departureTime.localeCompare(b.schedule.departureTime)
+      || a.route.name.localeCompare(b.route.name));
+  }, [routeList, query, routeFilter, busFilter, dayFilter, stopFilter, savedOnly, saved.data, fleet.buses, period, today, clock]);
+  const next = rows.filter((row) => period !== 'today' || row.offset === 0).reduce<typeof rows[number] | undefined>(
+    (best, row) => !best || row.offset < best.offset ||
+      (row.offset === best.offset && row.schedule.departureTime < best.schedule.departureTime) ? row : best, undefined
+  );
+  const stops = [...new Set(routeList.flatMap((route) => route.stops.map((stop) => stop.name)))].sort();
 
   return (
     <section className="nb-page" aria-labelledby="schedules-title">
       <h1 id="schedules-title" className="nb-page-title">Schedules</h1>
-      <p className="nb-muted">Published departure times in India Standard Time (Asia/Kolkata). These are the timetable, not live trip status.</p>
-
+      <p className="nb-muted">Published departures in India Standard Time. Trip status appears only when a driver links a real trip to that departure.</p>
+      {next && <p className="nb-tag">Next published departure · {next.route.name} · {next.offset === 0 ? 'Today' : ISO_DAY_SHORT[(today - 1 + next.offset) % 7]} at {next.schedule.departureTime}</p>}
+      <ServiceNotices routeId={routeFilter ? Number(routeFilter) : undefined} />
       <div className="nb-toolbar">
-        <label className="nb-field">
-          <span>Route</span>
-          <select value={routeFilter} onChange={(e) => setRouteFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}>
-            <option value="all">All routes</option>
-            {routes?.map((r) => (
-              <option key={r.id} value={r.id}>{r.name}</option>
-            ))}
-          </select>
-        </label>
-        <label className="nb-field">
-          <span>Day</span>
-          <select value={dayFilter} onChange={(e) => setDayFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}>
-            <option value="all">Any day</option>
-            {ISO_DAY_SHORT.map((label, i) => (
-              <option key={label} value={i + 1}>{label}</option>
-            ))}
-          </select>
-        </label>
+        <label className="nb-field"><span>View</span><select value={period} onChange={(e) => setPeriod(e.target.value)}>
+          <option value="weekly">Weekly schedules</option><option value="today">Today</option><option value="upcoming">Upcoming departures</option>
+        </select></label>
+        <label className="nb-field"><span>Search</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+        <label className="nb-field"><span>Route</span><select value={routeFilter} onChange={(e) => setRouteFilter(e.target.value)}>
+          <option value="">All routes</option>{routeList.map((route) => <option key={route.id} value={route.id}>{route.name}</option>)}
+        </select></label>
+        <label className="nb-field"><span>Bus</span><select value={busFilter} onChange={(e) => setBusFilter(e.target.value)}>
+          <option value="">All buses</option>{fleet.buses.map((bus) => <option key={bus.busId} value={bus.busId}>{bus.busCode}</option>)}
+        </select></label>
+        <label className="nb-field"><span>Day</span><select value={dayFilter} onChange={(e) => setDayFilter(e.target.value)}>
+          <option value="">Any day</option>{ISO_DAY_SHORT.map((day, index) => <option key={day} value={index + 1}>{day}</option>)}
+        </select></label>
+        <label className="nb-field"><span>Boarding stop</span><select value={stopFilter} onChange={(e) => setStopFilter(e.target.value)}>
+          <option value="">Any stop</option>{stops.map((stop) => <option key={stop}>{stop}</option>)}
+        </select></label>
+        <label><input type="checkbox" checked={savedOnly} disabled={!saved.data} onChange={(e) => setSavedOnly(e.target.checked)} /> Saved routes only</label>
       </div>
-
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Schedules could not load: {routesError}</p>}
+      {linked.error && <p className="nb-alert nb-alert-warn" role="status">Linked trip status is unavailable.</p>}
       {routes === null && !routesError && <p className="nb-loading-line" role="status">Loading schedules…</p>}
-
       {routes !== null && rows.length === 0 && <p className="nb-empty">No scheduled departures match these filters.</p>}
-      {rows.length > 0 && (
-        <div className="nb-table-wrap">
-          <table className="nb-table">
-            <caption className="sr-only">Scheduled departures</caption>
-            <thead>
-              <tr>
-                <th scope="col">Departs (IST)</th>
-                <th scope="col">Route</th>
-                <th scope="col">Runs</th>
-                <th scope="col">Today</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.key}>
-                  <td><strong>{row.time}</strong></td>
-                  <td>{row.routeName}</td>
-                  <td>{daysLabel(row.days)}</td>
-                  <td>{row.days.includes(today) ? <span className="nb-tag nb-tag-green">Runs today</span> : <span className="nb-muted">Not today</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <ul className="nb-card-grid">
+        {rows.map(({ route, schedule, assigned }) => {
+          const trips = linked.data?.trips.filter((trip) => trip.scheduleId === schedule.id) ?? [];
+          return (
+            <li key={schedule.id} className="nb-card">
+              <details>
+                <summary><strong>{schedule.departureTime} IST · {route.name}</strong> · {daysLabel(schedule.days)}</summary>
+                <p>{route.stops[0]?.name ?? 'Origin unpublished'} → {route.stops.at(-1)?.name ?? 'Destination unpublished'}</p>
+                {(schedule.arrivalTime || schedule.direction) && <p>{schedule.arrivalTime ? `Expected arrival ${schedule.arrivalTime} IST` : ''} {schedule.direction ? ` · ${schedule.direction}` : ''}</p>}
+                <ol className="nb-trip-route">{route.stops.map((stop) => <li key={stop.id}>{stop.name}</li>)}</ol>
+                <h3>Buses assigned to this route</h3>
+                {assigned.length === 0 && <p>No bus is assigned.</p>}
+                <ul>
+                  {assigned.map((bus) => <li key={bus.busId}>{bus.busCode} · {bus.driverName ?? 'Driver unassigned'} · {bus.capacity ?? 'Unknown'} seats</li>)}
+                </ul>
+                {trips.map((trip) => (
+                  <p key={trip.id}>
+                    {fleet.buses.find((bus) => bus.busId === trip.busId)?.busCode ?? 'Bus'} · {trip.status === 'active' ? 'Trip in progress' : 'Trip ended'}
+                    {trip.status === 'active' && <Link className="nb-link-btn" to={`/student?route=${route.id}&bus=${trip.busId}#live-panel`}>View live map</Link>}
+                  </p>
+                ))}
+              </details>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

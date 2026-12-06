@@ -50,12 +50,17 @@ export function chatRouter({ db: pool, config, hub }: { db: Db; config: Config; 
     res.sendStatus(204);
   });
 
-  router.get('/chat/:id/messages', requireAuth('student'), async (req, res) => {
+  router.get('/chat/:id/messages', requireAuth('student', 'driver'), async (req, res) => {
     const user = req.user!;
     const db = collegeDb(pool, user.collegeId);
     const id = idParam(req.params.id);
     const before = req.query.before === undefined ? null : idParam(req.query.before);
-    if (!await isChatMember(db, id, user.id)) throw fail(404, 'NOT_FOUND', 'Chat not found.');
+    if (user.role === 'driver') {
+      const archived = await db.query("SELECT id FROM trips WHERE id = $1 AND driver_id = $2 AND status = 'ended'", [id, user.id]);
+      if (!archived.rowCount) throw fail(404, 'NOT_FOUND', 'Archived chat not found.');
+    } else if (!await isChatMember(db, id, user.id)) {
+      throw fail(404, 'NOT_FOUND', 'Chat not found.');
+    }
     const { rows } = await db.query(
       `SELECT m.id, m.body, m.created_at AS "createdAt", u.full_name AS "senderName", u.role, m.sender_id = $3 AS own
        FROM chat_messages m JOIN users u ON u.id = m.sender_id

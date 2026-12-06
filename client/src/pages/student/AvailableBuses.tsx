@@ -20,7 +20,7 @@ export function AvailableBusesPage() {
       if (trip === 'active' && !b.tripActive) return false;
       if (trip === 'scheduled' && b.tripActive) return false;
       if (q === '') return true;
-      return b.busCode.toLowerCase().includes(q) || b.routeName.toLowerCase().includes(q);
+      return b.busCode.toLowerCase().includes(q) || b.routeName.toLowerCase().includes(q) || (b.registrationNumber?.toLowerCase().includes(q) ?? false);
     });
   }, [fleet.buses, query, trip]);
 
@@ -68,6 +68,7 @@ export function AvailableBusesPage() {
                 <dt>Trip</dt>
                 <dd>{b.busStatus === 'disabled' ? 'Disabled' : b.tripActive ? 'In progress' : 'Not on a trip'}</dd>
               </div>
+              <div><dt>Registration</dt><dd>{b.registrationNumber ?? 'Unpublished'}</dd></div>
               <div><dt>Driver</dt><dd>{b.driverName ?? 'Unassigned'}</dd></div>
               <div><dt>Occupancy</dt><dd>{b.passengerCount ?? 'Unreported'} / {b.capacity ?? 'Unknown'}</dd></div>
               <div><dt>Speed</dt><dd>{b.status === 'LIVE' && b.position?.speedMps != null ? `${Math.round(b.position.speedMps * 3.6)} km/h` : 'Unavailable'}</dd></div>
@@ -100,7 +101,7 @@ export function AvailableBusesPage() {
               )}
               {b.routeId !== null && (
                 <Link className="nb-btn" to={`/student/routes/${b.routeId}`}>
-                  View route
+                  View route <span className="sr-only">for {b.routeName}</span>
                 </Link>
               )}
             </div>

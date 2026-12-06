@@ -15,6 +15,8 @@ export interface RouteStop {
 export interface RouteSchedule {
   id: number;
   departureTime: string;
+  arrivalTime: string | null;
+  direction: string | null;
   /** ISO weekdays: 1 = Monday ... 7 = Sunday. */
   days: number[];
 }

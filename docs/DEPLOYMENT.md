@@ -74,3 +74,19 @@ Run the existing Playwright suites with a disposable PostgreSQL database only. B
 - **REST works but the live link pauses.** Check the browser's exact Origin, `VITE_SOCKET_URL`, the frontend CSP, and Render's migration status. WebSockets go directly to Render. The app refreshes a ticket on retry and polls REST snapshots while disconnected.
 - **Unexpected shared rate limits.** Verify the Vercel-forwarded client address and shared secret. Render ignores the forwarded client address unless that secret matches. Direct Render requests use its single trusted hop.
 - **Neon TLS or pool errors.** Keep the existing Neon connection and certificate validation enabled. The API uses up to ten connections per process. Check the provider's connection budget before increasing the pool or instance count.
+
+### Multi-college cutover
+
+Before the first multi-college upgrade, use the backup and restore drill with
+the release revision and stage an upgrade on a copy of the production schema.
+Migrations assign existing data and accounts to `existing-campus` without
+changing record IDs, login credentials, or sessions. Keep institutional
+onboarding closed until both the college-aware API and web revision have
+passed smoke checks. The first college-specific enrollment should be a
+verified invitation from its own administrator.
+
+Rollback must stay on a college-aware API revision once another college has
+records. Older releases query unscoped tables and would expose data across
+institutions. If a college-aware rollback is unavailable, take the API offline
+and use the tested recovery procedure or a forward fix. Restoring a prior
+database snapshot requires reconciling committed data since the backup.

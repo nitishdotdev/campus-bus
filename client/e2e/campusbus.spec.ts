@@ -79,8 +79,8 @@ test.describe('CampusBus end to end', () => {
       // Student opens the route before the trip starts: the bus is scheduled, not live.
       await signIn(student.page, 'student', 'student@campusbus.test');
       await student.page.waitForURL(/\/student$/);
-      await student.page.goto('/student/routes');
-      await student.page.getByRole('link', { name: /View live map for Placeholder route A/ }).click();
+      await student.page.goto('/student/buses');
+      await student.page.getByRole('link', { name: /View route for Placeholder route A/ }).click();
       await expect(student.page.getByRole('region', { name: /Live map/ })).toBeVisible();
       await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 20_000 }).toBe('Scheduled');
 
@@ -250,8 +250,8 @@ test.describe('access, accessibility and layout', () => {
 
     await signIn(page, 'student', 'student@campusbus.test');
     await page.waitForURL(/\/student$/);
-    await page.goto('/student/routes');
-    await page.getByRole('link', { name: /View live map for Placeholder route A/ }).click();
+    await page.goto('/student/buses');
+    await page.getByRole('link', { name: /View route for Placeholder route A/ }).click();
     await expect(page.getByRole('region', { name: /Live map/ })).toBeVisible();
     const route =await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
     const blockingRoute = route.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
@@ -264,8 +264,8 @@ test.describe('access, accessibility and layout', () => {
     try {
       await signIn(page, 'student', 'student@campusbus.test');
       await page.waitForURL(/\/student$/);
-      await page.goto('/student/routes');
-      await page.getByRole('link', { name: /View live map for Placeholder route A/ }).click();
+      await page.goto('/student/buses');
+      await page.getByRole('link', { name: /View route for Placeholder route A/ }).click();
       await expect(page.getByRole('region', { name: /Live map/ })).toBeVisible();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow).toBeLessThanOrEqual(0);

@@ -393,6 +393,24 @@ describe('trips, telemetry and concurrency', () => {
     ...extra
   });
 
+  it('records a college cancellation and refuses to start the cancelled departure', async () => {
+    const timetable = await call('PUT', '/api/admin/routes/1/schedules', {
+      ...writeAs(adminSession), body: { schedules: [{ departureTime: '13:30', days: [1, 2, 3, 4, 5, 6, 7], arrivalTime: '14:00', direction: 'To campus' }] }
+    });
+    expect(timetable.status).toBe(200);
+    const schedule = timetable.body.route.schedules[0];
+    expect(schedule).toMatchObject({ arrivalTime: '14:00', direction: 'To campus' });
+    const dateIso = (await db.query<{ day: string }>("SELECT to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day")).rows[0]!.day;
+    const body = { scheduleId: schedule.id, date: dateIso, status: 'cancelled', note: 'Road closure' };
+    expect((await call('PUT', '/api/admin/routes/1/service-notice', { ...writeAs(adminSession), body })).status).toBe(204);
+    const student = await login('authz@test.dev');
+    const notices = await call('GET', '/api/service-notices', writeAs(student));
+    expect(notices.body.notices[0]).toMatchObject({ status: 'cancelled', note: 'Road closure' });
+    const rejected = await call('POST', '/api/driver/trips', { ...writeAs(d1), body: { scheduleId: schedule.id } });
+    expect(rejected.body.error.code).toBe('TRIP_CANCELLED');
+    expect((await call('PUT', '/api/admin/routes/1/service-notice', { ...writeAs(adminSession), body: { ...body, status: 'clear' } })).status).toBe(204);
+  });
+
   it('concurrent trip start requests yield exactly one success', async () => {
     const results = await Promise.all(
       Array.from({ length: 6 }, () => call('POST', '/api/driver/trips', { ...writeAs(d1), body: {} }))
@@ -494,7 +512,7 @@ describe('trips, telemetry and concurrency', () => {
       expect(await delivered).toBe(tripId);
       const history = await call('GET', `${room}/messages`, writeAs(student));
       expect(history.body.messages[0]).toMatchObject({ body: 'Waiting at the main gate', own: true });
-      expect((await call('GET', `${room}/messages`, writeAs(d1))).status).toBe(403);
+      expect((await call('GET', `${room}/messages`, writeAs(d1))).status).toBe(404);
     } finally {
       socket.close();
     }
@@ -511,6 +529,8 @@ describe('trips, telemetry and concurrency', () => {
     const r = await call('GET', '/api/routes/1/live', { cookie: student.cookie });
     expect(r.body.buses.find((b: any) => b.busCode === 'B1').tripActive).toBe(false);
     expect((await call('POST', `/api/chat/${tripId}/messages`, { ...writeAs(student), body: { message: 'Too late' } })).status).toBe(409);
+    expect((await call('GET', `/api/chat/${tripId}/messages`, writeAs(d1))).status).toBe(200);
+    expect((await call('GET', `/api/chat/${tripId}/messages`, writeAs(d2))).status).toBe(404);
   });
 
   it('refuses simulated trips when simulation is disabled', async () => {
@@ -1325,6 +1345,11 @@ describe('college boundaries', () => {
     } finally {
       studentSocket.close();
     }
+    const toggles = { trips: false, service: true, announcements: false, chat: false };
+    expect((await call('PUT', '/api/notifications/preferences', { ...writeAs(otherStudent), body: toggles })).status).toBe(200);
+    const otherDevice = await login(body.email);
+    expect((await call('GET', '/api/notifications/preferences', writeAs(otherDevice))).body.preferences).toEqual(toggles);
+    expect((await call('GET', '/api/notifications', writeAs(otherDevice))).body.items).toEqual([]);
     const catalog = await call('GET', '/api/buses', writeAs(otherStudent));
     expect(catalog.body.buses).toEqual([]);
     expect((await call('PUT', '/api/boarding-preference', { ...writeAs(otherStudent), body: { routeId: id, stopId: null } })).status).toBe(204);

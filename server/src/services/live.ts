@@ -7,6 +7,7 @@ export interface LiveRow {
   bus_code: string;
   bus_status: 'active' | 'disabled';
   capacity: number;
+  registration_number: string | null;
   passenger_count: number | null;
   driver_name: string | null;
   route_id: number | null;
@@ -30,7 +31,7 @@ export interface LiveRow {
 }
 
 export const LIVE_SELECT = `
-  SELECT b.id AS bus_id, b.code AS bus_code, b.status AS bus_status, b.capacity,
+  SELECT b.id AS bus_id, b.code AS bus_code, b.status AS bus_status, b.capacity, b.registration_number,
          (SELECT u.full_name FROM assignments a JOIN users u ON u.id = a.driver_id
            WHERE a.bus_id = b.id AND a.active) AS driver_name,
          CASE WHEN bl.trip_active THEN t.passenger_count END AS passenger_count,
@@ -70,6 +71,7 @@ export function toBusLive(row: LiveRow, nowMs: number = Date.now()): BusLive {
     busId: row.bus_id,
     busCode: row.bus_code,
     capacity: row.capacity,
+    registrationNumber: row.registration_number,
     busStatus: row.bus_status,
     driverName: row.driver_name,
     passengerCount: row.passenger_count,

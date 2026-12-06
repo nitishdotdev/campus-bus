@@ -69,7 +69,7 @@ export interface TripServiceDeps {
  * so concurrent start requests run one after another: exactly one succeeds and the
  * rest find the active trip and receive 409.
  */
-export async function startTrip(deps: TripServiceDeps, driverId: number, source: TelemetrySource): Promise<TripSummary> {
+export async function startTrip(deps: TripServiceDeps, driverId: number, source: TelemetrySource, scheduleId?: number): Promise<TripSummary> {
   const trip = await withTransaction(deps.db, async (c) => {
     const { rows } = await c.query<{ id: number; bus_id: number; route_id: number; bus_status: string; route_status: string }>(
       `SELECT a.id, a.bus_id, a.route_id, b.status AS bus_status, r.status AS route_status
@@ -77,6 +77,7 @@ export async function startTrip(deps: TripServiceDeps, driverId: number, source:
          JOIN buses b ON b.id = a.bus_id
          JOIN routes r ON r.id = a.route_id
         WHERE a.driver_id = $1 AND a.active
+        FOR SHARE OF r
         FOR UPDATE OF a`,
       [driverId]
     );
@@ -94,10 +95,26 @@ export async function startTrip(deps: TripServiceDeps, driverId: number, source:
     if (active.rows[0]) {
       throw fail(409, 'TRIP_ALREADY_ACTIVE', 'A trip is already active for you or your bus.', { tripId: active.rows[0].id });
     }
+    let schedule: { departure_time: string; service_date: string } | undefined;
+    if (scheduleId !== undefined) {
+      const scheduled = await c.query<{ departure_time: string; service_date: string }>(
+        `SELECT departure_time, to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS service_date
+         FROM schedules WHERE id = $1 AND route_id = $2
+           AND extract(isodow FROM now() AT TIME ZONE 'Asia/Kolkata')::smallint = ANY(days)
+         FOR SHARE`, [scheduleId, asg.route_id]
+      );
+      schedule = scheduled.rows[0];
+      if (!schedule) throw fail(404, 'NOT_FOUND', 'No such departure is scheduled for this route today.');
+      const cancelled = await c.query(
+        "SELECT 1 FROM service_notices WHERE schedule_id = $1 AND service_date = $2 AND status = 'cancelled'",
+        [scheduleId, schedule.service_date]
+      );
+      if (cancelled.rowCount) throw fail(409, 'TRIP_CANCELLED', 'This published departure was cancelled by your college.');
+    }
     const inserted = await c.query<TripRow>(
-      `INSERT INTO trips (assignment_id, driver_id, bus_id, route_id, source, status)
-       VALUES ($1, $2, $3, $4, $5, 'active') RETURNING *`,
-      [asg.id, driverId, asg.bus_id, asg.route_id, source]
+      `INSERT INTO trips (assignment_id, driver_id, bus_id, route_id, source, status, schedule_id, service_date, planned_departure)
+       VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, $8) RETURNING *`,
+      [asg.id, driverId, asg.bus_id, asg.route_id, source, scheduleId ?? null, schedule?.service_date ?? null, schedule?.departure_time ?? null]
     );
     const t = inserted.rows[0]!;
     await c.query(

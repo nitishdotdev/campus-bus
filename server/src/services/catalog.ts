@@ -11,6 +11,8 @@ export interface StopDto {
 export interface ScheduleDto {
   id: number;
   departureTime: string;
+  arrivalTime: string | null;
+  direction: string | null;
   days: number[];
 }
 
@@ -55,8 +57,8 @@ export async function listRoutes(
     'SELECT id, route_id, position, name, lat, lng FROM stops WHERE route_id = ANY($1::bigint[]) ORDER BY route_id, position',
     [ids]
   );
-  const schedules = await db.query<{ id: number; route_id: number; departure_time: string; days: number[] }>(
-    'SELECT id, route_id, departure_time, days FROM schedules WHERE route_id = ANY($1::bigint[]) ORDER BY departure_time',
+  const schedules = await db.query<{ id: number; route_id: number; departure_time: string; arrival_time: string | null; direction: string | null; days: number[] }>(
+    'SELECT id, route_id, departure_time, arrival_time, direction, days FROM schedules WHERE route_id = ANY($1::bigint[]) ORDER BY departure_time',
     [ids]
   );
   return routes.rows.map((r) => ({
@@ -69,7 +71,7 @@ export async function listRoutes(
       .map((s) => ({ id: s.id, position: s.position, name: s.name, lat: s.lat, lng: s.lng })),
     schedules: schedules.rows
       .filter((s) => s.route_id === r.id)
-      .map((s) => ({ id: s.id, departureTime: s.departure_time.slice(0, 5), days: s.days }))
+      .map((s) => ({ id: s.id, departureTime: s.departure_time.slice(0, 5), arrivalTime: s.arrival_time?.slice(0, 5) ?? null, direction: s.direction, days: s.days }))
   }));
 }
 
