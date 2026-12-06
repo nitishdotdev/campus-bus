@@ -1,10 +1,12 @@
 name: Production release
 
 on:
-  workflow_run:
-    workflows: [CI]
-    branches: [main]
-    types: [completed]
+  # TEMPORARY: the workflow_run trigger (CI completed on main -> release) is disabled while the
+  # binding diagnostic is verified. Restore these four lines before re-enabling automatic release:
+  #   workflow_run:
+  #     workflows: [CI]
+  #     branches: [main]
+  #     types: [completed]
   workflow_dispatch:
     inputs:
       operation:
