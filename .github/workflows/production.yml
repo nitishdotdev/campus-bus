@@ -1,13 +1,18 @@
-name: Production release verification
+name: Production release
 
 on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
     inputs:
       operation:
-        description: Check the release on main
+        description: Production operation to run on main
         required: true
         type: choice
         options:
+          - deploy-release
           - verify-deployment
           - diagnose-bindings
 
@@ -18,35 +23,109 @@ concurrency:
   group: campusbus-production
   cancel-in-progress: false
 
+env:
+  RENDER_ORIGIN: https://campus-bus-klef.onrender.com
+  FRONTEND_ORIGIN: https://ccampusbus.vercel.app
+  VERCEL_PROJECT_NAME: campus-bus-yjtp
+  VERCEL_CLI: vercel@68.6.0
+
 jobs:
-  verify-existing-release:
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'verify-deployment'
+  release:
+    # Deploys only a release that CI passed on main, and only when the owner has enabled deployment.
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' &&
+       vars.CAMPUSBUS_DEPLOY_ENABLED == 'true') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+       inputs.operation == 'deploy-release' && vars.CAMPUSBUS_DEPLOY_ENABLED == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 35
     environment: production
+    permissions:
+      contents: read
+      actions: read
     env:
-      RENDER_ORIGIN: https://campus-bus-klef.onrender.com
-      FRONTEND_ORIGIN: https://ccampusbus.vercel.app
+      RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
-      - name: Confirm the release is the tip of main
-        run: |
-          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
-          if [ "$tip" != "$GITHUB_SHA" ]; then
-            echo "main has moved past $GITHUB_SHA; re-run against the current tip." >&2
-            exit 1
-          fi
-          echo "RELEASE_SHA=$GITHUB_SHA" >> "$GITHUB_ENV"
+          ref: ${{ env.RELEASE_SHA }}
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - name: Verify the Render release matches the release commit
-        run: bash scripts/wait-for-render.sh 1
-      - name: Install the smoke suite dependencies
-        run: npm ci --ignore-scripts
-      - name: Run the three-role smoke suite against the release
+          cache: npm
+      - name: Check deployment credentials are configured (names only)
+        run: |
+          for name in VERCEL_ORG_ID VERCEL_PROJECT_ID VERCEL_TOKEN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing $name in the GitHub production environment."
+              exit 1
+            fi
+          done
+      - name: Require the release to be the tip of main and to have passed CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [[ "$tip" != "$RELEASE_SHA" ]]; then
+            echo "::error::main is at $tip, not $RELEASE_SHA. Deploy the current tip instead."
+            exit 1
+          fi
+          conclusion="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --limit 30 \
+            --json headSha,conclusion --jq ".[] | select(.headSha == \"$RELEASE_SHA\") | .conclusion" | head -n 1)"
+          if [[ "$conclusion" != "success" ]]; then
+            echo "::error::CI for $RELEASE_SHA has not passed (found: ${conclusion:-none})."
+            exit 1
+          fi
+      - name: Confirm the Vercel project and production domain
+        run: |
+          team=""
+          case "$VERCEL_ORG_ID" in team_*) team="?teamId=$VERCEL_ORG_ID" ;; esac
+          status="$(curl --silent --show-error --max-time 20 -o /tmp/vercel-project.json -w '%{http_code}' \
+            -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID$team")"
+          if [[ "$status" != 200 ]]; then
+            echo "::error::Vercel project lookup returned HTTP $status."
+            exit 1
+          fi
+          node -e 'const p = require("/tmp/vercel-project.json"); if (p.name !== process.env.VERCEL_PROJECT_NAME) { console.error("Project name mismatch."); process.exit(1); }'
+          domain="${FRONTEND_ORIGIN#https://}"
+          status="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID/domains/$domain$team")"
+          if [[ "$status" != 200 ]]; then
+            echo "::error::$domain is not attached to the configured Vercel project (HTTP $status)."
+            exit 1
+          fi
+          rm -f /tmp/vercel-project.json
+      - name: Wait for Render to serve this revision
+        run: bash scripts/wait-for-render.sh
+      - name: Deploy the verified frontend to Vercel production
+        run: |
+          npm exec --yes --package="$VERCEL_CLI" -- vercel deploy --prod --yes \
+            --build-env "VITE_RELEASE_REVISION=$RELEASE_SHA" --token "$VERCEL_TOKEN" > /tmp/vercel-deploy.log 2>&1 || {
+              sed -E 's/(token|Token)[=: ]+[^ ]+/\1=[redacted]/g' /tmp/vercel-deploy.log | tail -n 40
+              exit 1
+            }
+          sed -E 's/(token|Token)[=: ]+[^ ]+/\1=[redacted]/g' /tmp/vercel-deploy.log | tail -n 5
+      - name: Verify the frontend and backend serve the same revision
+        run: |
+          for attempt in $(seq 1 20); do
+            html="$(curl --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "$FRONTEND_ORIGIN/" || true)"
+            if printf '%s' "$html" | grep -o '<meta[^>]*>' | grep 'campusbus-revision' | grep -q "content=\"$RELEASE_SHA\""; then
+              echo "Frontend serves $RELEASE_SHA."
+              break
+            fi
+            echo "Attempt $attempt/20: frontend does not yet serve $RELEASE_SHA."
+            if [[ "$attempt" == 20 ]]; then
+              echo "::error::Frontend did not serve the release revision."
+              exit 1
+            fi
+            sleep 15
+          done
+          bash scripts/wait-for-render.sh 1
+      - name: Run the three-role production smoke suite
         env:
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
@@ -55,17 +134,59 @@ jobs:
           SMOKE_DRIVER_EMAIL: ${{ secrets.SMOKE_DRIVER_EMAIL }}
           SMOKE_DRIVER_PASSWORD: ${{ secrets.SMOKE_DRIVER_PASSWORD }}
           REQUIRE_ALL_SMOKE_ROLES: 'true'
-        run: BASE_URL="$FRONTEND_ORIGIN" SOCKET_URL="$RENDER_ORIGIN" node scripts/smoke.mjs
+        run: |
+          npm ci --ignore-scripts
+          BASE_URL="$FRONTEND_ORIGIN" SOCKET_URL="$RENDER_ORIGIN" node scripts/smoke.mjs
 
-  diagnose-bindings:
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'diagnose-bindings'
+  verify-existing:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'verify-deployment'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 15
     environment: production
+    env:
+      RELEASE_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.RELEASE_SHA }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Confirm main is still this commit and verify Render
+        run: |
+          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
+          test "$tip" = "$RELEASE_SHA" || { echo "::error::main moved from $RELEASE_SHA."; exit 1; }
+          bash scripts/wait-for-render.sh 1
+      - name: Verify the frontend serves the same revision
+        run: |
+          html="$(curl --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "$FRONTEND_ORIGIN/")"
+          printf '%s' "$html" | grep -o '<meta[^>]*>' | grep 'campusbus-revision' | grep -q "content=\"$RELEASE_SHA\"" \
+            || { echo "::error::Frontend does not serve $RELEASE_SHA."; exit 1; }
+      - name: Run the three-role production smoke suite
+        env:
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          SMOKE_STUDENT_EMAIL: ${{ secrets.SMOKE_STUDENT_EMAIL }}
+          SMOKE_STUDENT_PASSWORD: ${{ secrets.SMOKE_STUDENT_PASSWORD }}
+          SMOKE_DRIVER_EMAIL: ${{ secrets.SMOKE_DRIVER_EMAIL }}
+          SMOKE_DRIVER_PASSWORD: ${{ secrets.SMOKE_DRIVER_PASSWORD }}
+          REQUIRE_ALL_SMOKE_ROLES: 'true'
+        run: |
+          npm ci --ignore-scripts
+          BASE_URL="$FRONTEND_ORIGIN" SOCKET_URL="$RENDER_ORIGIN" node scripts/smoke.mjs
+
+  diagnose-bindings:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'diagnose-bindings'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment: production
+    env:
+      RELEASE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
