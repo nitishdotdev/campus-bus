@@ -1,10 +1,10 @@
-name: PR 9 production authentication preflight
+name: Production release verification
 
 on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Check the existing production release
+        description: Check the release on main
         required: true
         type: choice
         options:
@@ -20,26 +20,33 @@ concurrency:
 
 jobs:
   verify-existing-release:
-    if: github.ref == 'refs/heads/ops/pr9-production-preflight' && inputs.operation == 'verify-deployment'
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'verify-deployment'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     environment: production
     env:
-      RELEASE_SHA: e821de83a983dbda744f3c5c9c7618bfdd2cacc0
       RENDER_ORIGIN: https://campus-bus-klef.onrender.com
       FRONTEND_ORIGIN: https://ccampusbus.vercel.app
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6e9415b96f9ac05dc1b04ff830a99981b162a2ea
+          ref: ${{ github.sha }}
+      - name: Confirm the release is the tip of main
+        run: |
+          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "main has moved past $GITHUB_SHA; re-run against the current tip." >&2
+            exit 1
+          fi
+          echo "RELEASE_SHA=$GITHUB_SHA" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - name: Verify the existing Render release
+      - name: Verify the Render release matches the release commit
         run: bash scripts/wait-for-render.sh 1
-      - name: Install the pinned smoke suite dependencies
+      - name: Install the smoke suite dependencies
         run: npm ci --ignore-scripts
-      - name: Run the three-role smoke suite against the existing release
+      - name: Run the three-role smoke suite against the release
         env:
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
@@ -51,14 +58,14 @@ jobs:
         run: BASE_URL="$FRONTEND_ORIGIN" SOCKET_URL="$RENDER_ORIGIN" node scripts/smoke.mjs
 
   diagnose-bindings:
-    if: github.ref == 'refs/heads/ops/pr9-production-preflight' && inputs.operation == 'diagnose-bindings'
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'diagnose-bindings'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     environment: production
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6e9415b96f9ac05dc1b04ff830a99981b162a2ea
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
