@@ -1,7 +1,8 @@
+import { Wordmark } from '../landing/Wordmark';
 import { useState, type ReactNode } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import type { Role } from '@campusbus/shared';
-import { HOME_BY_ROLE, PASSWORD_CHANGE_PATH, useAuth } from '../../lib/auth';
+import { accountDestination, prefersTracking, useAuth } from '../../lib/auth';
 import { Accent, BusMark, RolePortrait } from '../landing/Artwork';
 
 export const roleNames = { student: 'Student', driver: 'Driver', admin: 'Admin' } as const;
@@ -31,7 +32,7 @@ export function ThemeToggle() {
 }
 
 function AuthBrand() {
-  return <Link to="/" className="cb-auth-brand"><BusMark front /><span>CampusBus</span></Link>;
+  return <Link to="/" className="cb-auth-brand" aria-label="CampusBus"><BusMark front /><span className="cb-auth-brand-name"><Wordmark /></span></Link>;
 }
 
 export function AuthLayout({ children, selection = false }: { children: ReactNode; selection?: boolean }) {
@@ -72,8 +73,9 @@ export function AuthForm({ title, role, children }: { title: string; role?: Role
 
 export function PublicAuth({ children }: { children: ReactNode }) {
   const { user, loading, mustChangePassword } = useAuth();
+  const [params] = useSearchParams();
   if (!loading && user) {
-    return <Navigate to={mustChangePassword ? PASSWORD_CHANGE_PATH : HOME_BY_ROLE[user.role]} replace />;
+    return <Navigate to={accountDestination(user.role, mustChangePassword, prefersTracking(params))} replace />;
   }
   return children;
 }

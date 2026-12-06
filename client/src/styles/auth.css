@@ -41,7 +41,7 @@
   text-decoration: none;
 }
 .cb-auth-brand svg { width: 1.38em; height: auto; }
-.cb-auth-brand span { border-left: 3px solid currentColor; padding-left: .31em; }
+.cb-auth-brand-name { border-left: 3px solid currentColor; padding-left: .31em; }
 .cb-role-main { margin-inline: auto; max-width: 1200px; }
 .cb-role-heading {
   position: relative;
@@ -89,6 +89,8 @@
 .cb-heading-accent-end { left: auto; right: -27px; top: auto; bottom: -3px; transform: rotate(84deg); }
 
 .cb-role-grid { display: grid; gap: 20px; }
+.cb-role-registration { margin: 16px 0 0; text-align: center; font-weight: 800; }
+.cb-role-registration a { display: inline-flex; align-items: center; min-height: 44px; }
 .cb-role-student { --cb-role-color: var(--lp-blue); }
 .cb-role-driver { --cb-role-color: var(--lp-green); }
 .cb-role-admin { --cb-role-color: var(--lp-pink); }

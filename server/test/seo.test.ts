@@ -54,3 +54,38 @@ it.each([true, false])('serves domain-aware metadata only when configured (%s)',
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+it('serves public builds at clean URLs and a private shell on dashboard routes', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'campusbus-public-seo-'));
+  const buildOrigin = 'https://ccampusbus.vercel.app';
+  await writeFile(join(dir, 'index.html'), `<link data-campusbus-meta rel="canonical" href="${buildOrigin}/" />`);
+  await writeFile(join(dir, 'about.html'), `<title>About CampusBus</title><link data-campusbus-meta rel="canonical" href="${buildOrigin}/about" />`);
+  await writeFile(join(dir, 'app.html'), '<meta name="robots" content="noindex" />');
+  await writeFile(join(dir, 'sitemap.xml'), `<urlset><url><loc>${buildOrigin}/</loc></url></urlset>`);
+  const config = loadConfig({
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgres://u:p@127.0.0.1:5432/x',
+    COOKIE_SECURE: 'true',
+    SERVE_CLIENT: 'true',
+    APP_ORIGINS: origin,
+    PUBLIC_SITE_ORIGIN: origin
+  });
+  const server = createServer(createApp({ config, db: {} as Db, hub: {} as LiveHub, clientDir: dir }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const about = await fetch(base + '/about');
+    expect(about.status).toBe(200);
+    expect(about.headers.get('X-Robots-Tag')).toBeNull();
+    expect(await about.text()).toContain(`href="${origin}/about"`);
+    const sitemap = await fetch(base + '/sitemap.xml');
+    expect(await sitemap.text()).toContain(`<loc>${origin}/about</loc>`);
+    const dashboard = await fetch(base + '/student');
+    expect(dashboard.headers.get('X-Robots-Tag')).toBe('noindex');
+    expect(await dashboard.text()).not.toContain('canonical');
+    expect((await fetch(base + '/about.html')).headers.get('X-Robots-Tag')).toBe('noindex');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});

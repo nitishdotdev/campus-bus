@@ -3,6 +3,9 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './lib/auth';
 import { RequireRole } from './components/RequireRole';
 import { Landing } from './pages/Landing';
+import { PublicLayout } from './components/public/PublicLayout';
+import { PublicMetadata } from './components/public/PublicMetadata';
+import { About, Contact, HowItWorks, Privacy, Terms } from './pages/PublicPages';
 import { ChooseRole } from './pages/ChooseRole';
 import { PublicAuth } from './components/auth/AuthLayout';
 import { SignIn } from './pages/SignIn';
@@ -42,9 +45,17 @@ export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <PublicMetadata />
         <Suspense fallback={<p className="page-loading" role="status">Loading…</p>}>
           <Routes>
-            <Route path="/" element={<Landing />} />
+            <Route element={<PublicLayout />}>
+              <Route path="/" element={<Landing />} />
+              <Route path="/how-it-works" element={<HowItWorks />} />
+              <Route path="/about" element={<About />} />
+              <Route path="/privacy" element={<Privacy />} />
+              <Route path="/terms" element={<Terms />} />
+              <Route path="/contact" element={<Contact />} />
+            </Route>
             <Route path="/choose-role" element={<PublicAuth><ChooseRole /></PublicAuth>} />
             <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />
             <Route path="/signup" element={<PublicAuth><SignUp /></PublicAuth>} />

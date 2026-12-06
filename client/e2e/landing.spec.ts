@@ -9,7 +9,7 @@ for (const width of widths) {
     await page.goto('/');
     await page.evaluate(() => document.fonts.ready);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Never miss your campus bus again.');
-    await expect(page.getByRole('link', { name: 'Track Buses' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Track My Bus' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Built for 3 roles' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
@@ -20,25 +20,26 @@ test('desktop links reach the expected content and real account flows', async ({
   await expect(page).toHaveTitle('CampusBus — Real-Time Campus Bus Tracking');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
 
-  for (const [label, fragment] of [['Features', 'features'], ['Roles', 'roles'], ['Tracking', 'tracking'], ['FAQ', 'faq']]) {
-    await nav.getByRole('link', { name: label, exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`#${fragment}$`));
-    await expect(page.locator(`#${fragment}`)).toBeFocused();
-  }
+  await expect(nav.getByRole('link')).toHaveText(['Features', 'How It Works', 'About', 'Login/Signup']);
+  await nav.getByRole('link', { name: 'How It Works' }).click();
+  await expect(page).toHaveURL(/\/how-it-works$/);
+  await expect(page.locator('main')).toBeFocused();
+  await nav.getByRole('link', { name: 'Features' }).click();
+  await expect(page).toHaveURL(/\/#features$/);
+  await expect(page.locator('#features')).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveTitle('How It Works | CampusBus');
+  await page.goForward();
+  await expect(page).toHaveURL(/\/#features$/);
 
-  await page.getByText('Who can sign up?', { exact: true }).click();
-  await expect(page.getByText(/Students can create an account/)).toBeVisible();
-
-  for (const [label, path] of [['Login', '/choose-role'], ['Get Started', '/choose-role?intent=signup']]) {
-    await nav.getByRole('link', { name: label, exact: true }).click();
-    await expect(page).toHaveURL((url) => url.pathname + url.search === path);
-    await page.goto('/');
-  }
-  await page.getByRole('link', { name: 'Get Started with CampusBus' }).click();
-  await expect(page).toHaveURL(/\/choose-role\?intent=signup$/);
+  await page.getByRole('link', { name: 'About CampusBus' }).click();
+  await expect(page).toHaveURL(/\/about$/);
+  await nav.getByRole('link', { name: 'Login/Signup' }).click();
+  await expect(page).toHaveURL(/\/choose-role$/);
+  await expect(page.getByRole('link', { name: 'Create a student account' })).toHaveAttribute('href', '/signup');
   await page.goto('/');
-  await page.getByRole('link', { name: 'Track Buses' }).click();
-  await expect(page).toHaveURL(/\/signin\?role=student$/);
+  await page.getByRole('link', { name: 'Track My Bus' }).click();
+  await expect(page).toHaveURL(/\/signin\?role=student&intent=tracking$/);
 });
 
 test('the demo is interactive and does not request fleet data or geolocation', async ({ page, baseURL }) => {
@@ -65,8 +66,6 @@ test('the demo is interactive and does not request fleet data or geolocation', a
     }
   });
   await page.goto('/');
-  await page.getByRole('link', { name: 'View Demo' }).click();
-  await expect(page).toHaveURL(/#tracking$/);
   const demo = page.getByRole('region', { name: /Live Bus Tracking Demo/ });
   await expect(demo.getByText('Library')).toBeVisible();
   const zoomIn = demo.getByRole('button', { name: 'Zoom in' });
@@ -99,13 +98,16 @@ test('mobile menu, keyboard navigation, FAQ and reduced motion', async ({ page }
   await expect(menu).toBeFocused();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await menu.click();
-  await page.getByRole('link', { name: 'FAQ' }).click();
+  await page.getByRole('link', { name: 'Features' }).click();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeHidden();
-  const disclosure = page.getByText('Does the demo show real buses?', { exact: true });
+  await expect(page.locator('#faq details[open]')).toHaveCount(0);
+  const disclosure = page.getByText('What is CampusBus?', { exact: true });
   await disclosure.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText(/The demo uses a fictional bus/)).toBeVisible();
+  await expect(page.getByText(/connects students, drivers and administrators through GPS/)).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#faq details[open]')).toHaveCount(0);
   await expect(page.locator('.lp-map-art')).toHaveCSS('animation-name', 'none');
 });
 
@@ -129,18 +131,44 @@ test('landing remains usable when fonts and images are unavailable', async ({ pa
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.locator('.lp-map-art')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.getByRole('link', { name: 'Track Buses' }).click();
-  await expect(page).toHaveURL(/\/signin\?role=student$/);
+  await page.getByRole('link', { name: 'Track My Bus' }).click();
+  await expect(page).toHaveURL(/\/signin\?role=student&intent=tracking$/);
 });
 
-test('signed-in visitors land on the appropriate protected dashboard', async ({ page }) => {
-  await page.goto('/signin?role=student');
+test('tracking sign-in preserves the live panel and the dashboard link', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Track My Bus' }).click();
+  await expect(page.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/signup?intent=tracking');
   await page.getByLabel('Email').fill('student@campusbus.test');
   await page.getByLabel('Password').fill('demo-password-change-me');
   await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/student#live-panel$/);
+  await expect(page.getByRole('heading', { name: 'Live Bus Tracking' })).toBeVisible();
+  await page.goto('/');
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(nav.getByRole('link', { name: 'My Dashboard' })).toHaveAttribute('href', '/student');
+  await expect(page.getByRole('link', { name: 'Track My Bus' })).toHaveAttribute('href', '/student#live-panel');
+  await nav.getByRole('link', { name: 'My Dashboard' }).click();
   await expect(page).toHaveURL(/\/student$/);
-  for (const path of ['/', '/driver', '/admin']) {
+
+  for (const path of ['/driver', '/admin']) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/student$/);
   }
 });
+
+for (const role of ['driver', 'admin']) {
+  test(`public account links respect the ${role} role`, async ({ page }) => {
+    await page.goto(`/signin?role=${role}`);
+    await page.getByLabel('Email').fill(role === 'driver' ? 'driver1@campusbus.test' : 'admin@campusbus.test');
+    await page.getByLabel('Password').fill('demo-password-change-me');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(new RegExp(`/${role}$`));
+    await page.goto('/');
+    const dashboard = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'My Dashboard' });
+    await expect(dashboard).toHaveAttribute('href', `/${role}`);
+    await expect(page.getByRole('link', { name: 'Track My Bus' })).toHaveCount(0);
+    await page.goto('/signin?role=student&intent=tracking');
+    await expect(page).toHaveURL(new RegExp(`/${role}$`));
+  });
+}

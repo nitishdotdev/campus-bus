@@ -14,6 +14,10 @@ const icons = {
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></>,
   bolt: <path d="m14 2-9 12h6l-1 8 9-13h-6Z" fill="currentColor" />,
   arrow: <path d="M3 12h17m-7-7 7 7-7 7" />,
+  github: <><path d="M8 20c-3 1-4-1-5-2m11 4v-3a3 3 0 0 0-1-2c4 0 7-2 7-6a5 5 0 0 0-1-3c0-1 0-2-1-3-2 0-3 1-4 1h-4c-1 0-2-1-4-1-1 1-1 2-1 3a5 5 0 0 0-1 3c0 4 3 6 7 6a3 3 0 0 0-1 2v3" /></>,
+  linkedin: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M8 11v6m0-10v.01M12 17v-6m0 2c1-3 5-2 5 1v3" /></>,
+  instagram: <><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><path d="M17 7h.01" /></>,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
   play: <path d="m8 4 13 8-13 8Z" fill="currentColor" />,
   menu: <path d="M3 5h18M3 12h18M3 19h18" />,
 } satisfies Record<string, ReactNode>;
@@ -116,7 +120,7 @@ export function CampusBuilding({ label = true }: { label?: boolean }) {
       <path d="M90 54 163 14l73 40Z" fill="#ffd98a" /><path d="M80 50 163 5l83 45-7 7-76-39-76 39Z" fill="#fffdf5" />
       <path d="M101 54h20v101h-20Zm104 0h19v101h-19ZM90 151h147v12H90Z" fill="#fffdf5" />
       <path d="M147 150v-34a16 16 0 0 1 32 0v34Z" fill="#848484" />
-      {label && <text x="163" y="79" textAnchor="middle" fill="#111" stroke="none" fontFamily="system-ui, sans-serif" fontSize="22" fontWeight="900">RKGIT</text>}
+      {label && <text x="163" y="79" textAnchor="middle" fill="#111" stroke="none" fontFamily="system-ui, sans-serif" fontSize="22" fontWeight="900">College</text>}
       <g transform="translate(22 119) scale(.8)"><Foliage /></g>
       <g transform="translate(217 109) scale(.87)"><Foliage /></g>
     </svg>

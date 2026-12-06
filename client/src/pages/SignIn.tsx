@@ -4,12 +4,13 @@ import { ROLES } from '@campusbus/shared';
 import { AuthForm } from '../components/auth/AuthLayout';
 import { PasswordField } from '../components/auth/PasswordField';
 import { ApiError } from '../lib/api';
-import { HOME_BY_ROLE, PASSWORD_CHANGE_PATH, useAuth } from '../lib/auth';
+import { accountDestination, prefersTracking, studentAuthPath, useAuth } from '../lib/auth';
 
 export function SignIn() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const tracking = prefersTracking(params);
   const selectedRole = params.get('role');
   const role = ROLES.find((candidate) => candidate === selectedRole);
   const [email, setEmail] = useState('');
@@ -25,7 +26,7 @@ export function SignIn() {
     setError(null);
     try {
       const { user, mustChangePassword } = await signIn(email, password, role);
-      navigate(mustChangePassword ? PASSWORD_CHANGE_PATH : HOME_BY_ROLE[user.role], { replace: true });
+      navigate(accountDestination(user.role, mustChangePassword, tracking), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Sign-in failed. Try again.');
     } finally {
@@ -44,7 +45,7 @@ export function SignIn() {
         <PasswordField id="password" name="password" label="Password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         <button className="cb-auth-action" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>
-      {role === 'student' && <p>New student? <Link to="/signup">Create an account</Link>.</p>}
+      {role === 'student' && <p>New student? <Link to={studentAuthPath('/signup', tracking)}>Create an account</Link>.</p>}
       {role === 'driver' && <p>Your campus transport administrator provides your driver account.</p>}
       <details>
         <summary>Need help signing in?</summary>

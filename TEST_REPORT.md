@@ -1,5 +1,28 @@
 # Test report
 
+## Public landing page and information pages
+
+All six public routes were checked as a production build. The Vercel route table resolves each clean URL to HTML with a route-specific title, canonical URL and social tags. The generated sitemap has six entries. Protected URLs use the noindex app shell, and API requests retain the existing proxy destination.
+
+| Gate | Local result |
+|---|---|
+| Lint, typecheck, full build and Vercel production-mode frontend build | Passed |
+| Shared unit and property tests | 29 / 29 passed |
+| Server unit and PostgreSQL integration tests | 120 / 120 passed |
+| Focused browser tests for the public routes, landing page and authentication | 41 / 41 passed |
+| Public layouts, 320, 375, 390, 768, 1024, 1280, 1440 and 1920 CSS px | No horizontal overflow detected |
+| axe WCAG 2.2 AA checks on all public routes, desktop and mobile | Zero violations in the tested views |
+| Production and full dependency audits | Zero vulnerabilities reported |
+| PostgreSQL recovery drill | All 15 tables matched after restore. A repeat restore also matched. |
+
+The last complete local run of the initial candidate had 86 passes, five failures and two skipped cases. The tracking and driver failures passed in isolated reruns, including the skipped fleet scenarios. An early failed live trip could leave a trip active and affect tests expecting an idle driver. The clean GitHub run passed all 93 tests, including the live trip and fleet scenarios. See [initial candidate CI](https://github.com/nitishdotdev/campus-bus/actions/runs/47660220231).
+
+The final candidate adds the shared yellow and italic Bus wordmark to the public header, footer, tracking preview, sign-in and signup layouts, and the social image. Public browser tests check the accessible CampusBus link and styled Bus badge. The student dashboard displays announcements marked as alerts. Administrators receive driver incident reports. FAQ item 5 points students to Announcements.
+
+The Privacy Policy now distinguishes the configured raw GPS cleanup from the latest position and operational records. Email is the channel for access, correction, deletion and privacy requests. Account disablement stops access and does not erase the record. The Terms describe role access, expected use and the limits of tracking estimates. The repository does not establish the legally responsible entity, the backup or operational-record retention schedule, or a deletion turnaround. The published text makes no promises about those items. See the [official commencement notice](https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf) for the phased dates of India’s DPDP Act.
+
+Release evidence is tied to the merge revision in [PR #15](https://github.com/nitishdotdev/campus-bus/pull/15), the [main CI runs](https://github.com/nitishdotdev/campus-bus/actions/workflows/ci.yml?query=branch%3Amain), and the [automatic production release runs](https://github.com/nitishdotdev/campus-bus/actions/workflows/production.yml). Acceptance requires matching frontend and backend revisions, direct verification of all six public URLs, and all 48 production smoke checks. Physical-device GPS testing remains pending.
+
 ## Administrator dashboard (feat/neubrutalist-admin-dashboard, merged in PR #11)
 
 Scope and coverage are in `ADMIN_DASHBOARD.md`. The administrator area and its server additions changed. The server additions are `GET /api/admin/stats`, `GET /api/admin/reports`, and an optional `q` search on `GET /api/admin/users`. No migrations, tables or dependencies were added. Student and driver pages were not restyled. Local PostgreSQL and the e2e database were used. Production was read through the existing release workflow only.

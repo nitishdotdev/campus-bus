@@ -1,3 +1,4 @@
+import { Wordmark } from './Wordmark';
 import { useState } from 'react';
 import { Accent, BusMark, CampusBuilding, Icon, type IconName } from './Artwork';
 
@@ -30,7 +31,7 @@ function CampusMap({ stop, zoom }: { stop: (typeof demoStops)[number]; zoom: num
         <path strokeWidth="9" d="M124-7 178 45l102 52 80 27M-6 71l118 40 47 35 26 29 115 64M178 45l-45 61L87 177l-59 76M325-8l-11 58-18 32-31 82-78 25-19 72M-9 171l47-23 39-12 42-31M58 89l-3 60m177-102 51-49" />
         <path strokeWidth="4" d="m7 76 3 50 24 21m98-37 37-55 51-49m-81 163-16 51 51 22m125-72 48 33m-91-41 8 50m-56-87 26 12" />
       </g>
-      <text x="23" y="31" fontSize="18" fontWeight="900">RKGIT<tspan x="23" dy="18">Campus</tspan></text>
+      <text x="23" y="31" fontSize="18" fontWeight="900">Your<tspan x="23" dy="18">Campus</tspan></text>
       <svg x="220" y="172" width="92" height="58"><CampusBuilding label={false} /></svg>
       <path d="m23 207 29-33 20-7 40 18 24-35 17-8 44-5 27-11 29-7 8-17 4-16 3-20 30-18 7-15" fill="none" stroke="#0749ff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
       <g fill="#fff" stroke="#0749ff" strokeWidth="4">
@@ -57,7 +58,7 @@ export function TrackingPreview() {
       <Accent className="lp-preview-accent" />
       <div className="lp-preview-frame">
         <div className="lp-preview-header">
-          <span className="lp-preview-brand"><BusMark front /> CampusBus</span>
+          <span className="lp-preview-brand"><BusMark front /><Wordmark /></span>
           <span className="lp-preview-account"><Icon name="bell" /><Icon name="profile" /></span>
         </div>
         <div className="lp-preview-body">
@@ -67,7 +68,7 @@ export function TrackingPreview() {
           <div className="lp-preview-content">
             <div className="lp-preview-toolbar">
               <h2 id="tracking-title">Live Bus Tracking <span className="lp-demo-badge">Demo</span></h2>
-              <span className="lp-campus-select">RKGIT Campus <span aria-hidden="true">⌄</span></span>
+              <span className="lp-campus-select">Your Campus <span aria-hidden="true">⌄</span></span>
             </div>
             <div className="lp-preview-grid">
               <div className="lp-map">

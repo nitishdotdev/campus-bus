@@ -148,7 +148,7 @@ test('keyboard focus, both themes, persistent preference and accessible forms', 
   expect((await audit()).violations.map(({ id }) => id)).toEqual([]);
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.getByRole('navigation').getByRole('link', { name: 'Login' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Login/Signup' }).click();
   await expect(theme).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('link', { name: 'Continue as Student' }).click();
   await page.getByLabel('Email').fill('student@campusbus.test');

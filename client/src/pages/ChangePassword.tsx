@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { AuthForm } from '../components/auth/AuthLayout';
 import { PasswordField } from '../components/auth/PasswordField';
 import { ApiError } from '../lib/api';
-import { HOME_BY_ROLE, useAuth } from '../lib/auth';
+import { accountDestination, prefersTracking, studentAuthPath, useAuth } from '../lib/auth';
 
 const MIN = 10;
 
@@ -15,6 +15,8 @@ const MIN = 10;
 export function ChangePassword() {
   const { user, mustChangePassword, changePassword, loading } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const tracking = prefersTracking(params);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -33,12 +35,14 @@ export function ChangePassword() {
     setBusy(true);
     try {
       await changePassword(current, next);
-      navigate(HOME_BY_ROLE[user.role], { replace: true });
+      navigate(accountDestination(user.role, false, tracking), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not change the password. Try again.');
       if (err instanceof ApiError && err.status === 401 && err.code === 'UNAUTHENTICATED') {
         // Reinitialize the auth provider so a stale in-memory session cannot redirect back here.
-        window.location.replace(`/signin?role=${user.role}`);
+        window.location.replace(user.role === 'student'
+          ? studentAuthPath('/signin?role=student', tracking)
+          : `/signin?role=${user.role}`);
       }
     } finally {
       setBusy(false);
