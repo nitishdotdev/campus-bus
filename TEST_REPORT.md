@@ -1,52 +1,67 @@
 # Test report
 
-## Administrator dashboard (feat/neubrutalist-admin-dashboard)
+## Administrator dashboard (feat/neubrutalist-admin-dashboard, merged in PR #11)
 
-Scope and coverage are in `ADMIN_DASHBOARD.md`. Only the administrator area and its server additions changed: `GET /api/admin/stats`, `GET /api/admin/reports` and an optional `q` search on `GET /api/admin/users`. No migrations, tables or dependencies were added. Student and driver pages were not restyled. Local PostgreSQL and the e2e database were used; no production data or accounts were touched.
+Scope and coverage are in `ADMIN_DASHBOARD.md`. The administrator area and its server additions changed. The server additions are `GET /api/admin/stats`, `GET /api/admin/reports`, and an optional `q` search on `GET /api/admin/users`. No migrations, tables or dependencies were added. Student and driver pages were not restyled. Local PostgreSQL and the e2e database were used. Production was read through the existing release workflow only.
 
-| Gate | Result |
+Merged as `96da4da` (merge of `e7b868f`) after CI passed on the PR head.
+
+| Gate | Result on `e7b868f` |
 |---|---|
 | `npm run lint` | Passed |
 | `npm run typecheck` | Passed |
 | `npm run build` | Passed |
 | `npm test`: shared unit and property suite | 29 / 29 passed |
-| `npm test`: server unit and PostgreSQL integration suite | 118 / 118 passed |
-| `npm run test:e2e`, full Chromium suite including axe | 77 / 77 passed (three consecutive full runs after the test fixes below) |
-| `admin-dashboard.spec.ts`, 10 viewports from 320 × 640 to 1920 × 1080 | Passed. No document overflow. Captures in `docs/verification/admin-dashboard/`. |
-| `npm run audit` (production tree) | 0 vulnerabilities |
-| `npm audit` (full tree) | 0 vulnerabilities |
-| The brief's 35 scenarios | 30 automated, 5 partial, 0 not automated. **Not fully met** until the five partial scenarios are closed or accepted. |
+| `npm test`: server unit and PostgreSQL integration suite | 119 / 119 passed |
+| `npm run test:e2e`, full Chromium suite including axe | 85 / 85 passed |
+| Live connection lifecycle (`live-connection.spec.ts`) | 4 / 4 passed |
+| `admin-dashboard.spec.ts`, 10 viewports from 320 × 640 to 1920 × 1080 | Passed. No document overflow. |
+| `npm run audit` and `npm audit` | 0 vulnerabilities |
+| The brief's 35 scenarios | 35 automated, 0 partial. See `ADMIN_DASHBOARD.md`. |
+| CI on the merged commit `96da4da` | Passed (run `47605762690`) |
 
-Defects found and fixed during this run, each with a test that now covers it:
+Defects found and fixed in this work, each covered by a test:
 
-- The bus marker had no `bus-marker` hook, so the fleet-marker assertion found nothing. The marker now carries that class.
-- Screen-reader-only table headings were absolutely positioned with no positioned ancestor. They extended the document past the viewport at 320 to 390 px. The table wrapper, panels and main column are now positioned, and the main column clips horizontal overflow.
-- The closed mobile sidebar sat off-screen, which the layout check flags. It is now removed from layout when closed.
-- The account button had no accessible name on phones, because its text was hidden with `display: none`. The text is now visually hidden, so it stays in the name.
-- The live-fleet bus row appeared in two tables, so two assertions were ambiguous. They are now scoped to the table with the caption "Buses with a reported position".
-- Dark theme failed WCAG contrast on black text over dark tone surfaces, and on the yellow headings. Text on tone surfaces now uses a theme-aware token, and yellow surfaces take dark text in dark mode (commit `40690f0`).
-- The logout scenario revoked the session the other administrator tests share, so later tests were signed out. Logout now runs last in its file.
+- The bus marker had no `bus-marker` hook, so the fleet-marker assertion found nothing.
+- Screen-reader-only table headings extended the page past the viewport at 320 to 390 px.
+- The closed mobile sidebar sat off-screen, which the layout check flags.
+- The account button had no accessible name on phones.
+- The live-fleet bus row appeared in two tables, so two assertions were ambiguous.
+- Dark theme failed WCAG contrast on black text over dark tone surfaces and on yellow headings.
+- The logout scenario revoked the session the other administrator tests shared.
+- Each admin page load opened two socket tickets in development, because React StrictMode mounts effects twice. One shared connection now owns the socket. A page load now requests one ticket, and in-app navigation requests none (measured: 22 to 11 tickets over 11 full loads, and 0 for 9 in-app clicks).
+- Leaving the fleet map while a zoom animation was running threw a Leaflet error. The fit is now unanimated and the map stops animations before removal.
+- Two assertions depended on run order (a hard-coded unread count, and an ambiguous bus row). They now describe what the page shows.
 
 Run notes:
 
-- The Playwright browser download is blocked by the sandbox proxy (`cdn.playwright.dev` returns 403). The run used the installed Google Chrome through the existing `CHROMIUM_PATH` setting. No proxy or TLS setting was changed.
-- The first full run reported driver failures. They were cascades from the failing admin marker test leaving a trip active. A baseline check at `HEAD` passed the same driver tests, and the same tests passed after the fixes.
-- Several sign-ins in one run can hit the sign-in rate limiter. The limiter is not relaxed. The admin specs sign in once and reuse the stored session.
-- Navigating eleven admin pages in a row can exceed the per-user socket-ticket limit (30 a minute). The live view then falls back to polling. Scenario 35 counts these responses and reports the count; any other console error still fails the test. The limit was not raised.
-- Two driver and admin assertions depended on run order (a hard-coded unread count and an ambiguous bus row). They now describe what the page shows. The production-facing behaviour was not changed.
+- The Playwright browser download is blocked by the sandbox proxy. The run used Google Chrome through the existing `CHROMIUM_PATH` setting. No proxy or TLS setting was changed.
+- Socket tickets are limited to 30 per minute per user. This limit was not raised. Full reloads cost one ticket each, and in-app navigation costs none.
+- Sign-in attempts are rate limited. The admin specs sign in once and reuse the stored session.
+- One earlier full run had a single unexplained driver-journey failure that did not reproduce in three later full runs.
 
-Not verified in this release, and why the merge is held:
+Not verified, and why:
 
-- Five scenarios are partial: 5 (disabled administrator), 13 (two markers asserted together), 18 (device disconnection on the administrator view), 24 (editing a route's own fields) and 29 (administrator trip status UI).
-- No physical-device GPS test. The browser geolocation mock is used.
+- Physical-device GPS, real mobile signal loss, and background or screen-lock behaviour were not tested. Automated tests use the browser geolocation mock and simulated telemetry failures.
 - Fonts from the reference are not bundled, so the dashboard uses Inter.
-- Nothing was deployed. Production state, read on this run:
-  - Render service `campus-bus` (`srv-dc9bn5t9el5s73b8jmm0`) has a live deploy from `bbe76d8`, which is the current `origin/main`. The earlier `e821de8` deploy is deactivated.
-  - The `verify-deployment` run `47550212513` failed. Its pinned `RELEASE_SHA` (`e821de8`) is no longer `main`, so `wait-for-render.sh` exits before it queries the live service. This is a stale pin, not a live-service result.
-  - Vercel project `campus-bus` (`prj_4aJOvFiy7Kk2ai4YaIR182280xAf`) has a READY production deploy built from `9183739`. That commit is not an ancestor of `origin/main` in this checkout and was not reconciled.
-  - Production sign-in was not re-tested in this run.
-  - The production workflow (`.github/workflows/production.yml`) no longer pins a release SHA or checkout ref. It derives the release from the dispatched commit, confirms it is still the tip of `origin/main`, and only runs from `main`. Its first run after merge has not happened.
-  - Last authenticated production smoke (earlier run): the administrator sign-in returned 401 `INVALID_CREDENTIALS`. The driver smoke binding has no matching production account. Both require the owner to supply corrected secrets or accounts. Neither was changed here.
+
+### Production state after merge
+
+| Item | Result |
+|---|---|
+| Render `campus-bus` readiness for `96da4da` | Ready (`wait-for-render` passed in runs `47606381746` and `47606756361`) |
+| Vercel production deploy from `96da4da` | Succeeded in run `47606381746`. The frontend revision check passed. Vercel project `campus-bus-yjtp` owns `ccampusbus.vercel.app` (checked by the workflow). |
+| Production release workflow, `workflow_run` after CI | Gates passed. Deploy succeeded. Smoke suite failed (run `47606381746`). |
+| Three-role smoke suite | 26 of 28 checks passed. Failures: administrator sign-in returns `401 INVALID_CREDENTIALS`. Driver sign-in fails, and the driver smoke email has no production account. The student role passes. The full 48-check target is not reached. |
+| Read-only account-binding diagnosis (run `47606756361`) | Administrator: the email matches an active administrator; the password binding has no line break; sign-in still returns 401, so the secret does not match that account's password. Student: matches an active student. Driver: the email has no account. |
+| Legacy Vercel project `campus-bus` | Not modified. Its `CampusBus` repository is not reachable from this session. |
+
+Blockers that need the owner (no account or secret was changed here):
+
+1. `SMOKE_PASSWORD` does not match the production administrator's password. Either correct the GitHub `production` secret or change the account password, by the owner's decision.
+2. `SMOKE_DRIVER_EMAIL` has no production account. Provide an existing active driver's smoke credentials, or create a driver account.
+
+After both are fixed, run **Production release** on `main` with `verify-deployment` to complete the 48-check suite.
 
 ## Driver dashboard release candidate
 
