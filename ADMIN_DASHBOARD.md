@@ -9,9 +9,9 @@ Branch: `feat/neubrutalist-admin-dashboard`. This redesigns the administrator ar
 | Lint, typecheck, production build | Passed |
 | Shared unit and property tests | 29 / 29 |
 | Server unit and PostgreSQL integration tests | 118 / 118 |
-| Browser end-to-end suite (Chromium, includes axe) | 77 / 77 |
+| Browser end-to-end suite (Chromium, includes axe) | 85 / 85 |
 | `npm run audit` and `npm audit` | 0 vulnerabilities |
-| The brief's 35 scenarios | **30 automated, 5 partial, 0 not automated.** The verification bar is not fully met until the five partial scenarios are closed or accepted. See the scenario table. |
+| The brief's 35 scenarios | **35 automated, 0 partial.** Physical-device checks are outside automation and are listed under Limitations. |
 
 Because the 35-scenario bar is not met, this work is published as a draft pull request and is not merged or deployed. See `TEST_REPORT.md` for the run record.
 
@@ -62,7 +62,7 @@ Status key: **Automated** means an e2e or server test asserts the behavior. **Pa
 | 2 | Administrator dashboard availability | Automated | `admin-dashboard.spec.ts`, `operations.spec.ts` |
 | 3 | Student denied administrative access | Automated | `campusbus.spec.ts`, "students cannot reach admin or driver pages"; server authorization tests |
 | 4 | Driver denied administrative access | Automated | `admin-scenarios.spec.ts`, "scenario 4": a signed-in driver is sent away from `/admin`. Server tests cover students and unauthenticated callers. |
-| 5 | Disabled administrator denied access | Partial | Server test covers disabling a driver (sessions revoked, sign-in blocked). Not asserted for an administrator. |
+| 5 | Disabled administrator denied access | Automated | `server/test/integration.test.ts`, "a disabled administrator is refused every API, the live socket and new sign-ins", in the isolated test database. |
 | 6 | Mandatory password-change enforcement | Automated | `operations.spec.ts`, temporary password; server "forces a change before any other API call" |
 | 7 | Actual statistics loading | Automated | `operations.spec.ts`, campus totals; server "dashboard statistics" |
 | 8 | Empty database state | Automated | `admin-scenarios.spec.ts`, "scenario 8": empty fleet, no trips and no activity show their empty messages. |
@@ -70,23 +70,23 @@ Status key: **Automated** means an e2e or server test asserts the behavior. **Pa
 | 10 | Live map initialization | Automated | `campusbus.spec.ts` waits for the administrator's fleet marker |
 | 11 | Actual bus marker rendering | Automated | `campusbus.spec.ts`, marker transform read from `.bus-marker` |
 | 12 | Real-time GPS marker updates | Automated | `campusbus.spec.ts`, marker moves after driver fixes |
-| 13 | Multiple simultaneous bus markers | Partial | CB-01 and CB-02 appear in different tests. No single test asserts two markers together. |
+| 13 | Multiple simultaneous bus markers | Automated | `fleet-tracking.spec.ts`, "scenario 13": two simulated buses are on the map at once and each marker moves independently. |
 | 14 | Invalid GPS coordinate rejection | Automated | Server: "rejects invalid coordinates, low accuracy and future timestamps" |
 | 15 | Out-of-order GPS updates | Automated | Server: "rejects out-of-order samples" |
 | 16 | Duplicate GPS updates | Automated | Server: repeated `seq` returns `DUPLICATE` with no change |
 | 17 | Stale GPS status | Automated | `campusbus.spec.ts`, stale and recovery states |
-| 18 | Driver disconnection | Partial | `operations.spec.ts`, GPS signal unavailable. Device disconnection is not asserted on the administrator view. |
+| 18 | Driver disconnection | Automated | `fleet-tracking.spec.ts`, "scenario 18": a driver whose telemetry sends fail shows as STALE on the administrator map, then LIVE after the connection returns. A physical device losing signal is a separate limitation. |
 | 19 | Real-time reconnection | Automated | `operations.spec.ts`, live link pauses and reconnects without reload |
 | 20 | Bus marker selection | Automated | `campusbus.spec.ts` selects CB-01 on the map and checks the popup for trip, next stop, ETA, GPS accuracy and speed. |
 | 21 | Correct route and stop rendering | Automated | `admin-scenarios.spec.ts`, "scenario 21" (seeded route shows stops in stored order) and "scenarios 21, 24 and 25" (new route keeps its stop order). |
 | 22 | Add bus | Automated | `admin-scenarios.spec.ts`, "scenarios 22, 23 and 32". |
 | 23 | Edit bus | Automated | `admin-scenarios.spec.ts`, "scenarios 22, 23 and 32": capacity change is saved and shown. |
-| 24 | Create or edit route | Partial | Create route is automated. Editing a route's own name or code is not tested. |
+| 24 | Create or edit route | Automated | `admin-scenarios.spec.ts`, "scenario 24": a route is renamed and the name persists after reload. The route code is fixed by design. |
 | 25 | Add or reorder stops | Automated | `admin-scenarios.spec.ts`, "scenarios 21, 24 and 25": stops are ordered in the editor and the order persists after reload. Server rejects invalid ordering. |
 | 26 | Create driver account | Automated | `admin-scenarios.spec.ts`, "scenario 26". |
 | 27 | Assign eligible trip | Automated | `admin-scenarios.spec.ts`, "scenarios 27 and 28". Server refuses non-drivers and missing routes. |
 | 28 | Conflicting assignment rejection | Automated | `admin-scenarios.spec.ts`, "scenarios 27 and 28" (UI) and the server test "prevents conflicting active assignments". |
-| 29 | Trip status updates | Partial | Server: ending a trip removes live status. Administrator UI for trip status is not tested. |
+| 29 | Trip status updates | Automated | `fleet-tracking.spec.ts`, "scenario 29": a trip shows as running (Still running in details) on the Trips page and moves to recent trips when the driver ends it. |
 | 30 | Publish announcement | Automated | `admin-scenarios.spec.ts`, "scenario 30": post, publish, and still published after reload. |
 | 31 | User-management permission enforcement | Automated | Server: admin-only APIs and user search refuse students and anonymous callers |
 | 32 | Activity feed rendering | Automated | `admin-scenarios.spec.ts`, "scenarios 22, 23 and 32" shows "Bus added" and "Bus updated". Server test "audits administrative actions without secrets". |
@@ -94,7 +94,24 @@ Status key: **Automated** means an e2e or server test asserts the behavior. **Pa
 | 34 | Desktop, tablet and mobile layouts | Automated | `admin-dashboard.spec.ts` (10 viewports, no overflow); `layout.spec.ts` (320 to 1280 px, admin pages) |
 | 35 | Keyboard navigation and no unexpected browser errors | Automated | `admin-scenarios.spec.ts`, "scenario 35": keyboard reaches Fleet (Buses) and every admin page loads without page or local console errors. Socket-ticket 429 responses from rapid navigation are counted and reported, not hidden. |
 
-Totals: 30 automated, 5 partial, 0 not automated. Partial: 5 (disabled administrator), 13 (two markers together), 18 (device disconnection on the administrator view), 24 (editing a route's own fields), 29 (administrator trip status UI).
+Totals: 35 automated, 0 partial. Physical-device GPS, real mobile signal loss and background behaviour are not covered by any automated test. See Limitations.
+
+## Live connection
+
+All administrator pages share one Socket.IO connection, owned by a module-level connection in `client/src/lib/live.ts`. The administrator layout subscribes to the fleet; nested pages read the same state. Each socket ticket is single use and is requested only when a connection is established or genuinely re-established after a drop, with exponential backoff from 0.8 s to 20 s. A release waits 250 ms before closing, so React StrictMode's immediate remount reuses the connection rather than issuing a second ticket.
+
+Measured with the development server (which runs StrictMode):
+
+| Navigation | Socket-ticket requests before | After |
+|---|---|---|
+| Full page load, 11 administrator pages | 22 (two per load) | 11 (one per load) |
+| In-app sidebar navigation, 9 destinations | 0 | 0 |
+
+The socket-ticket limit stays at 30 per minute per user. In-app navigation does not reach it. Full reloads cost one ticket each. The lifecycle spec (`live-connection.spec.ts`) asserts one ticket per load, zero tickets and zero 429 responses across keyboard navigation, backoff and recovery after a dropped socket (driven with Playwright's WebSocket routing), and release on logout.
+
+Session revocation: a 401 or 403 from the ticket endpoint ends the shared connection and reports to every subscriber. The server-side disconnect of a disabled administrator is covered by the integration test named in the scenario table.
+
+A related map defect was found on the way: a Leaflet zoom transition still running when the page left the map fired after the map was removed. The fit is now unanimated and the map stops any running animation before it is removed.
 
 ## Reference comparison (1536 × 1024)
 
@@ -129,10 +146,12 @@ The administrator shell is separate from the student and driver layouts.
 
 ## Limitations
 
+- Physical-device GPS, real mobile signal loss, and background or screen-lock behaviour are not tested. Automated tests use the browser geolocation mock and simulated telemetry failures.
+
 - **Fonts.** Archivo Black and Space Grotesk are named in the stack but not bundled, to avoid adding a dependency. The dashboard uses Inter and system fallbacks.
 - **Single campus.** Only one campus exists. The campus selector says so.
 - **Bell and navigation badges.** The bell counts open incidents. The reference's Announcements badge has no backing concept, so it is not shown.
-- **Scenarios.** Seven scenarios have no automated test and eleven are partial (see table). Closing them is the main remaining work before merge.
+- **Scenarios.** All 35 have automated evidence. Scenario 24 edits the route name only; the route code is fixed by design, and stops and departure times are edited on the same page with their own tests.
 - **Map tiles.** The sandbox cannot reach the tile host, so tiles were not visible in any capture.
 - **Physical GPS.** Not tested on a device. The browser geolocation mock is used.
 - **Re-rendering.** `useLiveBuses` returns a new array on every tick, so map effects run on every update. The effects are idempotent, but memoizing the array would reduce work during continuous updates from many buses.
