@@ -21,6 +21,7 @@ export async function issueSocketTicket(db: Queryable, sessionHash: string, orig
 interface TicketSession {
   token_hash: string;
   user_id: number;
+  college_id: number;
   role: SessionRecord['role'];
   expires_at: Date;
 }
@@ -33,7 +34,7 @@ export async function consumeSocketTicket(db: Queryable, ticket: string, origin:
      WHERE t.ticket_hash = $1 AND t.origin = $2 AND t.expires_at > now()
        AND t.session_token_hash = s.token_hash AND s.revoked_at IS NULL AND s.expires_at > now()
        AND s.user_id = u.id AND u.status = 'active' AND NOT u.must_change_password
-     RETURNING s.token_hash, s.user_id, u.role, s.expires_at`,
+     RETURNING s.token_hash, s.user_id, u.college_id, u.role, s.expires_at`,
     [sha256(ticket), origin]
   );
   return result.rows[0];

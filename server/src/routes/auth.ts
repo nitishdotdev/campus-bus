@@ -8,7 +8,7 @@ import { fail, parseBody } from '../lib/http.js';
 import { withTransaction } from '../db.js';
 import { PASSWORD_MAX, PASSWORD_MIN, burnPasswordTime, hashPassword, verifyPassword } from '../lib/passwords.js';
 import { audit } from '../lib/audit.js';
-import { clearSessionCookie, createSession, revokeAllUserSessions, revokeSessionByToken, setSessionCookie, SESSION_COOKIE } from '../lib/sessions.js';
+import { clearSessionCookie, createSession, revokeAllUserSessions, revokeSessionByToken, setSessionCookie, sha256, SESSION_COOKIE } from '../lib/sessions.js';
 import { requireAuth } from '../middleware/auth.js';
 import { issueSocketTicket } from '../lib/socketTickets.js';
 import { rateLimitAddress } from '../lib/rateLimitAddress.js';
@@ -20,6 +20,7 @@ const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 const signupSchema = z.strictObject({
   email,
   fullName: z.string().trim().min(1).max(120),
+  invitation: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
   password: z.string().min(PASSWORD_MIN).max(PASSWORD_MAX)
 });
 
@@ -103,20 +104,34 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
 
   router.post('/signup', signupPerIp, async (req, res) => {
     const body = parseBody(signupSchema, req.body);
-    const existing = await db.query('SELECT 1 FROM users WHERE email = $1', [body.email]);
-    if (existing.rowCount) throw fail(409, 'EMAIL_TAKEN', 'An account with this email already exists.');
+    if (!body.invitation && config.env === 'production') {
+      throw fail(400, 'INVITATION_REQUIRED', 'Ask your college administrator for a student invitation.');
+    }
     const passwordHash = await hashPassword(body.password);
-    // Public sign-up can only ever create students. Role is not an accepted field.
-    const { rows } = await db.query<PublicUser>(
-      `INSERT INTO users (email, full_name, role, password_hash) VALUES ($1, $2, 'student', $3)
-       RETURNING id, email, full_name AS "fullName", role`,
-      [body.email, body.fullName, passwordHash]
-    ).catch((err: { code?: string }) => {
-      if (err.code === '23505') throw fail(409, 'EMAIL_TAKEN', 'An account with this email already exists.');
-      throw err;
+    const { user, session } = await withTransaction(db, async (client) => {
+      let collegeId: number | null = null;
+      if (body.invitation) {
+        const { rows } = await client.query<{ college_id: number }>(
+          `DELETE FROM student_invitations
+           WHERE token_hash = $1 AND email = $2 AND expires_at > now()
+           RETURNING college_id`,
+          [sha256(body.invitation), body.email]
+        );
+        collegeId = rows[0]?.college_id ?? null;
+        if (collegeId === null) throw fail(400, 'INVALID_INVITATION', 'This invitation is invalid or has expired.');
+      }
+      const { rows } = await client.query<PublicUser>(
+        `INSERT INTO users (email, full_name, role, password_hash, college_id)
+         VALUES ($1, $2, 'student', $3, COALESCE($4, campus_tenant.write_college_id()))
+         RETURNING id, email, full_name AS "fullName", role`,
+        [body.email, body.fullName, passwordHash, collegeId]
+      ).catch((err: { code?: string }) => {
+        if (err.code === '23505') throw fail(409, 'EMAIL_TAKEN', 'An account with this email already exists.');
+        throw err;
+      });
+      const user = rows[0]!;
+      return { user, session: await createSession(client, user.id, config.sessionTtlMs) };
     });
-    const user = rows[0]!;
-    const session = await createSession(db, user.id, config.sessionTtlMs);
     setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
     res.status(201).json({ user, csrfToken: session.csrfToken });
   });

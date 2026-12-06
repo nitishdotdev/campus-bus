@@ -52,7 +52,7 @@ describe('migrations', () => {
       await client.query(
         "INSERT INTO users (email, full_name, role, password_hash) VALUES ('existing@t.test', 'Existing user', 'student', 'unused-test-hash')"
       );
-      expect(await migrate(MIGRATE_URL, false, () => undefined)).toEqual(['003_socket_tickets.sql', '004_college_ownership.sql']);
+      expect(await migrate(MIGRATE_URL, false, () => undefined)).toEqual(['003_socket_tickets.sql', '004_college_ownership.sql', '005_college_query_boundary.sql', '006_trip_occupancy.sql', '007_saved_routes.sql']);
       const tables = await tableNames();
       expect(tables).toEqual(expect.arrayContaining(['users', 'sessions', 'buses', 'routes', 'trips', 'socket_tickets', 'schema_migrations']));
       const existing = await client.query("SELECT full_name FROM users WHERE email = 'existing@t.test'");
@@ -78,12 +78,12 @@ describe('migrations', () => {
       migrate(MIGRATE_URL, false, () => undefined),
       migrate(MIGRATE_URL, false, () => undefined)
     ]);
-    expect([...a, ...b].sort()).toEqual(['001_init.sql', '002_password_recovery.sql', '003_socket_tickets.sql', '004_college_ownership.sql']);
+    expect([...a, ...b].sort()).toEqual(['001_init.sql', '002_password_recovery.sql', '003_socket_tickets.sql', '004_college_ownership.sql', '005_college_query_boundary.sql', '006_trip_occupancy.sql', '007_saved_routes.sql']);
     const c = new pg.Client({ connectionString: MIGRATE_URL });
     await c.connect();
     const { rows } = await c.query<{ n: number }>('SELECT count(*)::int AS n FROM schema_migrations');
     await c.end();
-    expect(rows[0]!.n).toBe(4);
+    expect(rows[0]!.n).toBe(7);
   });
 
   it('rolls back a failing migration completely and applies nothing after it', async () => {

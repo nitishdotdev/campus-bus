@@ -14,6 +14,7 @@ export function randomToken(): string {
 
 export interface SessionRecord {
   userId: number;
+  collegeId: number;
   role: 'student' | 'driver' | 'admin';
   email: string;
   fullName: string;
@@ -41,6 +42,7 @@ export async function createSession(
 export async function findSession(db: Queryable, token: string): Promise<SessionRecord | null> {
   const { rows } = await db.query<{
     user_id: number;
+    college_id: number;
     role: SessionRecord['role'];
     email: string;
     full_name: string;
@@ -49,7 +51,7 @@ export async function findSession(db: Queryable, token: string): Promise<Session
     token_hash: string;
     csrf_token: string;
   }>(
-    `SELECT s.user_id, u.role, u.email, u.full_name, u.status AS user_status, u.must_change_password, s.token_hash, s.csrf_token
+    `SELECT s.user_id, u.college_id, u.role, u.email, u.full_name, u.status AS user_status, u.must_change_password, s.token_hash, s.csrf_token
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()`,
     [sha256(token)]
@@ -58,6 +60,7 @@ export async function findSession(db: Queryable, token: string): Promise<Session
   if (!r) return null;
   return {
     userId: r.user_id,
+    collegeId: r.college_id,
     role: r.role,
     email: r.email,
     fullName: r.full_name,

@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline/promises';
 import { loadConfig } from '../config.js';
-import { createPool } from '../db.js';
+import { createPool, withTransaction } from '../db.js';
 import { hashPassword, PASSWORD_MIN } from '../lib/passwords.js';
 import { isEntrypoint } from '../lib/entry.js';
 
@@ -18,6 +18,10 @@ export async function bootstrapAdmin(argv: string[], env: NodeJS.ProcessEnv): Pr
   const config = loadConfig(env);
   const email = (arg('email') ?? env.BOOTSTRAP_ADMIN_EMAIL ?? '').trim().toLowerCase();
   const name = (arg('name') ?? env.BOOTSTRAP_ADMIN_NAME ?? '').trim();
+  const collegeSlug = arg('college-slug') ?? 'existing-campus';
+  const collegeName = arg('create-college');
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(collegeSlug)) throw new Error('Use a lowercase --college-slug.');
+  if (collegeName && !arg('college-slug')) throw new Error('--create-college requires an explicit --college-slug.');
   let password = env.BOOTSTRAP_ADMIN_PASSWORD ?? '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('A valid --email is required.');
   if (!name) throw new Error('A --name is required.');
@@ -32,17 +36,26 @@ export async function bootstrapAdmin(argv: string[], env: NodeJS.ProcessEnv): Pr
   const db = createPool(config);
   try {
     const passwordHash = await hashPassword(password);
-    const { rows } = await db.query<{ id: number }>(
-      `INSERT INTO users (email, full_name, role, password_hash) VALUES ($1, $2, 'admin', $3)
-       ON CONFLICT (email) DO NOTHING RETURNING id`,
-      [email, name, passwordHash]
-    );
-    if (!rows[0]) throw new Error('An account with this email already exists. Nothing was changed.');
-    await db.query(
-      "INSERT INTO audit_events (actor_id, action, entity, entity_id, meta) VALUES (NULL, 'admin.bootstrapped', 'user', $1, '{}')",
-      [String(rows[0].id)]
-    );
-    console.log(`Administrator created (id ${rows[0].id}). Sign in at the web app.`);
+    const adminId = await withTransaction(db, async (client) => {
+      if (collegeName) {
+        await client.query('INSERT INTO colleges (slug, name) VALUES ($1, $2)', [collegeSlug, collegeName.trim()]);
+      }
+      const college = await client.query<{ id: number }>('SELECT id FROM colleges WHERE slug = $1', [collegeSlug]);
+      const collegeId = college.rows[0]?.id;
+      if (collegeId === undefined) throw new Error('The college does not exist.');
+      const { rows } = await client.query<{ id: number }>(
+        `INSERT INTO users (email, full_name, role, password_hash, college_id) VALUES ($1, $2, 'admin', $3, $4)
+         ON CONFLICT (email) DO NOTHING RETURNING id`,
+        [email, name, passwordHash, collegeId]
+      );
+      if (!rows[0]) throw new Error('An account with this email already exists. Nothing was changed.');
+      await client.query(
+        "INSERT INTO audit_events (actor_id, action, entity, entity_id, meta, college_id) VALUES (NULL, 'admin.bootstrapped', 'user', $1, '{}', $2)",
+        [String(rows[0].id), collegeId]
+      );
+      return rows[0].id;
+    });
+    console.log(`Administrator created (id ${adminId}). Sign in at the web app.`);
   } finally {
     await db.end();
   }

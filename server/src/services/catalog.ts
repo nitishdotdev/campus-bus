@@ -25,7 +25,7 @@ export interface RouteDto {
 /** Loads routes with ordered stops and schedules in three queries (no N+1). */
 export async function listRoutes(
   db: Queryable,
-  opts: { includeDisabled: boolean; routeId?: number; limit?: number; offset?: number }
+  opts: { includeDisabled: boolean; driverId?: number; routeId?: number; limit?: number; offset?: number }
 ): Promise<RouteDto[]> {
   const params: unknown[] = [];
   const where: string[] = [];
@@ -33,6 +33,10 @@ export async function listRoutes(
   if (opts.routeId !== undefined) {
     params.push(opts.routeId);
     where.push(`id = $${params.length}`);
+  }
+  if (opts.driverId !== undefined) {
+    params.push(opts.driverId);
+    where.push(`EXISTS (SELECT 1 FROM assignments WHERE active AND driver_id = $${params.length} AND route_id = routes.id)`);
   }
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
   let paging = '';
@@ -68,8 +72,8 @@ export async function listRoutes(
   }));
 }
 
-export async function getRoute(db: Queryable, id: number, includeDisabled: boolean): Promise<RouteDto | null> {
-  const [route] = await listRoutes(db, { includeDisabled, routeId: id });
+export async function getRoute(db: Queryable, id: number, includeDisabled: boolean, driverId?: number): Promise<RouteDto | null> {
+  const [route] = await listRoutes(db, { includeDisabled, driverId, routeId: id });
   return route ?? null;
 }
 

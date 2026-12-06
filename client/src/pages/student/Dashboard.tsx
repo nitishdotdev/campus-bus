@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { formatKolkataTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
+import { formatKolkataTime, haversineMeters, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { useAuth } from '../../lib/auth';
 import { useLiveBuses } from '../../lib/live';
 import { formatEtaMinutes, kolkataIsoWeekday, useAccessibleFleet, useEverConnected, type RouteDto } from '../../lib/studentData';
@@ -104,7 +104,7 @@ export function StudentDashboard() {
           <div className="nb-tiles">
             <QuickTile to="/student#live-panel" icon="target" label="Track Bus Live" />
             <QuickTile to="/student/schedules" icon="calendar" label="View Schedules" />
-            <QuickTile to="/student/routes" icon="pin" label="Routes & Stops" />
+            <QuickTile to="/student/routes" icon="pin" label="Saved Routes" />
             <QuickTile to="/student/buses" icon="bus" label="Available Buses" />
           </div>
         </section>
@@ -162,7 +162,8 @@ function LiveRoutePanel({
   const buses = live.buses;
   // Fall back to the first bus with a trip in progress, then the first bus on the route.
   const selected: BusLive | null =
-    buses.find((b) => b.busId === chosenId) ?? buses.find((b) => b.tripActive && b.position) ?? buses[0] ?? null;
+    chosenId === null ? buses.find((b) => b.tripActive && b.position) ?? buses[0] ?? null
+      : buses.find((b) => b.busId === chosenId) ?? null;
 
   const mapBuses: MapBus[] = useMemo(
     () =>
@@ -280,6 +281,16 @@ function TrackedBusPanel({
               </dd>
             </div>
           </dl>
+          <h3>Route stop timeline</h3>
+          <ol className="nb-trip-route">
+            {route.stops.map((stop) => {
+              const passed = selected.tripId !== null && stop.position < selected.nextStopIndex;
+              const approaching = !passed && selected.tripActive && stop.position === selected.nextStopIndex
+                && statusOf(selected) === 'LIVE' && selected.position
+                && haversineMeters(stop, selected.position) <= 500;
+              return <li key={stop.position}>{stop.name} <span>{passed ? 'Passed' : approaching ? 'Approaching' : 'Upcoming'}</span></li>;
+            })}
+          </ol>
           <Link className="nb-btn nb-btn-yellow nb-btn-wide" to={`/student/routes/${route.id}`}>
             View Full Route <span aria-hidden="true">→</span>
           </Link>

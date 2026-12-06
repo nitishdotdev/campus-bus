@@ -50,6 +50,9 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
   const [msg, setMsg] = useState<Msg | null>(null);
   const [pendingDisable, setPendingDisable] = useState<UserRow | null>(null);
   const [pendingPassword, setPendingPassword] = useState<UserRow | null>(null);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [invite, setInvite] = useState<string | null>(null);
+  const [inviting, setInviting] = useState(false);
   const [issued, setIssued] = useState<{ name: string; password: string } | null>(null);
 
   // A new route preset (for example /admin/students to /admin/drivers) replaces the role filter.
@@ -107,6 +110,32 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {issued && <TemporaryPasswordPanel name={issued.name} password={issued.password} onClose={() => setIssued(null)} />}
+
+      <form className="admin-toolbar" onSubmit={async (event) => {
+        event.preventDefault();
+        setInvite(null);
+        setMsg(null);
+        setInviting(true);
+        try {
+          const result = await api<{ invitation: string }>('POST', '/api/admin/student-invitations', { email: inviteEmail });
+          setInvite(result.invitation);
+        } catch (error) {
+          setMsg({ tone: 'error', text: failureText(error) });
+        } finally {
+          setInviting(false);
+        }
+      }}>
+        <div className="admin-field">
+          <label htmlFor="invite-email">Verified student email</label>
+          <input id="invite-email" type="email" required maxLength={254} value={inviteEmail} onChange={(event) => { setInvite(null); setInviteEmail(event.target.value); }} />
+        </div>
+        <button className="nb-btn" type="submit" disabled={inviting}>{inviting ? 'Creating invitation…' : 'Invite student'}</button>
+      </form>
+      {invite && <div role="status">
+        <p>Send this one-time code privately to {inviteEmail}. It expires in 48 hours.</p>
+        <label>Invitation code <input readOnly value={invite} onFocus={(event) => event.currentTarget.select()} /></label>
+        <button className="nb-btn" type="button" onClick={() => setInvite(null)}>Hide code</button>
+      </div>}
 
       <div className="admin-toolbar">
         <div className="admin-field">

@@ -194,7 +194,7 @@ test.describe('student dashboard', () => {
       await expect(page.getByRole('link', { name: new RegExp(`^${label}\\s+(\\d+|Loading|Unavailable)\\s`) })).toBeVisible({ timeout: 20_000 });
     }
     const nav = page.getByRole('navigation', { name: 'Primary' });
-    for (const item of ['Dashboard', 'Available Buses', 'Routes & Stops', 'Schedules', 'Announcements', 'Settings']) {
+    for (const item of ['Dashboard', 'Available Buses', 'Saved Routes', 'Schedules', 'Announcements', 'Settings']) {
       await expect(nav.getByRole('link', { name: new RegExp(item) })).toBeVisible();
     }
     // Bus Chat and Saved Routes are not in the product requirements, so they must not appear.

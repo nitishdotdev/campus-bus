@@ -68,6 +68,9 @@ export function AvailableBusesPage() {
                 <dt>Trip</dt>
                 <dd>{b.tripActive ? 'In progress' : 'Not on a trip'}</dd>
               </div>
+              <div><dt>Driver</dt><dd>{b.driverName ?? 'Unassigned'}</dd></div>
+              <div><dt>Occupancy</dt><dd>{b.passengerCount ?? 'Unreported'} / {b.capacity ?? 'Unknown'}</dd></div>
+              <div><dt>Speed</dt><dd>{b.status === 'LIVE' && b.position?.speedMps != null ? `${Math.round(b.position.speedMps * 3.6)} km/h` : 'Unavailable'}</dd></div>
               <div>
                 <dt>Next stop</dt>
                 <dd>{b.tripActive ? (b.completed ? 'Route complete' : b.nextStopName ?? 'Unknown') : '—'}</dd>
@@ -84,7 +87,7 @@ export function AvailableBusesPage() {
             <div className="nb-card-actions">
               {b.routeId !== null && (
                 <Link className="nb-btn nb-btn-yellow" to={`/student?route=${b.routeId}&bus=${b.busId}#live-panel`}>
-                  <Icon name="pin" size={18} /> Track bus
+                  <Icon name="pin" size={18} /> View Live Map &amp; Details
                 </Link>
               )}
               {b.routeId !== null && (

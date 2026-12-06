@@ -6,7 +6,7 @@ import { io as ioClient, type Socket } from 'socket.io-client';
 import pg from 'pg';
 import { ROLES, type Role } from '@campusbus/shared';
 import { loadConfig, type Config } from '../src/config.js';
-import { createPool, type Db } from '../src/db.js';
+import { collegeDb, createPool } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
 import { migrate } from '../src/cli/migrate.js';
@@ -22,7 +22,7 @@ const releaseRevision = randomBytes(20).toString('hex');
 const PASSWORD = 'correct-horse-1';
 
 let config: Config;
-let db: Db;
+let db: ReturnType<typeof createPool>;
 let hub: LiveHub;
 let server: Server;
 let base: string;
@@ -75,7 +75,7 @@ async function sql<T = any>(text: string, params: unknown[] = []): Promise<T[]> 
 beforeAll(async () => {
   const admin = new pg.Client({ connectionString: TEST_DB });
   await admin.connect();
-  await admin.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await admin.query('DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await admin.end();
   await migrate(TEST_DB, false, () => undefined);
 
@@ -401,6 +401,17 @@ describe('trips, telemetry and concurrency', () => {
     expect(created.length).toBe(1);
     expect(results.filter((r) => r.status === 409).length).toBe(5);
     tripId = created[0]!.body.trip.id;
+  });
+
+  it('reports occupancy only on the assigned active trip and exposes it in the campus fleet', async () => {
+    const driver = await login('d1@t.test', 'driver');
+    const admin = await login('admin@t.test', 'admin');
+    const path = `/api/driver/trips/${tripId}/occupancy`;
+    expect((await call('PUT', path, { ...writeAs(await login('d2@t.test', 'driver')), body: { passengers: 3 } })).status).toBe(404);
+    expect((await call('PUT', path, { ...writeAs(driver), body: { passengers: 200 } })).status).toBe(422);
+    expect((await call('PUT', path, { ...writeAs(driver), body: { passengers: 3 } })).status).toBe(200);
+    const fleet = await call('GET', '/api/admin/fleet', writeAs(admin));
+    expect(fleet.body.buses.find((bus: { tripId: number }) => bus.tripId === tripId).passengerCount).toBe(3);
   });
 
   it('a second driver cannot start a trip on the same bus', async () => {
@@ -1251,6 +1262,47 @@ describe('driver route privacy', () => {
     } finally {
       socket.close();
       for (const view of sessions) await call('POST', `/api/driver/trips/${view.tripId}/end`, { ...writeAs(view.session), body: {} });
+    }
+  });
+});
+
+
+describe('college boundaries', () => {
+  it('binds a single-use enrollment to its institution and scopes reads, writes and sockets', async () => {
+    const college = await db.query("INSERT INTO colleges (slug, name) VALUES ('second-test', 'Second test college') RETURNING id");
+    const collegeId = Number(college.rows[0].id);
+    const second = collegeDb(db, collegeId);
+    await second.query("INSERT INTO users (email, full_name, role, password_hash) VALUES ('other-admin@t.test', 'Second Admin', 'admin', $1)", [await hashPassword(PASSWORD)]);
+    const otherAdmin = await login('other-admin@t.test', 'admin');
+    const campusAdmin = await login('admin@t.test', 'admin');
+    const otherRoute = await call('POST', '/api/admin/routes', { ...writeAs(otherAdmin), body: { code: 'SECOND', name: 'Second college route' } });
+    expect(otherRoute.status).toBe(201);
+    const id = otherRoute.body.route.id;
+    expect((await call('GET', `/api/routes/${id}`, writeAs(campusAdmin))).status).toBe(404);
+    expect((await call('PATCH', `/api/admin/routes/${id}`, { ...writeAs(campusAdmin), body: { name: 'Foreign edit' } })).status).toBe(404);
+    await expect(second.query(
+      "INSERT INTO routes (code, name, college_id) SELECT 'FOREIGN', 'Foreign route', id FROM public.colleges WHERE slug = 'existing-campus'"
+    )).rejects.toMatchObject({ code: '44000' });
+    const invite = await call('POST', '/api/admin/student-invitations', { ...writeAs(otherAdmin), body: { email: 'other-student@t.test' } });
+    expect(invite.status).toBe(201);
+    const body = { fullName: 'Other Student', email: 'other-student@t.test', password: PASSWORD, invitation: invite.body.invitation };
+    expect((await call('POST', '/api/auth/signup', { body: { ...body, email: 'wrong@t.test' } })).status).toBe(400);
+    expect((await call('POST', '/api/auth/signup', { body })).status).toBe(201);
+    expect((await call('POST', '/api/auth/signup', { body })).status).toBe(400);
+    const otherStudent = await login(body.email);
+    const routes = await call('GET', '/api/routes', writeAs(otherStudent));
+    expect(routes.body.routes.map((route: { id: number }) => route.id)).toEqual([id]);
+    expect((await call('PUT', `/api/saved-routes/${id}`, writeAs(otherStudent))).status).toBe(204);
+    expect((await call('PUT', `/api/saved-routes/${id}`, writeAs(otherStudent))).status).toBe(204);
+    expect((await call('GET', '/api/saved-routes', writeAs(otherStudent))).body.routeIds).toEqual([id]);
+    expect((await call('DELETE', `/api/saved-routes/${id}`, writeAs(otherStudent))).status).toBe(204);
+    expect((await call('GET', '/api/saved-routes', writeAs(otherStudent))).body.routeIds).toEqual([]);
+    const socket = await connectSocket(await ticketFor(campusAdmin));
+    try {
+      const result = await socket.timeout(2000).emitWithAck('route:subscribe', { routeId: id });
+      expect(result).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    } finally {
+      socket.close();
     }
   });
 });

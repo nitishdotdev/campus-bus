@@ -12,7 +12,7 @@ export default async function globalSetup(): Promise<void> {
   await maintenance.end();
   const client = new pg.Client({ connectionString: url });
   await client.connect();
-  await client.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await client.query('DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await client.end();
   const { migrate } = await import('../../server/src/cli/migrate.ts');
   await migrate(url, false, () => undefined);

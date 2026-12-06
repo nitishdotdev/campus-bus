@@ -4,10 +4,22 @@ import type { Config } from './config.js';
 // BIGINT ids and sequence numbers fit safely in JS numbers (< 2^53) for this app.
 pg.types.setTypeParser(20, (v) => Number(v));
 
-export type Db = pg.Pool;
+export type Db = Pick<pg.Pool, 'query'>;
+const scopes = new WeakMap<Db, { pool: pg.Pool; collegeId: number }>();
+
+/** Binds the query path to one college without retaining context on pooled connections. */
+export function collegeDb(db: Db, collegeId: number): Db {
+  const pool = scopes.get(db)?.pool ?? db as pg.Pool;
+  const scoped: Db = {
+    query: ((statement: string, values?: unknown[]) =>
+      withTransaction(scoped, (client) => client.query(statement, values))) as Db['query']
+  };
+  scopes.set(scoped, { pool, collegeId });
+  return scoped;
+}
 export type Queryable = Pick<pg.Pool, 'query'> | pg.PoolClient;
 
-export function createPool(config: Pick<Config, 'databaseUrl' | 'databaseSsl'>): Db {
+export function createPool(config: Pick<Config, 'databaseUrl' | 'databaseSsl'>): pg.Pool {
   const url = new URL(config.databaseUrl);
   if (config.databaseSsl) {
     // Connection-string SSL options can override node-postgres's explicit TLS settings.
@@ -27,9 +39,14 @@ export function createPool(config: Pick<Config, 'databaseUrl' | 'databaseSsl'>):
 
 /** Runs fn inside BEGIN/COMMIT, rolling back on any thrown error. */
 export async function withTransaction<T>(db: Db, fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-  const client = await db.connect();
+  const scope = scopes.get(db);
+  const client = await (scope?.pool ?? db as pg.Pool).connect();
   try {
     await client.query('BEGIN');
+    if (scope) {
+      await client.query("SET LOCAL search_path = pg_catalog, campus_tenant");
+      await client.query("SELECT set_config('campusbus.college_id', $1, true)", [String(scope.collegeId)]);
+    }
     const result = await fn(client);
     await client.query('COMMIT');
     return result;

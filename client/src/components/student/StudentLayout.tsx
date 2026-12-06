@@ -29,7 +29,7 @@ export { THEME_KEY, applyTheme, currentTheme } from '../../lib/theme';
 const NAV: { to: string; label: string; icon: IconName; end?: boolean; badge?: 'unread' }[] = [
   { to: '/student', label: 'Dashboard', icon: 'home', end: true },
   { to: '/student/buses', label: 'Available Buses', icon: 'bus' },
-  { to: '/student/routes', label: 'Routes & Stops', icon: 'route' },
+  { to: '/student/routes', label: 'Saved Routes', icon: 'route' },
   { to: '/student/schedules', label: 'Schedules', icon: 'calendar' },
   { to: '/student/announcements', label: 'Announcements', icon: 'megaphone', badge: 'unread' },
   { to: '/student/settings', label: 'Settings', icon: 'gear' }
