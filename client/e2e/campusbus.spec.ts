@@ -80,7 +80,7 @@ test.describe('CampusBus end to end', () => {
       await signIn(student.page, 'student', 'student@campusbus.test');
       await student.page.waitForURL(/\/student$/);
       await student.page.goto('/student/buses');
-      await student.page.getByRole('link', { name: /View route for Placeholder route A/ }).click();
+      await student.page.getByRole('link', { name: /View route for Placeholder route A/ }).click({ timeout: 20_000 });
       await expect(student.page.getByRole('region', { name: /Live map/ })).toBeVisible();
       await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 20_000 }).toBe('Scheduled');
 
@@ -189,10 +189,11 @@ test.describe('student dashboard', () => {
     await signIn(page, 'student', 'student@campusbus.test');
     await expect(page.getByRole('heading', { name: /Welcome, / })).toBeVisible();
     // Summary tiles render a number or a state word, never the reference's placeholder values.
-    for (const label of ['Active Buses', 'Available Buses', "Today's Trips", 'New Updates']) {
+    for (const label of ['Live Buses', 'Available Buses', 'Unread Updates']) {
       // The link name is the visible text: label, then the value or its state, then the hint.
       await expect(page.getByRole('link', { name: new RegExp(`^${label}\\s+(\\d+|Loading|Unavailable)\\s`) })).toBeVisible({ timeout: 20_000 });
     }
+    await expect(page.getByRole('link', { name: /^Next Departure/ })).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'Primary' });
     for (const item of ['Dashboard', 'Available Buses', 'Saved Routes', 'Bus Chat', 'Schedules', 'Announcements', 'Settings']) {
       await expect(nav.getByRole('link', { name: new RegExp(item) })).toBeVisible();
@@ -251,7 +252,7 @@ test.describe('access, accessibility and layout', () => {
     await signIn(page, 'student', 'student@campusbus.test');
     await page.waitForURL(/\/student$/);
     await page.goto('/student/buses');
-    await page.getByRole('link', { name: /View route for Placeholder route A/ }).click();
+    await page.getByRole('link', { name: /View route for Placeholder route A/ }).click({ timeout: 20_000 });
     await expect(page.getByRole('region', { name: /Live map/ })).toBeVisible();
     const route =await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
     const blockingRoute = route.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
@@ -265,7 +266,7 @@ test.describe('access, accessibility and layout', () => {
       await signIn(page, 'student', 'student@campusbus.test');
       await page.waitForURL(/\/student$/);
       await page.goto('/student/buses');
-      await page.getByRole('link', { name: /View route for Placeholder route A/ }).click();
+      await page.getByRole('link', { name: /View route for Placeholder route A/ }).click({ timeout: 20_000 });
       await expect(page.getByRole('region', { name: /Live map/ })).toBeVisible();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow).toBeLessThanOrEqual(0);

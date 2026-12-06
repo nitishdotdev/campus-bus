@@ -1,12 +1,12 @@
 import { TransportNotifications } from '../../components/student/TransportNotifications';
-import { ServiceNotices } from '../../components/ServiceNotices';
+import { ServiceNotices, useServiceNotices } from '../../components/ServiceNotices';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { formatKolkataTime, haversineMeters, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
 import { useLiveBuses } from '../../lib/live';
-import { formatEtaMinutes, kolkataIsoWeekday, useAccessibleFleet, useEverConnected, type BoardingPreference, type RouteDto } from '../../lib/studentData';
+import { formatEtaMinutes, ISO_DAY_SHORT, nextDeparture, useAccessibleFleet, useEverConnected, type BoardingPreference, type RouteDto } from '../../lib/studentData';
 import { useStudent } from '../../components/student/StudentLayout';
 import { BannerArt, Icon, type IconName } from '../../components/student/Icons';
 import { LiveMap, type MapBus } from '../../components/LiveMap';
@@ -16,6 +16,8 @@ export function StudentDashboard() {
   const { user } = useAuth();
   const { routes, routesError, announcements, announcementsError, unreadCount, isRead, markRead } = useStudent();
   const fleet = useAccessibleFleet(routes);
+  const savedRoutes = useApiData<{ routeIds: number[] }>('/api/saved-routes');
+  const service = useServiceNotices();
   const savedPreference = useApiData<BoardingPreference>('/api/boarding-preference');
   const preference = savedPreference.data?.preference;
   const [params, setParams] = useSearchParams();
@@ -37,9 +39,12 @@ export function StudentDashboard() {
     : preferredRoute ?? routeList[0] ?? null;
   const initialBusId = Number(params.get('bus')) || null;
 
-  const today = kolkataIsoWeekday(Date.now());
-  const todaysTrips = routeList.reduce((n, r) => n + r.schedules.filter((s) => s.days.includes(today)).length, 0);
-  const activeBuses = fleet.buses.filter((b) => b.tripActive).length;
+  const savedRouteList = routeList.filter((route) => savedRoutes.data?.routeIds.includes(route.id));
+  const relevant = preferredRoute ? [preferredRoute] : savedRouteList.length ? savedRouteList : routeList;
+  const upcoming = nextDeparture(relevant, Date.now(), (scheduleId, date) => Boolean(
+    service.data?.notices.some((notice) => notice.scheduleId === scheduleId && notice.serviceDate === date && notice.status === 'cancelled')
+  ));
+  const activeBuses = fleet.buses.filter((b) => b.status === 'LIVE').length;
 
   const routesState = routes !== null ? 'ready' : routesError ? 'unavailable' : 'loading';
   const fleetState = !fleet.loaded ? 'loading' : fleet.ok ? 'ready' : 'unavailable';
@@ -64,9 +69,9 @@ export function StudentDashboard() {
         <StatCard
           tone="yellow"
           icon="bus"
-          label="Active Buses"
-          hint="Buses with a trip in progress"
-          to="/student/buses"
+          label="Live Buses"
+          hint="Buses reporting fresh GPS"
+          to="/student/buses?trip=live"
           state={fleetState}
           value={activeBuses}
         />
@@ -82,16 +87,16 @@ export function StudentDashboard() {
         <StatCard
           tone="green"
           icon="calendar"
-          label="Today's Trips"
-          hint="Scheduled departures today (IST)"
+          label="Next Departure"
+          hint={upcoming ? `${upcoming.route.name} · ${upcoming.offset === 0 ? 'Today' : ISO_DAY_SHORT[upcoming.weekday - 1]}` : 'Published timetable (IST)'}
           to="/student/schedules"
           state={routesState}
-          value={todaysTrips}
+          value={upcoming?.schedule.departureTime ?? 'None'}
         />
         <StatCard
           tone="pink"
           icon="bell"
-          label="New Updates"
+          label="Unread Updates"
           hint="Announcements you have not read"
           to="/student/announcements"
           state={updatesState}
@@ -373,7 +378,7 @@ function StatCard({
   icon: IconName;
   label: string;
   hint: string;
-  value: number;
+  value: number | string;
   state: 'loading' | 'unavailable' | 'ready';
   to: string;
 }) {

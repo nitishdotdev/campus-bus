@@ -58,6 +58,25 @@ export function kolkataIsoWeekday(epochMs: number): number {
   return index + 1;
 }
 
+export function nextDeparture(routes: RouteDto[], nowMs = Date.now(), excluded?: (scheduleId: number, date: string) => boolean) {
+  const today = kolkataIsoWeekday(nowMs);
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).format(nowMs);
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+  for (let offset = 0; offset < 8; offset++) {
+    const weekday = (today - 1 + offset) % 7 + 1;
+    const serviceDate = date.format(nowMs + offset * 86_400_000);
+    const options = routes.flatMap((route) => route.schedules
+      .filter((schedule) => schedule.days.includes(weekday)
+        && (offset > 0 || schedule.departureTime >= time) && !excluded?.(schedule.id, serviceDate))
+      .map((schedule) => ({ route, schedule, offset, weekday })));
+    const [first] = options.sort((a, b) => a.schedule.departureTime.localeCompare(b.schedule.departureTime));
+    if (first) return first;
+  }
+  return undefined;
+}
+
 export function daysLabel(days: number[]): string {
   const sorted = [...days].sort((a, b) => a - b);
   if (sorted.length === 7) return 'Every day';

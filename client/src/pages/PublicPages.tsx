@@ -144,10 +144,13 @@ export function Privacy() {
         </PolicySection>
         <PolicySection title="Driver GPS and who can see it">
           <p>When a driver enables location sharing for an active trip, CampusBus receives coordinates, time and accuracy. The device may also supply speed and heading. Those updates help position the bus on the map, track route progress, and estimate arrival times when enough data is available. Student tracking uses bus positions and does not request student GPS.</p>
-          <p>Authorized students can see the latest available bus positions for enabled routes. Authorized administrators can monitor the fleet. The public landing page uses fictional demo data.</p>
+          <p>Authorized students can see the latest available bus positions for enabled routes at their college. Authorized administrators can monitor their college’s fleet. The public landing page uses fictional demo data.</p>
         </PolicySection>
         <PolicySection title="Sessions, browser storage and diagnostics">
-          <p>CampusBus uses a session cookie to keep you signed in. Your browser can store your theme preference and which announcements you’ve read. The service logs API request paths, methods, statuses and response times for diagnostics. It uses network information to limit requests and prevent abuse.</p>
+          <p>CampusBus uses a session cookie to keep you signed in. Your browser can store your theme and browser alert settings. CampusBus stores your saved routes, boarding preference, notification settings and announcement read status against your account. The service logs API request paths, methods, statuses and response times for diagnostics. It uses network information to limit requests and prevent abuse.</p>
+        </PolicySection>
+        <PolicySection title="Trip chat">
+          <p>Students who join an eligible trip can see messages and sender names in that trip’s chat. The assigned driver can read the archive after the trip ends. College administrators can review reported messages and hide them. A scheduled cleanup removes messages and associated reports according to your college’s configured chat retention.</p>
         </PolicySection>
         <PolicySection title="Service providers and maps">
           <p>Vercel serves the website, Render hosts the API, and Neon provides the database. The map loads tiles from OpenStreetMap, which receives tile requests and associated network information from your browser. External profile links lead to services with their own privacy practices.</p>
@@ -169,7 +172,7 @@ export function Terms() {
       <PageHeader title="Terms of Service" intro="The terms for accessing CampusBus and using its account, tracking, and communication features." />
       <div className="lp-policy">
         <PolicySection title="Acceptance and access">
-          <p>These terms apply to your use of CampusBus. Use the account and features authorized for you. Students can register for student access. Drivers and administrators sign in with an account created by authorized staff.</p>
+          <p>These terms apply to your use of CampusBus. Use the account and features authorized for you. Students register using an invitation from their college administrator. Drivers and administrators sign in with an account created by authorized staff.</p>
         </PolicySection>
         <PolicySection title="Account responsibilities and acceptable use">
           <p>Provide accurate information, keep credentials private, and report suspected unauthorized use. Access only the routes, accounts and data you are permitted to use. Do not impersonate others, misuse location data, submit false reports, interfere with the service, or bypass access controls. Authorized administrators can disable accounts to protect security or prevent misuse.</p>
