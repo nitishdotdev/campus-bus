@@ -47,6 +47,8 @@ Not verified, and why:
 
 ### Production state after merge
 
+> **Superseded.** This snapshot describes `96da4da` and the failures seen then. The current result is in [Final production acceptance](#final-production-acceptance-main-at-1a68765-48-of-48) below (48 of 48 at `1a68765`). The rows are kept as history.
+
 | Item | Result |
 |---|---|
 | Render `campus-bus` readiness for `96da4da` | Ready (`wait-for-render` passed in runs `47606381746` and `47606756361`) |
@@ -63,30 +65,25 @@ Blockers that need the owner (no account or secret was changed here):
 
 After both are fixed, run **Production release** on `main` with `verify-deployment` to complete the 48-check suite.
 
-### Final production acceptance (after secret correction, `main` at `4bd456a`)
+### Final production acceptance (`main` at `1a68765`, 48 of 48)
 
-Result: automated production acceptance is **not complete**. The smoke suite reached 32 of 38 checks on the latest run. The 48-check target was not reached. Acceptance is not declared.
+Result: automated production acceptance **passed**. The three-role smoke suite passed 48 of 48 checks on the release commit, in two separate workflow runs. Physical-device GPS testing has **not been run** and remains pending.
 
 | Item | Result | Evidence |
 |---|---|---|
-| Read-only account-binding diagnosis | Passed for all three roles: each email matches an active account of the requested role, and no password binding contains a line break. | Run `47615626129` (success) |
-| Vercel serves the intended revision | Passed. The frontend revision check matches `4bd456a`. | Run `47615682321` |
-| Render serves the intended revision | Passed. Readiness reports `4bd456a`. | Run `47615682321` ("Render is ready at 4bd456a…") |
-| Anonymous, security-header, source-map and WebSocket-anonymous checks | Passed (15 checks). | Run `47615682321` |
-| Administrator sign-in | **Failed.** HTTP 401 `INVALID_CREDENTIALS` on every attempt, including after the secret was corrected. Administrator-scope checks therefore did not run. | Run `47615682321`; Render log entry `POST /api/auth/login` 401 at 06:00:13 UTC |
-| Student role (sign-in, cookie, session, authorization, CSRF, WebSocket ticket, reconnection, logout revocation) | Passed (12 checks). | Run `47615682321` |
-| Driver sign-in and cookie | Passed (sign-in, cookie flags, session persistence). | Run `47615682321` |
-| Driver role-authorized endpoint, privileged-API denial, WebSocket ticket acceptance, ticket reuse refusal, reconnection | **Failed.** `GET /api/driver/assignment` returns 403 for the driver session. The driver WebSocket checks therefore could not obtain a ticket. | Run `47615682321`; Render log entry `GET /api/driver/assignment` 403 at 06:00:20 UTC |
-| Production log scan | Partial. Render logs show the expected 401 and 403 responses above. No 5xx or uncaught application errors were found in the 06:00–06:10 UTC window reviewed. A full 24-hour scan was not performed. | Render service `campus-bus` |
+| CI on the release commit | Passed on `main` for `1a68765`. | CI run `47647798427` (push, success) |
+| Production release (`deploy-release` on `main`) | Succeeded. The Vercel production deploy, the frontend revision check, Render readiness and the three-role smoke suite all passed. The job ran, so the `CAMPUSBUS_DEPLOY_ENABLED` gate evaluated to `true` at that time. | Run `47652279006`, job `release` |
+| Three-role smoke suite (release job) | **48 of 48 checks passed.** | Run `47652279006`, log line "48 of 48 checks passed." |
+| Independent production verification (`verify-deployment` on `main`) | **48 of 48 checks passed.** Render reported `1a68765` ready and the frontend served `1a68765`. | Run `47652296063`, log line "48 of 48 checks passed." |
+| Frontend and Render serve the same revision | Passed. The frontend revision meta tag and Render readiness both report `1a68765`. | Runs `47652279006` and `47652296063` |
 
-Open points and what they mean:
+Earlier failing rounds, kept for history: 26 of 28 checks at `96da4da` (run `47606381746`), and 32 of 38 checks at `4bd456a` (run `47615682321`). Between `4bd456a` and `1a68765`, the only repository change to the deployed code path was the production workflow file. The server code did not change, so the fix lay in the GitHub `production` secrets or in the production accounts. This session did not change either and cannot read them, so the specific correction is not recorded here. The owner should record what was changed.
 
-1. **Administrator sign-in.** The diagnosis confirms the email binds to an active administrator, yet the password submitted through `SMOKE_PASSWORD` is rejected. The secret value and the account password still disagree. Only the owner can resolve this (correct the secret, or set the account password through the approved administrator process). This was not changed here.
-2. **Driver 403.** The cause is not yet confirmed. The server's password-change gate returns 403 `PASSWORD_CHANGE_REQUIRED` for every API call while an account has `must_change_password` set. That would fit the log pattern and the failing checks, but the 403 response body was not captured, so this is a hypothesis. The owner should confirm the driver account's state and whether a password change is pending, using the approved administrator process. Do not modify the account from the test suite.
+The driver-side `403` seen in the earlier round matched the password-change gate (`PASSWORD_CHANGE_REQUIRED`). Its exact cause was not captured then, so that match is a hypothesis, not a confirmed root cause.
 
-Not verified by the automated suite: physical-device GPS, real mobile signal loss, and background or screen-lock behaviour. Browser GPS mocks are not physical-device evidence. The checklist below covers these.
+The release trigger was disabled temporarily in PR #14. This change restores the `workflow_run` trigger, so a successful CI run on `main` starts the release again while `CAMPUSBUS_DEPLOY_ENABLED` is `true`.
 
-Re-run plan once both items above are fixed: dispatch `Production release` with `verify-deployment` on `main` and require 48 of 48 checks, then re-confirm the Render log window and record the new run ID here.
+Not verified: physical-device GPS, real mobile signal loss, and background or screen-lock behaviour. Browser GPS mocks are not physical-device evidence. The checklist below covers these and has not been run.
 
 #### Physical-device GPS checklist (manual; not run)
 
@@ -128,11 +125,11 @@ The recovered implementation starts at `199d3aa031a2edf790269a715783146d007b34d8
 | `npm run verify:recovery` | Passed. All 15 tables matched after restore, and the repeat restore also matched. The drill used disposable local databases. |
 | Production-mode loopback smoke using the actual HTTP proxy handler and a separate API and Socket.IO process | 48 / 48 passed, including all 33 authenticated checks across the three roles |
 | Current deployed revision, public production smoke | 15 / 15 passed at `e821de83a983dbda744f3c5c9c7618bfdd2cacc0` on both Vercel and Render |
-| Authenticated production smoke | Blocked. The live sign-in returned HTTP 401 `INVALID_CREDENTIALS` for the designated administrator. The read-only Neon audit confirmed that the configured email matches an active administrator. |
+| Authenticated production smoke | Superseded. This was blocked by HTTP 401 `INVALID_CREDENTIALS` for the designated administrator at the time. The current result is 48 of 48 at `1a68765`, see [Final production acceptance](#final-production-acceptance-main-at-1a68765-48-of-48). |
 
 The [driver scenario matrix](docs/DRIVER_DASHBOARD.md#scenario-coverage) maps all 50 scenarios to evidence, including labelled placeholders and tests with controlled browser responses. The [screenshot gallery](docs/verification/driver-dashboard/README.md) contains all 11 viewport captures, desktop and mobile dark-theme captures, and an active-trip image. The browser suite exercises keyboard focus, automated axe checks, placeholding unsupported actions, failed trip-end recovery, GPS watcher cleanup and location fan-out. Physical GPS, recovery after real mobile signal loss, and background or screen-lock behavior remain separate [device acceptance checks](docs/GPS_REAL_DEVICE_TEST.md).
 
-The existing production deployment is still on `e821de8`. The release candidate is in [draft PR #9](https://github.com/nitishdotdev/campus-bus/pull/9). See the [production verification run](https://github.com/nitishdotdev/campus-bus/actions/runs/47512841644) and [read-only administrator audit](https://github.com/nitishdotdev/campus-bus/actions/runs/47512939737). The consumed one-time recovery workflow is manually disabled.
+Superseded: the production deployment at the time of this round was `e821de8`. The current production revision is `1a68765`, see [Final production acceptance](#final-production-acceptance-main-at-1a68765-48-of-48). The release candidate is in [draft PR #9](https://github.com/nitishdotdev/campus-bus/pull/9). See the [production verification run](https://github.com/nitishdotdev/campus-bus/actions/runs/47512841644) and [read-only administrator audit](https://github.com/nitishdotdev/campus-bus/actions/runs/47512939737). The consumed one-time recovery workflow is manually disabled.
 
 
 ## Student dashboard redesign (feat/neubrutalist-student-dashboard)
