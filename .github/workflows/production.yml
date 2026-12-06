@@ -1,10 +1,12 @@
 name: Production release
 
 on:
-  workflow_run:
-    workflows: [CI]
-    branches: [main]
-    types: [completed]
+  # TEMPORARY: the workflow_run trigger (CI completed on main -> release) is disabled while the
+  # binding diagnostic is verified. Restore these four lines before re-enabling automatic release:
+  #   workflow_run:
+  #     workflows: [CI]
+  #     branches: [main]
+  #     types: [completed]
   workflow_dispatch:
     inputs:
       operation:
@@ -204,33 +206,63 @@ jobs:
           node --input-type=module <<'JS'
           import pg from 'pg';
 
+          // Intended account addresses only. Passwords, hashes and connection strings are never printed.
+          const expectedEmail = { admin: 'nikusi099@gmail.com', driver: 'driver@gmail.com' };
           const roles = [['admin', 'SMOKE'], ['student', 'SMOKE_STUDENT'], ['driver', 'SMOKE_DRIVER']];
+          const report = (label, value) => console.log(label + '=' + value);
           let db;
+          let allPass = true;
           try {
             const url = new URL(process.env.CAMPUSBUS_AUDIT_DATABASE_URL);
+            report('audit.host_endpoint', url.hostname.split('.')[0]);
+            report('audit.database_name', decodeURIComponent(url.pathname.replace(/^\//, '')));
             url.searchParams.set('sslmode', 'verify-full');
             db = new pg.Client({ connectionString: url.href, connectionTimeoutMillis: 10000, statement_timeout: 10000 });
             await db.connect();
             await db.query('BEGIN READ ONLY');
             for (const [role, prefix] of roles) {
-              const email = process.env[prefix + '_EMAIL']?.trim().toLowerCase();
-              const password = process.env[prefix + '_PASSWORD'];
-              if (!email || !password) {
-                console.log(role + ': credential binding missing');
-                continue;
+              const rawEmail = process.env[prefix + '_EMAIL'];
+              const rawPassword = process.env[prefix + '_PASSWORD'];
+              const email = rawEmail?.trim().toLowerCase() ?? '';
+              const emailBound = email.length > 0;
+              const passwordBound = typeof rawPassword === 'string' && rawPassword.length > 0;
+              const expected = expectedEmail[role];
+              const emailMatchesExpected = expected === undefined ? null : email === expected;
+              const passwordWhitespace = passwordBound && rawPassword !== rawPassword.trim();
+              const passwordLineBreak = passwordBound && /[\r\n]/.test(rawPassword);
+              const { rows } = emailBound
+                ? await db.query('SELECT id, role, status, must_change_password FROM public.users WHERE email = $1', [email])
+                : { rows: [] };
+              const account = rows[0];
+              const exists = account !== undefined;
+              const roleMatches = exists && account.role === role;
+              const active = exists && account.status === 'active';
+              const mustChange = exists ? account.must_change_password === true : null;
+              report(role + '.email_bound', emailBound);
+              if (expected !== undefined) report(role + '.email_matches_intended_address', emailMatchesExpected);
+              report(role + '.password_bound', passwordBound);
+              report(role + '.password_leading_or_trailing_whitespace', passwordWhitespace);
+              report(role + '.password_contains_line_break', passwordLineBreak);
+              report(role + '.account_exists', exists);
+              if (exists) {
+                report(role + '.account_id', account.id);
+                report(role + '.account_role', account.role);
+                report(role + '.account_role_matches_binding', roleMatches);
+                report(role + '.account_active', active);
+                report(role + '.must_change_password', mustChange);
               }
-              const { rows } = await db.query('SELECT role, status FROM public.users WHERE email = $1', [email]);
-              const identity = rows[0];
-              const result = !identity ? 'email has no account' : identity.role !== role ? 'email has a different role' :
-                identity.status === 'active' ? 'email matches an active account of the requested role' : 'email matches an inactive account';
-              const format = /[\r\n]/.test(password) ? 'password binding contains a line break' : 'no line break in the password binding';
-              console.log(role + ': ' + result + '. ' + format + '.');
+              const pass = emailBound && passwordBound && !passwordWhitespace && !passwordLineBreak && exists &&
+                roleMatches && active && mustChange === false && (expected === undefined || emailMatchesExpected);
+              report(role + '.binding_passes', pass);
+              allPass = allPass && pass;
             }
             await db.query('ROLLBACK');
-          } catch {
-            console.error('Could not verify the account identities through the read-only production audit binding.');
-            process.exitCode = 1;
+          } catch (error) {
+            console.error('Could not verify the account identities through the read-only production audit binding: ' + (error?.code ?? error?.name ?? 'error'));
+            allPass = false;
           } finally {
             if (db) await db.end().catch(() => {});
           }
+          report('all_bindings_pass', allPass);
+          if (!allPass) process.exitCode = 1;
           JS
