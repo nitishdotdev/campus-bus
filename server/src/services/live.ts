@@ -70,6 +70,7 @@ export function toBusLive(row: LiveRow, nowMs: number = Date.now()): BusLive {
     busId: row.bus_id,
     busCode: row.bus_code,
     capacity: row.capacity,
+    busStatus: row.bus_status,
     driverName: row.driver_name,
     passengerCount: row.passenger_count,
     routeId: row.route_id,
@@ -108,6 +109,11 @@ export async function driverRouteSnapshot(db: Queryable, routeId: number, driver
       SELECT 1 FROM assignments a WHERE a.bus_id = b.id AND a.route_id = $1 AND a.driver_id = $2 AND a.active
     )`, [routeId, driverId]);
   return rows.length ? rows.map((row) => toBusLive(row)) : null;
+}
+
+export async function studentFleetRows(db: Queryable): Promise<LiveRow[]> {
+  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE bl.route_id IS NULL OR r.status = 'active' ORDER BY b.code`);
+  return rows;
 }
 
 export async function fleetRows(db: Queryable): Promise<LiveRow[]> {

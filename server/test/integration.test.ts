@@ -476,6 +476,30 @@ describe('trips, telemetry and concurrency', () => {
     expect(fleet.body.activeTrips).toBe(1);
   });
 
+  it('opens an eligible live trip chat, delivers updates and scopes posted messages', async () => {
+    const student = await login('authz@test.dev');
+    const room = `/api/chat/${tripId}`;
+    const discovery = await call('GET', '/api/chat', writeAs(student));
+    expect(discovery.status).toBe(200);
+    expect(discovery.body.rooms.some((entry: { tripId: number }) => entry.tripId === tripId)).toBe(true);
+    expect((await call('GET', `${room}/messages`, writeAs(student))).status).toBe(404);
+    expect((await call('PUT', `${room}/membership`, writeAs(student))).status).toBe(204);
+    const socket = await connectSocket(await ticketFor(student));
+    try {
+      expect(await socket.timeout(2000).emitWithAck('chat:subscribe', { tripId })).toEqual({ ok: true });
+      const delivered = new Promise<number>((resolve) => socket.once('chat:changed', resolve));
+      expect((await call('POST', `${room}/messages`, {
+        ...writeAs(student), body: { message: 'Waiting at the main gate' }
+      })).status).toBe(201);
+      expect(await delivered).toBe(tripId);
+      const history = await call('GET', `${room}/messages`, writeAs(student));
+      expect(history.body.messages[0]).toMatchObject({ body: 'Waiting at the main gate', own: true });
+      expect((await call('GET', `${room}/messages`, writeAs(d1))).status).toBe(403);
+    } finally {
+      socket.close();
+    }
+  });
+
   it('ending the trip removes live status and rejects further telemetry', async () => {
     const ended = await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(d1), body: {} });
     expect(ended.status).toBe(200);
@@ -486,6 +510,7 @@ describe('trips, telemetry and concurrency', () => {
     const student = await login('authz@test.dev');
     const r = await call('GET', '/api/routes/1/live', { cookie: student.cookie });
     expect(r.body.buses.find((b: any) => b.busCode === 'B1').tripActive).toBe(false);
+    expect((await call('POST', `/api/chat/${tripId}/messages`, { ...writeAs(student), body: { message: 'Too late' } })).status).toBe(409);
   });
 
   it('refuses simulated trips when simulation is disabled', async () => {
@@ -1290,6 +1315,20 @@ describe('college boundaries', () => {
     expect((await call('POST', '/api/auth/signup', { body })).status).toBe(201);
     expect((await call('POST', '/api/auth/signup', { body })).status).toBe(400);
     const otherStudent = await login(body.email);
+    const campusTrip = await db.query<{ id: number }>('SELECT trip_id AS id FROM chat_members ORDER BY trip_id LIMIT 1');
+    const tripId = campusTrip.rows[0]!.id;
+    expect((await call('PUT', `/api/chat/${tripId}/membership`, writeAs(otherStudent))).status).toBe(404);
+    expect((await call('GET', `/api/chat/${tripId}/messages`, writeAs(otherStudent))).status).toBe(404);
+    const studentSocket = await connectSocket(await ticketFor(otherStudent));
+    try {
+      expect(await studentSocket.timeout(2000).emitWithAck('chat:subscribe', { tripId })).toEqual({ ok: false });
+    } finally {
+      studentSocket.close();
+    }
+    const catalog = await call('GET', '/api/buses', writeAs(otherStudent));
+    expect(catalog.body.buses).toEqual([]);
+    expect((await call('PUT', '/api/boarding-preference', { ...writeAs(otherStudent), body: { routeId: id, stopId: null } })).status).toBe(204);
+    expect((await call('GET', '/api/boarding-preference', writeAs(otherStudent))).body.preference).toEqual({ routeId: id, stopId: null });
     const routes = await call('GET', '/api/routes', writeAs(otherStudent));
     expect(routes.body.routes.map((route: { id: number }) => route.id)).toEqual([id]);
     expect((await call('PUT', `/api/saved-routes/${id}`, writeAs(otherStudent))).status).toBe(204);

@@ -35,6 +35,7 @@ export interface LiveMapOptions {
   onSelect?: (id: number) => void;
   /** Adds a "Recenter on selected bus" control. */
   recenterControl?: boolean;
+  trackingControls?: boolean;
 }
 
 /**
@@ -42,7 +43,11 @@ export interface LiveMapOptions {
  * setLatLng, so zoom and pan are never reset and markers never duplicate.
  * The view is fitted to the route only once, on first load.
  */
-export function LiveMap({ stops, buses, label, selectedId = null, onSelect, recenterControl = false }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
+export function LiveMap({ stops, buses, label, selectedId = null, onSelect, recenterControl = false, trackingControls = false }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState(false);
+  const [follow, setFollow] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const stopLayerRef = useRef<L.LayerGroup | null>(null);
@@ -133,6 +138,25 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     }
   }, [buses, stops.length, selectedId]);
 
+  const selectedBus = buses.find((bus) => bus.id === selectedId);
+  const followLat = selectedBus?.lat;
+  const followLng = selectedBus?.lng;
+  useEffect(() => {
+    if (follow && followLat !== undefined && followLng !== undefined) {
+      mapRef.current?.panTo([followLat, followLng], { animate: false });
+    }
+  }, [follow, followLat, followLng, selectedId]);
+
+  useEffect(() => {
+    if (!trackingControls) return;
+    const syncFullscreen = () => {
+      setFullscreen(document.fullscreenElement === wrapperRef.current);
+      requestAnimationFrame(() => mapRef.current?.invalidateSize());
+    };
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, [trackingControls]);
+
   const offline = typeof navigator !== 'undefined' && !navigator.onLine;
   return (
     <>
@@ -143,7 +167,24 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
             : 'Map tiles could not load. Bus positions and stops are still shown, but the street background is missing.'}
         </p>
       )}
-      <div className="live-map-wrap">
+      <div className="live-map-wrap" ref={wrapperRef}>
+        {trackingControls && (
+          <div className="live-map-options">
+            <button type="button" aria-pressed={follow} disabled={!selectedBus} onClick={() => setFollow(!follow)}>Follow bus</button>
+            {typeof document !== 'undefined' && document.fullscreenEnabled && (
+              <button type="button" onClick={async () => {
+                setFullscreenError(false);
+                try {
+                  if (fullscreen) await document.exitFullscreen();
+                  else await wrapperRef.current?.requestFullscreen();
+                } catch {
+                  setFullscreenError(true);
+                }
+              }}>{fullscreen ? 'Exit fullscreen' : 'Fullscreen'}</button>
+            )}
+            {fullscreenError && <span role="status">Fullscreen is unavailable.</span>}
+          </div>
+        )}
         <div ref={containerRef} className="live-map" role="region" aria-label={label} />
         {recenterControl && (
           <button type="button" className="live-map-recenter" onClick={recenter} disabled={selectedId === null || !buses.some((b) => b.id === selectedId)}>

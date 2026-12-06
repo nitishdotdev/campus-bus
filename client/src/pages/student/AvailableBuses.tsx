@@ -49,7 +49,7 @@ export function AvailableBusesPage() {
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Buses could not load: {routesError}</p>}
       {fleet.error && fleet.loaded && !fleet.ok && <p className="nb-alert nb-alert-warn" role="status">Could not refresh bus positions. Showing the last known values.</p>}
       {loading && <p className="nb-loading-line" role="status">Loading buses…</p>}
-      {fleet.loaded && fleet.buses.length === 0 && <p className="nb-empty">No buses are assigned to your routes right now.</p>}
+      {fleet.loaded && fleet.buses.length === 0 && <p className="nb-empty">Your college has no buses to display.</p>}
       {fleet.loaded && fleet.buses.length > 0 && visible.length === 0 && <p className="nb-empty">No buses match these filters.</p>}
 
       <ul className="nb-card-grid" aria-label="Buses">
@@ -66,7 +66,7 @@ export function AvailableBusesPage() {
               </div>
               <div>
                 <dt>Trip</dt>
-                <dd>{b.tripActive ? 'In progress' : 'Not on a trip'}</dd>
+                <dd>{b.busStatus === 'disabled' ? 'Disabled' : b.tripActive ? 'In progress' : 'Not on a trip'}</dd>
               </div>
               <div><dt>Driver</dt><dd>{b.driverName ?? 'Unassigned'}</dd></div>
               <div><dt>Occupancy</dt><dd>{b.passengerCount ?? 'Unreported'} / {b.capacity ?? 'Unknown'}</dd></div>
@@ -84,7 +84,15 @@ export function AvailableBusesPage() {
                 <dd>{b.position ? formatKolkataTime(b.position.receivedAt) : 'No fix yet'}</dd>
               </div>
             </dl>
+            {routes?.find((route) => route.id === b.routeId)?.stops.length ? (
+              <ol className="nb-trip-route" aria-label={`Stops for ${b.busCode}`}>
+                {routes.find((route) => route.id === b.routeId)?.stops.map((stop) => <li key={stop.position}>{stop.name}</li>)}
+              </ol>
+            ) : null}
             <div className="nb-card-actions">
+              {b.tripActive && b.status === 'LIVE' && b.tripId && (
+                <Link className="nb-btn" to={`/student/chat?trip=${b.tripId}`}>Open Bus Chat</Link>
+              )}
               {b.routeId !== null && (
                 <Link className="nb-btn nb-btn-yellow" to={`/student?route=${b.routeId}&bus=${b.busId}#live-panel`}>
                   <Icon name="pin" size={18} /> View Live Map &amp; Details

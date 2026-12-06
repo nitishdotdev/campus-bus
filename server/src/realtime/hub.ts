@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
+import { isChatMember } from '../services/chat.js';
 import type { BusLive } from '@campusbus/shared';
 import { collegeDb, type Db } from '../db.js';
 import { consumeSocketTicket, validSocketTicket } from '../lib/socketTickets.js';
@@ -8,6 +9,7 @@ import { driverRouteSnapshot, routeSnapshot, fleetRows, toBusLive } from '../ser
 
 export interface LiveHub {
   publishBus(bus: BusLive, collegeId: number, driverId?: number): void;
+  publishChat(collegeId: number, tripId: number): void;
   disconnectUser(userId: number): void;
   disconnectSession(sessionHash: string): void;
   close(): Promise<void>;
@@ -21,6 +23,8 @@ interface SocketData {
   sessionHash: string;
 }
 
+const chatRoom = (collegeId: number, tripId: number) => `college:${collegeId}:chat:${tripId}`;
+const chatSchema = z.strictObject({ tripId: z.number().int().positive() });
 const routeIdSchema = z.strictObject({ routeId: z.number().int().positive() });
 const driverRoom = (driverId: number, routeId: number) => `driver-route:${driverId}:${routeId}`;
 type Ack = (response: { ok: true; buses: BusLive[]; serverTime: string } | { ok: false; error: { code: string; message: string } }) => void;
@@ -102,6 +106,22 @@ export function attachRealtime(
       if (parsed.success) void socket.leave(me.role === 'driver' ? driverRoom(me.userId, parsed.data.routeId) : `college:${me.collegeId}:route:${parsed.data.routeId}`);
     });
 
+    socket.on('chat:subscribe', async (payload: unknown, ack?: (result: { ok: boolean }) => void) => {
+      try {
+        const { tripId } = chatSchema.parse(payload);
+        const authorized = me.role === 'student' && await isChatMember(db, tripId, me.userId);
+        if (authorized) await socket.join(chatRoom(me.collegeId, tripId));
+        ack?.({ ok: authorized });
+      } catch {
+        ack?.({ ok: false });
+      }
+    });
+
+    socket.on('chat:unsubscribe', (payload: unknown) => {
+      const chat = chatSchema.safeParse(payload);
+      if (chat.success) void socket.leave(chatRoom(me.collegeId, chat.data.tripId));
+    });
+
     socket.on('fleet:subscribe', async (_payload: unknown, ack?: Ack) => {
       if (me.role !== 'admin') {
         return ack?.({ ok: false, error: { code: 'FORBIDDEN', message: 'Admins only.' } });
@@ -149,6 +169,9 @@ export function attachRealtime(
         if (driverId !== undefined) rooms.push(driverRoom(driverId, bus.routeId));
       }
       io.to(rooms).emit('bus:update', bus);
+    },
+    publishChat(collegeId: number, tripId: number): void {
+      io.to(chatRoom(collegeId, tripId)).emit('chat:changed', tripId);
     },
     disconnectUser(userId: number): void {
       io.in(`user:${userId}`).disconnectSockets(true);

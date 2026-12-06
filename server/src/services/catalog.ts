@@ -1,6 +1,7 @@
 import type { Queryable } from '../db.js';
 
 export interface StopDto {
+  id: number;
   position: number;
   name: string;
   lat: number;
@@ -50,8 +51,8 @@ export async function listRoutes(
   );
   if (routes.rows.length === 0) return [];
   const ids = routes.rows.map((r) => r.id);
-  const stops = await db.query<{ route_id: number; position: number; name: string; lat: number; lng: number }>(
-    'SELECT route_id, position, name, lat, lng FROM stops WHERE route_id = ANY($1::bigint[]) ORDER BY route_id, position',
+  const stops = await db.query<{ id: number; route_id: number; position: number; name: string; lat: number; lng: number }>(
+    'SELECT id, route_id, position, name, lat, lng FROM stops WHERE route_id = ANY($1::bigint[]) ORDER BY route_id, position',
     [ids]
   );
   const schedules = await db.query<{ id: number; route_id: number; departure_time: string; days: number[] }>(
@@ -65,7 +66,7 @@ export async function listRoutes(
     status: r.status,
     stops: stops.rows
       .filter((s) => s.route_id === r.id)
-      .map((s) => ({ position: s.position, name: s.name, lat: s.lat, lng: s.lng })),
+      .map((s) => ({ id: s.id, position: s.position, name: s.name, lat: s.lat, lng: s.lng })),
     schedules: schedules.rows
       .filter((s) => s.route_id === r.id)
       .map((s) => ({ id: s.id, departureTime: s.departure_time.slice(0, 5), days: s.days }))

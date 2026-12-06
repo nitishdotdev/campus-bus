@@ -185,21 +185,22 @@ test.describe('CampusBus end to end', () => {
 });
 
 test.describe('student dashboard', () => {
-  test('dashboard shows real summary values, navigates to each supported page and omits unsupported features', async ({ page }) => {
+  test('dashboard shows real summary values, navigates to the supported student pages', async ({ page }) => {
     await signIn(page, 'student', 'student@campusbus.test');
     await expect(page.getByRole('heading', { name: /Welcome, / })).toBeVisible();
     // Summary tiles render a number or a state word, never the reference's placeholder values.
-    for (const label of ['Active Buses', 'Available Routes', "Today's Trips", 'New Updates']) {
+    for (const label of ['Active Buses', 'Available Buses', "Today's Trips", 'New Updates']) {
       // The link name is the visible text: label, then the value or its state, then the hint.
       await expect(page.getByRole('link', { name: new RegExp(`^${label}\\s+(\\d+|Loading|Unavailable)\\s`) })).toBeVisible({ timeout: 20_000 });
     }
     const nav = page.getByRole('navigation', { name: 'Primary' });
-    for (const item of ['Dashboard', 'Available Buses', 'Saved Routes', 'Schedules', 'Announcements', 'Settings']) {
+    for (const item of ['Dashboard', 'Available Buses', 'Saved Routes', 'Bus Chat', 'Schedules', 'Announcements', 'Settings']) {
       await expect(nav.getByRole('link', { name: new RegExp(item) })).toBeVisible();
     }
-    // Bus Chat and Saved Routes are not in the product requirements, so they must not appear.
-    await expect(page.getByText('Bus Chat')).toHaveCount(0);
-    await expect(page.getByText('Saved Routes')).toHaveCount(0);
+    await nav.getByRole('link', { name: 'Saved Routes' }).click();
+    await expect(page.getByRole('heading', { name: 'Saved Routes' })).toBeVisible();
+    await nav.getByRole('link', { name: 'Bus Chat' }).click();
+    await expect(page.getByRole('heading', { name: 'Bus Chat' })).toBeVisible();
 
     await nav.getByRole('link', { name: 'Available Buses' }).click();
     await expect(page.getByRole('heading', { name: 'Available Buses' })).toBeVisible();

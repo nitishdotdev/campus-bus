@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { formatKolkataTime, haversineMeters, type BusLive, type TrackingStatus } from '@campusbus/shared';
+import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
 import { useLiveBuses } from '../../lib/live';
-import { formatEtaMinutes, kolkataIsoWeekday, useAccessibleFleet, useEverConnected, type RouteDto } from '../../lib/studentData';
+import { formatEtaMinutes, kolkataIsoWeekday, useAccessibleFleet, useEverConnected, type BoardingPreference, type RouteDto } from '../../lib/studentData';
 import { useStudent } from '../../components/student/StudentLayout';
 import { BannerArt, Icon, type IconName } from '../../components/student/Icons';
 import { LiveMap, type MapBus } from '../../components/LiveMap';
@@ -13,6 +14,8 @@ export function StudentDashboard() {
   const { user } = useAuth();
   const { routes, routesError, announcements, announcementsError, unreadCount, isRead, markRead } = useStudent();
   const fleet = useAccessibleFleet(routes);
+  const savedPreference = useApiData<BoardingPreference>('/api/boarding-preference');
+  const preference = savedPreference.data?.preference;
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const routeList = routes ?? [];
@@ -23,7 +26,13 @@ export function StudentDashboard() {
   }, [location.hash, routes]);
 
   const requestedRoute = Number(params.get('route'));
-  const activeRoute = routeList.find((r) => r.id === requestedRoute) ?? routeList[0] ?? null;
+  const preferredRoute = routeList.find((route) => route.id === preference?.routeId);
+  const preferredStop = preferredRoute?.stops.find((stop) => stop.id === preference?.stopId);
+  const preferredBuses = fleet.buses.filter((bus) => bus.routeId === preferredRoute?.id);
+  const preferredBus = preferredBuses.find((bus) => bus.tripActive && bus.status === 'LIVE')
+    ?? preferredBuses.find((bus) => bus.tripActive) ?? preferredBuses[0];
+  const activeRoute = requestedRoute ? routeList.find((r) => r.id === requestedRoute) ?? null
+    : preferredRoute ?? routeList[0] ?? null;
   const initialBusId = Number(params.get('bus')) || null;
 
   const today = kolkataIsoWeekday(Date.now());
@@ -61,11 +70,11 @@ export function StudentDashboard() {
         <StatCard
           tone="blue"
           icon="route"
-          label="Available Routes"
-          hint="Routes open to students"
-          to="/student/routes"
-          state={routesState}
-          value={routeList.length}
+          label="Available Buses"
+          hint="Buses available to your college"
+          to="/student/buses"
+          state={fleetState}
+          value={fleet.buses.filter((bus) => bus.busStatus !== 'disabled').length}
         />
         <StatCard
           tone="green"
@@ -89,22 +98,38 @@ export function StudentDashboard() {
 
       {routes !== null && routeList.length === 0 && <p className="nb-empty">No active routes are open to students yet.</p>}
 
+      <section className="nb-card" aria-labelledby="my-bus-heading">
+        <h2 id="my-bus-heading">My Bus</h2>
+        {savedPreference.error && <p role="alert">{savedPreference.error}</p>}
+        {preferredRoute ? (
+          <>
+            <p>{preferredRoute.name}{preferredStop ? ` · Boarding at ${preferredStop.name}` : ''}</p>
+            {preferredBus ? (
+              <Link className="nb-btn" to={`/student?route=${preferredRoute.id}&bus=${preferredBus.busId}#live-panel`}>
+                View {preferredBus.busCode}
+              </Link>
+            ) : <p>No bus is assigned to this route.</p>}
+          </>
+        ) : savedPreference.data && <Link to="/student/buses">Choose a preferred route from Available Buses</Link>}
+      </section>
+      {requestedRoute > 0 && routes && !activeRoute && <p role="status">The selected route is no longer available.</p>}
+
       {activeRoute && (
         <div className="nb-dash-grid">
-          <LiveRoutePanel key={activeRoute.id} route={activeRoute} routes={routeList} initialBusId={initialBusId} onRouteChange={(id) => setParams({ route: String(id) })} />
+          <LiveRoutePanel key={`${activeRoute.id}:${initialBusId}`} route={activeRoute} boardingStopId={activeRoute.id === preferredRoute?.id ? preferredStop?.id : undefined} routes={routeList} initialBusId={initialBusId} onRouteChange={(id) => setParams({ route: String(id) })} />
         </div>
       )}
 
-      <div className="nb-dash-grid nb-dash-grid-2">
+      <div className="nb-dash-grid nb-dash-grid-2 nb-student-secondary">
         <section className="nb-panel" aria-labelledby="actions-heading">
           <header className="nb-panel-head nb-sky">
             <Icon name="zap" />
             <h2 id="actions-heading">Quick Actions</h2>
           </header>
           <div className="nb-tiles">
-            <QuickTile to="/student#live-panel" icon="target" label="Track Bus Live" />
             <QuickTile to="/student/schedules" icon="calendar" label="View Schedules" />
             <QuickTile to="/student/routes" icon="pin" label="Saved Routes" />
+            <QuickTile to="/student/chat" icon="bell" label="Bus Chat" />
             <QuickTile to="/student/buses" icon="bus" label="Available Buses" />
           </div>
         </section>
@@ -149,11 +174,13 @@ function LiveRoutePanel({
   route,
   routes,
   initialBusId,
+  boardingStopId,
   onRouteChange
 }: {
   route: RouteDto;
   routes: RouteDto[];
   initialBusId: number | null;
+  boardingStopId?: number;
   onRouteChange: (id: number) => void;
 }) {
   const live = useLiveBuses({ kind: 'route', routeId: route.id });
@@ -204,12 +231,14 @@ function LiveRoutePanel({
           selectedId={selected?.busId ?? null}
           onSelect={setChosenId}
           recenterControl
+          trackingControls
         />
         <p className="nb-fineprint">Route lines join stops in order. They are schematic, not road directions.</p>
       </section>
 
       <TrackedBusPanel
         route={route}
+        boardingStopId={boardingStopId}
         buses={buses}
         selected={selected}
         loaded={live.loaded}
@@ -223,6 +252,7 @@ function LiveRoutePanel({
 
 function TrackedBusPanel({
   route,
+  boardingStopId,
   buses,
   selected,
   loaded,
@@ -231,6 +261,7 @@ function TrackedBusPanel({
   onPick
 }: {
   route: RouteDto;
+  boardingStopId?: number;
   buses: BusLive[];
   selected: BusLive | null;
   loaded: boolean;
@@ -281,6 +312,9 @@ function TrackedBusPanel({
               </dd>
             </div>
           </dl>
+          {selected.tripActive && selected.tripId && statusOf(selected) === 'LIVE' && (
+            <Link className="nb-btn" to={`/student/chat?trip=${selected.tripId}`}>Open Bus Chat</Link>
+          )}
           <h3>Route stop timeline</h3>
           <ol className="nb-trip-route">
             {route.stops.map((stop) => {
@@ -288,7 +322,7 @@ function TrackedBusPanel({
               const approaching = !passed && selected.tripActive && stop.position === selected.nextStopIndex
                 && statusOf(selected) === 'LIVE' && selected.position
                 && haversineMeters(stop, selected.position) <= 500;
-              return <li key={stop.position}>{stop.name} <span>{passed ? 'Passed' : approaching ? 'Approaching' : 'Upcoming'}</span></li>;
+              return <li key={stop.position}>{stop.name}{stop.id === boardingStopId && <strong> · Your boarding stop</strong>} <span>{passed ? 'Passed' : approaching ? 'Approaching' : 'Upcoming'}</span></li>;
             })}
           </ol>
           <Link className="nb-btn nb-btn-yellow nb-btn-wide" to={`/student/routes/${route.id}`}>

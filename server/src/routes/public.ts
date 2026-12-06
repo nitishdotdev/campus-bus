@@ -1,10 +1,11 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import type { Config } from '../config.js';
-import { collegeDb, type Db } from '../db.js';
-import { fail, idParam } from '../lib/http.js';
+import { collegeDb, withTransaction, type Db } from '../db.js';
+import { fail, idParam, parseBody } from '../lib/http.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getRoute, listRoutes } from '../services/catalog.js';
-import { driverRouteSnapshot, routeSnapshot } from '../services/live.js';
+import { driverRouteSnapshot, studentFleetRows, routeSnapshot, toBusLive } from '../services/live.js';
 
 export function publicRouter(deps: { db: Db; config: Config }): Router {
   const { db: pool, config } = deps;
@@ -49,6 +50,13 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
     res.json({ buses: await routeSnapshot(db, id), serverTime: new Date().toISOString() });
   });
 
+  router.get('/buses', requireAuth('student'), async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
+    const rows = await studentFleetRows(db);
+    const now = Date.now();
+    res.json({ buses: rows.map((row) => toBusLive(row, now)), serverTime: new Date(now).toISOString() });
+  });
+
   router.get('/saved-routes', requireAuth('student'), async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const { rows } = await db.query<{ route_id: number }>(
@@ -78,6 +86,44 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
     res.sendStatus(204);
   });
 
+  router.get('/boarding-preference', requireAuth('student'), async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
+    const { rows } = await db.query(
+      `SELECT p.route_id AS "routeId", p.stop_id AS "stopId"
+       FROM boarding_preferences p JOIN routes r ON r.id = p.route_id
+       WHERE p.user_id = $1 AND r.status = 'active'`, [req.user!.id]
+    );
+    res.json({ preference: rows[0] ?? null });
+  });
+
+  router.put('/boarding-preference', requireAuth('student'), async (req, res) => {
+    const user = req.user!;
+    const db = collegeDb(pool, user.collegeId);
+    const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+    const { routeId, stopId } = parseBody(z.strictObject({ routeId: id, stopId: id.nullable() }), req.body);
+    await withTransaction(db, async (client) => {
+      await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [user.id]);
+      const route = await client.query("SELECT id FROM routes WHERE id = $1 AND status = 'active' FOR SHARE", [routeId]);
+      if (!route.rowCount) throw fail(404, 'NOT_FOUND', 'Route not found.');
+      if (stopId !== null) {
+        const stop = await client.query('SELECT id FROM stops WHERE id = $1 AND route_id = $2', [stopId, routeId]);
+        if (!stop.rowCount) throw fail(404, 'NOT_FOUND', 'Boarding stop not found.');
+      }
+      await client.query('DELETE FROM boarding_preferences WHERE user_id = $1', [user.id]);
+      await client.query('INSERT INTO boarding_preferences (user_id, route_id, stop_id) VALUES ($1, $2, $3)', [user.id, routeId, stopId]);
+    });
+    res.sendStatus(204);
+  });
+
+  router.delete('/boarding-preference', requireAuth('student'), async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
+    await withTransaction(db, async (client) => {
+      await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [req.user!.id]);
+      await client.query('DELETE FROM boarding_preferences WHERE user_id = $1', [req.user!.id]);
+    });
+    res.sendStatus(204);
+  });
+
   router.get('/announcements', requireAuth(), async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const { rows } = await db.query(
@@ -87,6 +133,33 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
         ORDER BY created_at DESC LIMIT 50`
     );
     res.json({ items: rows });
+  });
+
+  router.get('/announcement-reads', requireAuth('student', 'driver'), async (req, res) => {
+    const user = req.user!;
+    const db = collegeDb(pool, user.collegeId);
+    const { rows } = await db.query<{ announcement_id: number }>(
+      `SELECT ar.announcement_id FROM announcement_reads ar JOIN announcements a ON a.id = ar.announcement_id
+       WHERE ar.user_id = $1 AND a.published AND (a.expires_at IS NULL OR a.expires_at > now())`, [user.id]
+    );
+    res.json({ ids: rows.map((row) => row.announcement_id) });
+  });
+
+  router.put('/announcement-reads', requireAuth('student', 'driver'), async (req, res) => {
+    const user = req.user!;
+    const db = collegeDb(pool, user.collegeId);
+    const { ids } = parseBody(z.strictObject({ ids: z.array(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).min(1).max(50) }), req.body);
+    await withTransaction(db, async (client) => {
+      await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [user.id]);
+      await client.query(
+        `INSERT INTO announcement_reads (user_id, announcement_id)
+         SELECT $1, a.id FROM announcements a WHERE a.id = ANY($2::bigint[]) AND a.published
+           AND (a.expires_at IS NULL OR a.expires_at > now())
+           AND NOT EXISTS (SELECT 1 FROM announcement_reads ar WHERE ar.user_id = $1 AND ar.announcement_id = a.id)`,
+        [user.id, ids]
+      );
+    });
+    res.sendStatus(204);
   });
 
   return router;

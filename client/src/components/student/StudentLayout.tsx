@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { useAnnouncements, useReadAnnouncements, useRoutes, type AnnouncementDto, type RouteDto } from '../../lib/studentData';
+import { Wordmark } from '../landing/Wordmark';
 import { ThemeToggle } from '../auth/AuthLayout';
 import { BusLogo, Icon, StudentPortrait, type IconName } from './Icons';
 import './student.css';
@@ -30,6 +31,7 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean; badge?: '
   { to: '/student', label: 'Dashboard', icon: 'home', end: true },
   { to: '/student/buses', label: 'Available Buses', icon: 'bus' },
   { to: '/student/routes', label: 'Saved Routes', icon: 'route' },
+  { to: '/student/chat', label: 'Bus Chat', icon: 'bell' },
   { to: '/student/schedules', label: 'Schedules', icon: 'calendar' },
   { to: '/student/announcements', label: 'Announcements', icon: 'megaphone', badge: 'unread' },
   { to: '/student/settings', label: 'Settings', icon: 'gear' }
@@ -52,12 +54,12 @@ export function StudentRoot() {
       routes: routes.routes,
       routesError: routes.error,
       announcements: items,
-      announcementsError: announcements.error,
+      announcementsError: announcements.error ?? reads.readError,
       unreadCount,
       isRead: (id: number) => reads.readIds.has(id),
       markRead: reads.markRead
     }),
-    [routes.routes, routes.error, items, announcements.error, unreadCount, reads.readIds, reads.markRead]
+    [routes.routes, routes.error, items, announcements.error, reads.readError, unreadCount, reads.readIds, reads.markRead]
   );
 
   return (
@@ -74,6 +76,29 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
+  const location = useLocation();
+  useEffect(() => { setMenuOpen(false); }, [location.key]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMenuOpen(false);
+      menuTrigger.current?.focus();
+    };
+    const outside = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return;
+      if (sidebar.current?.contains(event.target) || menuTrigger.current?.contains(event.target)) return;
+      setMenuOpen(false);
+    };
+    document.addEventListener('keydown', close);
+    document.addEventListener('pointerdown', outside);
+    return () => {
+      document.removeEventListener('keydown', close);
+      document.removeEventListener('pointerdown', outside);
+    };
+  }, [menuOpen]);
   const profileRef = useRef<HTMLDivElement>(null);
 
   // Close the profile menu on outside click or Escape.
@@ -113,7 +138,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
       <header className="nb-header">
         <Link to="/student" className="nb-brand" aria-label="CampusBus home">
           <BusLogo />
-          <span className="nb-wordmark">CampusBus</span>
+          <span className="nb-wordmark"><Wordmark /></span>
         </Link>
         <span className="nb-divider" aria-hidden="true" />
         <span className="nb-header-label">Student Dashboard</span>
@@ -152,11 +177,8 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
               </div>
             )}
           </div>
-        </div>
-      </header>
-
-      <div className="nb-body">
         <button
+          ref={menuTrigger}
           type="button"
           className="nb-menu-toggle"
           aria-expanded={menuOpen}
@@ -167,10 +189,15 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
           <span>{menuOpen ? 'Close menu' : 'Menu'}</span>
         </button>
 
-        <aside id="nb-sidebar" className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Student navigation">
+        </div>
+      </header>
+
+      <div className="nb-body">
+        <aside id="nb-sidebar" ref={sidebar} className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Student navigation">
           <div className="nb-sidebar-top">
             <StudentPortrait className="nb-sidebar-portrait" />
             <span className="nb-student-tag">STUDENT</span>
+            <strong className="nb-mobile-name">{user?.fullName}</strong>
           </div>
           <nav aria-label="Primary">
             <ul className="nb-nav">

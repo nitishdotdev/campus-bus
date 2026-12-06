@@ -1,0 +1,164 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { formatKolkataTime } from '@campusbus/shared';
+import { api } from '../../lib/api';
+import { useChatUpdates } from '../../lib/live';
+import { useApiData } from '../../lib/useApiData';
+
+interface TripRoom {
+  tripId: number;
+  busCode: string;
+  routeName: string;
+  driverName: string;
+  status: 'active' | 'ended';
+  live: boolean;
+  unread: number;
+}
+interface Message {
+  id: number;
+  body: string;
+  senderName: string;
+  role: string;
+  createdAt: string;
+  own: boolean;
+}
+interface History {
+  messages: Message[];
+  nextBefore: number | null;
+}
+
+export function BusChat() {
+  const [params, setParams] = useSearchParams();
+  const listed = useApiData<{ rooms: TripRoom[] }>('/api/chat');
+  const tripId = Number(params.get('trip')) || null;
+  const rooms = listed.data?.rooms ?? [];
+  const selected = rooms.find((room) => room.tripId === tripId);
+  useEffect(() => {
+    const timer = setInterval(listed.reload, 10_000);
+    return () => clearInterval(timer);
+  }, [listed.reload]);
+
+  return (
+    <section className="nb-page">
+      <h1 className="nb-page-title">Bus Chat</h1>
+      <p className="nb-muted">Join a live trip to chat with other students from your college. Ended trips are read-only.</p>
+      {listed.loading && !listed.data && <p role="status">Loading trips…</p>}
+      {listed.error && <p role="alert">{listed.error}</p>}
+      {listed.data && !rooms.length && <p className="nb-empty">No live chats are available.</p>}
+      <ul className="nb-card-grid" aria-label="Trip chats">
+        {rooms.map((room) => (
+          <li className="nb-card" key={room.tripId}>
+            <h2 className="nb-card-title">{room.busCode}</h2>
+            <p>{room.routeName} · {room.driverName}</p>
+            <p>{room.status === 'ended' ? 'Ended' : room.live ? 'Live' : 'Location unavailable'}{room.unread ? ` · ${room.unread} unread` : ''}</p>
+            <button className="nb-btn" type="button" onClick={() => setParams({ trip: String(room.tripId) })}>Open chat for {room.busCode}</button>
+          </li>
+        ))}
+      </ul>
+      {tripId && selected && <JoinRoom key={tripId} room={selected} roomsChanged={listed.reload} />}
+      {tripId && listed.data && !selected && <p role="status">This trip is unavailable for chat.</p>}
+    </section>
+  );
+}
+
+function JoinRoom({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => void }) {
+  const [joined, setJoined] = useState(false);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    api('PUT', `/api/chat/${room.tripId}/membership`)
+      .then(() => { if (active) setJoined(true); })
+      .catch((failure: Error) => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [room.tripId, retry]);
+  if (error) return <div><p role="alert">{error}</p><button type="button" onClick={() => { setError(''); setRetry(retry + 1); }}>Retry</button></div>;
+  return joined ? <TripChat room={room} roomsChanged={roomsChanged} /> : <p role="status">Opening chat…</p>;
+}
+
+function TripChat({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => void }) {
+  const path = `/api/chat/${room.tripId}/messages`;
+  const history = useApiData<History>(path);
+  const connected = useChatUpdates(room.tripId, history.reload);
+  const [older, setOlder] = useState<Message[]>([]);
+  const [cursor, setCursor] = useState<number | null>();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [report, setReport] = useState<number | null>(null);
+  const [reason, setReason] = useState('');
+  const newest = history.data?.messages[0]?.id;
+  const nextBefore = cursor === undefined ? history.data?.nextBefore : cursor;
+  const messages = new Map([...older, ...(history.data?.messages ?? [])].map((m) => [m.id, m]));
+  const handleRead = useCallback((through: number) =>
+    api('PUT', `/api/chat/${room.tripId}/read`, { through }).then(roomsChanged).catch(() => undefined),
+  [room.tripId, roomsChanged]);
+  useEffect(() => {
+    if (newest && !document.hidden) void handleRead(newest);
+  }, [newest, handleRead]);
+
+  return (
+    <section className="nb-card" aria-labelledby="trip-chat-title">
+      <h2 id="trip-chat-title">{room.busCode} trip chat</h2>
+      <p role="status">{connected ? 'Live message updates' : 'Reconnecting. Messages refresh periodically.'}</p>
+      {history.error && <p role="alert">{history.error}</p>}
+      {!history.data && !history.error && <p role="status">Loading messages…</p>}
+      {history.data && !messages.size && <p>No messages yet.</p>}
+      {nextBefore && <button className="nb-btn" type="button" disabled={loadingOlder} onClick={async () => {
+        setLoadingOlder(true);
+        try {
+          const page = await api<History>('GET', `${path}?before=${nextBefore}`);
+          setOlder([...older, ...page.messages]);
+          setCursor(page.nextBefore);
+        } catch (error) {
+          setNotice(error instanceof Error ? error.message : 'Could not load older messages.');
+        } finally {
+          setLoadingOlder(false);
+        }
+      }}>Load older messages</button>}
+      <ol className="nb-chat-messages" aria-label="Messages">
+        {[...messages.values()].sort((a, b) => a.id - b.id).map((m) => (
+          <li key={m.id}>
+            <strong>{m.senderName} · {m.role}</strong>
+            <time dateTime={m.createdAt}>{formatKolkataTime(m.createdAt)}</time>
+            <p>{m.body}</p>
+            {!m.own && <button className="nb-link-btn" type="button" onClick={() => { setReport(m.id); setReason(''); }}>Report message</button>}
+          </li>
+        ))}
+      </ol>
+      {report !== null && <form className="nb-toolbar" onSubmit={async (event) => {
+        event.preventDefault();
+        try {
+          await api('POST', `/api/chat/${room.tripId}/reports`, { messageId: report, reason });
+          setReport(null);
+          setNotice('Report sent to your college administrator.');
+        } catch (error) {
+          setNotice(error instanceof Error ? error.message : 'Could not send report.');
+        }
+      }}>
+        <label className="nb-field"><span>Reason for reporting</span><input required maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+        <button className="nb-btn" type="submit" disabled={!reason.trim()}>Send report</button>
+        <button className="nb-btn" type="button" onClick={() => setReport(null)}>Cancel report</button>
+      </form>}
+      {room.status === 'active' && <form className="nb-toolbar" onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        setNotice('');
+        try {
+          await api('POST', path, { message: text });
+          setText('');
+          history.reload();
+        } catch (error) {
+          setNotice(error instanceof Error ? error.message : 'Could not send. Try again.');
+        } finally {
+          setBusy(false);
+        }
+      }}>
+        <label className="nb-field"><span>Message</span><textarea required maxLength={500} value={text} onChange={(event) => setText(event.target.value)} /></label>
+        <button className="nb-btn nb-btn-yellow" type="submit" disabled={busy || !text.trim()}>{busy ? 'Sending…' : 'Send message'}</button>
+      </form>}
+      {notice && <p role="status">{notice}</p>}
+    </section>
+  );
+}

@@ -12,6 +12,9 @@ export async function purgeExpired(db: Db, retentionDays: number): Promise<{ tel
   const sessions = await db.query(
     'DELETE FROM sessions WHERE expires_at < now() - interval \'1 day\' OR (revoked_at IS NOT NULL AND revoked_at < now() - interval \'1 day\')'
   );
+  await db.query(
+    "DELETE FROM chat_messages WHERE created_at < now() - ($1::int * interval '1 day')", [retentionDays]
+  );
   await db.query('DELETE FROM student_invitations WHERE expires_at <= now()');
   await db.query('DELETE FROM socket_tickets WHERE expires_at <= now()');
   return { telemetry: telemetry.rowCount ?? 0, sessions: sessions.rowCount ?? 0 };

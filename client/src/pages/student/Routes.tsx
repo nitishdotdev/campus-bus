@@ -4,7 +4,7 @@ import { formatKolkataTime, type BusLive, type TrackingStatus } from '@campusbus
 import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 import { useLiveBuses } from '../../lib/live';
-import { formatEtaMinutes, useEverConnected, type RouteDto } from '../../lib/studentData';
+import { formatEtaMinutes, useEverConnected, type BoardingPreference, type RouteDto } from '../../lib/studentData';
 import { useStudent } from '../../components/student/StudentLayout';
 import { Icon } from '../../components/student/Icons';
 import { LiveMap, type MapBus } from '../../components/LiveMap';
@@ -84,6 +84,7 @@ function RouteDetail({ route }: { route: RouteDto }) {
       <p><Link to="/student/routes" className="nb-backlink">← Saved Routes</Link></p>
       <h1 id="route-title" className="nb-page-title">{route.name}</h1>
       <SaveRouteButton routeId={route.id} />
+      <BoardingForm key={route.id} route={route} />
       <div className="nb-route-layout">
         <div className="nb-panel nb-map-panel">
           <header className="nb-panel-head nb-yellow">
@@ -165,5 +166,45 @@ function SaveRouteButton({ routeId }: { routeId: number }) {
       }}>{active ? 'Remove saved route' : 'Save route'}</button>
       {(error || saved.error) && <p role="alert">{error || saved.error}</p>}
     </div>
+  );
+}
+
+function BoardingForm({ route }: { route: RouteDto }) {
+  const preferences = useApiData<BoardingPreference>('/api/boarding-preference');
+  const [stop, setStop] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const current = preferences.data?.preference;
+  const preferred = current?.routeId === route.id;
+  const chosen = stop ?? (preferred && current.stopId !== null ? String(current.stopId) : '');
+  async function update(remove: boolean) {
+    setBusy(true);
+    setMessage('');
+    try {
+      if (remove) await api('DELETE', '/api/boarding-preference');
+      else await api('PUT', '/api/boarding-preference', { routeId: route.id, stopId: chosen ? Number(chosen) : null });
+      preferences.reload();
+      setMessage(remove ? 'Boarding preference cleared.' : 'Boarding preference saved.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not update boarding preference.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="nb-toolbar" onSubmit={(event) => { event.preventDefault(); void update(false); }}>
+      <label className="nb-field">
+        <span>Preferred boarding stop</span>
+        <select value={chosen} onChange={(event) => setStop(event.target.value)}>
+          <option value="">No specific stop</option>
+          {route.stops.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      <button className="nb-btn" type="submit" disabled={busy || !preferences.data}>Set as preferred route</button>
+      {preferred && <button className="nb-btn" type="button" disabled={busy} onClick={() => void update(true)}>Clear preference</button>}
+      {message && <p role="status">{message}</p>}
+      {preferences.error && <p role="alert">{preferences.error}</p>}
+    </form>
   );
 }
