@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AuthForm } from '../components/auth/AuthLayout';
 import { PasswordField } from '../components/auth/PasswordField';
 import { ApiError } from '../lib/api';
-import { useAuth } from '../lib/auth';
+import { accountDestination, prefersTracking, studentAuthPath, useAuth } from '../lib/auth';
 
 export function SignUp() {
   const { signUp } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const tracking = prefersTracking(params);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -24,7 +26,7 @@ export function SignUp() {
     setBusy(true);
     try {
       await signUp(email, fullName, password);
-      navigate('/student', { replace: true });
+      navigate(accountDestination('student', false, tracking), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Sign-up failed. Try again.');
     } finally {
@@ -47,7 +49,7 @@ export function SignUp() {
           <PasswordField id="password" name="password" label="Password (10+ characters)" autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} />
           <button className="cb-auth-action" type="submit" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
         </form>
-        <p className="fineprint">Students do not share their location. Already registered? <Link to="/signin?role=student">Sign in</Link>.</p>
+        <p className="fineprint">Students do not share their location. Already registered? <Link to={studentAuthPath('/signin?role=student', tracking)}>Sign in</Link>.</p>
     </AuthForm>
   );
 }

@@ -1,8 +1,9 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import { PRODUCTION_ORIGIN, publicPages, type PublicPath } from './src/lib/publicSite';
+import { pageHead, pageHeadMarker } from './src/lib/publicMetadata';
 
 const apiTarget = process.env.CAMPUSBUS_API ?? 'http://127.0.0.1:4000';
-const productionFrontend = 'https://ccampusbus.vercel.app';
 
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd());
@@ -41,12 +42,32 @@ export default defineConfig(({ command, mode }) => {
           "form-action 'self'"
         ].join('; ');
         return {
-          html: html.replace('content="/campusbus-social.png"', `content="${productionFrontend}/campusbus-social.png"`),
+          html,
           tags: [
             { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: csp }, injectTo: 'head-prepend' },
             ...(releaseRevision ? [{ tag: 'meta', attrs: { name: 'campusbus-revision', content: releaseRevision } }] : [])
           ]
         };
+      },
+      generateBundle: {
+        order: 'post',
+        handler(_options, bundle) {
+          const index = bundle['index.html'];
+          if (!index || index.type !== 'asset' || typeof index.source !== 'string' || !index.source.includes(pageHeadMarker)) {
+            this.error('The CampusBus HTML template is missing its page metadata marker.');
+          }
+          const template = index.source;
+          index.source = template.replace(pageHeadMarker, pageHead('/'));
+          this.emitFile({ type: 'asset', fileName: 'app.html', source: template.replace(pageHeadMarker, pageHead()) });
+          const paths = Object.keys(publicPages) as PublicPath[];
+          for (const path of paths) {
+            if (path === '/') continue;
+            this.emitFile({ type: 'asset', fileName: `${path.slice(1)}.html`, source: template.replace(pageHeadMarker, pageHead(path)) });
+          }
+          const urls = paths.map((path) => `  <url><loc>${PRODUCTION_ORIGIN}${path}</loc></url>`).join('\n');
+          const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+          this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemap });
+        }
       }
     }],
     server: {

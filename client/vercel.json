@@ -11,9 +11,10 @@
     { "src": "/api/(.*)", "dest": "/api/proxy?__campusbus_path=$1" },
     { "src": "/(.*)", "headers": { "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Permissions-Policy": "geolocation=(self), camera=(), microphone=(), payment=()" }, "continue": true },
     { "src": "/", "dest": "/index.html", "headers": { "Link": "<https://ccampusbus.vercel.app/>; rel=\"canonical\"" } },
-    { "src": "/index.html", "headers": { "X-Robots-Tag": "noindex" }, "continue": true },
+    { "src": "/(how-it-works|about|privacy|terms|contact)/?", "dest": "/$1.html" },
+    { "src": "/(index|app|how-it-works|about|privacy|terms|contact)\\.html", "headers": { "X-Robots-Tag": "noindex" }, "continue": true },
     { "handle": "filesystem" },
     { "src": "/assets/(.*)", "status": 404 },
-    { "src": "/(.*)", "dest": "/index.html", "headers": { "X-Robots-Tag": "noindex" } }
+    { "src": "/(.*)", "dest": "/app.html", "headers": { "X-Robots-Tag": "noindex" } }
   ]
 }

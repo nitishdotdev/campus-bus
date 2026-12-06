@@ -107,3 +107,21 @@ export const HOME_BY_ROLE: Record<Role, string> = {
 };
 
 export const PASSWORD_CHANGE_PATH = '/account/password';
+
+export const STUDENT_TRACKING_PATH = '/student#live-panel';
+const trackingIntent = 'intent=tracking';
+
+export function prefersTracking(params: URLSearchParams) {
+  return params.get('intent') === 'tracking';
+}
+
+export function studentAuthPath(path: '/signup' | '/signin?role=student', tracking: boolean) {
+  if (!tracking) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}${trackingIntent}`;
+}
+
+export function accountDestination(role: Role, mustChangePassword = false, tracking = false) {
+  const openTracking = role === 'student' && tracking;
+  if (mustChangePassword) return openTracking ? `${PASSWORD_CHANGE_PATH}?${trackingIntent}` : PASSWORD_CHANGE_PATH;
+  return openTracking ? STUDENT_TRACKING_PATH : HOME_BY_ROLE[role];
+}

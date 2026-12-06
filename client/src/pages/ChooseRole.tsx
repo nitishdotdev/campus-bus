@@ -49,6 +49,7 @@ export function ChooseRole() {
             </section>
           ))}
         </div>
+        {!registration && <p className="cb-role-registration"><Link to="/signup">Create a student account</Link></p>}
       </main>
       <footer className="cb-auth-footer">
         <CornerFoliage />

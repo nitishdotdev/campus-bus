@@ -1,5 +1,28 @@
 # Test report
 
+## Public landing page and information pages
+
+All six public routes were checked as a production build. The Vercel route table resolves each clean URL to HTML with a route-specific title, canonical URL and social tags. The generated sitemap has six entries. Protected URLs use the noindex app shell, and API requests retain the existing proxy destination.
+
+| Gate | Local result |
+|---|---|
+| Lint, typecheck, full build and Vercel production-mode frontend build | Passed |
+| Shared unit and property tests | 29 / 29 passed |
+| Server unit and PostgreSQL integration tests | 120 / 120 passed |
+| Focused browser tests for the public routes, landing page and authentication | 41 / 41 passed |
+| Public layouts, 320, 375, 390, 768, 1024, 1280, 1440 and 1920 CSS px | No horizontal overflow detected |
+| axe WCAG 2.2 AA checks on all public routes, desktop and mobile | Zero violations in the tested views |
+| Production and full dependency audits | Zero vulnerabilities reported |
+| PostgreSQL recovery drill | All 15 tables matched after restore. A repeat restore also matched. |
+
+The local browser suite used Chromium 158 via `CHROMIUM_PATH` because the Playwright CDN download returned HTTP 403. The local test runner used the tsx Node loader because the executor blocks the tsx CLI IPC socket. The existing full-fleet journey encountered a live-marker timeout in the local run. GitHub CI uses its provisioned Chromium and remains the release gate.
+
+The student dashboard displays announcements marked as alerts. Driver incident reports are available to administrators. FAQ item 5 points students to Announcements.
+
+Before merging, confirm the operator that handles data and grievances, retention for raw GPS, latest positions, operational records and backups, the applicable campus and provider responsibilities, and account deletion or correction procedures. Confirm eligibility, intellectual property and applicable terms with the owner. India's DPDP Act and 2025 Rules have phased effective dates. Review the [Act](https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf), [Rules](https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf) and [commencement notification](https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf) before publication.
+
+The published production site was still serving main at `80653c4` during verification. Its proxied readiness endpoint returned HTTP 200. Production acceptance of this release is pending.
+
 ## Administrator dashboard (feat/neubrutalist-admin-dashboard, merged in PR #11)
 
 Scope and coverage are in `ADMIN_DASHBOARD.md`. The administrator area and its server additions changed. The server additions are `GET /api/admin/stats`, `GET /api/admin/reports`, and an optional `q` search on `GET /api/admin/users`. No migrations, tables or dependencies were added. Student and driver pages were not restyled. Local PostgreSQL and the e2e database were used. Production was read through the existing release workflow only.

@@ -168,23 +168,44 @@ export function createApp(opts: AppOptions): express.Express {
     const dir = opts.clientDir;
     const indexFile = path.join(dir, 'index.html');
     const siteOrigin = config.publicSiteOrigin;
+    const privateShell = path.join(dir, 'app.html');
+    const generatedSitemap = path.join(dir, 'sitemap.xml');
+    const publicHtml = new Map([['/', indexFile]]);
+    for (const page of ['how-it-works', 'about', 'privacy', 'terms', 'contact']) {
+      const file = path.join(dir, `${page}.html`);
+      if (existsSync(file)) publicHtml.set(`/${page}`, file);
+    }
 
     app.get('/sitemap.xml', (_req, res) => {
       if (!siteOrigin) return res.sendStatus(404);
+      const urls = Array.from(publicHtml.keys(), (route) => `<url><loc>${siteOrigin}${route}</loc></url>`).join('');
       res.type('application/xml').send(
         `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${siteOrigin}/</loc></url></urlset>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>
 `
       );
     });
 
-    if (siteOrigin) {
-      const landing = readFileSync(indexFile, 'utf8')
-        .replace('content="/campusbus-social.png"', `content="${siteOrigin}/campusbus-social.png"`)
-        .replace('</head>', `<link rel="canonical" href="${siteOrigin}/" />
+    const buildOrigin = existsSync(generatedSitemap)
+      ? readFileSync(generatedSitemap, 'utf8').match(/<loc>(https:\/\/[^/]+)\//)?.[1]
+      : undefined;
+    for (const [route, file] of publicHtml) {
+      let html = readFileSync(file, 'utf8');
+      if (siteOrigin && buildOrigin) {
+        html = html.replaceAll(buildOrigin, siteOrigin);
+      } else if (siteOrigin && route === '/') {
+        html = html.replace('content="/campusbus-social.png"', `content="${siteOrigin}/campusbus-social.png"`)
+          .replace('</head>', `<link rel="canonical" href="${siteOrigin}/" />
 <meta property="og:url" content="${siteOrigin}/" />
 </head>`);
-      app.get('/', (_req, res) => { res.type('html').send(landing); });
+      } else if (buildOrigin) {
+        html = html.replace(/<link data-campusbus-meta rel="canonical"[^>]*>/, '')
+          .replace(/<meta data-campusbus-meta property="og:url"[^>]*>/, '')
+          .replaceAll(buildOrigin, '');
+      }
+      app.get(route, (_req, res) => { res.type('html').send(html); });
+    }
+    if (siteOrigin) {
       app.get('/robots.txt', (_req, res) => {
         res.type('text/plain').send(`User-agent: *
 Disallow:
@@ -198,7 +219,7 @@ Sitemap: ${siteOrigin}/sitemap.xml
       index: false,
       maxAge: '1h',
       setHeaders: (res, file) => {
-        if (file === indexFile) res.setHeader('X-Robots-Tag', 'noindex');
+        if (file.endsWith('.html')) res.setHeader('X-Robots-Tag', 'noindex');
       }
     }));
     app.use((req: Request, res: Response, next: NextFunction) => {
@@ -207,8 +228,8 @@ Sitemap: ${siteOrigin}/sitemap.xml
       if (req.path === '/api' || req.path.startsWith('/api/') || req.path === '/socket.io' || req.path.startsWith('/socket.io/')) {
         return next(new HttpError(404, 'NOT_FOUND', 'Not found.'));
       }
-      if (req.path !== '/') res.setHeader('X-Robots-Tag', 'noindex');
-      res.sendFile(indexFile);
+      res.setHeader('X-Robots-Tag', 'noindex');
+      res.sendFile(existsSync(privateShell) ? privateShell : indexFile);
     });
   }
 
