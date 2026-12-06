@@ -115,6 +115,17 @@ test.describe('CampusBus end to end', () => {
       // Admin sees the same bus as live in the fleet table.
       await expect(admin.page.getByRole('table', { name: 'Buses with a reported position' }).getByRole('row', { name: /CB-01/ }).getByText('Live')).toBeVisible({ timeout: 20_000 });
 
+      // Selecting the marker opens its popup with the trip, stop, ETA, accuracy and speed.
+      await admin.page.locator('.leaflet-marker-icon', { has: admin.page.locator('.bus-marker', { hasText: 'CB-01' }) }).click();
+      const popup = admin.page.locator('.fleet-popup .leaflet-popup-content');
+      await expect(popup).toBeVisible();
+      await expect(popup).toContainText('CB-01');
+      await expect(popup).toContainText('Trip');
+      await expect(popup).toContainText('Next stop');
+      await expect(popup).toContainText('ETA');
+      await expect(popup).toContainText('GPS accuracy');
+      await expect(popup).toContainText('Speed');
+
       // Driver loses connectivity: first weak signal, then last known position.
       await driver.context.setOffline(true);
       await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 25_000, intervals: [500] }).toBe('Weak signal');
