@@ -90,7 +90,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
-  const markersRef = useRef<Map<number, { marker: L.Marker; signature: string }>>(new Map());
+  const markersRef = useRef<Map<number, { marker: L.Marker; signature: string; map: L.Map }>>(new Map());
   const popupRef = useRef<L.Popup | null>(null);
   const fittedRef = useRef(false);
   const handlersRef = useRef({ onSelect, onOpenDetails });
@@ -115,10 +115,13 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     mapRef.current = map;
     setMapReady(true);
     return () => {
+      // Stop any pan or zoom in progress, then remove markers explicitly, so no animation or marker outlives the map.
+      map.stop();
+      for (const entry of markers.values()) entry.marker.remove();
+      markers.clear();
       map.remove();
       mapRef.current = null;
       popupRef.current = null;
-      markers.clear();
       setMapReady(false);
     };
   }, []);
@@ -154,7 +157,13 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       const status = statusOf(bus);
       const selected = bus.busId === selectedId;
       const signature = `${bus.busCode}|${status}|${selected ? 1 : 0}`;
-      const entry = markersRef.current.get(bus.busId);
+      let entry = markersRef.current.get(bus.busId);
+      if (entry && entry.map !== map) {
+        // Left over from an earlier map instance: discard it rather than move it.
+        entry.marker.remove();
+        markersRef.current.delete(bus.busId);
+        entry = undefined;
+      }
       const latlng: [number, number] = [bus.position.lat, bus.position.lng];
       if (entry) {
         entry.marker.setLatLng(latlng);
@@ -170,7 +179,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
           handlersRef.current.onSelect(bus.busId);
         });
         marker.addTo(map);
-        markersRef.current.set(bus.busId, { marker, signature });
+        markersRef.current.set(bus.busId, { marker, signature, map });
       }
     }
     for (const [id, entry] of markersRef.current) {
@@ -243,5 +252,6 @@ function fitAll(map: L.Map, buses: BusLive[], routes: FleetRouteStops[]): void {
   for (const b of buses) if (b.position) points.push([b.position.lat, b.position.lng]);
   for (const r of routes) for (const s of r.stops) points.push([s.lat, s.lng]);
   if (points.length === 0) return;
-  map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 16 });
+  // Not animated: a zoom transition still running when the page leaves the map fires after the map is removed.
+  map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 16, animate: false });
 }
