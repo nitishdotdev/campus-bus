@@ -10,7 +10,6 @@ import { expect, test, type Browser, type BrowserContext, type Page } from '@pla
 const PASSWORD = 'demo-password-change-me';
 const STATE = path.resolve('test-results', 'admin-storage-state.json');
 const stamp = String(Date.now()).slice(-6);
-const ADMIN_PAGES = ['/admin', '/admin/buses', '/admin/routes', '/admin/drivers', '/admin/trips', '/admin/announcements', '/admin/users', '/admin/reports', '/admin/settings', '/admin/alerts', '/admin/activity'];
 
 async function signIn(page: Page, role: Role, email: string, password: string) {
   await page.goto(`/signin?role=${role}`);
@@ -114,6 +113,28 @@ test.describe('administrator scenarios', () => {
     await context.close();
   });
 
+  test('scenario 24: an administrator renames a route and the name persists after reload', async ({ browser }) => {
+    const { context, page } = await adminPage(browser);
+    const routeCode = `RN-${stamp}`;
+    const original = `Original ${stamp}`;
+    const renamed = `Renamed ${stamp}`;
+    await page.goto('/admin/routes');
+    await page.locator('#route-code').fill(routeCode);
+    await page.locator('#route-name').fill(original);
+    await page.getByRole('button', { name: 'Create route' }).click();
+    const row = page.getByRole('row', { name: new RegExp(routeCode) });
+    await expect(row).toBeVisible();
+    await row.getByRole('button', { name: 'Edit' }).click();
+    const rename = page.getByRole('form', { name: 'Rename route' });
+    await rename.getByLabel('Route name').fill(renamed);
+    await rename.getByRole('button', { name: 'Save name' }).click();
+    await expect(page.getByText('Route name saved.')).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('row', { name: new RegExp(renamed) })).toBeVisible();
+    await expect(page.getByRole('row', { name: new RegExp(routeCode) })).toContainText(renamed);
+    await context.close();
+  });
+
   test('scenario 26: an administrator creates a driver account', async ({ browser }) => {
     const { context, page } = await adminPage(browser);
     const email = `driver-${stamp}@campusbus.test`;
@@ -177,29 +198,27 @@ test.describe('administrator scenarios', () => {
   });
 
   test('scenario 35: keyboard navigation reaches every destination and no browser errors occur', async ({ browser }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(120_000);
     const { context, page } = await adminPage(browser);
+    await page.goto('/admin');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     const errors: string[] = [];
     let rateLimited = 0;
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => {
-      const origin = m.location().url;
-      // Map tiles come from an external host that the sandbox cannot reach; only local failures count.
-      if (m.type() !== 'error' || !(origin === '' || /127\.0\.0\.1|localhost/.test(origin))) return;
-      // The live socket-ticket endpoint allows 30 requests a minute per user. Eleven page loads in a row
-      // can reach that ceiling and the live view then falls back to polling. Counted and reported, not hidden.
-      if (m.text().includes('status of 429')) rateLimited += 1;
-      else errors.push(m.text());
+    page.on('response', (r) => {
+      if (r.status() === 429) rateLimited += 1;
     });
-    for (const route of ADMIN_PAGES) {
-      await page.goto(route);
+    page.on('console', (m) => {
+      // Map tiles come from an external host that the sandbox cannot reach; only local failures count.
+      const origin = m.location().url;
+      if (m.type() === 'error' && (origin === '' || /127\.0\.0\.1|localhost/.test(origin))) errors.push(m.text());
+    });
+    for (const name of ['Fleet (Buses)', 'Routes & Stops', 'Drivers', 'Trip Management', 'Announcements', 'Users', 'Reports & Analytics', 'Settings', 'Dashboard']) {
+      await page.getByRole('link', { name, exact: true }).first().focus();
+      await page.keyboard.press('Enter');
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     }
-    await page.goto('/admin');
-    await page.getByRole('link', { name: 'Fleet (Buses)' }).focus();
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/admin\/buses$/);
-    console.log(`scenario 35: socket-ticket rate-limit responses observed: ${rateLimited}`);
+    expect(rateLimited).toBe(0);
     expect(errors).toEqual([]);
     await context.close();
   });
