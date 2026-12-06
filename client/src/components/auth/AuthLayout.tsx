@@ -1,3 +1,4 @@
+import { Wordmark } from '../landing/Wordmark';
 import { useState, type ReactNode } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import type { Role } from '@campusbus/shared';
@@ -31,7 +32,7 @@ export function ThemeToggle() {
 }
 
 function AuthBrand() {
-  return <Link to="/" className="cb-auth-brand"><BusMark front /><span>CampusBus</span></Link>;
+  return <Link to="/" className="cb-auth-brand" aria-label="CampusBus"><BusMark front /><span className="cb-auth-brand-name"><Wordmark /></span></Link>;
 }
 
 export function AuthLayout({ children, selection = false }: { children: ReactNode; selection?: boolean }) {

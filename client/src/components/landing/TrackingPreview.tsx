@@ -1,3 +1,4 @@
+import { Wordmark } from './Wordmark';
 import { useState } from 'react';
 import { Accent, BusMark, CampusBuilding, Icon, type IconName } from './Artwork';
 
@@ -57,7 +58,7 @@ export function TrackingPreview() {
       <Accent className="lp-preview-accent" />
       <div className="lp-preview-frame">
         <div className="lp-preview-header">
-          <span className="lp-preview-brand"><BusMark front /> CampusBus</span>
+          <span className="lp-preview-brand"><BusMark front /><Wordmark /></span>
           <span className="lp-preview-account"><Icon name="bell" /><Icon name="profile" /></span>
         </div>
         <div className="lp-preview-body">

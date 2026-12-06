@@ -41,7 +41,7 @@
   text-decoration: none;
 }
 .cb-auth-brand svg { width: 1.38em; height: auto; }
-.cb-auth-brand span { border-left: 3px solid currentColor; padding-left: .31em; }
+.cb-auth-brand-name { border-left: 3px solid currentColor; padding-left: .31em; }
 .cb-role-main { margin-inline: auto; max-width: 1200px; }
 .cb-role-heading {
   position: relative;

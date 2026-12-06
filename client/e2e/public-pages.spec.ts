@@ -14,6 +14,10 @@ for (const [path, heading, title] of pages) {
     await page.goto(path);
     const mainHeading = page.getByRole('heading', { level: 1 });
     await expect(mainHeading).toHaveText(heading);
+    const wordmark = page.getByRole('banner').getByRole('link', { name: 'CampusBus', exact: true });
+    await expect(wordmark).toHaveAttribute('href', '/');
+    await expect(wordmark.locator('.cb-wordmark-badge')).toHaveText('Bus');
+    await expect(wordmark.locator('.cb-wordmark-badge')).toHaveCSS('font-style', 'italic');
     await expect(page).toHaveTitle(title);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `https://ccampusbus.vercel.app${path}`);
     await page.reload();

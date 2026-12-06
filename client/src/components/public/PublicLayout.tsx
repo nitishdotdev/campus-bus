@@ -1,3 +1,4 @@
+import { Wordmark } from '../landing/Wordmark';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { accountDestination, studentAuthPath, useAuth } from '../../lib/auth';
@@ -28,7 +29,7 @@ function PublicNavbar() {
         menuButton.current?.focus();
       }
     }}>
-      <Link to="/" className="lp-brand" onClick={() => setMenuOpen(false)}><BusMark front /> CampusBus</Link>
+      <Link to="/" className="lp-brand" aria-label="CampusBus" onClick={() => setMenuOpen(false)}><BusMark front /><Wordmark /></Link>
       <button ref={menuButton} className="lp-button lp-menu-toggle" type="button" aria-expanded={menuOpen}
         aria-controls="public-nav" onClick={() => setMenuOpen(!menuOpen)}>
         <Icon name="menu" /> Menu
@@ -58,7 +59,7 @@ function PublicFooter() {
   return (
     <footer className="lp-footer">
       <div className="lp-footer-main">
-        <Link to="/" className="lp-brand"><BusMark front /> CampusBus</Link>
+        <Link to="/" className="lp-brand" aria-label="CampusBus"><BusMark front /><Wordmark /></Link>
         <nav aria-label="Footer navigation">
           <ul>{footerNavigation.map(({ to, label }) => <li key={to}><Link to={to}>{label}</Link></li>)}</ul>
         </nav>

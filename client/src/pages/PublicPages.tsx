@@ -147,16 +147,16 @@ export function Privacy() {
           <p>Authorized students can see the latest available bus positions for enabled routes. Authorized administrators can monitor the fleet. The public landing page uses fictional demo data.</p>
         </PolicySection>
         <PolicySection title="Sessions, browser storage and diagnostics">
-          <p>CampusBus uses a session cookie to keep you signed in. Your browser can store your theme preference and which announcements you’ve read. The service uses technical request information for diagnostics, rate limiting and abuse prevention.</p>
+          <p>CampusBus uses a session cookie to keep you signed in. Your browser can store your theme preference and which announcements you’ve read. The service logs API request paths, methods, statuses and response times for diagnostics. It uses network information to limit requests and prevent abuse.</p>
         </PolicySection>
         <PolicySection title="Service providers and maps">
           <p>Vercel serves the website, Render hosts the API, and Neon provides the database. The map loads tiles from OpenStreetMap, which receives tile requests and associated network information from your browser. External profile links lead to services with their own privacy practices.</p>
         </PolicySection>
         <PolicySection title="Security and retention">
-          <p>CampusBus uses role-based controls, password hashing and hashed session tokens. It removes old raw GPS samples according to the service’s configured retention setting and purges expired or revoked sessions. The latest bus position is stored separately. Trip, incident and audit records may remain for operations and accountability.</p>
+          <p>CampusBus uses role-based controls, password hashing and hashed session tokens. A scheduled cleanup removes raw GPS samples older than the configured retention window and removes expired or revoked sessions and expired live-connection tickets. CampusBus stores the latest bus position separately. The raw GPS cleanup does not apply to that position, trip records, incident reports or audit records.</p>
         </PolicySection>
         <PolicySection title="Privacy and account requests">
-          <p>Use the privacy inquiry option on the <Link to="/contact">contact page</Link> to ask about your data, request access or correction, ask for account or data deletion, or raise a grievance. Include your account email and request details so the appropriate operator can confirm your identity and assess the request under applicable law.</p>
+          <p>Use the privacy inquiry option on the <Link to="/contact">contact page</Link> to request access, correction or deletion of your data, or to raise a privacy concern. Include your account email and enough detail to identify the request. Keep passwords out of your message. CampusBus provides an email request channel and has no self-service account deletion. Disabling an account stops access and leaves the account record in place.</p>
         </PolicySection>
       </div>
     </div>
@@ -169,7 +169,7 @@ export function Terms() {
       <PageHeader title="Terms of Service" intro="The terms for accessing CampusBus and using its account, tracking, and communication features." />
       <div className="lp-policy">
         <PolicySection title="Acceptance and access">
-          <p>By using CampusBus, you agree to these terms. Use the account and features authorized for you. Students may register for student access. Driver and administrator accounts are issued through authorized campus or service staff.</p>
+          <p>These terms apply to your use of CampusBus. Use the account and features authorized for you. Students can register for student access. Drivers and administrators sign in with an account created by authorized staff.</p>
         </PolicySection>
         <PolicySection title="Account responsibilities and acceptable use">
           <p>Provide accurate information, keep credentials private, and report suspected unauthorized use. Access only the routes, accounts and data you are permitted to use. Do not impersonate others, misuse location data, submit false reports, interfere with the service, or bypass access controls. Authorized administrators can disable accounts to protect security or prevent misuse.</p>
@@ -181,7 +181,7 @@ export function Terms() {
           <p>CampusBus branding and content remain subject to the rights of their owners. Third-party material, including map tiles, is subject to its own terms and attribution. The campus transport provider is responsible for operating its transport service. These terms do not limit rights or responsibilities that applicable law makes non-waivable.</p>
         </PolicySection>
         <PolicySection title="Changes and contact">
-          <p>Updated terms will be posted on this page. For questions about these terms, <Link to="/contact">contact CampusBus</Link>. See the <Link to="/privacy">privacy policy</Link> for information about data handling.</p>
+          <p>See this page for the current terms. For questions about these terms, <Link to="/contact">contact CampusBus</Link>. See the <Link to="/privacy">privacy policy</Link> for information about data handling.</p>
         </PolicySection>
       </div>
     </div>
