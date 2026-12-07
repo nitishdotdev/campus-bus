@@ -20,6 +20,37 @@ const ROUTE_A = [
 /** Playwright geolocation uses latitude/longitude; the fixtures use lat/lng. */
 const geo = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: p.lng, accuracy: 6 });
 
+// Firefox and WebKit emulated GPS stamps each fix about one day ahead of the page clock (CI evidence: a fix
+// timestamp of 1796745808157 against Date.now() 1796659437332). The server rightly rejects such samples as
+// FUTURE_TIMESTAMP, so the bus never goes live. Chromium is not affected and is not shimmed. This shim re-stamps a
+// fix only when it is more than a minute from the page clock. Position, accuracy and the app's ordering stay as sent.
+const REBASE_FIX_TIMESTAMPS = `(() => {
+  const geo = navigator.geolocation;
+  if (!geo) return;
+  const rebase = (position) =>
+    Math.abs(position.timestamp - Date.now()) <= 60000 ? position : { coords: position.coords, timestamp: Date.now() };
+  for (const name of ['watchPosition', 'getCurrentPosition']) {
+    const original = geo[name].bind(geo);
+    Object.defineProperty(geo, name, {
+      configurable: true,
+      value: (success, error, options) => original((position) => success(rebase(position)), error, options)
+    });
+  }
+})();`;
+
+// Firefox and WebKit headless never answer the permission prompt for a context without geolocation, so the
+// browser never reports a denial. This init script delivers the denial the browser would give, through the same
+// Geolocation API the app calls. The app's handling of PERMISSION_DENIED is what the test checks.
+const DENY_GEOLOCATION = `(() => {
+  const geo = navigator.geolocation;
+  if (!geo) return;
+  const denial = { code: 1, message: 'User denied Geolocation', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
+  const deny = (success, error) => { setTimeout(() => error && error(denial), 0); return 1; };
+  Object.defineProperty(geo, 'watchPosition', { configurable: true, value: deny });
+  Object.defineProperty(geo, 'getCurrentPosition', { configurable: true, value: deny });
+  Object.defineProperty(geo, 'clearWatch', { configurable: true, value: () => undefined });
+})();`;
+
 /**
  * Inserts intermediate points so consecutive fixes are about stepM metres apart.
  * At one fix per 5.8 s that is roughly 15 m/s, under the server's 40 m/s plausibility ceiling.
@@ -53,6 +84,7 @@ async function newSession(browser: Browser, email: string, opts: { geo?: boolean
     viewport: { width: 1280, height: 860 }
   } as Parameters<Browser['newContext']>[0]);
   const page = await context.newPage();
+  if (opts.geo && browser.browserType().name() !== 'chromium') await page.addInitScript(REBASE_FIX_TIMESTAMPS);
   return { context, page };
 }
 
@@ -177,6 +209,7 @@ test.describe('CampusBus end to end', () => {
   test('driver without location permission sees a clear blocked state', async ({ browser }) => {
     const driver = await newSession(browser, 'driver1@campusbus.test');
     try {
+      if (browser.browserType().name() !== 'chromium') await driver.page.addInitScript(DENY_GEOLOCATION);
       await signIn(driver.page, 'driver', 'driver1@campusbus.test');
       await driver.page.getByRole('button', { name: 'Start trip and share location' }).click();
       await expect(driver.page.getByText(/Location permission is blocked/)).toBeVisible({ timeout: 15_000 });
