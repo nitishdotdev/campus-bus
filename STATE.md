@@ -7,7 +7,8 @@
 - DB: migration 015 tested on isolated PostgreSQL 17; 25-table restore matched and repeat restore matched; not applied to production.
 - Gates: lint, typecheck, builds, server 127, shared 29, client 13, Vercel routing 3, recovery plus focused browser suites and a simulated end-to-end trip retest.
 - Delivery: audit/prelaunch published at 98aa93f6c21cd608856cd78c00cbb7e6b179e030; production unchanged.
-- Candidate CI: run 47804554687 had 93 Chromium passes, two failures, three skipped. Browser fixture fixes are in this revision; rerun pending.
+- Candidate CI: run 47807937020 passed 98 Chromium and 43/44 Firefox/WebKit checks; one Firefox accessibility renderer crash. Next run includes the map fixes.
 - Local preview: PostgreSQL 17.12, migration 015 applied, synthetic data only. 3/3 roles passed API auth/revocation and 390px Chromium smoke.
+- Maps: report of missing maps across roles. Fixed shared raster tile origin/referrer policy on candidate; GPS-only live markers remain intentional.
 - Decision: HOLD; full CI, hosted preview, real GPS, and institutional privacy/operations gates remain.
 - Next: collect final CI and verify hosted routing only with separated test backend/database. Auto-deploy off for this branch.

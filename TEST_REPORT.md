@@ -1,3 +1,9 @@
+## Map provider and cross-browser follow-up — December 7, 2026
+
+- [Run 47807937020](https://github.com/nitishdotdev/campus-bus/actions/runs/47807937020) passed all 98 Chromium cases. Compatibility recorded 43 passes and one Firefox renderer crash during an axe scan immediately after student sign-in. No axe result was returned for that scan. The next run waits for the dashboard and fonts and supplies deterministic map images for this accessibility-only test, with all original assertions intact.
+- Production dashboard entries and both readiness checks responded HTTP 200. Production uses a document-wide no-referrer rule and obsolete OSM tile subdomains. The candidate uses the OSM Foundation's documented host and a tile-only strict-origin referrer, keeping private dashboard paths and queries out and preserving the global rule.
+- The simulated trip test now checks basemap rendering with a deterministic tile fixture and verifies that driver, student and admin markers move. Separate tile-failure coverage remains. This does not establish physical GPS or production tracking.
+
 ## Candidate CI follow-up — December 7, 2026
 
 [First candidate run](https://github.com/nitishdotdev/campus-bus/actions/runs/47804554687): lint, typecheck, builds, unit/integration checks, routing contract and backup restoration passed. Chromium recorded 93 passes, two failures and three cases unable to run after setup failure. Compatibility checks and dependency audits later in that run did not execute.

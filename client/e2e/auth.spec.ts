@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { stubMapTiles } from './map-tiles';
 
 const viewports = [[320, 640], [375, 812], [390, 844], [430, 932], [768, 1024], [1024, 768], [1280, 720], [1366, 768], [1440, 900], [1920, 1080]] as const;
 
@@ -123,6 +124,7 @@ test('password visibility, invalid credentials and account recovery guidance', a
 });
 
 test('keyboard focus, both themes, persistent preference and accessible forms', async ({ page }) => {
+  await stubMapTiles(page.context());
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
@@ -155,7 +157,9 @@ test('keyboard focus, both themes, persistent preference and accessible forms', 
   await page.getByLabel('Password', { exact: true }).fill('demo-password-change-me');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/student$/);
+  await expect(page.getByRole('heading', { name: /Welcome,/ })).toBeVisible();
   await expect(theme).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   expect((await audit()).violations.map(({ id }) => id)).toEqual([]);
   await theme.click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');

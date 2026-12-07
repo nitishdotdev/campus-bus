@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 test('capture student dashboard and fleet across responsive sizes', async ({ page }) => {
-  await page.context().route('https://**.tile.openstreetmap.org/**', (route) => route.abort());
+  await page.context().route(/^https:\/\/tile\.openstreetmap\.org\//, (route) => route.abort());
   await page.goto('/signin?role=student');
   await page.getByLabel('Email').fill('student@campusbus.test');
   await page.locator('input[type=password]').fill('demo-password-change-me');

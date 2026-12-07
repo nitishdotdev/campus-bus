@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { OPEN_STREET_MAP_TILE_URL, OPEN_STREET_MAP_TILE_OPTIONS } from '../../lib/openStreetMap';
 import { formatKolkataDateTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { etaText } from './adminShared';
 
@@ -103,10 +104,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     if (!containerRef.current || mapRef.current) return;
     const markers = markersRef.current;
     const map = L.map(containerRef.current, { scrollWheelZoom: true, zoomControl: true }).setView([28.6692, 77.4538], 14);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-    })
+    L.tileLayer(OPEN_STREET_MAP_TILE_URL, OPEN_STREET_MAP_TILE_OPTIONS)
       .on('tileerror', () => setTileState('failed'))
       .on('tileload', () => setTileState('ok'))
       .addTo(map);

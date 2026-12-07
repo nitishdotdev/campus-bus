@@ -68,7 +68,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: https://*.tile.openstreetmap.org",
+  "img-src 'self' data: https://tile.openstreetmap.org",
   "font-src 'self' data:",
   "connect-src 'self' ws: wss:",
   "object-src 'none'",

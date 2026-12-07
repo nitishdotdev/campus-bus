@@ -1,6 +1,7 @@
 import type { Role } from '@campusbus/shared';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { stubMapTiles } from './map-tiles';
 
 /** End Trip opens a confirmation dialog; the first End Trip control is the dashboard's. */
 async function confirmEndTrip(page: Page): Promise<void> {
@@ -76,6 +77,7 @@ test.describe('CampusBus end to end', () => {
     const admin = await newSession(browser, 'admin@campusbus.test');
 
     try {
+      for (const { context } of [student, driver, admin]) await stubMapTiles(context);
       // Student opens the route before the trip starts: the bus is scheduled, not live.
       await signIn(student.page, 'student', 'student@campusbus.test');
       await student.page.waitForURL(/\/student$/);
@@ -99,6 +101,13 @@ test.describe('CampusBus end to end', () => {
       await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 30_000 }).toBe('Live');
       const first = await markerTransform(student.page, 'CB-01');
       const initialAdminPosition = await markerTransform(admin.page, 'CB-01');
+      const initialDriverPosition = await markerTransform(driver.page, 'CB-01');
+      for (const { page } of [student, driver, admin]) {
+        const tile = page.locator('.leaflet-tile-loaded').first();
+        await expect(tile).toHaveAttribute('src', /^https:\/\/tile\.openstreetmap\.org\//);
+        await expect(tile).toHaveAttribute('referrerpolicy', 'strict-origin');
+        await expect(page.getByRole('link', { name: 'OpenStreetMap' }).first()).toBeVisible();
+      }
 
       // Drive along the route: each step is one telemetry interval (5 s) plus margin.
       const path = densify(ROUTE_A);
@@ -110,6 +119,7 @@ test.describe('CampusBus end to end', () => {
       const moved = await markerTransform(student.page, 'CB-01');
       expect(moved).not.toEqual(first);
       await expect.poll(() => markerTransform(admin.page, 'CB-01')).not.toBe(initialAdminPosition);
+      await expect.poll(() => markerTransform(driver.page, 'CB-01')).not.toBe(initialDriverPosition);
       await expect(student.page.locator('.bus-row', { hasText: 'CB-01' })).toContainText('Next stop');
 
       // Admin sees the same bus as live in the fleet table.

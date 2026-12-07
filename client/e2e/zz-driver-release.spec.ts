@@ -33,7 +33,7 @@ async function audit(page: Page) {
 const tileCache = new Map<string, Promise<Buffer>>();
 async function useRealTiles(page: Page) {
   if (!screenshots) return;
-  await page.route('https://*.tile.openstreetmap.org/**', async (route) => {
+  await page.route(/^https:\/\/tile\.openstreetmap\.org\//, async (route) => {
     const url = route.request().url();
     try {
       const tile = tileCache.get(url) ?? promisify(execFile)('curl', [

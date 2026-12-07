@@ -153,7 +153,7 @@ export function Privacy() {
           <p>Students who join an eligible trip can see messages and sender names in that trip’s chat. The assigned driver can read the archive after the trip ends. College administrators can review reported messages and hide them. A scheduled cleanup removes messages and associated reports according to your college’s configured chat retention.</p>
         </PolicySection>
         <PolicySection title="Service providers and maps">
-          <p>Vercel serves the website, Render hosts the API, and Neon provides the database. The map loads tiles from OpenStreetMap, which receives tile requests and associated network information from your browser. External profile links lead to services with their own privacy practices.</p>
+          <p>Vercel serves the website, Render hosts the API, and Neon provides the database. The map loads tiles from OpenStreetMap, which receives each tile request, the CampusBus site origin (not the dashboard URL), and associated network information from your browser. External profile links lead to services with their own privacy practices.</p>
         </PolicySection>
         <PolicySection title="Security and retention">
           <p>CampusBus uses role-based controls, password hashing and hashed session tokens. A scheduled cleanup removes raw GPS samples and clears stored last-fix coordinates when they are older than the configured location retention window. It also removes expired or revoked sessions and expired live-connection tickets. The location cleanup does not remove trip history, incident reports, audit records or backups.</p>
