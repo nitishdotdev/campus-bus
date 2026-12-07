@@ -115,8 +115,10 @@ test('driver pages use assigned records, show unsupported options and work with 
   await expect(page).toHaveURL(/\/driver\/live-location$/);
   await navigation.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out on this device' }).click();
+  // Finish the confirmed sign-out redirect before opening a protected deep link.
+  await expect(page.getByRole('heading', { name: 'Never miss your campus bus again.' })).toBeVisible();
   await expect.poll(async () => (await page.request.get('/api/auth/me')).status()).toBe(401);
-  await page.goto('/driver/history');
+  await page.goto('/driver/history', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/signin\?role=driver$/);
   expect(errors).toEqual([]);
 });

@@ -1,3 +1,12 @@
+## Candidate CI follow-up — December 7, 2026
+
+[First candidate run](https://github.com/nitishdotdev/campus-bus/actions/runs/47804554687): lint, typecheck, builds, unit/integration checks, routing contract and backup restoration passed. Chromium recorded 93 passes, two failures and three cases unable to run after setup failure. Compatibility checks and dependency audits later in that run did not execute.
+
+- The persistent-connection fixture hit the real coarse API rate limit on the runner's shared loopback address; trace recorded HTTP 429 and Retry-After. Setup now honors the reset once, then requires successful real sign-in before running every connection assertion. No application rate limit changed.
+- The driver test began navigation to a protected deep link while confirmed sign-out was still redirecting. It now waits for the public landing page, then still checks API session revocation and the protected-page redirect.
+- CI failure uploads exclude standalone browser storage-state files from synthetic test sessions.
+- Release remains on hold pending full CI, isolated hosted verification and the physical GPS pilot.
+
 # Test report
 
 

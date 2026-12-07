@@ -111,4 +111,6 @@ jobs:
           path: |
             client/playwright-report
             client/test-results
+            !client/test-results/*-storage-state.json
+            !client/test-results/live-connection-state.json
           if-no-files-found: ignore

@@ -38,8 +38,26 @@ test.beforeAll(async ({ browser }) => {
   await page.goto('/signin?role=admin');
   await page.getByLabel('Email').fill('admin@campusbus.test');
   await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith('/signin'), { timeout: 20_000 });
+  const submit = async () => {
+    const result = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/login'
+      && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    return result;
+  };
+  let response = await submit();
+  if (response.status() === 429) {
+    // The serial CI browser suite has one loopback address. Honor the server's reset
+    // once if earlier suites used its shared API budget; keep all limiter settings intact.
+    const retryAfter = response.headers()['retry-after'];
+    const seconds = Number(retryAfter);
+    expect(retryAfter).toBeDefined();
+    expect(Number.isInteger(seconds) && seconds >= 0 && seconds <= 60).toBe(true);
+    await expect(page.getByRole('alert')).toBeVisible();
+    await new Promise<void>(resolve => setTimeout(resolve, (seconds + 1) * 1000));
+    response = await submit();
+  }
+  expect(response.status(), 'fixture login must succeed').toBe(200);
+  await expect(page).toHaveURL(/\/admin$/);
   await context.storageState({ path: STATE });
   await context.close();
 });
