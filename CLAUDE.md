@@ -24,7 +24,7 @@ Run from the repository root.
 | Start production build | `npm run start` (with production env, see `docs/DEPLOYMENT.md`) |
 | Production dependency audit | `npm run audit` (full tree: `npm audit`) |
 
-Integration tests need PostgreSQL. `TEST_DATABASE_URL` defaults to `postgres://postgres:postgres@127.0.0.1:5432/campusbus_test`. The database must exist. E2E uses its own `campusbus_e2e` database. The recovery drill uses `RECOVERY_BASE_URL` (default `postgres://postgres:postgres@127.0.0.1:5432/postgres`) and needs `pg_dump` and `pg_restore`. Use npm 11 or later when changing dependencies (ADR-020).
+Integration tests need PostgreSQL. `TEST_DATABASE_URL` defaults to `postgres://postgres:postgres@127.0.0.1:5432/campusbus_test`. The database must exist. E2E uses its own `campusbus_e2e` database. The recovery drill requires `RECOVERY_BASE_URL` to be set explicitly, for example `postgres://USER:PASSWORD@127.0.0.1:5432/postgres` for a role that can create databases. It has no default credential and exits before connecting when the variable is missing. It also needs `pg_dump` and `pg_restore`. Use npm 11 or later when changing dependencies (ADR-020).
 
 ## Layout
 

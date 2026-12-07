@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { migrate } from './migrate.js';
 import { seedDemo } from './seed.js';
+import { recoveryBaseUrl } from './recovery-config.js';
 
 /**
  * Recovery drill, run against a local PostgreSQL. It builds a source database from the
@@ -17,13 +18,14 @@ import { seedDemo } from './seed.js';
 const exec = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const scripts = path.resolve(here, '../../../scripts');
-const BASE = process.env.RECOVERY_BASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/postgres';
+
 const SRC = 'campusbus_recovery_src';
 const DST = 'campusbus_recovery_dst';
 const DEMO = 'recovery-demo-1';
 
 function dbUrl(name: string): string {
-  const u = new URL(BASE);
+  // Validated on every use, so a missing setting fails before the first connection.
+  const u = new URL(recoveryBaseUrl(process.env));
   u.pathname = `/${name}`;
   return u.toString();
 }
