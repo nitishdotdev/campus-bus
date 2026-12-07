@@ -95,8 +95,28 @@ test.describe('CampusBus end to end', () => {
       await expect(admin.page.getByRole('heading', { name: 'Live Fleet Tracking' })).toBeVisible();
 
       // First accepted fix puts a marker on the student's map.
+      const telemetryReplies: string[] = [];
+      driver.page.on('response', async (response) => {
+        if (!response.url().includes('/telemetry')) return;
+        const body = await response.json().catch(() => null);
+        telemetryReplies.push(`${response.status()} accepted=${body?.accepted ?? '-'} reason=${body?.reason ?? body?.error?.code ?? '-'}`);
+      });
       await driver.context.setGeolocation(geo(ROUTE_A[0]!));
-      await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 30_000 }).toBe('Live');
+      try {
+        await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 30_000 }).toBe('Live');
+      } catch (error) {
+        // Evidence for a bus that never goes live: what the driver's browser reported and what the server answered.
+        // Coordinates and tokens are not recorded.
+        const browserFix = await driver.page
+          .evaluate(() => new Promise((resolve) => navigator.geolocation.getCurrentPosition(
+            (p) => resolve({ timestamp: p.timestamp, now: Date.now(), accuracy: p.coords.accuracy }),
+            (e) => resolve({ errorCode: e.code }),
+            { enableHighAccuracy: true, timeout: 5_000 })))
+          .catch((e: Error) => ({ evaluateError: e.message.slice(0, 120) }));
+        const driverText = (await driver.page.locator('body').innerText().catch(() => '')).slice(0, 600);
+        const report = { studentBadge: await busBadge(student.page, 'CB-01'), telemetryReplies, browserFix, driverText };
+        throw new Error(`Bus did not go live. Diagnostics: ${JSON.stringify(report, null, 2)}\n${(error as Error).message}`);
+      }
       const first = await markerTransform(student.page, 'CB-01');
       const initialAdminPosition = await markerTransform(admin.page, 'CB-01');
 

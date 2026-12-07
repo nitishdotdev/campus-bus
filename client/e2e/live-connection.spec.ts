@@ -44,9 +44,21 @@ interface AuthExchange {
   setCookie: boolean;
 }
 
-function traceAuth(page: Page): { exchanges: AuthExchange[]; pending: string[]; consoleErrors: string[]; failedRequests: string[] } {
-  const trace = { exchanges: [] as AuthExchange[], pending: [] as string[], consoleErrors: [] as string[], failedRequests: [] as string[] };
+interface AuthTrace {
+  exchanges: AuthExchange[];
+  consoleErrors: string[];
+  failedRequests: string[];
+  pending(): string[];
+}
+
+function traceAuth(page: Page): AuthTrace {
   const startedAt = new Map<import('@playwright/test').Request, number>();
+  const trace: AuthTrace = {
+    exchanges: [],
+    consoleErrors: [],
+    failedRequests: [],
+    pending: () => [...startedAt].map(([request, began]) => `${request.method()} ${new URL(request.url()).pathname} pending ${Date.now() - began}ms`)
+  };
   page.on('request', (request) => {
     if (new URL(request.url()).pathname.startsWith('/api/auth/')) startedAt.set(request, Date.now());
   });
