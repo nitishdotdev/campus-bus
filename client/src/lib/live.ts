@@ -40,7 +40,7 @@ class LiveConnection {
   private socket: Socket | null = null;
   private subscribers = new Set<Subscriber>();
   private connected = false;
-  private attempting = false;
+  private authenticatingSocket: Socket | null = null;
   private delay = RETRY_MIN_MS;
   private releaseTimer: ReturnType<typeof setTimeout> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -95,8 +95,8 @@ class LiveConnection {
 
   private async authenticateAndConnect(): Promise<void> {
     const socket = this.socket;
-    if (!socket || this.attempting) return;
-    this.attempting = true;
+    if (!socket || this.authenticatingSocket === socket) return;
+    this.authenticatingSocket = socket;
     try {
       // Each attempt exchanges the same-origin session for a fresh one-use ticket.
       const { ticket } = await api<{ ticket: string }>('POST', '/api/auth/socket-ticket');
@@ -111,7 +111,7 @@ class LiveConnection {
       }
       this.scheduleRetry();
     } finally {
-      this.attempting = false;
+      if (this.authenticatingSocket === socket) this.authenticatingSocket = null;
     }
   }
 

@@ -55,6 +55,32 @@ test.describe('persistent live connection', () => {
     await context.close();
   });
 
+  test('returning to the dashboard connects while its previous ticket is pending', async ({ browser }) => {
+    const { context, page } = await openAdmin(browser);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**' + TICKET_PATH, async (route) => {
+      await pending;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      const firstTicket = page.waitForRequest((request) => request.url().endsWith(TICKET_PATH));
+      await page.goto('/admin');
+      await firstTicket;
+      await page.evaluate(() => {
+        history.pushState({}, '', '/account/password');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await expect(page.locator('.admin-live-pill')).toHaveCount(0);
+      await page.waitForTimeout(500); // Allow the old socket's release grace period to expire.
+      await page.goBack();
+      await expect(page.locator('.admin-live-pill.is-live')).toBeVisible();
+    } finally {
+      release();
+      await context.close();
+    }
+  });
+
   test('keyboard navigation through every administrator destination requests no new tickets and no 429 responses', async ({ browser }) => {
     test.setTimeout(120_000);
     const { context, page } = await openAdmin(browser);

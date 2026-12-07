@@ -22,8 +22,12 @@ test('capture student dashboard and fleet across responsive sizes', async ({ pag
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
   await menu.click();
+  await page.route('**/api/buses', (route) => route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: 'Temporarily unavailable' } } }));
   await navigation.getByRole('link', { name: 'Available Buses' }).click();
   await expect(page.getByRole('heading', { name: 'Available Buses' })).toBeVisible();
+  await expect(page.getByText('Could not load buses. Retrying automatically.')).toBeVisible();
+  await expect(page.getByText('Your college has no buses to display.')).toHaveCount(0);
+  await page.unroute('**/api/buses');
   await expect(page.getByText('CB-01', { exact: true })).toBeVisible();
   if (folder) await page.screenshot({ path: `${folder}/campusbus-fleet-mobile.png`, fullPage: true, animations: 'disabled' });
 });
