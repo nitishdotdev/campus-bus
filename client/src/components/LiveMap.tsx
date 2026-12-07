@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { OPEN_STREET_MAP_TILE_URL, OPEN_STREET_MAP_TILE_OPTIONS } from '../lib/openStreetMap';
+import { OPEN_STREET_MAP_TILE_URL, OPEN_STREET_MAP_TILE_OPTIONS, ROUTED_MAP_OPTIONS } from '../lib/openStreetMap';
 import type { TrackingStatus } from '@campusbus/shared';
 
 export interface MapStop {
@@ -69,7 +69,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
     const markers = markersRef.current;
-    const map = L.map(containerRef.current, { scrollWheelZoom: true, zoomControl: true }).setView([28.6692, 77.4538], 14);
+    const map = L.map(containerRef.current, ROUTED_MAP_OPTIONS).setView([28.6692, 77.4538], 14);
     // Tile failures never hide the bus positions or stops; they only add a notice.
     L.tileLayer(OPEN_STREET_MAP_TILE_URL, OPEN_STREET_MAP_TILE_OPTIONS)
       .on('tileerror', () => setTileState('failed'))
@@ -78,6 +78,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     stopLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     return () => {
+      map.stop();
       map.remove();
       mapRef.current = null;
       fittedRef.current = false;

@@ -1,3 +1,7 @@
+## Driver map teardown follow-up — December 7, 2026
+
+[Run 47811535299](https://github.com/nitishdotdev/campus-bus/actions/runs/47811535299): simulated live tracking and map tile checks passed; Chromium finished 97/98. The single driver-test failure was an actual browser error. Trace showed Leaflet's deferred zoom callback reached _onZoomTransitionEnd after the map pane was removed. The mapped zoom remains interactive, but route-scoped maps now apply zoom without the deferred animation and stop pan motion on removal. The driver test explicitly zooms before leaving the map and still requires zero browser errors. Production unchanged; no release sign-off.
+
 ## Map provider and cross-browser follow-up — December 7, 2026
 
 - [Run 47807937020](https://github.com/nitishdotdev/campus-bus/actions/runs/47807937020) passed all 98 Chromium cases. Compatibility recorded 43 passes and one Firefox renderer crash during an axe scan immediately after student sign-in. No axe result was returned for that scan. The next run waits for the dashboard and fonts and supplies deterministic map images for this accessibility-only test, with all original assertions intact.

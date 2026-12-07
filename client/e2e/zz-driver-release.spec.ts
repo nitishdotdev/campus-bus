@@ -111,6 +111,10 @@ test('driver pages use assigned records, show unsupported options and work with 
   await audit(page);
   await navigation.getByRole('link', { name: 'Dashboard', exact: true }).click();
   await audit(page);
+  // Navigation can unmount a Leaflet map with a zoom transition still queued.
+  const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true }).first();
+  await expect(zoomIn).toBeVisible();
+  await zoomIn.click();
   await page.getByRole('link', { name: 'Share Live Location' }).click();
   await expect(page).toHaveURL(/\/driver\/live-location$/);
   await navigation.getByRole('link', { name: 'Settings', exact: true }).click();
