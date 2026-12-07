@@ -58,14 +58,14 @@ for (const [label, role, email] of roles) {
   });
 }
 
-test('registration is student-only and opens the student dashboard', async ({ page }) => {
+test('registration is student-only and opens the student dashboard', async ({ page }, { project, retry }) => {
   await page.goto('/choose-role?intent=signup');
   await expect(page.getByRole('link', { name: 'Continue as Driver' })).toHaveAttribute('href', '/signin?role=driver');
   await expect(page.getByRole('link', { name: 'Admin Login' })).toHaveAttribute('href', '/signin?role=admin');
   await page.getByRole('link', { name: 'Continue as Student' }).click();
   await expect(page).toHaveURL(/\/signup$/);
   await page.getByLabel('Full name').fill('Auth Test Student');
-  await page.getByLabel('Email').fill('auth-registration@campusbus.test');
+  await page.getByLabel('Email').fill('auth-registration-' + project.name + '-' + retry + '@campusbus.test');
   await page.getByLabel('Password (10+ characters)').fill('demo-password-change-me');
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page).toHaveURL(/\/student$/);

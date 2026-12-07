@@ -119,3 +119,10 @@ This PRD is kept verbatim above. The implementation makes the following decision
 | R11 | Deployment topology (§11) | Vercel hosts the SPA and its same-origin HTTP API proxy. Render serves the API and direct ticket-authenticated WebSockets. Render connects to Neon over verified TLS. See ADR-021. |
 | R12 | Demo data (§7) | The seed requires an explicit `DEMO_PASSWORD`, refuses production, and refuses to add fictional accounts to a database that already holds real accounts. Demo routes stay labelled UNVERIFIED. Real routes, stops, buses, drivers and schedules are entered in the admin pages. |
 | R13 | Production configuration (§8) | Startup refuses unsafe production settings and reports every problem at once (ADR-023). |
+
+## Pre-launch acceptance
+
+Use `FEATURE_AUDIT.md`, `TEST_REPORT.md`, and `PERFORMANCE_REPORT.md` as release
+evidence, not feature claims. Institutional ownership and physical GPS pilot
+results must be documented before approving broad rollout. No feature is added
+solely to satisfy an inapplicable checklist item.

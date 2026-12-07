@@ -3,6 +3,13 @@ import pg from 'pg';
 /** Resets the E2E database, applies migrations and loads the demo seed. Runs once per test run. */
 export default async function globalSetup(): Promise<void> {
   const url = process.env.E2E_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_e2e';
+  // The setup drops the target schema. Refuse even accidentally overridden real or remote databases.
+  const target = new URL(url);
+  if (!['postgres:', 'postgresql:'].includes(target.protocol)
+      || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)
+      || target.search || !/^\/campusbus_e2e(?:_[a-z0-9_]+)?$/.test(target.pathname)) {
+    throw new Error('Browser verification requires a dedicated loopback campusbus_e2e database.');
+  }
   // Create the database on first use, via the maintenance database.
   const maintenance = new pg.Client({ connectionString: url.replace(/\/[^/?]+(\?|$)/, '/postgres$1') });
   await maintenance.connect();

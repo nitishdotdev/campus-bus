@@ -383,7 +383,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const affectedBusIds: number[] = [];
     const updated = await withTransaction(db, async (c) => {
       const u = await c.query<{ id: number; email: string; full_name: string; role: string; status: string }>(
-        `UPDATE users SET status = $2, updated_at = now() WHERE id = $1
+        `UPDATE users SET status = $2, updated_at = now() WHERE id = $1 AND role IN ('student', 'driver')
          RETURNING id, email, full_name, role, status`,
         [id, body.status]
       );
@@ -442,17 +442,19 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       if (row.role === 'admin') {
         throw fail(403, 'RESET_NOT_ALLOWED', 'Administrator passwords cannot be reset here. Follow the administrator recovery steps in docs/DEPLOYMENT.md.');
       }
-      await c.query(
-        'UPDATE users SET password_hash = $2, must_change_password = true, password_changed_at = NULL, updated_at = now() WHERE id = $1',
-        [id, passwordHash]
+      const issued = await c.query<{ expires_at: Date }>(
+        `UPDATE users SET password_hash = $2, must_change_password = true, password_changed_at = NULL,
+                temporary_password_expires_at = clock_timestamp() + interval '24 hours',
+                temporary_password_claimed_at = NULL, updated_at = now()
+         WHERE id = $1 RETURNING temporary_password_expires_at AS expires_at`, [id, passwordHash]
       );
       const revoked = await revokeAllUserSessions(c, id);
       // The audit entry records who, what and how many sessions; never the password.
       await audit(c, actor(req), 'user.temporary_password_issued', 'user', id, { role: row.role, revokedSessions: revoked });
-      return row;
+      return { ...row, expiresAt: issued.rows[0]!.expires_at };
     });
     hub.disconnectUser(id);
-    res.json({ user: { id: target.id, fullName: target.full_name, role: target.role }, temporaryPassword, mustChangePassword: true });
+    res.set('Cache-Control', 'no-store').json({ user: { id: target.id, fullName: target.full_name, role: target.role }, temporaryPassword, mustChangePassword: true, expiresAt: target.expiresAt });
   });
 
   // ---- Buses ------------------------------------------------------------

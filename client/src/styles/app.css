@@ -26,16 +26,19 @@
   --shadow-1: 2px 2px 0 0 var(--color-border);
   --shadow-2: 4px 4px 0 0 var(--color-border);
   --motion-fast: 150ms;
+  --heading-tracking: -.025em;
+  --heading-leading: 1.15;
+  --space-section: clamp(1.5rem, 3vw, 3rem);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { font-family: var(--font); font-size: var(--font-size-base); line-height: var(--line-base); color: var(--color-text); background: var(--color-page); -webkit-text-size-adjust: 100%; }
 body { margin: 0; min-height: 100vh; }
-h1, h2, h3 { line-height: 1.2; margin: 0 0 var(--space-3); }
-h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
+h1, h2, h3 { text-wrap: balance; line-height: var(--heading-leading); margin: 0 0 var(--space-3); }
+h1 { font-size: clamp(1.55rem, 2vw, 2rem); font-weight: 800; letter-spacing: var(--heading-tracking); }
 h2 { font-size: 16px; font-weight: 700; }
 h3 { font-size: 14px; font-weight: 700; }
-p { margin: 0 0 var(--space-3); }
+p { text-wrap: pretty; margin: 0 0 var(--space-3); }
 a { color: var(--color-text); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   outline: 3px solid var(--color-focus); outline-offset: 2px; border-radius: var(--radius-xs);
@@ -211,3 +214,5 @@ textarea { min-height: 80px; resize: vertical; }
   background: var(--lp-paper);
   padding: .035em .18em .035em .09em;
 }
+
+.cb-recovery { display: grid; justify-items: start; gap: var(--space-6); padding-block: var(--space-section); }

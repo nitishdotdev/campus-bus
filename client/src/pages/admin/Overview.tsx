@@ -150,8 +150,8 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
 
       <div className="admin-live-list">
         <h3 className="admin-subhead">Buses on the map</h3>
-        {!live.loaded && <p className="admin-loading" role="status">Loading positions…</p>}
-        {live.loaded && placed.length === 0 && <EmptyState>No bus has an accepted GPS fix yet. Buses appear here once a driver's device reports a position.</EmptyState>}
+        {!live.loaded && !live.error && <p className="admin-loading" role="status">Loading positions…</p>}
+        {live.loaded && !live.error && placed.length === 0 && <EmptyState>No bus has an accepted GPS fix yet. Buses appear here once a driver's device reports a position.</EmptyState>}
         {placed.length > 0 && (
           <table className="admin-table">
             <caption className="sr-only">Buses with a reported position</caption>

@@ -106,3 +106,10 @@ docs/              API, deployment, architecture, GPS device test
 - When you change behaviour covered by `TEST_REPORT.md`, rerun the affected gates and update the report with the new counts.
 
 Production uses the Vercel HTTP proxy and direct Render sockets with one-use tickets. Keep Neon and proxy credentials out of `VITE_*` variables. See [deployment and rollback](docs/DEPLOYMENT.md).
+
+## Pre-launch handoff
+
+Start from `STATE.md`, then the active reports. Before a handoff, record the
+baseline revision, isolated database migration state, gates actually run,
+blocked checks, and next command. Never mark field GPS or an approved release
+as verified from simulated browser tests or a successful build.

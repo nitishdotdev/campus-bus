@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { useAnnouncements, useReadAnnouncements, useRoutes, type AnnouncementDto, type RouteDto } from '../../lib/studentData';
 import studentWordmark from '../../assets/student/campusbus-wordmark.png';
@@ -72,7 +72,6 @@ export function StudentRoot() {
 
 function StudentShell({ unreadCount }: { unreadCount: number }) {
   const { user, signOut } = useAuth();
-  const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -124,13 +123,12 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
     setSignOutError(null);
     try {
       await signOut();
-      navigate('/', { replace: true });
     } catch {
       setSignOutError('Sign-out failed. Check your connection and try again.');
     } finally {
       setSigningOut(false);
     }
-  }, [navigate, signOut]);
+  }, [signOut]);
 
   const firstName = user?.fullName.split(' ')[0] ?? 'Student';
 

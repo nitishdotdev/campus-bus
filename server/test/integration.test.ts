@@ -89,7 +89,7 @@ beforeAll(async () => {
   });
   db = createPool(config);
   const httpServer = createServer();
-  hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins });
+  hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins, revalidateEveryMs: 250 });
   const app = createApp({
     config,
     db,
@@ -311,8 +311,12 @@ describe('admin provisioning and conflicts', () => {
     const socket = await connectSocket(await ticketFor(second));
     try {
       const disconnected = new Promise((resolve) => socket.once('disconnect', resolve));
-      const disabled = await call('PATCH', `/api/admin/users/${secondId}`, { ...writeAs(admin), body: { status: 'disabled' } });
-      expect(disabled.status).toBe(200);
+      // Peer administrators are reference-only in both the UI and API.
+      const peerEdit = await call('PATCH', `/api/admin/users/${secondId}`, { ...writeAs(admin), body: { status: 'disabled' } });
+      expect(peerEdit.status).toBe(404);
+      // Simulate an authorized out-of-band operator disable in this disposable database.
+      // No direct hub call: this also verifies the periodic session revalidation path.
+      await sql("UPDATE users SET status='disabled' WHERE id=$1 AND role='admin'", [secondId]);
       await expect(disconnected).resolves.toBe('io server disconnect');
       expect((await call('GET', '/api/auth/me', { cookie: second.cookie })).status).toBe(401);
       expect((await call('GET', '/api/admin/fleet', { cookie: second.cookie })).status).toBe(401);
@@ -745,18 +749,39 @@ describe('realtime fan-out', () => {
 });
 
 describe('retention', () => {
-  it('purges raw telemetry past the retention window only', async () => {
-    const trip = (await sql<{ id: number }>("SELECT id FROM trips WHERE status = 'ended' LIMIT 1"))[0]!.id;
-    await sql(
-      `INSERT INTO telemetry_samples (trip_id, seq, lat, lng, accuracy_m, recorded_at, received_at, source)
-       VALUES ($1, 900, 28.6, 77.4, 5, now() - interval '10 days', now() - interval '10 days', 'production'),
-              ($1, 901, 28.6, 77.4, 5, now(), now(), 'production')`,
-      [trip]
-    );
-    const removed = await purgeExpired(db, 7);
-    expect(removed.telemetry).toBeGreaterThanOrEqual(1);
-    const left = await sql<{ seq: number }>('SELECT seq FROM telemetry_samples WHERE trip_id = $1 AND seq >= 900', [trip]);
-    expect(left.map((r) => r.seq)).toEqual([901]);
+  it('expires raw telemetry and both coordinate copies without removing fresh history or trip metadata', async () => {
+    const c = await db.connect();
+    try {
+      await c.query('BEGIN');
+      const { rows: [a] } = await c.query<{ id: number; driver_id: number; bus_id: number; route_id: number }>(
+        `INSERT INTO assignments (driver_id, bus_id, route_id, active, ended_at)
+         SELECT $1, b.id, r.id, false, now() FROM buses b, routes r WHERE b.code='B1' AND r.code='R1'
+         RETURNING id, driver_id, bus_id, route_id`, [driverId]
+      );
+      const { rows: [trip] } = await c.query<{ id: number }>(
+        `INSERT INTO trips (assignment_id, driver_id, bus_id, route_id, source, status, ended_at, last_seq,
+           last_lat, last_lng, last_accuracy_m, last_recorded_at)
+         VALUES ($1,$2,$3,$4,'production','ended',now(),901,1,2,5,now()-interval '10 days') RETURNING id`,
+        [a!.id, a!.driver_id, a!.bus_id, a!.route_id]
+      );
+      await c.query(`INSERT INTO telemetry_samples (trip_id,seq,lat,lng,accuracy_m,recorded_at,received_at,source)
+        VALUES ($1,900,1,2,5,now()-interval '10 days',now()-interval '10 days','production'),
+               ($1,901,1,2,5,now(),now(),'production')`, [trip!.id]);
+      await c.query("UPDATE bus_live SET lat=1,lng=2,accuracy_m=5,received_at=now()-interval '10 days' WHERE bus_id=$1", [a!.bus_id]);
+      await c.query("UPDATE bus_live SET lat=3,lng=4,accuracy_m=5,received_at=now() WHERE bus_id=(SELECT id FROM buses WHERE code='B2')");
+      const removed = await purgeExpired(c, 7);
+      expect(removed.telemetry).toBeGreaterThanOrEqual(1);
+      expect((await c.query('SELECT seq FROM telemetry_samples WHERE trip_id=$1', [trip!.id])).rows).toEqual([{ seq: 901 }]);
+      expect((await c.query('SELECT last_lat,last_lng,last_seq FROM trips WHERE id=$1', [trip!.id])).rows)
+        .toEqual([{ last_lat: null, last_lng: null, last_seq: 901 }]);
+      expect((await c.query('SELECT lat,lng,received_at FROM bus_live WHERE bus_id=$1', [a!.bus_id])).rows)
+        .toEqual([{ lat: null, lng: null, received_at: null }]);
+      expect((await c.query("SELECT lat,lng FROM bus_live WHERE bus_id=(SELECT id FROM buses WHERE code='B2')")).rows)
+        .toEqual([{ lat: 3, lng: 4 }]);
+    } finally {
+      await c.query('ROLLBACK');
+      c.release();
+    }
   });
 });
 
@@ -765,6 +790,7 @@ describe('administrator-managed password recovery', () => {
   let adminCookie: Session;
   let studentId = 0;
   let tempPassword = '';
+  let recoverySession: Session;
 
   beforeAll(async () => {
     adminCookie = await login('admin@t.test', 'admin');
@@ -786,6 +812,10 @@ describe('administrator-managed password recovery', () => {
     expect((await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: PASSWORD, role: 'student' } })).status).toBe(401);
     const login1 = await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: tempPassword, role: 'student' } });
     expect(login1.status).toBe(200);
+    recoverySession = { cookie: login1.cookie!, csrf: login1.body.csrfToken, user: login1.body.user };
+    const deadline = new Date(issued.body.expiresAt).getTime();
+    expect(deadline).toBeGreaterThan(Date.now() + 23 * 60 * 60_000);
+    expect(deadline).toBeLessThanOrEqual(Date.now() + 24 * 60 * 60_000);
     expect(login1.body.mustChangePassword).toBe(true);
     const gated = await call('GET', '/api/routes', { cookie: login1.cookie });
     expect(gated.status).toBe(403);
@@ -794,7 +824,10 @@ describe('administrator-managed password recovery', () => {
   });
 
   it('revokes every existing session of the account when a reset is issued', async () => {
-    const before = await login('recover.student@t.test', 'student', tempPassword);
+    const before = recoverySession;
+    // The one issued credential cannot establish a second recovery session.
+    const consumed = await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: tempPassword, role: 'student' } });
+    expect(consumed.status).toBe(401);
     const again = await call('POST', `/api/admin/users/${studentId}/temporary-password`, { ...writeAs(adminCookie), body: {} });
     expect(again.status).toBe(200);
     tempPassword = again.body.temporaryPassword;
@@ -803,6 +836,7 @@ describe('administrator-managed password recovery', () => {
 
   it('change-password requires the current password and rejects reuse', async () => {
     const s = await login('recover.student@t.test', 'student', tempPassword);
+    recoverySession = s;
     const wrong = await call('POST', '/api/auth/change-password', { ...writeAs(s), body: { currentPassword: 'not-the-one-1', newPassword: NEW_PASSWORD } });
     expect(wrong.status).toBe(401);
     const same = await call('POST', '/api/auth/change-password', { ...writeAs(s), body: { currentPassword: tempPassword, newPassword: tempPassword } });
@@ -811,19 +845,51 @@ describe('administrator-managed password recovery', () => {
     expect(strict.status).toBe(400);
   });
 
-  it('a successful change clears the flag, revokes other sessions and enables the account', async () => {
-    const s = await login('recover.student@t.test', 'student', tempPassword);
-    const other = await login('recover.student@t.test', 'student', tempPassword);
+  it('a successful change clears the flag, revokes the recovery session and enables the account', async () => {
+    const s = recoverySession;
     const changed = await call('POST', '/api/auth/change-password', { ...writeAs(s), body: { currentPassword: tempPassword, newPassword: NEW_PASSWORD } });
     expect(changed.status).toBe(200);
     expect(changed.body.mustChangePassword).toBe(false);
     expect(changed.cookie).toBeDefined();
-    expect((await call('GET', '/api/auth/me', { cookie: other.cookie })).status).toBe(401);
     expect((await call('GET', '/api/auth/me', { cookie: s.cookie })).status).toBe(401);
     const fresh = changed.cookie!;
     expect((await call('GET', '/api/routes', { cookie: fresh })).status).toBe(200);
     expect((await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: tempPassword, role: 'student' } })).status).toBe(401);
     expect((await call('POST', '/api/auth/login', { body: { email: 'recover.student@t.test', password: NEW_PASSWORD, role: 'student' } })).status).toBe(200);
+  });
+
+  it('rotates a normal password atomically, revoking both prior sessions and recording the proper college', async () => {
+    const college = await sql<{ id: number }>("INSERT INTO colleges (slug, name) VALUES ('recovery-test-campus', 'Recovery Test Campus') RETURNING id");
+    const email = 'rotate@recovery.test';
+    const [user] = await sql<{ id: number }>(
+      "INSERT INTO users (email, full_name, role, password_hash, college_id) VALUES ($1, 'Rotate Student', 'student', $2, $3) RETURNING id",
+      [email, await hashPassword(PASSWORD), college[0]!.id]
+    );
+    const first = await login(email), second = await login(email);
+    const responses = await Promise.all([
+      call('POST', '/api/auth/change-password', { ...writeAs(first), body: { currentPassword: PASSWORD, newPassword: 'rotated-secret-one' } }),
+      call('POST', '/api/auth/change-password', { ...writeAs(second), body: { currentPassword: PASSWORD, newPassword: 'rotated-secret-two' } })
+    ]);
+    expect(responses.map(r => r.status).sort()).toEqual([200, 401]);
+    expect((await call('GET', '/api/auth/me', { cookie: first.cookie })).status).toBe(401);
+    expect((await call('GET', '/api/auth/me', { cookie: second.cookie })).status).toBe(401);
+    expect((await call('GET', '/api/auth/me', { cookie: responses.find(r => r.status === 200)!.cookie })).status).toBe(200);
+    expect(await sql('SELECT college_id FROM audit_events WHERE actor_id = $1 AND action = $2', [user!.id, 'user.password_changed']))
+      .toEqual([{ college_id: college[0]!.id }]);
+  });
+
+  it('expired admin recovery needs a fresh issue, including a previously claimed gated session', async () => {
+    const email = 'expiry@recovery.test';
+    const signed = await call('POST', '/api/auth/signup', { body: { email, fullName: 'Expiry Student', password: PASSWORD } });
+    const id = signed.body.user.id;
+    const reset = () => call('POST', `/api/admin/users/${id}/temporary-password`, { ...writeAs(adminCookie), body: {} });
+    const first = await reset();
+    await sql("UPDATE users SET temporary_password_expires_at = now() - interval '1 second' WHERE id = $1", [id]);
+    expect((await call('POST', '/api/auth/login', { body: { email, role: 'student', password: first.body.temporaryPassword } })).status).toBe(401);
+    const fresh = await reset();
+    const restored = await login(email, 'student', fresh.body.temporaryPassword);
+    await sql("UPDATE users SET temporary_password_expires_at = now() - interval '1 second' WHERE id = $1", [id]);
+    expect((await call('GET', '/api/auth/me', { cookie: restored.cookie })).status).toBe(401);
   });
 
   it('never stores the temporary password in clear, in audit or in the database', async () => {
@@ -957,11 +1023,13 @@ describe('dashboard statistics', () => {
     const r = await call('GET', '/api/admin/stats', { cookie: admin.cookie });
     expect(r.status).toBe(200);
     const [expected] = await sql<{ buses: number; routes: number; drivers: number; users: number; active_trips: number }>(
-      `SELECT (SELECT count(*)::int FROM buses) AS buses,
-              (SELECT count(*)::int FROM routes) AS routes,
-              (SELECT count(*)::int FROM users WHERE role = 'driver') AS drivers,
-              (SELECT count(*)::int FROM users) AS users,
-              (SELECT count(*)::int FROM trips WHERE status = 'active') AS active_trips`
+      `WITH own AS (SELECT college_id FROM users WHERE id = $1)
+       SELECT (SELECT count(*)::int FROM buses WHERE college_id = (SELECT college_id FROM own)) AS buses,
+              (SELECT count(*)::int FROM routes WHERE college_id = (SELECT college_id FROM own)) AS routes,
+              (SELECT count(*)::int FROM users WHERE role = 'driver' AND college_id = (SELECT college_id FROM own)) AS drivers,
+              (SELECT count(*)::int FROM users WHERE college_id = (SELECT college_id FROM own)) AS users,
+              (SELECT count(*)::int FROM trips WHERE status = 'active' AND college_id = (SELECT college_id FROM own)) AS active_trips`,
+      [admin.user.id]
     );
     expect(r.body).toMatchObject({
       buses: expected!.buses,

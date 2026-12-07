@@ -58,3 +58,10 @@ This note records how the student dashboard maps to the reference design and to 
 See the "Student dashboard redesign" section of `TEST_REPORT.md` for the commands run and their results.
 
 Screenshots from the final build are in `docs/verification/student-dashboard/`. They were taken with the sandbox's map tiles unavailable, so the map shows its notice rather than street tiles.
+
+### Pre-launch verification distinction
+
+An unavailable fleet request is not an empty fleet, and a failed session
+restore is not a confirmed logout. Verify retry and expiry behavior in the
+private resilience suite. Simulated browser positions only validate software
+behavior; the physical-device GPS gate in `GPS_REAL_DEVICE_TEST.md` still applies.

@@ -53,7 +53,9 @@ export async function findSession(db: Queryable, token: string): Promise<Session
   }>(
     `SELECT s.user_id, u.college_id, u.role, u.email, u.full_name, u.status AS user_status, u.must_change_password, s.token_hash, s.csrf_token
        FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()`,
+      WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
+        AND (NOT u.must_change_password OR (u.temporary_password_claimed_at IS NOT NULL
+          AND u.temporary_password_expires_at > now()))`,
     [sha256(token)]
   );
   const r = rows[0];

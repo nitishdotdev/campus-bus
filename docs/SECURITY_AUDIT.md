@@ -100,3 +100,51 @@ Scope: the repository as delivered in round 3 (`shared`, `server`, `client`, scr
 ## Split deployment controls
 
 The frontend retains a host-only Secure, HttpOnly and SameSite=Strict cookie. The proxy preserves Origin and the CSRF token and forwards only selected headers. Render rejects foreign origins. Direct sockets require an allowlisted Origin and an origin-bound, single-use, hashed ticket issued against an active session. Tickets stay in memory on the frontend, are excluded from URLs and logs, and expire in at most 60 seconds. The database consumes a ticket atomically and the socket expires at the session deadline. Local verification covers unauthorized access, reuse, revocation and reconnection. See [deployment verification](DEPLOYMENT.md) for the remaining provider checks.
+
+## Pre-launch candidate
+
+Earlier rounds above are historical evidence, not a verdict on this candidate.
+This audit uses defensive source review, sanitized indicators and ordinary
+isolated control checks. It does not publish secret values, attack payloads
+or vulnerability reproduction procedures.
+
+- **SEC-P01 | informational | history and lockfile.** The bounded scan covered
+  68 fetched commits and 506 distinct text blobs; 43 binary or oversized blobs
+  were excluded. No markers for common provider tokens, private keys, or long
+  environment assignments matched; one development-config test in history was
+  flagged by the database URI pattern; inspection showed it was a placeholder
+  used to configure a unit fixture, not a service connection verified as live.
+  Pattern scope and environment redaction
+  mean this is not proof that every past credential was absent. Both full and
+  production-only `npm audit` returned zero advisories at review time. Re-run
+  at release and use an institution-approved comprehensive scanner before launch.
+- **SEC-P02 | open | deployment access.** This audit did not export secrets,
+  inspect sensitive customer records, or authenticate with production demo or
+  smoke accounts. Require evidence for runtime/migration role separation,
+  monitoring and out-of-band admin recovery. Existing deployment docs describe
+  the intended controls; production role/grant evidence is not assumed.
+
+- **SEC-P03 | high | administrator recovery and session change.** The candidate
+  bounds admin-issued recovery credentials to 24 hours and one first use.
+  The restricted session inherits the remaining lifetime. Password change,
+  old-session revocation, scoped audit and replacement session issuance commit
+  together. Migration 015 expires legacy pending credentials without touching
+  ordinary sessions. Reissue is the documented recovery for an abandoned
+  restricted session. Existing expired/revoked session cleanup stays enabled.
+- **SEC-P04 | high | precise telemetry retention.** `purgeExpired` now clears
+  stale coordinate copies in both operational projections using the configured
+  location cutoff, as well as deleting raw history. Operational trip and safety
+  records remain. Institution must set and approve backup/operational retention
+  and confirm the deployed policy.
+
+### Route and table inventory
+
+This pass inventoried 70 method declarations in the seven route files
+(admin 28, auth 6, chat 8, driver 7, notifications 3, public 16, notices 2)
+and 24 business tables plus the migration ledger. Admin, driver and
+notification groups install role middleware before routes; other routers
+apply role checks by endpoint, except explicit public signup/login/config.
+The realtime hub has scoped route/chat/fleet subscription guards; socket
+tickets are short-lived, hashed and session-bound. Inventory plus selected
+integration assertions is not exhaustive authorization proof. Test the same
+functional policies in a preview with separate institutions before rollout.

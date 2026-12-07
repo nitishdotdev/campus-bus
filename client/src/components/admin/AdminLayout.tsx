@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { INCIDENT_LABELS, formatKolkataDateTime, type IncidentType } from '@campusbus/shared';
 import { useAuth } from '../../lib/auth';
 import { api } from '../../lib/api';
@@ -44,7 +44,6 @@ interface OpenIncident {
  */
 export function AdminLayout() {
   const { user, signOut } = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
   const live = useLiveBuses({ kind: 'fleet' });
 
@@ -59,6 +58,7 @@ export function AdminLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [incidents, setIncidents] = useState<{ total: number; items: OpenIncident[] } | null>(null);
+  const [incidentsFailed, setIncidentsFailed] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -73,16 +73,19 @@ export function AdminLayout() {
   // Unread notifications are the open incidents. Nothing else in the product has a read state.
   useEffect(() => {
     let active = true;
-    const load = () =>
-      api<{ total: number; items: OpenIncident[] }>('GET', '/api/admin/incidents?status=open&limit=5')
-        .then((r) => active && setIncidents(r))
-        .catch(() => undefined);
-    void load();
-    const id = setInterval(load, 15_000);
-    return () => {
-      active = false;
-      clearInterval(id);
+    let timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      try {
+        const result = await api<{ total: number; items: OpenIncident[] }>('GET', '/api/admin/incidents?status=open&limit=5');
+        if (active) { setIncidents(result); setIncidentsFailed(false); }
+      } catch {
+        if (active) setIncidentsFailed(true);
+      } finally {
+        if (active) timer = setTimeout(() => void load(), 15_000);
+      }
     };
+    void load();
+    return () => { active = false; clearTimeout(timer); };
   }, []);
 
   // Escape closes whichever menu is open.
@@ -103,7 +106,6 @@ export function AdminLayout() {
     setSignOutError(null);
     try {
       await signOut();
-      navigate('/', { replace: true });
     } catch {
       setSignOutError('Sign-out failed. Check your connection and try again.');
     } finally {
@@ -160,8 +162,9 @@ export function AdminLayout() {
               {bellOpen && (
                 <div className="admin-popover" id="admin-notifications" role="region" aria-label="Open incidents">
                   <h2 className="admin-popover-title">Open incidents</h2>
-                  {incidents === null && <p className="admin-muted">Loading…</p>}
-                  {incidents && incidents.items.length === 0 && <p className="admin-muted">No open incidents.</p>}
+                  {incidentsFailed && <p className="admin-muted" role="status">{incidents ? 'Showing the last available incidents.' : 'Open incidents are temporarily unavailable.'}</p>}
+                  {incidents === null && !incidentsFailed && <p className="admin-muted">Loading…</p>}
+                  {!incidentsFailed && incidents && incidents.items.length === 0 && <p className="admin-muted">No open incidents.</p>}
                   {incidents && incidents.items.length > 0 && (
                     <ul className="admin-popover-list">
                       {incidents.items.map((i) => (

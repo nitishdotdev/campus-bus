@@ -1,3 +1,4 @@
+import { SessionUnavailable } from '../components/SessionUnavailable';
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { AuthForm } from '../components/auth/AuthLayout';
@@ -13,7 +14,7 @@ const MIN = 10;
  * temporary password has been replaced.
  */
 export function ChangePassword() {
-  const { user, mustChangePassword, changePassword, loading } = useAuth();
+  const { user, mustChangePassword, changePassword, loading, sessionUnavailable, retrySession } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const tracking = prefersTracking(params);
@@ -24,6 +25,7 @@ export function ChangePassword() {
   const [busy, setBusy] = useState(false);
 
   if (loading) return <p className="page-loading" role="status">Loading…</p>;
+  if (sessionUnavailable) return <SessionUnavailable retry={retrySession} />;
   if (!user) return <Navigate to="/choose-role" replace />;
 
   const onSubmit = async (e: FormEvent) => {

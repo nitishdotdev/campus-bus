@@ -1,0 +1,11 @@
+# CampusBus pre-launch audit
+- Repository: nitishdotdev/campus-bus; candidate branch: audit/prelaunch.
+- Verified base: d196249039438f796c03b98eca0e444bb545b91d (PR #16).
+- Approved here: candidate branch push, CI, isolated preview with test data. No merge or production deployment.
+- Architectural decisions: preserve existing brand and Vercel/Render/Neon topology; do not introduce self-service admin, mail or payments.
+- Completed: recovery expiry/single claim and atomic rotation; last-fix retention; status/grant guards; readiness and logging; honest failure states; stable live-fleet reconciliation; duplicate trip control removal; 404 candidate.
+- DB: migration 015 tested on isolated PostgreSQL 17; 25-table restore matched and repeat restore matched; not applied to production.
+- Gates: lint, typecheck, builds, server 127, shared 29, client 13, Vercel routing 3, recovery plus focused browser suites and a simulated end-to-end trip retest.
+- Deployed: existing release independently read back; candidate not pushed, merged or deployed.
+- Decision: HOLD; full browser, isolated provider preview, real GPS, and institutional privacy/operations gates are still required.
+- Next: run branch CI and verify the isolated preview. Automatic provider preview is disabled for this branch until separate test bindings are confirmed.

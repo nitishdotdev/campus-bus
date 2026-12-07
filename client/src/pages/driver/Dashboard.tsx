@@ -144,9 +144,6 @@ export function DriverDashboard() {
               )}
               {d.trip && d.telemetry.notice && <p className="nb-alert nb-alert-warn" role="status">{d.telemetry.notice}</p>}
               <div className="nb-trip-actions">
-                <button type="button" className="nb-btn nb-btn-danger" disabled={!d.trip || d.busy} onClick={() => d.openDialog('end')}>
-                  <Icon name="stop" size={18} /> End Trip
-                </button>
                 <button type="button" className="nb-btn" disabled={!d.trip} onClick={() => d.openDialog('status')}>
                   <Icon name="refresh" size={18} /> Update Status
                 </button>

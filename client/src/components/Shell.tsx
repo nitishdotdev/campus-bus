@@ -1,4 +1,4 @@
-import { NavLink, Link, useNavigate } from 'react-router-dom';
+import { NavLink, Link } from 'react-router-dom';
 import { useState, type ReactNode } from 'react';
 import { useAuth } from '../lib/auth';
 import { ThemeToggle } from './auth/AuthLayout';
@@ -10,7 +10,6 @@ export interface NavItem {
 
 export function Shell({ title, nav, children }: { title: string; nav: NavItem[]; children: ReactNode }) {
   const { user, signOut } = useAuth();
-  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,7 +18,6 @@ export function Shell({ title, nav, children }: { title: string; nav: NavItem[];
     setError(null);
     try {
       await signOut();
-      navigate('/', { replace: true });
     } catch {
       setError('Sign-out failed. Check your connection and try again.');
     } finally {

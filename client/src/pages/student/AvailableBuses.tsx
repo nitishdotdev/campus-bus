@@ -90,11 +90,11 @@ export function AvailableBusesPage() {
         }}>Reset filters</button>
       </div>
 
-      {routesError && <p className="nb-alert nb-alert-error" role="alert">Buses could not load: {routesError}</p>}
-      {fleet.error && fleet.loaded && !fleet.ok && <p className="nb-alert nb-alert-warn" role="status">Could not refresh bus positions. Showing the last known values.</p>}
+      {routesError && <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>}
+      {fleet.error && fleet.loaded && !fleet.ok && <p className="nb-alert nb-alert-warn" role="status">{fleet.buses.length ? 'Could not refresh bus positions. Showing the last known values.' : 'Bus availability could not be confirmed. We’ll check again automatically.'}</p>}
       {loading && <p className="nb-loading-line" role="status">Loading buses…</p>}
-      {fleet.loaded && fleet.buses.length === 0 && <p className="nb-empty">Your college has no buses to display.</p>}
-      {fleet.loaded && fleet.buses.length > 0 && visible.length === 0 && <p className="nb-empty">No buses match these filters.</p>}
+      {fleet.ok && fleet.buses.length === 0 && <p className="nb-empty">Your college has no buses to display.</p>}
+      {fleet.ok && routes !== null && !routesError && fleet.buses.length > 0 && visible.length === 0 && <p className="nb-empty">No buses match these filters.</p>}
 
       {fleet.loaded && fleet.ok && <p role="status">{visible.length} matching buses</p>}
       <ul className="nb-card-grid" aria-label="Buses">
@@ -123,7 +123,7 @@ export function AvailableBusesPage() {
               </div>
               <div>
                 <dt>ETA</dt>
-                <dd>{b.tripActive ? formatEtaMinutes(b.etaToNextStopS, b.etaUncertaintyS) : 'Available when a trip starts'}</dd>
+                <dd>{b.tripActive ? (b.status === 'LIVE' || b.status === 'DEGRADED' ? formatEtaMinutes(b.etaToNextStopS, b.etaUncertaintyS) : 'Unavailable') : 'Available when a trip starts'}</dd>
               </div>
               <div>
                 <dt>Last GPS fix</dt>

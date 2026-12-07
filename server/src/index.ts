@@ -6,7 +6,7 @@ import { loadConfig } from './config.js';
 import { createPool } from './db.js';
 import { createApp } from './app.js';
 import { attachRealtime } from './realtime/hub.js';
-import { logger } from './lib/logger.js';
+import { faultCategory, logger } from './lib/logger.js';
 import { purgeExpired } from './services/retention.js';
 import { isEntrypoint } from './lib/entry.js';
 
@@ -30,11 +30,11 @@ export async function start(): Promise<void> {
   const hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins });
   const app = createApp({ config, db, hub, releaseRevision, clientDir: path.resolve(here, '../../client/dist') });
 
-  const retention = setInterval(() => {
-    purgeExpired(db, config.telemetryRetentionDays).catch((err: unknown) => logger.error({ err: String(err) }, 'retention failed'));
-  }, 60 * 60_000);
+  const sweep = () => purgeExpired(db, config.telemetryRetentionDays)
+    .catch((err: unknown) => logger.error({ category: faultCategory(err) }, 'retention failed'));
+  const retention = setInterval(() => void sweep(), 60 * 60_000);
   retention.unref();
-  purgeExpired(db, config.telemetryRetentionDays).catch(() => undefined);
+  void sweep();
 
   httpServer.listen(config.port, () => {
     logger.info({ port: config.port, env: config.env }, 'CampusBus API listening');
@@ -62,10 +62,10 @@ export async function start(): Promise<void> {
   // with a client disconnect. That error is contained to one connection, so log it and keep serving.
   process.on('uncaughtException', (err: NodeJS.ErrnoException) => {
     if (err.code === 'ERR_HTTP_HEADERS_SENT') {
-      logger.warn({ err: err.message }, 'socket transport error contained');
+      logger.warn({ category: 'headers_already_sent' }, 'socket transport error contained');
       return;
     }
-    logger.fatal({ err: err.message, stack: err.stack }, 'fatal error, exiting');
+    logger.fatal({ category: faultCategory(err) }, 'fatal error, exiting');
     process.exit(1);
   });
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
@@ -74,7 +74,7 @@ export async function start(): Promise<void> {
 
 if (isEntrypoint(import.meta.url, process.argv[1])) {
   start().catch((err: unknown) => {
-    console.error(err instanceof Error ? err.message : err);
+    logger.fatal({ category: faultCategory(err) }, 'API startup failed; verify configuration and database connectivity');
     process.exit(1);
   });
 }

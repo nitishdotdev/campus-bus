@@ -1,5 +1,5 @@
 import { TransportNotifications } from '../../components/student/TransportNotifications';
-import { ServiceNotices, useServiceNotices } from '../../components/ServiceNotices';
+import { ServiceNoticesList, useServiceNotices } from '../../components/ServiceNotices';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { formatKolkataTime, haversineMeters, type BusLive, type TrackingStatus } from '@campusbus/shared';
@@ -46,14 +46,14 @@ export function StudentDashboard() {
   ));
   const activeBuses = fleet.buses.filter((b) => b.status === 'LIVE').length;
 
-  const routesState = routes !== null ? 'ready' : routesError ? 'unavailable' : 'loading';
+  const routesState = routesError || service.error ? 'unavailable' : routes === null || !service.data ? 'loading' : 'ready';
   const fleetState = !fleet.loaded ? 'loading' : fleet.ok ? 'ready' : 'unavailable';
-  const updatesState = announcements !== null ? 'ready' : announcementsError ? 'unavailable' : 'loading';
+  const updatesState = announcementsError ? 'unavailable' : announcements === null ? 'loading' : 'ready';
 
   return (
     <div className="nb-dashboard">
       <h1 className="sr-only">Dashboard</h1>
-      <ServiceNotices />
+      <ServiceNoticesList source={service} />
 
       <section className="nb-welcome" aria-labelledby="welcome-heading">
         <div className="nb-welcome-text">
@@ -116,7 +116,9 @@ export function StudentDashboard() {
               <Link className="nb-btn" to={`/student?route=${preferredRoute.id}&bus=${preferredBus.busId}#live-panel`}>
                 View {preferredBus.busCode}
               </Link>
-            ) : <p>No bus is assigned to this route.</p>}
+            ) : !fleet.loaded ? <p role="status">Checking the assigned bus…</p>
+              : !fleet.ok ? <p role="status">The assigned bus could not be confirmed.</p>
+                : <p>No bus is assigned to this route.</p>}
           </>
         ) : savedPreference.data && <Link to="/student/buses">Choose a preferred route from Available Buses</Link>}
       </section>
@@ -251,6 +253,7 @@ function LiveRoutePanel({
         buses={buses}
         selected={selected}
         loaded={live.loaded}
+        error={live.error}
         statusOf={live.statusOf}
         nowMs={live.nowMs}
         onPick={setChosenId}
@@ -265,6 +268,7 @@ function TrackedBusPanel({
   buses,
   selected,
   loaded,
+  error,
   statusOf,
   nowMs,
   onPick
@@ -274,6 +278,7 @@ function TrackedBusPanel({
   buses: BusLive[];
   selected: BusLive | null;
   loaded: boolean;
+  error: string | null;
   statusOf: (b: BusLive) => TrackingStatus;
   nowMs: number;
   onPick: (id: number) => void;
@@ -284,8 +289,9 @@ function TrackedBusPanel({
         <Icon name="bus" />
         <h2 id="tracked-heading">Tracked Bus</h2>
       </header>
-      {!loaded && <p className="nb-loading-line" role="status">Loading buses…</p>}
-      {loaded && !selected && <p className="nb-empty">No bus is assigned to {route.name} yet.</p>}
+      {!loaded && !error && <p className="nb-loading-line" role="status">Loading buses…</p>}
+      {!selected && error && <p className="nb-empty">Bus details could not be confirmed.</p>}
+      {loaded && !error && !selected && <p className="nb-empty">{buses.length ? 'The selected bus is no longer on this route.' : `No bus is assigned to ${route.name} yet.`}</p>}
       {selected && (
         <div className="nb-tracked-body">
           {buses.length > 1 && (
@@ -310,7 +316,7 @@ function TrackedBusPanel({
             </div>
             <div>
               <dt><Icon name="clock" size={18} /> ETA</dt>
-              <dd>{selected.tripActive ? formatEtaMinutes(selected.etaToNextStopS, selected.etaUncertaintyS) : 'Available when a trip starts'}</dd>
+              <dd>{selected.tripActive ? (statusOf(selected) === 'LIVE' || statusOf(selected) === 'DEGRADED' ? formatEtaMinutes(selected.etaToNextStopS, selected.etaUncertaintyS) : 'Unavailable') : 'Available when a trip starts'}</dd>
             </div>
             <div>
               <dt><Icon name="check" size={18} /> Last update</dt>
@@ -347,7 +353,7 @@ function TrackedBusPanel({
 function statusSentence(bus: BusLive, status: TrackingStatus): string {
   switch (status) {
     case 'LIVE':
-      return 'Position received within the last 15 seconds.';
+      return 'The latest position meets the current live tracking threshold.';
     case 'DEGRADED':
       return 'Position is older or less precise than usual.';
     case 'STALE':

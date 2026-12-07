@@ -88,8 +88,8 @@ export function daysLabel(days: number[]): string {
 export function formatEtaMinutes(etaS: number | null, uncertaintyS: number | null): string {
   if (etaS === null) return 'Unavailable';
   const minutes = Math.max(1, Math.round(etaS / 60));
-  const spread = Math.max(1, Math.round((uncertaintyS ?? 0) / 60));
-  return `About ${minutes} min (±${spread} min)`;
+  return uncertaintyS === null || uncertaintyS <= 0 ? `About ${minutes} min`
+    : `About ${minutes} min (±${Math.ceil(uncertaintyS / 60)} min)`;
 }
 
 /** Refresh the signed-in student’s route catalog alongside live bus data. */
@@ -183,21 +183,21 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    const load = () =>
-      api<{ buses: BusLive[] }>('GET', '/api/buses')
-        .then((result) => {
-          if (!cancelled) setSnapshot({ buses: result.buses, ok: true, loaded: true, error: null });
-        })
-        .catch((e: Error) => {
-          if (!cancelled) setSnapshot((prev) => ({ ...prev, ok: false, loaded: true, error: e.message }));
-        });
-    void load();
-    const poll = setInterval(load, POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(poll);
+    const controller = new AbortController();
+    let poll: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      try {
+        const result = await api<{ buses: BusLive[] }>('GET', '/api/buses', undefined, controller.signal);
+        if (!controller.signal.aborted) setSnapshot({ buses: result.buses, ok: true, loaded: true, error: null });
+      } catch (error) {
+        if (!controller.signal.aborted) setSnapshot((prev) => ({ ...prev, ok: false, loaded: true,
+          error: error instanceof Error ? error.message : 'Bus availability could not be confirmed.' }));
+      } finally {
+        if (!controller.signal.aborted) poll = setTimeout(() => void load(), POLL_MS);
+      }
     };
+    void load();
+    return () => { controller.abort(); clearTimeout(poll); };
   }, []);
 
   const buses: FleetBus[] = useMemo(() => {

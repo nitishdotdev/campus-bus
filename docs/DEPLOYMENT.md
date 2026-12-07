@@ -90,3 +90,23 @@ records. Older releases query unscoped tables and would expose data across
 institutions. If a college-aware rollback is unavailable, take the API offline
 and use the tested recovery procedure or a forward fix. Restoring a prior
 database snapshot requires reconciling committed data since the backup.
+
+### Pre-launch recovery candidate gates
+
+The private pre-launch candidate adds migration `015_recovery_lifetime.sql`.
+Take and verify a backup before applying it. Check that the tenant view is
+migration-current on an isolated restore. When upgrading, previously issued
+temporary credentials awaiting a first sign-in have no provable issue time
+and must be reissued by the institution; ordinarily active accounts are not
+asked to recover. Advise the support owner before the cutover. Do not export
+temporary credentials or give them to an agent. Roll forward with a
+college-aware revision and the recovery controls intact. Older applications
+do not enforce the new recovery state; an emergency rollback across that
+boundary requires reviewing/invalidation of outstanding recovery credentials
+with an authorized administrator before traffic resumes.
+
+On a protected preview with a disposable database, confirm both the exact
+candidate revision and normal deep links; a missing URL must return the
+404 page and noindex. Use the existing production workflow only on explicit
+approval after the candidate gates pass. Public HTTP checks are not a
+substitute for CI, an isolated restore, or the physical GPS run.

@@ -1,4 +1,4 @@
-import { randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 type ScryptAsync = (password: string, salt: Buffer, keylen: number, options: ScryptOptions) => Promise<Buffer>;
@@ -51,9 +51,7 @@ const TEMP_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
 export function generateTemporaryPassword(length = 16): string {
   let out = '';
   while (out.length < length) {
-    const b = randomBytes(1)[0]!;
-    // Rejection sampling avoids modulo bias: 62 * 4 = 248, so bytes 248..255 are discarded.
-    if (b < 248) out += TEMP_ALPHABET[b % TEMP_ALPHABET.length];
+    out += TEMP_ALPHABET[randomInt(TEMP_ALPHABET.length)];
   }
   return out;
 }

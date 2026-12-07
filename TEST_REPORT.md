@@ -1,5 +1,47 @@
 # Test report
 
+
+## Private pre-launch candidate | December 7, 2026
+
+**Decision: HOLD.** Verified base `d196249039438f796c03b98eca0e444bb545b91d`.
+Candidate changes below have not run through GitHub CI or been deployed.
+Do not treat the historical production receipts later in this file as candidate evidence.
+
+| Gate | Local evidence |
+|---|---|
+| Lint, TypeScript and builds | Passed on Node 22.23.5. Standard build and Vercel production-mode build completed; zero source-map files in the latter. |
+| Shared / server | 29 shared unit/property tests passed; 127/127 server tests passed after correcting isolated fixture assumptions and retaining explicit revocation and tenant-count assertions, PostgreSQL 17. |
+| Client / routing | 13 deterministic client tests and 3 Vercel routing contract tests passed. Provider validation remains open. |
+| Recovery | Synthetic backup restored on isolated PostgreSQL 17. All 25 table counts matched, schema migrations were current, and repeated restore matched. No real student or production backup data was used. |
+| Dependency checks | Full and production-only npm audit returned zero reported advisories. |
+| Browser | Focused Chromium public/student/responsive suite: 34/34; driver and live-connection suite: 8/8. The new resilience suite initially passed 4/4 in Chromium and 4/4 in WebKit. After correcting a logout-navigation race, logout was independently confirmed in Chromium, Firefox and WebKit. The longer simulated trip and the denied-GPS case passed separate Chromium retests. Registration fixture retest passed in Chromium, Firefox and WebKit (3/3). Final focused resilience retest passed 12/12 across Chromium, Firefox and WebKit; only its deliberate failed-request mocks block service workers. Full browser gate not yet accepted. |
+| Deployment | Existing baseline verified against public endpoints, Vercel and Render, and exact-SHA release receipts, not the private candidate. |
+
+A diagnostic run first hit an unavailable Chromium wrapper and a blocked Unix
+socket during desktop browser startup. The headless shell did run actual browser
+assertions. In the isolated long trip case, the browser renderer crashed after
+successful telemetry responses before finishing the simulated trajectory
+assertions; this does not establish either a production GPS bug or a pass.
+An independent run against frozen prebuilt frontend assets and an isolated API/DB subsequently passed the full simulated trip flow, including movement, stale state, reconnect and trip end. The independent live reconnect and driver watcher checks also passed. See
+[the scenario ledger](docs/verification/prelaunch-edge-cases.md), the
+[deployed baseline evidence](docs/verification/prelaunch-operations.md), and
+[open performance checks](PERFORMANCE_REPORT.md).
+
+#### Re-run on a standard runner
+
+Provision a disposable loopback PostgreSQL `campusbus_test` and
+`campusbus_e2e` database, use Node 22 and the pinned lockfile. Run the
+existing tests, then:
+```sh
+npm run test:unit -w @campusbus/client
+node --test docs/verification/vercel-routing.test.mjs
+npm run test:e2e
+CAMPUSBUS_TEST_BROWSERS=firefox,webkit npm run test:e2e -- auth.spec.ts release-resilience.spec.ts
+```
+Use the smoke credentials only through approved CI, never in chats or reports.
+The [physical-device procedure](docs/GPS_REAL_DEVICE_TEST.md) is a separate gate.
+
+
 ## Public landing page and information pages
 
 All six public routes were checked as a production build. The Vercel route table resolves each clean URL to HTML with a route-specific title, canonical URL and social tags. The generated sitemap has six entries. Protected URLs use the noindex app shell, and API requests retain the existing proxy destination.

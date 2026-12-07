@@ -1,4 +1,4 @@
-import { ServiceNotices, useServiceNotices } from '../../components/ServiceNotices';
+import { ServiceNoticesList, useServiceNotices } from '../../components/ServiceNotices';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { daysLabel, ISO_DAY_SHORT, kolkataIsoWeekday, useAccessibleFleet } from '../../lib/studentData';
@@ -80,8 +80,8 @@ export function SchedulesPage() {
     <section className="nb-page" aria-labelledby="schedules-title">
       <h1 id="schedules-title" className="nb-page-title">Schedules</h1>
       <p className="nb-muted">Published departures in India Standard Time. Trip status appears only when a driver links a real trip to that departure.</p>
-      {next && <p className="nb-tag">Next published departure · {next.route.name} · {next.offset === 0 ? 'Today' : ISO_DAY_SHORT[(today - 1 + next.offset) % 7]} at {next.schedule.departureTime}</p>}
-      <ServiceNotices routeId={routeFilter ? Number(routeFilter) : undefined} />
+      {next && notices.data && !notices.error && <p className="nb-tag">Next published departure · {next.route.name} · {next.offset === 0 ? 'Today' : ISO_DAY_SHORT[(today - 1 + next.offset) % 7]} at {next.schedule.departureTime}</p>}
+      <ServiceNoticesList source={notices} routeId={routeFilter ? Number(routeFilter) : undefined} />
       <div className="nb-toolbar">
         <label className="nb-field"><span>View</span><select value={period} onChange={(e) => setPeriod(e.target.value)}>
           <option value="weekly">Weekly schedules</option><option value="today">Today</option><option value="upcoming">Upcoming departures</option>
@@ -105,7 +105,7 @@ export function SchedulesPage() {
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Schedules could not load: {routesError}</p>}
       {linked.error && <p className="nb-alert nb-alert-warn" role="status">Linked trip status is unavailable.</p>}
       {routes === null && !routesError && <p className="nb-loading-line" role="status">Loading schedules…</p>}
-      {routes !== null && rows.length === 0 && <p className="nb-empty">No scheduled departures match these filters.</p>}
+      {routes !== null && !routesError && (!busFilter || fleet.ok) && (!savedOnly || (saved.data && !saved.error)) && rows.length === 0 && <p className="nb-empty">No scheduled departures match these filters.</p>}
       <ul className="nb-card-grid">
         {rows.map(({ route, schedule, assigned }) => {
           const trips = linked.data?.trips.filter((trip) => trip.scheduleId === schedule.id && (!dateFilter || trip.serviceDate === dateFilter)) ?? [];
@@ -119,7 +119,9 @@ export function SchedulesPage() {
                 {(schedule.arrivalTime || schedule.direction) && <p>{schedule.arrivalTime ? `Expected arrival ${schedule.arrivalTime} IST` : ''} {schedule.direction ? ` · ${schedule.direction}` : ''}</p>}
                 <ol className="nb-trip-route">{route.stops.map((stop) => <li key={stop.id}>{stop.name}</li>)}</ol>
                 <h3>Buses assigned to this route</h3>
-                {assigned.length === 0 && <p>No bus is assigned.</p>}
+                {!fleet.loaded && <p role="status">Checking bus assignments…</p>}
+                {fleet.error && <p role="status">Bus assignments could not be confirmed.</p>}
+                {fleet.ok && assigned.length === 0 && <p>No bus is assigned.</p>}
                 <ul>
                   {assigned.map((bus) => <li key={bus.busId}>{bus.busCode} · {bus.driverName ?? 'Driver unassigned'} · {bus.capacity ?? 'Unknown'} seats</li>)}
                 </ul>

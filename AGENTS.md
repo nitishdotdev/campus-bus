@@ -68,3 +68,10 @@ Report the actual counts. Do not report a gate as passed unless you ran it.
 See `docs/ARCHITECTURE.md` (known limitations) and `TEST_REPORT.md` (audit status and unverified gates).
 
 Production uses the Vercel HTTP proxy and direct Render sockets with one-use tickets. Keep Neon and proxy credentials out of `VITE_*` variables. See [deployment and rollback](docs/DEPLOYMENT.md).
+
+## Pre-launch handoff
+
+Start with `STATE.md` when present. Keep it at 40 lines or fewer and distinguish
+private changes, baseline production checks, and candidate release evidence.
+Use an isolated database for destructive test setup; do not use production
+credentials, reproduce vulnerabilities, or deploy an unqualified candidate.

@@ -51,7 +51,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const stopLayerRef = useRef<L.LayerGroup | null>(null);
-  const markersRef = useRef<Map<number, L.Marker>>(new Map());
+  const markersRef = useRef<Map<number, { marker: L.Marker; appearance: string }>>(new Map());
   const fittedRef = useRef(false);
   const onSelectRef = useRef(onSelect);
   const busesRef = useRef(buses);
@@ -82,6 +82,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     return () => {
       map.remove();
       mapRef.current = null;
+      fittedRef.current = false;
       markers.clear();
     };
   }, []);
@@ -113,19 +114,25 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     for (const b of buses) {
       seen.add(b.id);
       const selected = b.id === selectedId;
+      const appearance = JSON.stringify([b.label, b.status, selected]);
       const existing = markersRef.current.get(b.id);
       if (existing) {
-        existing.setLatLng([b.lat, b.lng]);
-        existing.setIcon(busIcon(b.label, b.status, selected));
-        existing.setZIndexOffset(selected ? 1000 : 0);
+        const last = existing.marker.getLatLng();
+        if (last.lat !== b.lat || last.lng !== b.lng) existing.marker.setLatLng([b.lat, b.lng]);
+        if (existing.appearance !== appearance) {
+          existing.marker.options.title = `${b.label}, ${b.status}`;
+          existing.marker.setIcon(busIcon(b.label, b.status, selected));
+          existing.marker.setZIndexOffset(selected ? 1000 : 0);
+          existing.appearance = appearance;
+        }
       } else {
         const marker = L.marker([b.lat, b.lng], { icon: busIcon(b.label, b.status, selected), keyboard: false, title: `${b.label}, ${b.status}` });
         marker.on('click', () => onSelectRef.current?.(b.id));
         marker.addTo(map);
-        markersRef.current.set(b.id, marker);
+        markersRef.current.set(b.id, { marker, appearance });
       }
     }
-    for (const [id, marker] of markersRef.current) {
+    for (const [id, { marker }] of markersRef.current) {
       if (!seen.has(id)) {
         marker.remove();
         markersRef.current.delete(id);

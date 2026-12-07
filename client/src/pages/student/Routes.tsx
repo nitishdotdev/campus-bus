@@ -55,6 +55,11 @@ export function StudentRouteDetailPage() {
   const route = routes?.find((r) => r.id === routeId) ?? null;
 
   if (routes === null && !routesError) return <p className="nb-loading-line" role="status">Loading route…</p>;
+  if (!route && routesError) return (
+    <section className="nb-page"><h1 className="nb-page-title">Route unavailable</h1>
+      <p role="alert">We couldn’t check this route. We’ll try again automatically.</p>
+      <Link to="/student/routes">Back to Saved Routes</Link></section>
+  );
   if (!route) {
     return (
       <section className="nb-page">
@@ -103,7 +108,7 @@ function RouteDetail({ route }: { route: RouteDto }) {
             <h2 id="buses-heading">Buses on this route</h2>
           </header>
           <div className="nb-panel-body">
-            {live.loaded && live.buses.length === 0 && <p className="nb-empty">No bus is assigned to this route.</p>}
+            {live.loaded && !live.error && live.buses.length === 0 && <p className="nb-empty">No bus is assigned to this route.</p>}
             <ul className="nb-bus-list">
               {live.buses.map((b) => (
                 <BusRow key={b.busId} bus={b} status={live.statusOf(b)} nowMs={live.nowMs} />
@@ -135,7 +140,7 @@ export function BusRow({ bus, status, nowMs }: { bus: BusLive; status: TrackingS
         {bus.tripActive ? 'Next stop: ' : 'Status: '}
         {bus.tripActive ? next : 'Scheduled'}
       </p>
-      {bus.tripActive && <p className="nb-muted">ETA: {formatEtaMinutes(bus.etaToNextStopS, bus.etaUncertaintyS)}</p>}
+      {bus.tripActive && <p className="nb-muted">ETA: {status === 'LIVE' || status === 'DEGRADED' ? formatEtaMinutes(bus.etaToNextStopS, bus.etaUncertaintyS) : 'Unavailable'}</p>}
       <p className="nb-muted">
         {bus.position
           ? `Last update ${formatKolkataTime(bus.position.receivedAt)}${ageS !== null ? ` (${ageS}s ago)` : ''}${status === 'STALE' ? ' · last known position' : ''}`

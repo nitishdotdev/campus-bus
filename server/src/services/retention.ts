@@ -9,6 +9,18 @@ export async function purgeExpired(db: Db, retentionDays: number): Promise<{ tel
     "DELETE FROM telemetry_samples WHERE received_at < now() - ($1::int * interval '1 day')",
     [retentionDays]
   );
+  // The latest accepted fix is copied into two operational projections. Clearing only
+  // the history table would retain the final precise location of an idle bus indefinitely.
+  await db.query(
+    `UPDATE trips SET last_lat = NULL, last_lng = NULL, last_accuracy_m = NULL,
+       candidate_index = NULL, candidate_since = NULL
+     WHERE last_lat IS NOT NULL AND last_recorded_at < now() - ($1::int * interval '1 day')`, [retentionDays]
+  );
+  await db.query(
+    `UPDATE bus_live SET lat = NULL, lng = NULL, accuracy_m = NULL, heading_deg = NULL, speed_mps = NULL,
+       received_at = NULL, recorded_at = NULL, version = version + 1, updated_at = now()
+     WHERE received_at < now() - ($1::int * interval '1 day')`, [retentionDays]
+  );
   const sessions = await db.query(
     'DELETE FROM sessions WHERE expires_at < now() - interval \'1 day\' OR (revoked_at IS NOT NULL AND revoked_at < now() - interval \'1 day\')'
   );

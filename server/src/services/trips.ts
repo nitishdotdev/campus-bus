@@ -179,6 +179,12 @@ export async function recordTelemetry(
             recordedAtMs: t.last_recorded_at.getTime()
           }
         : null;
+    // Retention can clear a precise fix before a dormant trip ends; its monotonically
+    // increasing sequence remains authoritative without keeping the driver's location.
+    if (!prev && t.last_seq !== null && s.seq <= t.last_seq) {
+      if (s.seq === t.last_seq) return { accepted: false, reason: 'DUPLICATE' as const, nextStopIndex: t.next_stop_index, completed: false };
+      throw fail(422, 'OUT_OF_ORDER', 'Telemetry rejected: OUT_OF_ORDER.');
+    }
     const verdict = validateSample(
       { seq: s.seq, lat: s.lat, lng: s.lng, accuracyM: s.accuracyM, recordedAt: s.recordedAt },
       prev,

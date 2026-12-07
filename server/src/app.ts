@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { migrationsDir } from './cli/migrate.js';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -9,7 +10,7 @@ import type { Db } from './db.js';
 import type { LiveHub } from './realtime/hub.js';
 import { rateLimitAddress, validProxyKey } from './lib/rateLimitAddress.js';
 import { HttpError, fail } from './lib/http.js';
-import { logger } from './lib/logger.js';
+import { faultCategory, logger } from './lib/logger.js';
 import { csrfGuard, loadSession, passwordChangeGate } from './middleware/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
@@ -88,23 +89,29 @@ export function createApp(opts: AppOptions): express.Express {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'DENY');
+    if (config.env === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     // Geolocation is needed by the driver's device on this origin only.
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=(), payment=()');
     next();
   });
 
-  app.use(express.json({ limit: '16kb' }));
-  app.use(cookieParser());
-
   app.use((req: Request, res: Response, next: NextFunction) => {
+    const api = req.path === '/api' || req.path.startsWith('/api/');
+    res.setHeader('Cache-Control', api ? 'no-store' : 'no-cache');
+    if (!api) return next();
     const started = Date.now();
+    const requestId = randomUUID();
+    res.locals.requestId = requestId;
+    res.setHeader('X-Request-Id', requestId);
     res.on('finish', () => {
-      if (!req.path.startsWith('/api')) return;
-      logger.info({ method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - started }, 'request');
+      // Framework route templates contain no real record IDs, query strings or credentials.
+      const route = typeof req.route?.path === 'string' ? req.route.path : 'unmatched';
+      logger.info({ requestId, method: req.method, route, status: res.statusCode, ms: Date.now() - started }, 'request');
     });
-    res.setHeader('Cache-Control', req.path.startsWith('/api') ? 'no-store' : 'no-cache');
     next();
   });
+  app.use(express.json({ limit: '16kb' }));
+  app.use(cookieParser());
 
   const allowedOrigins = new Set(config.appOrigins);
   // Coarse per-address ceiling for the whole API. Health and readiness are exempt so
@@ -130,13 +137,28 @@ export function createApp(opts: AppOptions): express.Express {
   app.use('/api', csrfGuard(allowedOrigins));
   app.use('/api', passwordChangeGate());
 
+  // Separate budgets by authenticated identity, without reducing legitimate driver GPS traffic.
+  const budget = (scope: string, limit: number, windowMs = 60_000, writesOnly = false) => rateLimit({
+    windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false,
+    skip: (req) => !req.user || (writesOnly && ['GET', 'HEAD', 'OPTIONS'].includes(req.method)),
+    keyGenerator: (req) => `${scope}:${req.user!.id}`,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait before trying again.' } }
+  });
+  app.use('/api/admin', budget('admin-write', 90, 60_000, true));
+  app.get('/api/admin/reports', budget('reports', 12));
+  app.post('/api/admin/users/:id/temporary-password', budget('recovery', 12, 15 * 60_000));
+  app.post('/api/admin/student-invitations', budget('enrollment', 60, 15 * 60_000));
+  app.post('/api/driver/incidents', budget('incident', 12));
+  app.use('/api/notifications', budget('notifications', 60));
+
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' });
   });
   // Ready only when the database answers and every migration file on disk has been applied.
   // A new release that ships a migration is not ready until the migration step has run.
-  const expectedMigrations = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).length;
-  app.get('/api/ready', async (_req, res, next) => {
+  const expectedVersions = readdirSync(migrationsDir).filter((f) => /^\d{3}_.+\.sql$/.test(f));
+  const expectedMigrations = expectedVersions.length;
+  app.get('/api/ready', async (_req, res) => {
     try {
       await db.query('SELECT 1');
       const table = await db.query("SELECT to_regclass('public.schema_migrations') IS NOT NULL AS ok");
@@ -144,7 +166,9 @@ export function createApp(opts: AppOptions): express.Express {
         res.status(503).json({ status: 'not_ready', reason: 'migrations_not_applied' });
         return;
       }
-      const applied = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM schema_migrations');
+      const applied = await db.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM schema_migrations WHERE version = ANY($1::text[])', [expectedVersions]
+      );
       if ((applied.rows[0]?.n ?? 0) < expectedMigrations) {
         res.status(503).json({ status: 'not_ready', reason: 'migrations_pending', applied: applied.rows[0]?.n ?? 0, expected: expectedMigrations });
         return;
@@ -154,7 +178,8 @@ export function createApp(opts: AppOptions): express.Express {
       }
       res.json({ status: 'ready' });
     } catch (err) {
-      next(err);
+      logger.warn({ requestId: res.locals.requestId, category: faultCategory(err) }, 'readiness check failed');
+      res.status(503).json({ status: 'not_ready', reason: 'database_unavailable' });
     }
   });
 
@@ -267,7 +292,8 @@ Sitemap: ${siteOrigin}/sitemap.xml
       res.status(409).json({ error: { code: 'REFERENCE_CONFLICT', message: 'A related record does not exist or is still in use.' } });
       return;
     }
-    logger.error({ path: req.path, err: e.message ?? String(err) }, 'unhandled error');
+    // Driver error messages may embed queries, inputs or connection details. Never log them.
+    logger.error({ requestId: res.locals.requestId, category: faultCategory(err) }, 'unhandled error');
     res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong. Please try again.' } });
   });
 

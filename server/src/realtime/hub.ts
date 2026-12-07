@@ -36,7 +36,7 @@ type Ack = (response: { ok: true; buses: BusLive[]; serverTime: string } | { ok:
  */
 export function attachRealtime(
   httpServer: HttpServer,
-  deps: { db: Db; allowedOrigins: string[] }
+  deps: { db: Db; allowedOrigins: string[]; revalidateEveryMs?: number }
 ): LiveHub {
   const allowed = new Set(deps.allowedOrigins);
   const io = new Server(httpServer, {
@@ -74,12 +74,23 @@ export function attachRealtime(
   io.on('connection', (socket: Socket) => {
     const me = socket.data as unknown as SocketData;
     const db = collegeDb(deps.db, me.collegeId);
-    socket.join([`user:${me.userId}`, `session:${me.sessionHash}`]);
+    const userRoom = `user:${me.userId}`;
+    if ((io.sockets.adapter.rooms.get(userRoom)?.size ?? 0) >= 8) { socket.disconnect(true); return; }
+    socket.join([userRoom, `session:${me.sessionHash}`]);
+    let windowStart = Date.now(), events = 0;
+    socket.use((_packet, next) => {
+      const now = Date.now();
+      if (now - windowStart >= 60_000) { windowStart = now; events = 0; }
+      // Application subscription events only; engine pings and driver GPS are unaffected.
+      if (++events > 120) { socket.disconnect(true); return; }
+      next();
+    });
     const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, me.expiresAt - Date.now()));
     expiry.unref();
     socket.once('disconnect', () => clearTimeout(expiry));
 
     socket.on('route:subscribe', async (payload: unknown, ack?: Ack) => {
+      ack = typeof ack === 'function' ? ack : undefined;
       try {
         const { routeId } = routeIdSchema.parse(payload);
         if (me.role === 'driver') {
@@ -107,6 +118,7 @@ export function attachRealtime(
     });
 
     socket.on('chat:subscribe', async (payload: unknown, ack?: (result: { ok: boolean }) => void) => {
+      ack = typeof ack === 'function' ? ack : undefined;
       try {
         const { tripId } = chatSchema.parse(payload);
         const authorized = me.role === 'student' && await isChatMember(db, tripId, me.userId);
@@ -123,6 +135,7 @@ export function attachRealtime(
     });
 
     socket.on('fleet:subscribe', async (_payload: unknown, ack?: Ack) => {
+      ack = typeof ack === 'function' ? ack : undefined;
       if (me.role !== 'admin') {
         return ack?.({ ok: false, error: { code: 'FORBIDDEN', message: 'Admins only.' } });
       }
@@ -158,7 +171,7 @@ export function attachRealtime(
     }
   }
 
-  const sweep = setInterval(() => void revalidateSockets(), 30_000);
+  const sweep = setInterval(() => void revalidateSockets(), deps.revalidateEveryMs ?? 30_000);
   sweep.unref();
 
   return {

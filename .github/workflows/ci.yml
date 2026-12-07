@@ -1,11 +1,11 @@
-# Release gate. Every pull request and every push to main runs all of these steps against
-# PostgreSQL 16 and Chromium. The production workflow starts only after this passes on main.
+# Release gate. Every pull request and selected branch push runs these steps against
+# PostgreSQL 16 and Chromium, with a focused Firefox/WebKit gate. Production starts only after this passes on main.
 name: CI
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'audit/prelaunch']
 
 permissions:
   contents: read
@@ -75,6 +75,11 @@ jobs:
       - name: Unit, property and integration tests
         run: npm test
 
+      - name: Frontend unit and Vercel routing contract tests
+        run: |
+          npm run test:unit -w @campusbus/client
+          node --test docs/verification/vercel-routing.test.mjs
+
       - name: Backup and restore drill
         run: npm run verify:recovery
 
@@ -83,6 +88,14 @@ jobs:
 
       - name: Browser end-to-end and accessibility tests
         run: npm run test:e2e
+
+      - name: Install Firefox and WebKit for compatibility checks
+        run: npx playwright install --with-deps firefox webkit
+
+      - name: Firefox and WebKit compatibility checks
+        env:
+          CAMPUSBUS_TEST_BROWSERS: firefox,webkit
+        run: npm run test:e2e -- auth.spec.ts release-resilience.spec.ts
 
       - name: Production dependency audit
         run: npm audit --omit=dev

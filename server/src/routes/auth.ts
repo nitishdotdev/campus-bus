@@ -5,7 +5,7 @@ import { ROLES } from '@campusbus/shared';
 import type { Config } from '../config.js';
 import type { Db } from '../db.js';
 import { fail, parseBody } from '../lib/http.js';
-import { withTransaction } from '../db.js';
+import { collegeDb, withTransaction } from '../db.js';
 import { PASSWORD_MAX, PASSWORD_MIN, burnPasswordTime, hashPassword, verifyPassword } from '../lib/passwords.js';
 import { audit } from '../lib/audit.js';
 import { clearSessionCookie, createSession, revokeAllUserSessions, revokeSessionByToken, setSessionCookie, sha256, SESSION_COOKIE } from '../lib/sessions.js';
@@ -54,7 +54,7 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     skipSuccessfulRequests: true,
-    keyGenerator: (req) => `acct:${String(req.body?.email ?? '').toString().toLowerCase().slice(0, 254)}`,
+    keyGenerator: (req) => `acct:${(typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 254) : '')}`,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many failed sign-in attempts. Try again later.' } }
   });
   const loginPerIp = rateLimit({
@@ -153,17 +153,31 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     // Serialize issuance with account updates, without holding the lock during password hashing.
     const { session, mustChangePassword } = await withTransaction(db, async (client) => {
       const { rows: [current] } = await client.query<{ status: string; must_change_password: boolean }>(
-        'SELECT status, must_change_password FROM users WHERE id = $1 AND role = $2 AND password_hash = $3 FOR SHARE',
+        'SELECT status, must_change_password FROM users WHERE id = $1 AND role = $2 AND password_hash = $3 FOR UPDATE',
         [found.id, body.role, found.password_hash]
       );
       if (!current) throw fail(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect for this sign-in role.');
       if (current.status !== 'active') {
         throw fail(403, 'ACCOUNT_DISABLED', 'This account is disabled. Contact the transport office.');
       }
-      const session = await createSession(client, found.id, config.sessionTtlMs);
+      let ttl = config.sessionTtlMs;
+      if (current.must_change_password) {
+        // Claim once under the account lock. A failed transaction does not burn the credential.
+        const claimed = await client.query<{ remaining_ms: number }>(
+          `UPDATE users SET temporary_password_claimed_at = clock_timestamp()
+           WHERE id = $1 AND temporary_password_claimed_at IS NULL
+             AND temporary_password_expires_at > clock_timestamp()
+           RETURNING floor(extract(epoch FROM (temporary_password_expires_at - clock_timestamp())) * 1000)::int AS remaining_ms`,
+          [found.id]
+        );
+        const remaining = claimed.rows[0]?.remaining_ms ?? 0;
+        if (remaining <= 0) throw fail(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect for this sign-in role.');
+        ttl = Math.min(ttl, remaining);
+      }
+      const session = await createSession(client, found.id, ttl);
       return { session, mustChangePassword: current.must_change_password };
     });
-    setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
+    setSessionCookie(res, session.token, config.cookieSecure, Math.max(0, session.expiresAt.getTime() - Date.now()));
     res.json({
       user: { id: found.id, email: found.email, fullName: found.full_name, role: found.role },
       mustChangePassword,
@@ -196,16 +210,28 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
       throw fail(422, 'SAME_PASSWORD', 'Choose a password that is different from the current one.');
     }
     const passwordHash = await hashPassword(body.newPassword);
-    const revoked = await withTransaction(db, async (c) => {
-      await c.query(
-        'UPDATE users SET password_hash = $2, must_change_password = false, password_changed_at = now(), updated_at = now() WHERE id = $1',
-        [me.id, passwordHash]
+    // Match the credential actually checked, serialize account changes, and bind issuance
+    // to the still-active caller. All effects, including audit and replacement, commit together.
+    const session = await withTransaction(collegeDb(db, me.collegeId), async (c) => {
+      const changed = await c.query(
+        `UPDATE users SET password_hash = $2, must_change_password = false, password_changed_at = now(),
+                 temporary_password_expires_at = NULL, temporary_password_claimed_at = NULL, updated_at = now()
+         WHERE id = $1 AND status = 'active' AND password_hash = $3
+           AND (NOT must_change_password OR (temporary_password_claimed_at IS NOT NULL
+             AND temporary_password_expires_at > clock_timestamp()))`,
+        [me.id, passwordHash, current.password_hash]
       );
-      return revokeAllUserSessions(c, me.id);
+      if (changed.rowCount !== 1) throw fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+      const caller = await c.query(
+        `SELECT token_hash FROM sessions WHERE user_id = $1 AND token_hash = $2
+         AND revoked_at IS NULL AND expires_at > clock_timestamp() FOR UPDATE`, [me.id, me.sessionTokenHash]
+      );
+      if (caller.rowCount !== 1) throw fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+      const revoked = await revokeAllUserSessions(c, me.id);
+      await audit(c, me.id, 'user.password_changed', 'user', me.id, { revokedSessions: revoked, selfService: true });
+      return createSession(c, me.id, config.sessionTtlMs);
     });
     hub.disconnectUser(me.id);
-    await audit(db, me.id, 'user.password_changed', 'user', me.id, { revokedSessions: revoked, selfService: true });
-    const session = await createSession(db, me.id, config.sessionTtlMs);
     setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
     res.json({
       user: { id: me.id, email: me.email, fullName: me.fullName, role: me.role },

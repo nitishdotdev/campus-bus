@@ -3,6 +3,15 @@ import { defineConfig, devices } from '@playwright/test';
 // CHROMIUM_PATH / CHROMIUM_ARGS let CI or a sandbox point at a system Chromium.
 const executablePath = process.env.CHROMIUM_PATH || undefined;
 const args = ['--test-third-party-cookie-phaseout', ...(process.env.CHROMIUM_ARGS ?? '').split(' ').filter(Boolean)];
+const supported = [
+  { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { executablePath, args } } },
+  { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+  { name: 'webkit', use: { ...devices['Desktop Safari'] } }
+];
+const selected = new Set((process.env.CAMPUSBUS_TEST_BROWSERS ?? 'chromium').split(',').map((part) => part.trim()));
+for (const engine of selected) {
+  if (!supported.some((candidate) => candidate.name === engine)) throw new Error('Unknown browser in CAMPUSBUS_TEST_BROWSERS.');
+}
 const DB = process.env.E2E_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_e2e';
 
 export default defineConfig({
@@ -15,13 +24,12 @@ export default defineConfig({
   globalSetup: './e2e/global-setup.ts',
   use: {
     baseURL: 'http://127.0.0.1:5173',
-    trace: 'retain-on-failure',
-    launchOptions: { executablePath, args }
+    trace: 'retain-on-failure'
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: supported.filter((candidate) => selected.has(candidate.name)),
   webServer: [
     {
-      command: 'npx tsx src/index.ts',
+      command: 'node --import tsx src/index.ts',
       cwd: '../server',
       url: 'http://127.0.0.1:4000/api/health',
       reuseExistingServer: false,

@@ -4,10 +4,11 @@ import '@fontsource-variable/inter';
 import './styles/app.css';
 import './styles/auth.css';
 import { App } from './App';
+import { PageBoundary } from './components/PageBoundary';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <PageBoundary><App /></PageBoundary>
   </StrictMode>
 );
 

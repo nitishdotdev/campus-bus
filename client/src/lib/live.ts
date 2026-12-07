@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { computeTrackingStatus, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
 import { api, ApiError, SOCKET_URL } from './api';
 import { useThresholds } from './config';
+import { reconcileBuses } from './liveSnapshot';
 
 export type LiveScope = { kind: 'route'; routeId: number } | { kind: 'fleet' };
 
@@ -40,7 +41,7 @@ class LiveConnection {
   private socket: Socket | null = null;
   private subscribers = new Set<Subscriber>();
   private connected = false;
-  private attempting = false;
+  private authenticating: Socket | null = null;
   private delay = RETRY_MIN_MS;
   private releaseTimer: ReturnType<typeof setTimeout> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -95,8 +96,8 @@ class LiveConnection {
 
   private async authenticateAndConnect(): Promise<void> {
     const socket = this.socket;
-    if (!socket || this.attempting) return;
-    this.attempting = true;
+    if (!socket || this.authenticating === socket) return;
+    this.authenticating = socket;
     try {
       // Each attempt exchanges the same-origin session for a fresh one-use ticket.
       const { ticket } = await api<{ ticket: string }>('POST', '/api/auth/socket-ticket');
@@ -111,7 +112,7 @@ class LiveConnection {
       }
       this.scheduleRetry();
     } finally {
-      this.attempting = false;
+      if (this.authenticating === socket) this.authenticating = null;
     }
   }
 
@@ -189,21 +190,6 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
   const offsetRef = useRef(0);
   const scopeKey = scope.kind === 'route' ? `route:${scope.routeId}` : 'fleet';
 
-  const merge = useCallback((incoming: BusLive[], serverTime: string) => {
-    const parsed = Date.parse(serverTime);
-    if (Number.isFinite(parsed)) offsetRef.current = parsed - Date.now();
-    setBuses((prev) => {
-      const next = { ...prev };
-      for (const b of incoming) {
-        const current = next[b.busId];
-        if (!current || b.version >= current.version) next[b.busId] = b;
-      }
-      return next;
-    });
-    setLoaded(true);
-    setError(null);
-  }, []);
-
   useEffect(() => {
     const tick = setInterval(() => setNowMs(Date.now() + offsetRef.current), 1000);
     return () => clearInterval(tick);
@@ -211,29 +197,64 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    let sequence = 0;
+    let lastSnapshot = 0;
+    const lastUpdate = new Map<number, number>();
+    const syncTime = (serverTime: string) => {
+      const parsed = Date.parse(serverTime);
+      if (Number.isFinite(parsed)) offsetRef.current = parsed - Date.now();
+    };
+    const applySnapshot = (snapshot: Snapshot, started: number) => {
+      if (!active || started < lastSnapshot) return;
+      lastSnapshot = started;
+      const keep = new Set<number>();
+      for (const [id, at] of lastUpdate) {
+        if (at > started) keep.add(id);
+        else lastUpdate.delete(id);
+      }
+      setBuses((previous) => reconcileBuses(previous, snapshot.buses, keep));
+      syncTime(snapshot.serverTime);
+      setLoaded(true);
+      setError(null);
+    };
+    let reading = false;
     const fetchSnapshot = async (): Promise<Snapshot> => {
       if (scope.kind === 'route') {
-        const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', `/api/routes/${scope.routeId}/live`);
+        const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', `/api/routes/${scope.routeId}/live`, undefined, controller.signal);
         return { buses: r.buses, serverTime: r.serverTime };
       }
-      const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', '/api/admin/fleet');
+      const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', '/api/admin/fleet', undefined, controller.signal);
       return { buses: r.buses, serverTime: r.serverTime };
+    };
+
+    const read = async () => {
+      if (reading) return;
+      reading = true;
+      const started = ++sequence;
+      try { applySnapshot(await fetchSnapshot(), started); }
+      catch (failure) {
+        if (active && started >= lastSnapshot) setError(failure instanceof Error ? failure.message : 'Live details could not be refreshed.');
+      } finally { reading = false; }
     };
 
     const subscriber: Subscriber = {
       subscribe: () => {
+        const started = ++sequence;
         const event = scope.kind === 'route' ? 'route:subscribe' : 'fleet:subscribe';
         const payload = scope.kind === 'route' ? { routeId: scope.routeId } : {};
         liveConnection.emit(event, payload, (ack) => {
-          if (!active) return;
-          if (ack.ok && ack.buses && ack.serverTime) merge(ack.buses, ack.serverTime);
+          if (!active || started < lastSnapshot) return;
+          if (ack.ok && ack.buses && ack.serverTime) applySnapshot({ buses: ack.buses, serverTime: ack.serverTime }, started);
           else if (ack.error) setError(ack.error.message);
         });
       },
       onUpdate: (b) => {
         if (!active) return;
         if (scope.kind === 'route' && b.routeId !== scope.routeId) return;
-        merge([b], b.serverTime);
+        lastUpdate.set(b.busId, ++sequence);
+        setBuses((previous) => reconcileBuses(previous, [b]));
+        syncTime(b.serverTime);
       },
       onConnection: (isConnected) => {
         if (active) setConnected(isConnected);
@@ -246,30 +267,28 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       }
     };
 
-    fetchSnapshot()
-      .then((s) => active && merge(s.buses, s.serverTime))
-      .catch((e: Error) => active && setError(e.message));
+    void read();
     liveConnection.add(subscriber);
 
     const poll = setInterval(() => {
       if (liveConnection.isConnected()) return;
-      fetchSnapshot()
-        .then((s) => active && merge(s.buses, s.serverTime))
-        .catch(() => undefined);
+      void read();
     }, POLL_MS);
 
     return () => {
       active = false;
+      controller.abort();
       clearInterval(poll);
       if (scope.kind === 'route') liveConnection.emit('route:unsubscribe', { routeId: scope.routeId }, () => undefined);
       liveConnection.remove(subscriber);
       setConnected(false);
       setBuses({});
       setLoaded(false);
+      setError(null);
     };
-    // scopeKey captures the scope identity; merge is stable.
+    // scopeKey captures the complete scope identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, merge]);
+  }, [scopeKey]);
 
   const statusOf = (b: BusLive): TrackingStatus =>
     computeTrackingStatus({
@@ -288,19 +307,24 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
 export function useChatUpdates(tripId: number, reload: () => void) {
   const [connected, setConnected] = useState(false);
   useEffect(() => {
+    let active = true;
+    let subscribed = false;
     const subscriber: Subscriber = {
       subscribe: () => liveConnection.emit('chat:subscribe', { tripId }, (ack) => {
-        setConnected(ack.ok);
-        if (ack.ok) reload();
+        if (!active) return;
+        subscribed = ack.ok;
+        setConnected(subscribed);
+        if (subscribed) reload();
       }),
       onChatChange: (changed) => { if (changed === tripId) reload(); },
       onUpdate: () => undefined,
-      onConnection: (up) => { if (!up) setConnected(false); },
-      onAuthError: () => setConnected(false)
+      onConnection: (up) => { if (!up) { subscribed = false; setConnected(false); } },
+      onAuthError: () => { subscribed = false; setConnected(false); }
     };
     liveConnection.add(subscriber);
-    const poll = setInterval(reload, POLL_MS);
+    const poll = setInterval(() => { if (!subscribed) reload(); }, POLL_MS);
     return () => {
+      active = false;
       clearInterval(poll);
       liveConnection.emit('chat:unsubscribe', { tripId }, () => undefined);
       liveConnection.remove(subscriber);

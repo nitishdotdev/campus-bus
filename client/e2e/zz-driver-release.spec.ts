@@ -261,6 +261,7 @@ test('active navigation keeps one watcher, rejects stale fixes and serializes GP
     await issue.getByRole('button', { name: 'Close', exact: true }).click();
 
     const controls = page.getByRole('region', { name: 'Trip Controls' });
+    await expect(page.getByRole('button', { name: 'End Trip', exact: true })).toHaveCount(1);
     await controls.getByRole('button', { name: 'End Trip' }).click();
     const end = page.getByRole('dialog', { name: 'End this trip?' });
     await end.getByRole('button', { name: 'Cancel' }).click();

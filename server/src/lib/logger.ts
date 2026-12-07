@@ -8,3 +8,12 @@ export const logger = pino({
     censor: '[redacted]'
   }
 });
+
+/** Keep customer input, location, DSNs and raw stack text out of operational logs. */
+export function faultCategory(error: unknown): 'connectivity' | 'timeout' | 'database' | 'unexpected' {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  if (typeof code !== 'string') return 'unexpected';
+  if (['ECONNREFUSED', 'ECONNRESET', 'ENETUNREACH', 'EHOSTUNREACH'].includes(code) || /^08[A-Z0-9]{3}$/.test(code)) return 'connectivity';
+  if (code === 'ETIMEDOUT' || code === '57014') return 'timeout';
+  return /^[A-Z0-9]{5}$/.test(code) ? 'database' : 'unexpected';
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { applyTheme, currentTheme } from '../../lib/theme';
 import { useDriver } from '../../components/driver/DriverLayout';
@@ -8,7 +8,6 @@ import { FeatureUnavailable, PanelHead, permissionText } from '../../components/
 export function DriverSettingsPage() {
   const { user, signOut } = useAuth();
   const d = useDriver();
-  const navigate = useNavigate();
   const [theme, setTheme] = useState<'light' | 'dark'>(() => currentTheme());
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +22,6 @@ export function DriverSettingsPage() {
     setError(null);
     try {
       await signOut();
-      navigate('/', { replace: true });
     } catch {
       setError('Sign-out failed. Check your connection and try again.');
     } finally {

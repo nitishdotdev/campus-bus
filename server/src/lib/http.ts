@@ -39,8 +39,15 @@ export function idParam(raw: unknown): number {
 }
 
 export function pagination(query: Record<string, unknown>, max = 100): { limit: number; offset: number } {
-  const limit = Math.min(max, Math.max(1, Number(query.limit ?? 50) || 50));
-  const offset = Math.max(0, Number(query.offset ?? 0) || 0);
+  const integer = (input: unknown, fallback: number): number => {
+    if (input === undefined) return fallback;
+    if ((typeof input !== 'string' && typeof input !== 'number') || String(input).trim() === '' || !Number.isSafeInteger(Number(input))) {
+      throw fail(400, 'VALIDATION_FAILED', 'Pagination requires whole numbers.');
+    }
+    return Number(input);
+  };
+  const limit = Math.min(max, Math.max(1, integer(query.limit, 50)));
+  const offset = Math.min(1_000_000, Math.max(0, integer(query.offset, 0)));
   return { limit, offset };
 }
 
