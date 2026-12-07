@@ -1190,6 +1190,36 @@ describe('pagination', () => {
 });
 
 describe('API rate limit', () => {
+  it('gives each proxied client address its own budget, and ignores a forged address without the proxy key', async () => {
+    // Regression for the e2e sign-in failure: one shared address exhausted the whole suite's budget (429 on sign-in).
+    // The proxy supplies each real client address under the key. Without the key, the header must be ignored.
+    const tight = createApp({
+      config,
+      db,
+      hub,
+      limits: { apiPerMinuteIp: 3, loginPerIp: 10_000, signupPerIp: 10_000 }
+    });
+    const srv = createServer(tight);
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    const proxied = (ip: string) =>
+      fetch(`${url}/api/config`, { headers: { origin: ORIGIN, 'x-campusbus-proxy-key': proxyKey, 'x-campusbus-client-ip': ip } });
+    const forged = (ip: string) => fetch(`${url}/api/config`, { headers: { origin: ORIGIN, 'x-campusbus-client-ip': ip } });
+    try {
+      for (let i = 0; i < 3; i++) expect((await proxied('203.0.113.10')).status).toBe(200);
+      expect((await proxied('203.0.113.10')).status).toBe(429);
+      // A second real client behind the proxy still has its full budget.
+      expect((await proxied('203.0.113.11')).status).toBe(200);
+      // Without the proxy key, every forged address counts against the socket's own address, so rotating the header does not help.
+      expect((await forged('198.51.100.1')).status).toBe(200);
+      expect((await forged('198.51.100.2')).status).toBe(200);
+      expect((await forged('198.51.100.3')).status).toBe(200);
+      expect((await forged('198.51.100.4')).status).toBe(429);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
   it('limits every API route per address and exempts health and readiness', async () => {
     const tightHub = hub;
     const tight = createApp({

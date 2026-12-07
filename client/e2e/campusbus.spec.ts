@@ -1,7 +1,8 @@
 import type { Role } from '@campusbus/shared';
-import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from './support/test';
 import AxeBuilder from '@axe-core/playwright';
 import { DENY_GEOLOCATION, REBASE_FIX_TIMESTAMPS, isChromium } from './support/gps';
+import { clientContextOptions } from './support/client';
 
 /** End Trip opens a confirmation dialog; the first End Trip control is the dashboard's. */
 async function confirmEndTrip(page: Page): Promise<void> {
@@ -48,7 +49,7 @@ async function signIn(page: Page, role: Role, email: string): Promise<void> {
 }
 
 async function newSession(browser: Browser, email: string, opts: { geo?: boolean; start?: { lat: number; lng: number } } = {}) {
-  const context: BrowserContext = await browser.newContext({
+  const context: BrowserContext = await browser.newContext({ ...clientContextOptions(), 
     ...(opts.geo
       ? { permissions: ['geolocation'], geolocation: geo(opts.start ?? ROUTE_A[0]!) }
       : {}),
@@ -284,7 +285,7 @@ test.describe('access, accessibility and layout', () => {
   });
 
   test('route page has no horizontal overflow on a 390 px phone', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const page = await context.newPage();
     try {
       await signIn(page, 'student', 'student@campusbus.test');

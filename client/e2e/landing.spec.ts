@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const widths = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920];

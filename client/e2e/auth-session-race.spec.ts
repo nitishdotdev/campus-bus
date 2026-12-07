@@ -1,4 +1,5 @@
-import { expect, test, type Route } from '@playwright/test';
+import { expect, test, type Route } from './support/test';
+import { clientContextOptions } from './support/client';
 
 // Regression for the recurring administrator sign-in failure in CI. The app sends GET /api/auth/me
 // when it loads. That request is sent before the user signs in, so it carries no session cookie and
@@ -7,7 +8,7 @@ import { expect, test, type Route } from '@playwright/test';
 const PASSWORD = 'demo-password-change-me';
 
 test('a session check answered after sign-in does not sign the administrator out', async ({ browser }) => {
-  const context = await browser.newContext();
+  const context = await browser.newContext(clientContextOptions());
   const page = await context.newPage();
 
   // Hold the initial session checks until the sign-in has completed. StrictMode in development sends two.

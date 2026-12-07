@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { expect, test, type Browser, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page, type WebSocketRoute } from './support/test';
+import { clientContextOptions } from './support/client';
 
 // Lifecycle of the single live connection that the administrator area shares. The administrator signs
 // in once for this file and every test reuses that session. Logout revokes it, so it runs last.
@@ -26,7 +27,7 @@ function watch(page: Page): Counters {
 }
 
 async function openAdmin(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ storageState: STATE, viewport: { width: 1280, height: 860 } });
+  const context = await browser.newContext({ ...clientContextOptions(),  storageState: STATE, viewport: { width: 1280, height: 860 } });
   const page = await context.newPage();
   return { context, page };
 }
@@ -94,7 +95,7 @@ function traceAuth(page: Page): AuthTrace {
 
 test.beforeAll(async ({ browser }) => {
   await mkdir(path.dirname(STATE), { recursive: true });
-  const context = await browser.newContext();
+  const context = await browser.newContext(clientContextOptions());
   const page = await context.newPage();
   const trace = traceAuth(page);
   await page.goto('/signin?role=admin');

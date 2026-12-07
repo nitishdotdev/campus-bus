@@ -1,6 +1,7 @@
 import type { Role } from '@campusbus/shared';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './support/test';
 import AxeBuilder from '@axe-core/playwright';
+import { clientContextOptions } from './support/client';
 
 // Responsive checks at the widths required for release. Each page is loaded at each width and
 // must have no page-level horizontal scroll, no element extending past the viewport outside an
@@ -70,7 +71,7 @@ for (const width of WIDTHS) {
         problems.push(...(await seriousViolations(page)).map((v) => `${path} ${v}`));
       }
 
-      const driverContext = await browser.newContext({ viewport: { width, height: 800 } });
+      const driverContext = await browser.newContext({ ...clientContextOptions(),  viewport: { width, height: 800 } });
       try {
         const driver = await driverContext.newPage();
         await signIn(driver, 'driver', 'driver1@campusbus.test', PASSWORD);
