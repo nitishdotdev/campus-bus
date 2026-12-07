@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Role } from '@campusbus/shared';
 import { api, setCsrfToken } from './api';
 
@@ -33,18 +33,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [mustChangePassword, setMustChange] = useState(false);
   const [loading, setLoading] = useState(true);
+  // Advanced by every action that changes the session. A session check started before the change
+  // was sent without the new cookie, so its answer must not overwrite the result of that action.
+  const sessionEpoch = useRef(0);
 
   useEffect(() => {
     let active = true;
+    const epoch = sessionEpoch.current;
+    const isCurrent = () => active && epoch === sessionEpoch.current;
     api<SessionResponse>('GET', '/api/auth/me')
       .then((r) => {
-        if (!active) return;
+        if (!isCurrent()) return;
         setCsrfToken(r.csrfToken);
         setUser(r.user);
         setMustChange(Boolean(r.mustChangePassword));
       })
       .catch(() => {
-        if (active) setUser(null);
+        if (isCurrent()) setUser(null);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -55,32 +60,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signIn = useCallback(async (email: string, password: string, role: Role) => {
+    sessionEpoch.current += 1;
     const r = await api<SessionResponse>('POST', '/api/auth/login', { email, password, role });
+    sessionEpoch.current += 1;
     setCsrfToken(r.csrfToken);
     setUser(r.user);
     setMustChange(Boolean(r.mustChangePassword));
+    setLoading(false);
     return { user: r.user, mustChangePassword: Boolean(r.mustChangePassword) };
   }, []);
 
   const signUp = useCallback(async (email: string, fullName: string, password: string, invitation?: string) => {
+    sessionEpoch.current += 1;
     const r = await api<SessionResponse>('POST', '/api/auth/signup', { email, fullName, password, invitation });
+    sessionEpoch.current += 1;
     setCsrfToken(r.csrfToken);
     setUser(r.user);
     setMustChange(false);
+    setLoading(false);
     return r.user;
   }, []);
 
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
+    sessionEpoch.current += 1;
     const r = await api<SessionResponse>('POST', '/api/auth/change-password', { currentPassword, newPassword });
+    sessionEpoch.current += 1;
     setCsrfToken(r.csrfToken);
     setUser(r.user);
     setMustChange(false);
   }, []);
 
   const signOut = useCallback(async () => {
+    sessionEpoch.current += 1;
     try {
       await api('POST', '/api/auth/logout', {});
     } finally {
+      sessionEpoch.current += 1;
       setCsrfToken(null);
       setUser(null);
       setMustChange(false);

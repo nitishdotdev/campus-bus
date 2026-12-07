@@ -31,15 +31,79 @@ async function openAdmin(browser: Browser): Promise<{ context: BrowserContext; p
   return { context, page };
 }
 
+// Records what the sign-in exchange did, so a CI failure says why instead of only that it timed out.
+// Only status, sanitized error codes, rate-limit headers and whether a cookie was set are recorded:
+// never the password, cookie values, CSRF tokens or response bodies on success.
+interface AuthExchange {
+  method: string;
+  path: string;
+  status: number;
+  errorCode?: string;
+  retryAfter?: string;
+  ratelimit?: string;
+  setCookie: boolean;
+}
+
+function traceAuth(page: Page): { exchanges: AuthExchange[]; pending: string[]; consoleErrors: string[]; failedRequests: string[] } {
+  const trace = { exchanges: [] as AuthExchange[], pending: [] as string[], consoleErrors: [] as string[], failedRequests: [] as string[] };
+  const startedAt = new Map<import('@playwright/test').Request, number>();
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/api/auth/')) startedAt.set(request, Date.now());
+  });
+  const settle = (request: import('@playwright/test').Request) => startedAt.delete(request);
+  page.on('requestfinished', settle);
+  page.on('requestfailed', settle);
+  page.on('response', async (response) => {
+    const url = new URL(response.url());
+    if (!url.pathname.startsWith('/api/auth/')) return;
+    const headers = await response.allHeaders().catch(() => ({} as Record<string, string>));
+    const entry: AuthExchange = {
+      method: response.request().method(),
+      path: url.pathname,
+      status: response.status(),
+      retryAfter: headers['retry-after'],
+      ratelimit: headers['ratelimit-policy'] ? `${headers['ratelimit']} ${headers['ratelimit-policy']}` : headers['ratelimit'],
+      setCookie: Boolean(headers['set-cookie'])
+    };
+    if (response.status() >= 400) {
+      const body = await response.json().catch(() => null);
+      entry.errorCode = typeof body?.error?.code === 'string' ? body.error.code : undefined;
+    }
+    trace.exchanges.push(entry);
+  });
+  page.on('console', (message) => {
+    if (message.type() === 'error') trace.consoleErrors.push(message.text().slice(0, 300));
+  });
+  page.on('requestfailed', (request) => {
+    trace.failedRequests.push(`${request.method()} ${new URL(request.url()).pathname} ${request.failure()?.errorText ?? ''}`.trim());
+  });
+  return trace;
+}
+
 test.beforeAll(async ({ browser }) => {
   await mkdir(path.dirname(STATE), { recursive: true });
   const context = await browser.newContext();
   const page = await context.newPage();
+  const trace = traceAuth(page);
   await page.goto('/signin?role=admin');
   await page.getByLabel('Email').fill('admin@campusbus.test');
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith('/signin'), { timeout: 20_000 });
+  try {
+    await page.waitForURL((url) => !url.pathname.startsWith('/signin'), { timeout: 20_000 });
+  } catch (error) {
+    const alerts = await page.locator('[role="alert"]').allTextContents().catch(() => []);
+    const report = {
+      url: page.url(),
+      alerts,
+      authExchanges: trace.exchanges,
+      // Auth requests that never completed: a stalled login shows here even though it produces no response.
+      pendingAuthRequests: trace.pending(),
+      consoleErrors: trace.consoleErrors,
+      failedRequests: trace.failedRequests
+    };
+    throw new Error(`Administrator sign-in did not leave /signin. Diagnostics: ${JSON.stringify(report, null, 2)}\n${(error as Error).message}`);
+  }
   await context.storageState({ path: STATE });
   await context.close();
 });
