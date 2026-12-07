@@ -5,7 +5,7 @@ import { ROLES } from '@campusbus/shared';
 import type { Config } from '../config.js';
 import type { Db } from '../db.js';
 import { fail, parseBody } from '../lib/http.js';
-import { withTransaction } from '../db.js';
+import { collegeDb, withTransaction } from '../db.js';
 import { PASSWORD_MAX, PASSWORD_MIN, burnPasswordTime, hashPassword, verifyPassword } from '../lib/passwords.js';
 import { audit } from '../lib/audit.js';
 import { clearSessionCookie, createSession, revokeAllUserSessions, revokeSessionByToken, setSessionCookie, sha256, SESSION_COOKIE } from '../lib/sessions.js';
@@ -204,7 +204,8 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
       return revokeAllUserSessions(c, me.id);
     });
     hub.disconnectUser(me.id);
-    await audit(db, me.id, 'user.password_changed', 'user', me.id, { revokedSessions: revoked, selfService: true });
+    // Audit rows take their college from the tenant scope. Write through it, never through the raw pool.
+    await audit(collegeDb(db, me.collegeId), me.id, 'user.password_changed', 'user', me.id, { revokedSessions: revoked, selfService: true });
     const session = await createSession(db, me.id, config.sessionTtlMs);
     setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
     res.json({
