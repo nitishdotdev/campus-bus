@@ -71,18 +71,33 @@ export async function findSession(db: Queryable, token: string): Promise<Session
   };
 }
 
+/** Postgres channel that tells every server instance to close sockets for a revoked user or session. */
+export const REVOCATION_CHANNEL = 'campusbus_revocations';
+
+/**
+ * Announces a revocation. NOTIFY is delivered only when the surrounding transaction commits, so a
+ * rolled-back revocation closes nothing. Running it on the caller's connection keeps it in that transaction.
+ */
+export async function announceRevocation(db: Queryable, payload: { userId?: number; sessionHash?: string }): Promise<void> {
+  await db.query('SELECT pg_notify($1, $2)', [REVOCATION_CHANNEL, JSON.stringify(payload)]);
+}
+
 export async function revokeUserSessions(db: Queryable, userId: number): Promise<void> {
   await db.query('UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
+  await announceRevocation(db, { userId });
 }
 
 /** Revokes every session for a user (used after a password change or reset). */
 export async function revokeAllUserSessions(db: Queryable, userId: number): Promise<number> {
   const r = await db.query('UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
+  await announceRevocation(db, { userId });
   return r.rowCount ?? 0;
 }
 
 export async function revokeSessionByToken(db: Queryable, token: string): Promise<void> {
-  await db.query('UPDATE sessions SET revoked_at = now() WHERE token_hash = $1', [sha256(token)]);
+  const hash = sha256(token);
+  await db.query('UPDATE sessions SET revoked_at = now() WHERE token_hash = $1', [hash]);
+  await announceRevocation(db, { sessionHash: hash });
 }
 
 export function csrfMatches(presented: string | undefined, expected: string): boolean {

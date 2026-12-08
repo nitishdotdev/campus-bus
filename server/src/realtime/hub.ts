@@ -3,7 +3,10 @@ import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
 import { isChatMember } from '../services/chat.js';
 import type { BusLive } from '@campusbus/shared';
+import type { PoolClient } from 'pg';
+import pg from 'pg';
 import { collegeDb, type Db } from '../db.js';
+import { REVOCATION_CHANNEL } from '../lib/sessions.js';
 import { consumeSocketTicket, validSocketTicket } from '../lib/socketTickets.js';
 import { driverRouteSnapshot, routeSnapshot, fleetRows, toBusLive } from '../services/live.js';
 
@@ -38,7 +41,7 @@ type Ack = (response: { ok: true; buses: BusLive[]; serverTime: string } | { ok:
  */
 export function attachRealtime(
   httpServer: HttpServer,
-  deps: { db: Db; allowedOrigins: string[] }
+  deps: { db: Db & Pick<pg.Pool, 'connect'>; allowedOrigins: string[] }
 ): LiveHub {
   const allowed = new Set(deps.allowedOrigins);
   const io = new Server(httpServer, {
@@ -170,6 +173,50 @@ export function attachRealtime(
   const sweep = setInterval(() => void revalidateSockets(), 30_000);
   sweep.unref();
 
+  // Revocations from any process or instance arrive here through LISTEN/NOTIFY and close the
+  // matching sockets at once. The periodic sweep above remains the fallback for a missed message.
+  let listener: PoolClient | null = null;
+  let closed = false;
+  const onRevocation = (message: { channel: string; payload?: string }) => {
+    if (message.channel !== REVOCATION_CHANNEL || !message.payload) return;
+    let parsed: { userId?: unknown; sessionHash?: unknown };
+    try {
+      parsed = JSON.parse(message.payload);
+    } catch {
+      return;
+    }
+    if (typeof parsed.userId === 'number') io.in(`user:${parsed.userId}`).disconnectSockets(true);
+    if (typeof parsed.sessionHash === 'string') io.in(`session:${parsed.sessionHash}`).disconnectSockets(true);
+  };
+  const dropListener = () => {
+    const broken = listener;
+    listener = null;
+    if (broken) {
+      broken.removeAllListeners();
+      broken.release(true);
+    }
+  };
+  const listen = async (): Promise<void> => {
+    if (closed) return;
+    try {
+      const client = await deps.db.connect();
+      listener = client;
+      client.on('notification', onRevocation);
+      client.on('error', () => reconnect());
+      client.on('end', () => reconnect());
+      await client.query(`LISTEN ${REVOCATION_CHANNEL}`);
+    } catch {
+      reconnect();
+    }
+  };
+  const reconnect = () => {
+    if (closed) return;
+    dropListener();
+    // Sockets may have missed revocations while the listener was down; the sweep covers that gap.
+    setTimeout(() => void listen(), 1_000).unref();
+  };
+  void listen();
+
   const notifyUser = (userId: number, event: string, payload: unknown): void => {
     io.in(`user:${userId}`).emit(event, payload);
   };
@@ -204,7 +251,9 @@ export function attachRealtime(
       io.in(`session:${sessionHash}`).disconnectSockets(true);
     },
     async close(): Promise<void> {
+      closed = true;
       clearInterval(sweep);
+      dropListener();
       await new Promise<void>((resolve) => io.close(() => resolve()));
     }
   };
