@@ -44,6 +44,10 @@
     "ws": "^8.23.1",
     "engine.io-client": {
       "ws": "8.23.1"
-    }
+    },
+    "@axe-core/playwright": {
+      "playwright-core": "1.64.1"
+    },
+    "playwright-core": "1.64.1"
   }
 }
