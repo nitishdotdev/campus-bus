@@ -1,6 +1,6 @@
 import type { Role } from '@campusbus/shared';
 import { expect, test, type BrowserContext, type Page, type WebSocketRoute } from './support/test';
-import AxeBuilder from '@axe-core/playwright';
+import { accessibilityScan } from './support/accessibility';
 import { clientContextOptions } from './support/client';
 
 /** End Trip opens a confirmation dialog; the first End Trip control is the dashboard's. */
@@ -73,7 +73,7 @@ async function activeTrip(context: BrowserContext): Promise<{ id: number; lastSe
 }
 
 async function accessibilityViolations(page: Page): Promise<string[]> {
-  const results = await new AxeBuilder({ page })
+  const results = await accessibilityScan(page)
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
   return results.violations

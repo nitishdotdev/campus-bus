@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, type Page } from './support/test';
-import AxeBuilder from '@axe-core/playwright';
+import { accessibilityScan } from './support/accessibility';
 
 const password = 'demo-password-change-me';
 const screenshots = process.env.CAMPUSBUS_DRIVER_SCREENSHOTS;
@@ -25,7 +25,7 @@ async function signIn(page: Page) {
 }
 
 async function audit(page: Page) {
-  const violations = (await new AxeBuilder({ page }).withTags(auditTags).analyze()).violations;
+  const violations = (await accessibilityScan(page).withTags(auditTags).analyze()).violations;
   expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map((v) => [v.id, v.nodes.map((node) => node.target)])).toEqual([]);
 }

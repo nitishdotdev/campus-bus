@@ -1,6 +1,6 @@
 import type { Role } from '@campusbus/shared';
 import { expect, test, type Page } from './support/test';
-import AxeBuilder from '@axe-core/playwright';
+import { accessibilityScan } from './support/accessibility';
 import { clientContextOptions } from './support/client';
 
 // Responsive checks at the widths required for release. Each page is loaded at each width and
@@ -45,7 +45,7 @@ async function overflowOffenders(page: Page): Promise<string[]> {
 }
 
 async function seriousViolations(page: Page): Promise<string[]> {
-  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  const r = await accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
   return r.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map((v) => `${v.id}: ${v.nodes[0]?.target.join(' ')}`);

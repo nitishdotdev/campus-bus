@@ -1,6 +1,6 @@
 import type { Role } from '@campusbus/shared';
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from './support/test';
-import AxeBuilder from '@axe-core/playwright';
+import { accessibilityScan } from './support/accessibility';
 import { DENY_GEOLOCATION, REBASE_FIX_TIMESTAMPS, isChromium } from './support/gps';
 import { clientContextOptions } from './support/client';
 
@@ -270,7 +270,7 @@ test.describe('access, accessibility and layout', () => {
 
   test('sign-in and student pages have no serious or critical WCAG 2.2 AA violations', async ({ page }) => {
     await page.goto('/signin?role=student');
-    const signin = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+    const signin = await accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
     const blocking = signin.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(blocking.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
@@ -279,7 +279,7 @@ test.describe('access, accessibility and layout', () => {
     await page.goto('/student/buses');
     await page.getByRole('link', { name: /View route for Placeholder route A/ }).click({ timeout: 20_000 });
     await expect(page.getByRole('region', { name: /Live map/ })).toBeVisible();
-    const route =await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+    const route =await accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
     const blockingRoute = route.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(blockingRoute.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });

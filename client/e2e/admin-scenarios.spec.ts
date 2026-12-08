@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { Role } from '@campusbus/shared';
-import AxeBuilder from '@axe-core/playwright';
+import { accessibilityScan } from './support/accessibility';
 import { expect, test, type Browser, type BrowserContext, type Page } from './support/test';
 import { clientContextOptions } from './support/client';
 
@@ -228,7 +228,7 @@ test.describe('administrator scenarios', () => {
     const { context, page } = await adminPage(browser);
     await page.goto('/admin');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    const results = await accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     const serious = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(serious.map((v) => `${v.id}: ${v.nodes.length} node(s)`)).toEqual([]);
     await context.close();
@@ -247,7 +247,7 @@ test.describe('administrator scenarios', () => {
     await expect(page.getByRole('button', { name: 'Dark theme' })).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/admin');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    const results = await new AxeBuilder({ page }).withTags(['wcag2aa']).include('.admin-app').analyze();
+    const results = await accessibilityScan(page).withTags(['wcag2aa']).include('.admin-app').analyze();
     const contrast = results.violations.filter((v) => v.id === 'color-contrast');
     expect(contrast.map((v) => `${v.nodes.length} node(s)`)).toEqual([]);
 
