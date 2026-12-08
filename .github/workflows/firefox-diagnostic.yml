@@ -5,7 +5,7 @@ name: Firefox Playwright regression diagnostic
 
 on:
   push:
-    branches: [diagnostics/firefox-playwright-regression]
+    branches: [diagnostics/firefox-playwright-regression-v2]
   workflow_dispatch:
 
 permissions:
