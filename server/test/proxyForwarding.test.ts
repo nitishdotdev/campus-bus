@@ -1,0 +1,116 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
+import proxy from '../../client/api/proxy.js';
+
+/**
+ * The Vercel proxy is the only path the browser uses to reach the API. These tests capture what
+ * the backend receives, so forwarding rules are checked on the wire rather than by reading code.
+ */
+
+const SECRET = 'x'.repeat(40);
+let backend: Server;
+let backendUrl: string;
+let received: IncomingHttpHeaders[] = [];
+
+interface Captured { status: number; headers: Record<string, string>; body: string }
+
+function fakeRequest(path: string, headers: Record<string, string>, method = 'GET'): any {
+  const stream = Readable.from([]);
+  return Object.assign(stream, {
+    method,
+    url: `/api/proxy?__campusbus_path=${path}`,
+    headers,
+    body: undefined,
+    iterator: () => stream[Symbol.asyncIterator]()
+  });
+}
+
+function fakeResponse(): any {
+  const headers: Record<string, string> = {};
+  const out: Captured = { status: 0, headers, body: '' };
+  return {
+    out,
+    statusCode: 200,
+    setHeader(name: string, value: string | string[]) { headers[name.toLowerCase()] = String(value); },
+    end(chunk?: Buffer | string) { out.status = this.statusCode; out.body = chunk ? String(chunk) : ''; }
+  };
+}
+
+async function viaProxy(path: string, headers: Record<string, string>): Promise<Captured> {
+  const res = fakeResponse();
+  await proxy(fakeRequest(path, headers), res);
+  return res.out;
+}
+
+beforeAll(async () => {
+  backend = createServer((req, res) => {
+    received.push({ ...req.headers });
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise<void>((resolve) => backend.listen(0, '127.0.0.1', () => resolve()));
+  backendUrl = `http://127.0.0.1:${(backend.address() as AddressInfo).port}`;
+  process.env.NODE_ENV = 'test';
+  process.env.CAMPUSBUS_BACKEND_ORIGIN = backendUrl;
+  process.env.API_PROXY_SECRET = SECRET;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => backend.close(() => resolve()));
+});
+
+describe('Vercel proxy forwarding', () => {
+  it('sets the client address from the platform header, never from a client-supplied one', async () => {
+    received = [];
+    await viaProxy('config', {
+      'x-vercel-forwarded-for': '203.0.113.7',
+      'x-campusbus-client-ip': '198.51.100.99',
+      'x-campusbus-proxy-key': 'attacker-chosen-key',
+      cookie: 'session=abc',
+      origin: 'https://campusbus.example'
+    });
+    const upstream = received.at(-1)!;
+    expect(upstream['x-campusbus-client-ip']).toBe('203.0.113.7');
+    expect(upstream['x-campusbus-proxy-key']).toBe(SECRET);
+    expect(upstream.cookie).toBe('session=abc');
+  });
+
+  it('drops a platform address that is not a single IP', async () => {
+    received = [];
+    await viaProxy('config', { 'x-vercel-forwarded-for': '203.0.113.7, 198.51.100.1', origin: 'https://campusbus.example' });
+    expect(received.at(-1)!['x-campusbus-client-ip']).toBeUndefined();
+  });
+
+  it('forwards only the allow-listed request headers', async () => {
+    received = [];
+    await viaProxy('config', {
+      'x-vercel-forwarded-for': '203.0.113.7',
+      'x-internal-debug': 'leak-me',
+      authorization: 'Bearer should-not-pass',
+      'user-agent': 'probe',
+      origin: 'https://campusbus.example'
+    });
+    const upstream = received.at(-1)!;
+    expect(upstream['x-internal-debug']).toBeUndefined();
+    expect(upstream.authorization).toBeUndefined();
+    expect(upstream['user-agent']).not.toBe('probe');
+  });
+
+  it('rejects a path that tries to escape the API prefix', async () => {
+    received = [];
+    const result = await viaProxy('../admin', { 'x-vercel-forwarded-for': '203.0.113.7' });
+    expect(result.status).toBe(404);
+    expect(received).toEqual([]);
+  });
+
+  it('does not reveal upstream details or the proxy secret on an upstream failure', async () => {
+    process.env.CAMPUSBUS_BACKEND_ORIGIN = 'http://127.0.0.1:1';
+    const result = await viaProxy('config', { 'x-vercel-forwarded-for': '203.0.113.7' });
+    process.env.CAMPUSBUS_BACKEND_ORIGIN = backendUrl;
+    expect(result.status).toBe(503);
+    expect(result.body).not.toContain(SECRET);
+    expect(result.body).not.toContain('127.0.0.1');
+  });
+});

@@ -109,14 +109,29 @@ export function createApp(opts: AppOptions): express.Express {
   const allowedOrigins = new Set(config.appOrigins);
   // Coarse per-address ceiling for the whole API. Health and readiness are exempt so
   // platform probes cannot be rate limited into a false outage.
-  const apiLimiter = rateLimit({
+  // Students on one campus share one public address, so a per-address budget alone lets one busy
+  // student lock out the rest. Signed-in requests therefore draw on a per-user budget, and anonymous
+  // requests on a per-address one. A higher per-address backstop, sized for a whole campus, runs
+  // before the session lookup so a flood of forged cookies cannot reach the database unchecked.
+  const limitMessage = { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait a minute and try again.' } };
+  const skipProbes = (req: Request) => req.path === '/health' || req.path === '/ready';
+  const addressBackstop = rateLimit({
+    windowMs: 60_000,
+    limit: limits.apiPerMinuteIp * 5,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret),
+    skip: skipProbes,
+    message: limitMessage
+  });
+  const requestBudget = rateLimit({
     windowMs: 60_000,
     limit: limits.apiPerMinuteIp,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
-    keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret),
-    skip: (req) => req.path === '/health' || req.path === '/ready',
-    message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait a minute and try again.' } }
+    keyGenerator: (req) => (req.user ? `user:${req.user.id}` : rateLimitAddress(req, config.apiProxySecret)),
+    skip: skipProbes,
+    message: limitMessage
   });
   app.use('/api', (req, _res, next) => {
     const key = req.get('x-campusbus-proxy-key');
@@ -125,8 +140,9 @@ export function createApp(opts: AppOptions): express.Express {
     }
     next();
   });
-  app.use('/api', apiLimiter);
+  app.use('/api', addressBackstop);
   app.use('/api', loadSession(db));
+  app.use('/api', requestBudget);
   app.use('/api', csrfGuard(allowedOrigins));
   app.use('/api', passwordChangeGate());
 
