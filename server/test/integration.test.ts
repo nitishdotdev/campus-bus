@@ -744,6 +744,60 @@ describe('realtime fan-out', () => {
   });
 });
 
+describe('live state follows administrative changes', () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  let busId = 0;
+  let newDriverId = 0;
+
+  beforeAll(async () => {
+    const hash = await hashPassword(PASSWORD);
+    newDriverId = (await sql<{ id: number }>(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ('d9@t.test', 'Driver 9', 'driver', $1) RETURNING id",
+      [hash]
+    ))[0]!.id;
+    busId = (await sql<{ id: number }>("INSERT INTO buses (code, capacity) VALUES ('B9', 30) RETURNING id"))[0]!.id;
+    await sql('INSERT INTO bus_live (bus_id) VALUES ($1)', [busId]);
+  });
+
+  it('an admin fleet viewer sees an assignment and its release without reloading', async () => {
+    const admin = await login('admin@t.test', 'admin');
+    const viewer = await connectSocket(await ticketFor(admin));
+    const ack = await new Promise<any>((resolve) => viewer.emit('fleet:subscribe', {}, resolve));
+    expect(ack.ok).toBe(true);
+    const updates: any[] = [];
+    viewer.on('bus:update', (b: any) => updates.push(b));
+
+    const created = await call('POST', '/api/admin/assignments', {
+      ...writeAs(admin), body: { driverId: newDriverId, busId, routeId: 1 }
+    });
+    expect(created.status).toBe(201);
+    await wait(300);
+    const assigned = updates.filter((b) => b.busId === busId).at(-1);
+    expect(assigned?.driverName).toBe('Driver 9');
+    expect(assigned?.routeId).toBe(1);
+
+    const ended = await call('PATCH', `/api/admin/assignments/${created.body.assignmentId}`, {
+      ...writeAs(admin), body: { active: false }
+    });
+    expect(ended.status).toBe(200);
+    await wait(300);
+    expect(updates.filter((b) => b.busId === busId).at(-1)?.driverName).toBeNull();
+    viewer.close();
+  });
+
+  it('students stop seeing a disabled bus in the fleet', async () => {
+    const admin = await login('admin@t.test', 'admin');
+    const student = await login('authz@test.dev');
+    const before = await call('GET', '/api/buses', { cookie: student.cookie });
+    expect(before.body.buses.some((b: any) => b.busId === busId)).toBe(true);
+
+    const disabled = await call('PATCH', `/api/admin/buses/${busId}`, { ...writeAs(admin), body: { status: 'disabled' } });
+    expect(disabled.status).toBe(200);
+    const after = await call('GET', '/api/buses', { cookie: student.cookie });
+    expect(after.body.buses.some((b: any) => b.busId === busId)).toBe(false);
+  });
+});
+
 describe('retention', () => {
   it('purges raw telemetry past the retention window only', async () => {
     const trip = (await sql<{ id: number }>("SELECT id FROM trips WHERE status = 'ended' LIMIT 1"))[0]!.id;

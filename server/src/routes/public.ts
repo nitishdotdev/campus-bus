@@ -56,7 +56,7 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
     }
     const route = await getRoute(db, id, req.user?.role === 'admin');
     if (!route) throw fail(404, 'NOT_FOUND', 'Route not found.');
-    res.json({ buses: await routeSnapshot(db, id), serverTime: new Date().toISOString() });
+    res.json({ buses: await routeSnapshot(db, id, { includeDisabled: user.role === 'admin' }), serverTime: new Date().toISOString() });
   });
 
   router.get('/buses', requireAuth('student'), async (req, res) => {

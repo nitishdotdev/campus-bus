@@ -83,9 +83,14 @@ export function attachRealtime(
       try {
         const { routeId } = routeIdSchema.parse(payload);
         if (me.role === 'driver') {
-          const buses = await driverRouteSnapshot(db, routeId, me.userId);
-          if (!buses) return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
+          // Join before reading the snapshot: an update published while the snapshot is
+          // being read is then delivered too, and the client keeps the newer version.
           await socket.join(driverRoom(me.userId, routeId));
+          const buses = await driverRouteSnapshot(db, routeId, me.userId);
+          if (!buses) {
+            void socket.leave(driverRoom(me.userId, routeId));
+            return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
+          }
           return ack?.({ ok: true, buses, serverTime: new Date().toISOString() });
         }
         const { rows } = await db.query<{ status: string }>('SELECT status FROM routes WHERE id = $1', [routeId]);
@@ -94,7 +99,7 @@ export function attachRealtime(
           return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
         }
         await socket.join(`college:${me.collegeId}:route:${routeId}`);
-        const buses = await routeSnapshot(db, routeId);
+        const buses = await routeSnapshot(db, routeId, { includeDisabled: me.role === 'admin' });
         ack?.({ ok: true, buses, serverTime: new Date().toISOString() });
       } catch {
         ack?.({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'Invalid route.' } });
@@ -127,11 +132,13 @@ export function attachRealtime(
         return ack?.({ ok: false, error: { code: 'FORBIDDEN', message: 'Admins only.' } });
       }
       try {
-        const rows = await fleetRows(db);
+        // Join first, then read: see route:subscribe for why the order matters.
         await socket.join(`college:${me.collegeId}:fleet`);
+        const rows = await fleetRows(db);
         const now = Date.now();
         ack?.({ ok: true, buses: rows.map((r) => toBusLive(r, now)), serverTime: new Date(now).toISOString() });
       } catch {
+        void socket.leave(`college:${me.collegeId}:fleet`);
         ack?.({ ok: false, error: { code: 'LIVE_UNAVAILABLE', message: 'Live fleet is temporarily unavailable.' } });
       }
     });

@@ -85,6 +85,17 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   router.use(requireAuth('admin'));
   const actor = (req: { user?: { id: number } }) => req.user!.id;
 
+  // Assignment, status and route changes alter what the fleet shows (driver name, route,
+  // enabled state) but do not touch telemetry. Publish the new state so open admin, route
+  // and driver views update without a reload.
+  async function publishBuses(collegeId: number, changed: { busId: number; driverId?: number | null }[]): Promise<void> {
+    const db = collegeDb(pool, collegeId);
+    for (const { busId, driverId } of changed) {
+      const live = await getBusLive(db, busId);
+      if (live) hub.publishBus(live, collegeId, driverId ?? undefined);
+    }
+  }
+
   router.patch('/campus', async (req, res) => {
     const user = req.user!;
     const db = collegeDb(pool, user.collegeId);
@@ -492,6 +503,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     const body = parseBody(schemas.busPatch, req.body);
+    const endedDriverIds: number[] = [];
     const bus = await withTransaction(db, async (c) => {
       const current = await c.query<{ id: number }>('SELECT id FROM buses WHERE id = $1 FOR UPDATE', [id]);
       if (!current.rows[0]) throw fail(404, 'NOT_FOUND', 'Bus not found.');
@@ -502,7 +514,10 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       if (body.status === 'disabled') {
         const live = await c.query('SELECT 1 FROM trips WHERE bus_id = $1 AND status = \'active\'', [id]);
         if (live.rowCount) throw fail(409, 'TRIP_ACTIVE', 'End the active trip before disabling this bus.');
-        await c.query('UPDATE assignments SET active = false, ended_at = now() WHERE bus_id = $1 AND active', [id]);
+        const ended = await c.query<{ driver_id: number }>(
+          'UPDATE assignments SET active = false, ended_at = now() WHERE bus_id = $1 AND active RETURNING driver_id', [id]
+        );
+        endedDriverIds.push(...ended.rows.map((r) => r.driver_id));
       }
       const updated = await c.query(
         `UPDATE buses SET code = COALESCE($2, code), capacity = COALESCE($3, capacity),
@@ -516,6 +531,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       return updated.rows[0];
     });
     await audit(db, actor(req), 'bus.updated', 'bus', id, { changes: Object.keys(body) });
+    // A bus has at most one active assignment (unique index), so at most one driver is notified.
+    await publishBuses(req.user!.collegeId, [{ busId: id, driverId: endedDriverIds[0] ?? null }]);
     res.json({ bus });
   });
 
@@ -555,13 +572,17 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     const body = parseBody(schemas.routePatch, req.body);
+    const endedByBus = new Map<number, number>();
     await withTransaction(db, async (c) => {
       const current = await c.query('SELECT id FROM routes WHERE id = $1 FOR UPDATE', [id]);
       if (!current.rowCount) throw fail(404, 'NOT_FOUND', 'Route not found.');
       if (body.status === 'disabled') {
         const live = await c.query("SELECT 1 FROM trips WHERE route_id = $1 AND status = 'active'", [id]);
         if (live.rowCount) throw fail(409, 'TRIP_ACTIVE', 'End the active trip on this route before disabling it.');
-        await c.query('UPDATE assignments SET active = false, ended_at = now() WHERE route_id = $1 AND active', [id]);
+        const ended = await c.query<{ bus_id: number; driver_id: number }>(
+          'UPDATE assignments SET active = false, ended_at = now() WHERE route_id = $1 AND active RETURNING bus_id, driver_id', [id]
+        );
+        for (const row of ended.rows) endedByBus.set(row.bus_id, row.driver_id);
       }
       await c.query(
         'UPDATE routes SET name = COALESCE($2, name), status = COALESCE($3, status), updated_at = now() WHERE id = $1',
@@ -569,6 +590,12 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       );
     });
     await audit(db, actor(req), 'route.updated', 'route', id, { changes: Object.keys(body) });
+    // Every bus last reported on this route, plus any bus whose driver was just released.
+    const onRoute = await db.query<{ bus_id: number }>(
+      'SELECT bl.bus_id FROM bus_live bl JOIN buses b ON b.id = bl.bus_id WHERE bl.route_id = $1', [id]
+    );
+    const busIds = new Set<number>([...onRoute.rows.map((r) => r.bus_id), ...endedByBus.keys()]);
+    await publishBuses(req.user!.collegeId, [...busIds].map((busId) => ({ busId, driverId: endedByBus.get(busId) })));
     res.json({ route: await getRoute(db, id, true) });
   });
 
@@ -667,6 +694,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       return inserted.rows[0]!;
     });
     await audit(db, actor(req), 'assignment.created', 'assignment', created.id, body);
+    await publishBuses(req.user!.collegeId, [{ busId: body.busId, driverId: body.driverId }]);
     res.status(201).json({ assignmentId: created.id });
   });
 
@@ -674,14 +702,18 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     parseBody(schemas.assignmentPatch, req.body);
-    await withTransaction(db, async (c) => {
-      const a = await c.query<{ bus_id: number; active: boolean }>('SELECT bus_id, active FROM assignments WHERE id = $1 FOR UPDATE', [id]);
+    const ended = await withTransaction(db, async (c) => {
+      const a = await c.query<{ bus_id: number; driver_id: number; active: boolean }>(
+        'SELECT bus_id, driver_id, active FROM assignments WHERE id = $1 FOR UPDATE', [id]
+      );
       if (!a.rows[0]) throw fail(404, 'NOT_FOUND', 'Assignment not found.');
       const trip = await c.query("SELECT 1 FROM trips WHERE assignment_id = $1 AND status = 'active'", [id]);
       if (trip.rowCount) throw fail(409, 'TRIP_ACTIVE', 'End the active trip before ending this assignment.');
       await c.query('UPDATE assignments SET active = false, ended_at = COALESCE(ended_at, now()) WHERE id = $1', [id]);
+      return a.rows[0];
     });
     await audit(db, actor(req), 'assignment.ended', 'assignment', id, {});
+    await publishBuses(req.user!.collegeId, [{ busId: ended.bus_id, driverId: ended.driver_id }]);
     res.json({ ok: true });
   });
 
