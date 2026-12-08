@@ -68,24 +68,26 @@ jobs:
             "@playwright/test@${PW_VERSION}" "playwright@${PW_VERSION}" "playwright-core@${PW_VERSION}"
 
       - name: Verify resolved Playwright packages
+        working-directory: client
         run: |
           set -euo pipefail
+          # Resolve from client/ so the check sees exactly what the test runner will load.
           for p in @playwright/test playwright playwright-core; do
-            v=$(node -e "console.log(JSON.parse(require('fs').readFileSync('node_modules/$p/package.json','utf8')).version)")
+            v=$(node -p "require('$p/package.json').version")
             echo "$p resolved to $v"
             test "$v" = "$PW_VERSION"
           done
-          npm ls @playwright/test playwright playwright-core --all || true
-          echo "axe-core: $(node -e "console.log(JSON.parse(require('fs').readFileSync('node_modules/axe-core/package.json','utf8')).version)")"
-          echo "@axe-core/playwright: $(node -e "console.log(JSON.parse(require('fs').readFileSync('node_modules/@axe-core/playwright/package.json','utf8')).version)")"
+          npm ls @playwright/test playwright playwright-core axe-core @axe-core/playwright --all || true
 
       - name: Install the Firefox build matched to this Playwright version
         working-directory: client
         run: |
+          set -euo pipefail
           npx playwright --version
-          node -e "const j=JSON.parse(require('fs').readFileSync('../node_modules/playwright-core/browsers.json','utf8'));console.log('Firefox entry:', JSON.stringify(j.browsers.filter(b=>b.name==='firefox')))"
+          PWC=$(node -p "require('path').dirname(require.resolve('playwright-core/package.json'))")
+          echo "playwright-core at: $PWC"
+          node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1]+'/browsers.json','utf8'));console.log('Firefox entry:', JSON.stringify(j.browsers.filter(b=>b.name==='firefox')))" "$PWC"
           npx playwright install --with-deps firefox
-          npx playwright install --dry-run firefox || true
 
       - name: Prepare diagnostic output directories
         run: mkdir -p diagnostic-logs diagnostic-results
@@ -109,6 +111,26 @@ jobs:
             e2e/accessibility-control.spec.ts e2e/auth.spec.ts e2e/campusbus.spec.ts e2e/zz-driver-release.spec.ts \
             > ../diagnostic-logs/app.log 2>&1
 
+      - name: Print per-test results and diagnostic logs to the job log
+        if: always()
+        working-directory: client
+        run: |
+          echo "=== Minimal reproduction: per-test results ==="
+          node -e "
+            const fs = require('fs');
+            const f = '../diagnostic-results/repro-results.json';
+            if (!fs.existsSync(f)) { console.log('no JSON results written'); process.exit(0); }
+            const r = JSON.parse(fs.readFileSync(f, 'utf8'));
+            const walk = (suite, out) => { for (const s of suite.suites || []) walk(s, out); for (const spec of suite.specs || []) for (const t of spec.tests || []) for (const res of t.results || []) out.push([spec.title, res.status, (res.error && res.error.message || '').split('\n')[0].slice(0, 300), (res.steps || []).filter(s => s.error).map(s => s.title).join(' | ')]); return out; };
+            for (const [title, status, err, step] of walk(r, [])) console.log(status.toUpperCase(), '-', title, err ? '\n    error: ' + err : '', step ? '\n    failing step: ' + step : '');
+          "
+          echo "=== Minimal reproduction log (tail, Playwright debug lines removed) ==="
+          grep -v 'pw:browser' ../diagnostic-logs/repro.log 2>/dev/null | tail -n 300 || true
+          echo "=== App tests log (tail, Playwright debug lines removed) ==="
+          grep -v 'pw:browser' ../diagnostic-logs/app.log 2>/dev/null | tail -n 300 || true
+          echo "=== Browser crash-related debug lines (first 80) ==="
+          grep -iE 'crash|SIGSEGV|exit|signal' ../diagnostic-logs/repro.log ../diagnostic-logs/app.log 2>/dev/null | head -n 80 || true
+
       - name: Summarize this job
         if: always()
         env:
@@ -116,7 +138,7 @@ jobs:
           APP_OUTCOME: ${{ steps.app.outcome }}
         run: |
           set +e
-          FF=$(node -e "const j=JSON.parse(require('fs').readFileSync('node_modules/playwright-core/browsers.json','utf8'));const f=j.browsers.find(b=>b.name==='firefox');console.log(f.revision+' (Firefox '+f.browserVersion+')')")
+          FF=$(cd client && node -e "const path=require('path');const d=path.dirname(require.resolve('playwright-core/package.json'));const j=JSON.parse(require('fs').readFileSync(path.join(d,'browsers.json'),'utf8'));const f=j.browsers.find(b=>b.name==='firefox');console.log(f.revision+' (Firefox '+f.browserVersion+')')")
           {
             echo "### Playwright ${PW_VERSION} / axe ${AXE_MODE}"
             echo "- Firefox build: ${FF}"
