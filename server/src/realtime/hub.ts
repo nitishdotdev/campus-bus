@@ -3,7 +3,6 @@ import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
 import { isChatMember } from '../services/chat.js';
 import type { BusLive } from '@campusbus/shared';
-import type { PoolClient } from 'pg';
 import pg from 'pg';
 import { collegeDb, type Db } from '../db.js';
 import { REVOCATION_CHANNEL } from '../lib/sessions.js';
@@ -39,9 +38,20 @@ type Ack = (response: { ok: true; buses: BusLive[]; serverTime: string } | { ok:
  * Route rooms are shared by students and admins. Drivers receive only their own bus.
  * user:<id> so that disabling an account can disconnect its sockets.
  */
+/** A LISTEN connection and how to release it. */
+export interface ListenerHandle {
+  client: Pick<pg.ClientBase, 'on' | 'query' | 'removeAllListeners'>;
+  close: () => void;
+}
+
 export function attachRealtime(
   httpServer: HttpServer,
-  deps: { db: Db & Pick<pg.Pool, 'connect'>; allowedOrigins: string[] }
+  deps: {
+    db: Db & Pick<pg.Pool, 'connect'>;
+    allowedOrigins: string[];
+    /** Opens the dedicated LISTEN connection. Defaults to a pooled connection. */
+    listener?: () => Promise<ListenerHandle>;
+  }
 ): LiveHub {
   const allowed = new Set(deps.allowedOrigins);
   const io = new Server(httpServer, {
@@ -175,7 +185,7 @@ export function attachRealtime(
 
   // Revocations from any process or instance arrive here through LISTEN/NOTIFY and close the
   // matching sockets at once. The periodic sweep above remains the fallback for a missed message.
-  let listener: PoolClient | null = null;
+  let listener: ListenerHandle | null = null;
   let closed = false;
   const onRevocation = (message: { channel: string; payload?: string }) => {
     if (message.channel !== REVOCATION_CHANNEL || !message.payload) return;
@@ -192,24 +202,28 @@ export function attachRealtime(
     const broken = listener;
     listener = null;
     if (broken) {
-      broken.removeAllListeners();
-      broken.release(true);
+      broken.client.removeAllListeners();
+      broken.close();
     }
   };
+  const acquire: () => Promise<ListenerHandle> = deps.listener ?? (async () => {
+    const pooled = await deps.db.connect();
+    return { client: pooled, close: () => pooled.release(true) };
+  });
   const listen = async (): Promise<void> => {
     if (closed) return;
     try {
-      const client = await deps.db.connect();
+      const handle = await acquire();
       // Shutdown may have started while the connection was being opened. Release it, or the pool never drains.
       if (closed) {
-        client.release(true);
+        handle.close();
         return;
       }
-      listener = client;
-      client.on('notification', onRevocation);
-      client.on('error', () => reconnect());
-      client.on('end', () => reconnect());
-      await client.query(`LISTEN ${REVOCATION_CHANNEL}`);
+      listener = handle;
+      handle.client.on('notification', onRevocation);
+      handle.client.on('error', () => reconnect());
+      handle.client.on('end', () => reconnect());
+      await handle.client.query(`LISTEN ${REVOCATION_CHANNEL}`);
     } catch {
       reconnect();
     }

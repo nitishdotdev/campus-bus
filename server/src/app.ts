@@ -24,7 +24,7 @@ export interface RateLimits {
   windowMs: number;
   /** Failed sign-in attempts allowed per account per window. */
   loginFailuresPerAccount: number;
-  /** Sign-in attempts allowed per network address per window. */
+  /** Failed sign-in attempts allowed per network address per window. Successful sign-ins never count. */
   loginPerIp: number;
   /** Sign-up requests allowed per network address per window. */
   signupPerIp: number;
@@ -37,7 +37,7 @@ export interface RateLimits {
 export const DEFAULT_RATE_LIMITS: RateLimits = {
   windowMs: 15 * 60_000,
   loginFailuresPerAccount: 5,
-  loginPerIp: 60,
+  loginPerIp: 200,
   signupPerIp: 20,
   telemetryPerMinute: 120,
   apiPerMinuteIp: 600
@@ -137,7 +137,15 @@ export function createApp(opts: AppOptions): express.Express {
   });
   app.use('/api', (req, _res, next) => {
     const key = req.get('x-campusbus-proxy-key');
-    if (key !== undefined && !validProxyKey(key, config.apiProxySecret)) {
+    const keyValid = key !== undefined && validProxyKey(key, config.apiProxySecret);
+    // In production every API request must come through the Vercel proxy, which adds the key.
+    // Health and readiness stay open for the platform's own probes (Render checks /api/ready).
+    const probe = req.path === '/health' || req.path === '/ready';
+    if (config.env === 'production' && !probe && !keyValid) {
+      logger.warn({ path: req.path, keyPresent: key !== undefined }, 'direct API request refused');
+      return next(fail(503, 'BACKEND_UNAVAILABLE', 'CampusBus is temporarily unavailable. Try again shortly.'));
+    }
+    if (key !== undefined && !keyValid) {
       return next(fail(503, 'BACKEND_UNAVAILABLE', 'CampusBus is temporarily unavailable. Try again shortly.'));
     }
     next();
