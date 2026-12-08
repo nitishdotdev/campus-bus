@@ -62,3 +62,27 @@
   (students cannot subscribe to inactive routes, but live events for a route already joined are not checked).
 - Route rename does not change `routeCode`, so rename propagation only matters for the name field.
 - Cross-dashboard browser verification and security audit (#17) are not started.
+
+## Update: driver revocation, student ETA and merge (commit fdec66e)
+
+Commits since 86be18b, in order: 599cb1e, 054bd77, ba767fd, fe26a30, fdf5190, fdec66e.
+
+- Driver revocation: releasing an assignment emits `assignment:released` to the driver's sockets and removes their socket
+  from the driver route room. A new assignment emits `assignment:assigned` to the new driver. The driver dashboard refetches
+  on either event, which clears the trip and stops the GPS watcher.
+  Verified: `driver-revocation.test.ts` (two colleges), 2/2 pass; the release-notice assertion fails on fe26a30.
+  Limitation: the leaked-update assertion passes on both old and new code. No current publish path reaches a released
+  driver's socket, so that check is a guard, not a demonstrated vulnerability.
+- Student ETA: `etaLabel` shows an ETA only for LIVE or DEGRADED positions, on the dashboard, available buses and route views.
+- Live merge: `mergeBusState` in shared, 33/33 shared tests. Disabled buses are kept in state and filtered on read, so a late
+  active event cannot resurrect them.
+- Dev seed script bumps bus versions on route changes.
+
+## Still open
+
+- Security audit (#17): not complete. Checked so far: production dependency audit (0 high), SQL interpolation scan (none),
+  hardcoded secret scan (none). Not checked: trusted proxy, rate limits under load, CSP/HSTS on live responses, backup restore.
+- Socket session revalidation runs every 30 s, so a revoked session can stay connected up to 30 s.
+- Trip chat membership is checked only at subscribe time. A student removed from a trip keeps receiving chat events until they reconnect.
+- Client rendering, map marker removal and route list refresh after route disable: not verified in a browser.
+- Browser suites (Chromium, Firefox, WebKit) and the three live-connection runs: blocked in this sandbox.
