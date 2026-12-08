@@ -1,0 +1,194 @@
+# Temporary diagnostic workflow for the Firefox "Page crashed" regression. It is not a release gate and it does not
+# touch the production deployment. Every job pins one Playwright version and keeps the axe dependency unchanged.
+# Remove it, or fold its result into the release branch, once a dependency combination has been selected.
+name: Firefox Playwright regression diagnostic
+
+on:
+  push:
+    branches: [diagnostics/firefox-playwright-regression]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firefox-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  firefox:
+    name: Firefox ${{ matrix.label }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      E2E_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/campusbus_e2e
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Baseline: the version pinned on the release branch (Firefox r1572 per the upstream report, to be confirmed).
+          - label: baseline-1.65.2
+            playwright: 1.65.2
+          # Preferred smaller stable downgrade (Firefox r1555 per the Playwright browsers.json).
+          - label: stable-1.64.1
+            playwright: 1.64.1
+          # Reported last-known-good version (Firefox r1543 per the Playwright browsers.json).
+          - label: stable-1.63.0
+            playwright: 1.63.0
+          # Diagnosis only, exact build. Not for the release candidate without separate approval.
+          - label: alpha-1.66.0-alpha-2026-12-08
+            playwright: 1.66.0-alpha-2026-12-08
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: PostgreSQL client tools
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Create the end-to-end database
+        env:
+          PGPASSWORD: postgres
+        run: psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE campusbus_e2e;"
+
+      - name: Install from lockfile (axe and every other dependency unchanged)
+        run: npm ci
+
+      - name: Pin the three Playwright packages to the matrix version
+        env:
+          PW_VERSION: ${{ matrix.playwright }}
+        run: |
+          npm install --no-save -w @campusbus/client \
+            "@playwright/test@$PW_VERSION" "playwright@$PW_VERSION" "playwright-core@$PW_VERSION"
+
+      # The test runner resolves the chain @playwright/test -> playwright -> playwright-core from client/. That chain
+      # must match the matrix version. @axe-core/playwright declares playwright-core only as a peer (>= 1.0.0), and
+      # npm installs its lockfile copy (1.65.2) at the root. That copy is printed for information, and axe's own
+      # code never loads it, so it does not decide the result.
+      - name: Verify the resolved Playwright chain matches the matrix version
+        working-directory: client
+        env:
+          PW_VERSION: ${{ matrix.playwright }}
+        run: |
+          status=0
+          for pkg in @playwright/test playwright playwright-core; do
+            v=$(node -e 'const f=require.resolve(process.argv[1]+"/package.json"); console.log(require(f).version+" "+f)' "$pkg")
+            echo "runner chain: $pkg $v"
+            [ "${v%% *}" = "$PW_VERSION" ] || status=1
+          done
+          echo "information only, peer copies:"
+          if [ -f ../node_modules/playwright-core/package.json ]; then
+            echo "root peer copy: $(node -p "require('../node_modules/playwright-core/package.json').version") ../node_modules/playwright-core"
+          fi
+          exit $status
+
+      - name: Print the Playwright version and the Firefox build it requires
+        working-directory: client
+        run: |
+          npx playwright --version
+          npx playwright install --dry-run firefox
+          node -e 'const path=require("path");const dir=path.dirname(require.resolve("playwright-core/package.json"));const j=require(path.join(dir,"browsers.json"));const f=j.browsers.find(b=>b.name==="firefox");console.log("firefox revision:",f.revision,"version:",f.browserVersion,"from",dir)'
+
+      - name: Install Firefox for this Playwright version, with system dependencies
+        working-directory: client
+        run: npx playwright install --with-deps firefox
+
+      - name: Print the installed Firefox build
+        run: ls -la ~/.cache/ms-playwright || true
+
+      - name: Build shared domain rules
+        run: npm run build -w @campusbus/shared
+
+      - name: Minimal reproduction, no CampusBus services
+        id: repro
+        continue-on-error: true
+        working-directory: client
+        env:
+          OUT: ${{ github.workspace }}/diagnostics-output/${{ matrix.label }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/diagnostics-output/${{ matrix.label }}/repro.json
+          DEBUG: pw:browser*
+        run: |
+          set -o pipefail
+          mkdir -p "$OUT"
+          npx playwright test -c e2e-diagnostic/playwright.repro.config.ts --project=firefox 2>&1 | tee "$OUT/repro.log"
+
+      - name: Four previously failing accessibility tests (Firefox)
+        id: a11y
+        continue-on-error: true
+        working-directory: client
+        env:
+          OUT: ${{ github.workspace }}/diagnostics-output/${{ matrix.label }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/diagnostics-output/${{ matrix.label }}/a11y.json
+          DEBUG: pw:browser*
+        run: |
+          set -o pipefail
+          mkdir -p "$OUT"
+          npx playwright test --project=firefox --reporter=list,json \
+            -g "sign-in and student pages have no serious|every admin section and the driver page|the overview has no serious axe|landing has no WCAG 2.2 AA" \
+            2>&1 | tee "$OUT/a11y.log"
+
+      - name: Accessibility positive controls (Firefox)
+        id: controls
+        continue-on-error: true
+        working-directory: client
+        env:
+          OUT: ${{ github.workspace }}/diagnostics-output/${{ matrix.label }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/diagnostics-output/${{ matrix.label }}/controls.json
+          DEBUG: pw:browser*
+        run: |
+          set -o pipefail
+          mkdir -p "$OUT"
+          npx playwright test --project=firefox e2e/accessibility-control.spec.ts --reporter=list,json \
+            2>&1 | tee "$OUT/controls.log"
+
+      - name: Collect crash diagnostics
+        if: always()
+        env:
+          OUT: ${{ github.workspace }}/diagnostics-output/${{ matrix.label }}
+        run: |
+          mkdir -p "$OUT"
+          grep -rIl -i "page crashed\|crashed\|SIGSEGV\|SIGABRT" "$OUT" client/test-results client/playwright-report client/test-results 2>/dev/null > "$OUT/crash-matches.txt" || true
+          find client/test-results client/playwright-report -type f > "$OUT/result-files.txt" 2>/dev/null || true
+          ls -la ~/.cache/ms-playwright > "$OUT/browser-cache.txt" 2>&1 || true
+          (dmesg 2>/dev/null | tail -300 > "$OUT/dmesg-tail.txt") || echo "dmesg unavailable" > "$OUT/dmesg-tail.txt"
+          cat "$OUT/crash-matches.txt"
+
+      - name: Record the outcome for this version
+        if: always()
+        env:
+          REPRO: ${{ steps.repro.outcome }}
+          A11Y: ${{ steps.a11y.outcome }}
+          CONTROLS: ${{ steps.controls.outcome }}
+          LABEL: ${{ matrix.label }}
+        run: |
+          {
+            echo "### Firefox diagnostic: $LABEL"
+            echo "- Minimal reproduction: $REPRO"
+            echo "- Four previously failing accessibility tests: $A11Y"
+            echo "- Positive controls: $CONTROLS"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$REPRO" = success && test "$A11Y" = success && test "$CONTROLS" = success
+
+      - name: Upload diagnostic artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firefox-diagnostic-${{ matrix.label }}
+          path: |
+            diagnostics-output
+            client/test-results
+            client/playwright-report
+          if-no-files-found: ignore
