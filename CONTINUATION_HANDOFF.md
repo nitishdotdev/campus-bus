@@ -86,3 +86,48 @@ Commits since 86be18b, in order: 599cb1e, 054bd77, ba767fd, fe26a30, fdf5190, fd
 - Trip chat membership is checked only at subscribe time. A student removed from a trip keeps receiving chat events until they reconnect.
 - Client rendering, map marker removal and route list refresh after route disable: not verified in a browser.
 - Browser suites (Chromium, Firefox, WebKit) and the three live-connection runs: blocked in this sandbox.
+
+## Update: session revocation, proxy and rate limits, production rules (commit 04b83f8)
+
+Commits since 86be18b: 599cb1e, 054bd77, ba767fd, fe26a30, fdf5190, fdec66e, 687aef8, 102e258, 78955a6, 04b83f8.
+Patches 0001-0011 in outputs cover 86be18b..HEAD, one per commit, in order.
+
+Verified (server 184/184, shared 33/33, lint, typecheck, production build pass):
+
+- Session revocation: revocations announce themselves via pg_notify in the same transaction; the realtime hub
+  LISTENs and closes matching sockets at once. Regression: revocation-events.test.ts (fails on 687aef8, passes on 102e258).
+  The periodic sweep remains a fallback.
+- Chat authorization: membership is granted for eligible live trips and never deleted, so there is no
+  "removed from trip" operation. Chat access ends with the session or account, which the revocation fix now covers.
+  Cross-college trip identifiers return the same response as a missing trip.
+- Trusted proxy: forwards only allow-listed request headers; client address comes from x-vercel-forwarded-for;
+  client-supplied address and proxy-key headers are not forwarded. Wire-level tests: proxyForwarding.test.ts (5).
+- Rate limits: signed-in requests use a per-user budget; anonymous requests keep a per-address budget;
+  a per-address backstop (5x) runs before the session lookup. Regression: rateLimitSharedNetwork.test.ts
+  (fails on 687aef8: the quiet student gets 429 behind a busy student's address).
+- Production configuration: API_PROXY_SECRET is now required; the existing production fixtures include it.
+  Tests: productionConfig.test.ts (6).
+- Security headers: backend responses carry CSP, nosniff, no-referrer, X-Frame-Options DENY, Permissions-Policy and HSTS
+  (securityHeaders.test.ts). Frontend headers are in client/vercel.json (configuration, not deployed-response, verified).
+- Backup and restore: `npm run verify:recovery` passes; it fails safely (exit 1) without RECOVERY_BASE_URL.
+  Manual check on a restored copy of the local test database: indexes present, tenant views present and
+  isolating (foreign college 0 users, own college 4), /api/ready 200, student login 200.
+- Dependency audit (npm registry): 0 findings at critical, high, moderate and low, including dev dependencies.
+  Limit: this checks known advisories only.
+- Source scans: no SQL built from interpolated values; no `public.` references in app code except the readiness
+  check; retention job is intentionally global and scopes chat retention per college.
+
+## Decisions needed
+
+- Login limit: 60 attempts per IP per 15 minutes is shared by everyone on a campus address. Per-account failure
+  limits still apply. Raising the per-IP limit is a product decision, not made here.
+- Direct backend access: /api accepts requests with no proxy key. Per-address limits still apply to them, but
+  requiring the key would also need the socket and test paths reviewed.
+
+## Still open
+
+- Deployed response headers on Vercel and Render production or preview: not verified from this environment.
+- Browser suites (Chromium, Firefox, WebKit), the three live-connection runs and CI logs: blocked in this sandbox.
+- TEST_REPORT.md, CAMPUSBUS_AUDIT_FINDINGS.md and the compliance matrix: not updated in this session.
+- Dashboard rendering in a browser (admin map, driver GPS flow, student ETA labels): not verified.
+- Production smoke tests and merge of PR #18: not started.
