@@ -79,6 +79,7 @@ jobs:
         run: npm run verify:recovery
 
       - name: Install Chromium for browser tests
+        working-directory: client
         run: npx playwright install --with-deps chromium
 
       - name: Browser end-to-end and accessibility tests (Chromium)
