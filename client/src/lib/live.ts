@@ -5,6 +5,9 @@ import { api, ApiError, SOCKET_URL } from './api';
 import { useThresholds } from './config';
 
 /** `hideDisabled` drops buses an administrator has disabled, for student-facing views. */
+/** Window event fired when the server reports that this user's assignment changed. */
+export const ASSIGNMENT_CHANGED_EVENT = 'campusbus:assignment-changed';
+
 export type LiveScope = { kind: 'route'; routeId: number; hideDisabled?: boolean } | { kind: 'fleet' };
 
 interface Snapshot {
@@ -88,6 +91,10 @@ class LiveConnection {
     socket.on('bus:update', (bus: BusLive) => {
       for (const subscriber of this.subscribers) subscriber.onUpdate(bus);
     });
+    // Assignment changes arrive on the user's own room. Pages refetch their assignment on this event.
+    const assignmentChanged = () => window.dispatchEvent(new Event(ASSIGNMENT_CHANGED_EVENT));
+    socket.on('assignment:released', assignmentChanged);
+    socket.on('assignment:assigned', assignmentChanged);
     socket.on('chat:changed', (tripId: number) => {
       for (const subscriber of this.subscribers) subscriber.onChatChange?.(tripId);
     });

@@ -9,6 +9,8 @@ import { driverRouteSnapshot, routeSnapshot, fleetRows, toBusLive } from '../ser
 
 export interface LiveHub {
   publishBus(bus: BusLive, collegeId: number, driverId?: number): void;
+  notifyUser(userId: number, event: string, payload: unknown): void;
+  releaseDriverRoute(userId: number, routeId: number): void;
   publishChat(collegeId: number, tripId: number): void;
   disconnectUser(userId: number): void;
   disconnectSession(sessionHash: string): void;
@@ -168,7 +170,22 @@ export function attachRealtime(
   const sweep = setInterval(() => void revalidateSockets(), 30_000);
   sweep.unref();
 
+  const notifyUser = (userId: number, event: string, payload: unknown): void => {
+    io.in(`user:${userId}`).emit(event, payload);
+  };
+
   return {
+    /** Tells a user's open sockets about an assignment change addressed to them. */
+    notifyUser,
+    /**
+     * Ends a driver's route subscription after their assignment is released: the driver is
+     * told first (so the client can refetch and stop tracking), then the socket leaves the
+     * driver route room so no later protected update can reach it through that room.
+     */
+    releaseDriverRoute(userId: number, routeId: number): void {
+      notifyUser(userId, 'assignment:released', { routeId });
+      io.in(`user:${userId}`).socketsLeave(driverRoom(userId, routeId));
+    },
     publishBus(bus: BusLive, collegeId: number, driverId?: number): void {
       const rooms = [`college:${collegeId}:fleet`];
       if (bus.routeId !== null) {
