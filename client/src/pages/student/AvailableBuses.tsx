@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { formatKolkataTime } from '@campusbus/shared';
-import { formatEtaMinutes, nextDeparture, useAccessibleFleet } from '../../lib/studentData';
+import { etaLabel, nextDeparture, useAccessibleFleet } from '../../lib/studentData';
 import { useStudent } from '../../components/student/StudentLayout';
 import { Icon } from '../../components/student/Icons';
 import { useApiData } from '../../lib/useApiData';
@@ -123,7 +123,7 @@ export function AvailableBusesPage() {
               </div>
               <div>
                 <dt>ETA</dt>
-                <dd>{b.tripActive ? formatEtaMinutes(b.etaToNextStopS, b.etaUncertaintyS) : 'Available when a trip starts'}</dd>
+                <dd>{etaLabel(b, b.status)}</dd>
               </div>
               <div>
                 <dt>Last GPS fix</dt>

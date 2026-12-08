@@ -124,9 +124,13 @@ export function DriverRoot() {
   const stopsKey = route ? route.stops.map((s) => `${s.lat},${s.lng}`).join('|') : '';
   const stops = useMemo(() => route?.stops ?? EMPTY_STOPS, [stopsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onTripEnded = useCallback(() => {
+  const onTripEnded = useCallback((reason: 'assignment' | 'trip') => {
     setTrip(null);
-    setMessage('The server closed this trip. Start a new trip to share location.');
+    setMessage(
+      reason === 'assignment'
+        ? 'Your bus assignment changed, so location sharing has stopped. Check your assignment before starting a trip.'
+        : 'The server closed this trip. Start a new trip to share location.'
+    );
   }, []);
 
   const telemetry = useDriverTelemetry({

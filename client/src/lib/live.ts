@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { computeTrackingStatus, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
+import { computeTrackingStatus, mergeBusState, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
 import { api, ApiError, SOCKET_URL } from './api';
 import { useThresholds } from './config';
 
@@ -197,24 +197,10 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
   const offsetRef = useRef(0);
   const scopeKey = scope.kind === 'route' ? `route:${scope.routeId}` : 'fleet';
 
-  // Read inside merge so the callback stays stable while the flag is still current.
-  const hideDisabledRef = useRef(false);
-  hideDisabledRef.current = scope.kind === 'route' && scope.hideDisabled === true;
-
   const merge = useCallback((incoming: BusLive[], serverTime: string) => {
     const parsed = Date.parse(serverTime);
     if (Number.isFinite(parsed)) offsetRef.current = parsed - Date.now();
-    setBuses((prev) => {
-      const next = { ...prev };
-      for (const b of incoming) {
-        const current = next[b.busId];
-        // A version only moves forward, so an older snapshot or a replayed event is ignored.
-        if (current && b.version < current.version) continue;
-        if (hideDisabledRef.current && b.busStatus === 'disabled') delete next[b.busId];
-        else next[b.busId] = b;
-      }
-      return next;
-    });
+    setBuses((prev) => mergeBusState(prev, incoming));
     setLoaded(true);
     setError(null);
   }, []);
@@ -296,7 +282,8 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       thresholds
     });
 
-  return { buses: Object.values(buses).sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, loaded, error, statusOf, nowMs };
+  const visible = Object.values(buses).filter((b) => !(scope.kind === 'route' && scope.hideDisabled === true && b.busStatus === 'disabled'));
+  return { buses: visible.sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, loaded, error, statusOf, nowMs };
 }
 
 

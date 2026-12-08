@@ -4,7 +4,7 @@ import { formatKolkataTime, type BusLive, type TrackingStatus } from '@campusbus
 import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 import { useLiveBuses } from '../../lib/live';
-import { formatEtaMinutes, useEverConnected, type BoardingPreference, type RouteDto } from '../../lib/studentData';
+import { etaLabel, useEverConnected, type BoardingPreference, type RouteDto } from '../../lib/studentData';
 import { useStudent } from '../../components/student/StudentLayout';
 import { Icon } from '../../components/student/Icons';
 import { LiveMap, type MapBus } from '../../components/LiveMap';
@@ -135,7 +135,7 @@ export function BusRow({ bus, status, nowMs }: { bus: BusLive; status: TrackingS
         {bus.tripActive ? 'Next stop: ' : 'Status: '}
         {bus.tripActive ? next : 'Scheduled'}
       </p>
-      {bus.tripActive && <p className="nb-muted">ETA: {formatEtaMinutes(bus.etaToNextStopS, bus.etaUncertaintyS)}</p>}
+      {bus.tripActive && <p className="nb-muted">ETA: {etaLabel(bus, status)}</p>}
       <p className="nb-muted">
         {bus.position
           ? `Last update ${formatKolkataTime(bus.position.receivedAt)}${ageS !== null ? ` (${ageS}s ago)` : ''}${status === 'STALE' ? ' · last known position' : ''}`

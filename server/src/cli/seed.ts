@@ -87,8 +87,8 @@ export async function seedDemo(env: NodeJS.ProcessEnv = process.env): Promise<vo
       }
       await c.query('INSERT INTO assignments (driver_id, bus_id, route_id) VALUES ($1, $2, $3)', [users['driver1@campusbus.test'], buses['CB-01'], routeIds[0]]);
       await c.query('INSERT INTO assignments (driver_id, bus_id, route_id) VALUES ($1, $2, $3)', [users['driver2@campusbus.test'], buses['CB-02'], routeIds[1]]);
-      await c.query('UPDATE bus_live SET route_id = $2 WHERE bus_id = $1', [buses['CB-01'], routeIds[0]]);
-      await c.query('UPDATE bus_live SET route_id = $2 WHERE bus_id = $1', [buses['CB-02'], routeIds[1]]);
+      await c.query('UPDATE bus_live SET route_id = $2, version = version + 1 WHERE bus_id = $1', [buses['CB-01'], routeIds[0]]);
+      await c.query('UPDATE bus_live SET route_id = $2, version = version + 1 WHERE bus_id = $1', [buses['CB-02'], routeIds[1]]);
       await c.query(
         "INSERT INTO announcements (title, body, severity, created_by) VALUES ('Demo announcement', 'Placeholder schedules are unverified. This is demo data.', 'info', $1)",
         [users['admin@campusbus.test']]
