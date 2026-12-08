@@ -38,3 +38,27 @@
 1. `git am` the patch, or push `599cb1e` if write access is available.
 2. Start PostgreSQL 16 and set `TEST_DATABASE_URL`.
 3. `npm ci`, then `npm run lint && npm run typecheck && (cd server && npx vitest run)`.
+
+## Update: admin reconciliation (commit ba767fd)
+
+- Every admin mutation that changes a bus's live state now bumps `bus_live.version`:
+  assignment end, bus edit, route disable or change, and driver disable (including buses
+  whose assignment ended without an active trip). The client accepts an update only when its
+  version is not older than the version it holds, so an older snapshot cannot overwrite newer state.
+- Driver disable publishes the release of buses whose assignment ended, even without an active trip.
+- Student route views (`hideDisabled` scope) remove buses an administrator has disabled.
+- Verified: integration 94/94 before the last commit, server 163/163 after it.
+  Both new tests fail on the previous commit (`expected 1 to be greater than 1`,
+  `expected undefined to be defined`) and pass on this one.
+- Lint, typecheck and `npm run build` pass. Shared tests 29/29.
+- Client Playwright tests not run: the sandbox cannot download browsers.
+
+## Known gaps (not verified)
+
+- Driver dashboard: telemetry requires an active assignment on every request (`NO_ASSIGNMENT`).
+  Its socket is not removed from the driver route room when an assignment is revoked, so the
+  revoked driver receives one final release event and nothing after it. Not yet covered by a test.
+- Student dashboard: rendering, ETA and freshness display, and the disabled-route case
+  (students cannot subscribe to inactive routes, but live events for a route already joined are not checked).
+- Route rename does not change `routeCode`, so rename propagation only matters for the name field.
+- Cross-dashboard browser verification and security audit (#17) are not started.
