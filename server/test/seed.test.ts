@@ -48,7 +48,7 @@ describe('development seed', () => {
   });
 
   it('refuses to run in production', async () => {
-    await expect(seedDemo(env({ NODE_ENV: 'production', DEMO_PASSWORD: undefined, COOKIE_SECURE: 'true', DATABASE_SSL: 'require', APP_ORIGINS: 'https://campus-bus.example.com' }))).rejects.toThrow(
+    await expect(seedDemo(env({ NODE_ENV: 'production', DEMO_PASSWORD: undefined, COOKIE_SECURE: 'true', API_PROXY_SECRET: 'p'.repeat(40), DATABASE_SSL: 'require', APP_ORIGINS: 'https://campus-bus.example.com' }))).rejects.toThrow(
       /Refusing to seed demonstration data/
     );
     expect(await count('SELECT count(*)::int AS n FROM users')).toBe(0);

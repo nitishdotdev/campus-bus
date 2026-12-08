@@ -88,6 +88,8 @@ export function createApp(opts: AppOptions): express.Express {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'DENY');
+    // The live socket connects to this host directly, so the backend must also pin HTTPS.
+    res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
     // Geolocation is needed by the driver's device on this origin only.
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=(), payment=()');
     next();

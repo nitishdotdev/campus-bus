@@ -536,9 +536,9 @@ describe('trips, telemetry and concurrency', () => {
   it('refuses simulated trips when simulation is disabled', async () => {
     // Production with simulation enabled now fails closed at startup instead of silently overriding.
     expect(() =>
-      loadConfig({ NODE_ENV: 'production', DATABASE_URL: TEST_DB, COOKIE_SECURE: 'true', ALLOW_SIMULATED_GPS: 'true' })
+      loadConfig({ NODE_ENV: 'production', DATABASE_URL: TEST_DB, COOKIE_SECURE: 'true', API_PROXY_SECRET: 'p'.repeat(40), ALLOW_SIMULATED_GPS: 'true' })
     ).toThrow(/ALLOW_SIMULATED_GPS/);
-    const off = loadConfig({ NODE_ENV: 'production', DATABASE_URL: TEST_DB, COOKIE_SECURE: 'true' });
+    const off = loadConfig({ NODE_ENV: 'production', DATABASE_URL: TEST_DB, COOKIE_SECURE: 'true', API_PROXY_SECRET: 'p'.repeat(40) });
     expect(off.simulatedGpsAllowed).toBe(false);
   });
 

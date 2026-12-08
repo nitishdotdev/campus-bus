@@ -66,6 +66,9 @@ function hostOf(url: string): string | null {
 export function assertProductionSettings(e: z.infer<typeof schema>, databaseSsl: boolean): void {
   const problems: string[] = [];
   if (!e.COOKIE_SECURE) problems.push('COOKIE_SECURE must be true (session cookies must not travel over plain HTTP)');
+  // Without the shared secret the backend cannot tell a proxied request from a direct one, so every
+  // student behind the proxy would share one rate-limit budget.
+  if (!e.API_PROXY_SECRET) problems.push('API_PROXY_SECRET must be set (the backend cannot verify the Vercel proxy without it)');
   if (e.DEMO_PASSWORD !== undefined) problems.push('DEMO_PASSWORD must be unset in production (demo accounts are never created there)');
   if (e.ALLOW_SIMULATED_GPS) problems.push('ALLOW_SIMULATED_GPS must be false in production (simulated positions are not real tracking)');
   const dbHost = hostOf(e.DATABASE_URL);

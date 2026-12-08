@@ -200,6 +200,11 @@ export function attachRealtime(
     if (closed) return;
     try {
       const client = await deps.db.connect();
+      // Shutdown may have started while the connection was being opened. Release it, or the pool never drains.
+      if (closed) {
+        client.release(true);
+        return;
+      }
       listener = client;
       client.on('notification', onRevocation);
       client.on('error', () => reconnect());
