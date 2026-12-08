@@ -12,5 +12,7 @@ import type { Page } from '@playwright/test';
  * still reports real violations on the sign-in page and on the live map page.
  */
 export function accessibilityScan(page: Page): AxeBuilder {
-  return new AxeBuilder({ page }).setLegacyMode();
+  // Diagnostic matrix only: AXE_MODE=standard runs axe's default per-frame scanner. Unset means legacy mode.
+  const scan = new AxeBuilder({ page });
+  return process.env.AXE_MODE === 'standard' ? scan : scan.setLegacyMode();
 }

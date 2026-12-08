@@ -1,0 +1,155 @@
+# TEMPORARY diagnostic matrix for the Firefox "Page crashed" regression in axe scans.
+# Runs only on the diagnostics branch. Not a release gate. Does not change package.json or the lockfile:
+# each job pins the Playwright version with --no-save and verifies the resolved versions before testing.
+name: Firefox Playwright regression diagnostics
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [diagnostics/firefox-playwright-regression]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firefox-diagnostics-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  firefox-matrix:
+    name: Playwright ${{ matrix.playwright }} / axe ${{ matrix.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        playwright: ['1.65.2', '1.64.1', '1.63.0', '1.66.0-alpha-2026-12-08']
+        mode: [legacy, standard]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PW_VERSION: ${{ matrix.playwright }}
+      AXE_MODE: ${{ matrix.mode }}
+      E2E_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/campusbus_e2e
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: PostgreSQL client tools
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Create the end-to-end database
+        env:
+          PGPASSWORD: postgres
+        run: psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE campusbus_e2e;"
+
+      - name: Install from lockfile
+        run: npm ci
+
+      - name: Build shared domain rules
+        run: npm run build -w @campusbus/shared
+
+      - name: Use npm 11 for dependency changes (ADR-020)
+        run: npm install -g npm@11 && npm --version
+
+      - name: Pin Playwright packages to the matrix version (no lockfile write)
+        run: |
+          npm install --no-save -w @campusbus/client \
+            "@playwright/test@${PW_VERSION}" "playwright@${PW_VERSION}" "playwright-core@${PW_VERSION}"
+
+      - name: Verify resolved Playwright packages
+        run: |
+          set -euo pipefail
+          for p in @playwright/test playwright playwright-core; do
+            v=$(node -e "console.log(JSON.parse(require('fs').readFileSync('node_modules/$p/package.json','utf8')).version)")
+            echo "$p resolved to $v"
+            test "$v" = "$PW_VERSION"
+          done
+          npm ls @playwright/test playwright playwright-core --all || true
+          echo "axe-core: $(node -e "console.log(JSON.parse(require('fs').readFileSync('node_modules/axe-core/package.json','utf8')).version)")"
+          echo "@axe-core/playwright: $(node -e "console.log(JSON.parse(require('fs').readFileSync('node_modules/@axe-core/playwright/package.json','utf8')).version)")"
+
+      - name: Install the Firefox build matched to this Playwright version
+        working-directory: client
+        run: |
+          npx playwright --version
+          node -e "const j=JSON.parse(require('fs').readFileSync('../node_modules/playwright-core/browsers.json','utf8'));console.log('Firefox entry:', JSON.stringify(j.browsers.filter(b=>b.name==='firefox')))"
+          npx playwright install --with-deps firefox
+          npx playwright install --dry-run firefox || true
+
+      - name: Prepare diagnostic output directories
+        run: mkdir -p diagnostic-logs diagnostic-results
+
+      - name: Minimal standalone reproduction
+        id: repro
+        continue-on-error: true
+        working-directory: client
+        env:
+          DEBUG: pw:browser
+        run: npx playwright test -c playwright.diagnostic.config.ts --project=firefox > ../diagnostic-logs/repro.log 2>&1
+
+      - name: Previously failing and control accessibility tests
+        id: app
+        continue-on-error: true
+        working-directory: client
+        env:
+          DEBUG: pw:browser
+        run: |
+          npx playwright test --project=firefox \
+            e2e/accessibility-control.spec.ts e2e/auth.spec.ts e2e/campusbus.spec.ts e2e/zz-driver-release.spec.ts \
+            > ../diagnostic-logs/app.log 2>&1
+
+      - name: Summarize this job
+        if: always()
+        env:
+          REPRO_OUTCOME: ${{ steps.repro.outcome }}
+          APP_OUTCOME: ${{ steps.app.outcome }}
+        run: |
+          set +e
+          FF=$(node -e "const j=JSON.parse(require('fs').readFileSync('node_modules/playwright-core/browsers.json','utf8'));const f=j.browsers.find(b=>b.name==='firefox');console.log(f.revision+' (Firefox '+f.browserVersion+')')")
+          {
+            echo "### Playwright ${PW_VERSION} / axe ${AXE_MODE}"
+            echo "- Firefox build: ${FF}"
+            echo "- Minimal reproduction: ${REPRO_OUTCOME}"
+            echo "- Previously failing and control tests: ${APP_OUTCOME}"
+            echo "- 'Page crashed' occurrences: repro $(grep -c 'Page crashed' diagnostic-logs/repro.log 2>/dev/null || echo 0), app $(grep -c 'Page crashed' diagnostic-logs/app.log 2>/dev/null || echo 0)"
+            echo ""
+            echo "<details><summary>Minimal reproduction, last 60 lines</summary>"
+            echo ""
+            echo '```'
+            tail -n 60 diagnostic-logs/repro.log 2>/dev/null
+            echo '```'
+            echo "</details>"
+            echo ""
+            echo "<details><summary>App tests, last 60 lines</summary>"
+            echo ""
+            echo '```'
+            tail -n 60 diagnostic-logs/app.log 2>/dev/null
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "${REPRO_OUTCOME}" = "success" && test "${APP_OUTCOME}" = "success"
+
+      - name: Upload diagnostic artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firefox-diagnostics-${{ matrix.playwright }}-${{ matrix.mode }}
+          path: |
+            diagnostic-logs
+            diagnostic-results
+            client/diagnostic-results
+            client/test-results
+            client/playwright-report
+          if-no-files-found: ignore
+          retention-days: 14
