@@ -7,7 +7,7 @@ import { accessibilityScan } from './support/accessibility';
 
 const password = 'demo-password-change-me';
 const screenshots = process.env.CAMPUSBUS_DRIVER_SCREENSHOTS;
-const viewports = [[320, 640], [360, 800], [390, 844], [430, 932], [768, 1024], [1024, 768],
+const viewports: ReadonlyArray<readonly [number, number]> = [[320, 640], [360, 800], [390, 844], [430, 932], [768, 1024], [1024, 768],
   [1280, 720], [1366, 768], [1440, 900], [1536, 1024], [1920, 1080]];
 const routes = [
   ['Dashboard', '/driver'], ['My Trips', '/driver/trips'], ['My Bus', '/driver/bus'],

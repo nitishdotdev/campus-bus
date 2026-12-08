@@ -168,7 +168,9 @@ test.describe('persistent live connection', () => {
     await expect(page.locator('.admin-live-pill.is-live')).toBeVisible({ timeout: 20_000 });
     const counters = watch(page);
     await context.setOffline(true);
-    sockets[0].close();
+    const [socket] = sockets;
+    if (!socket) throw new Error('no WebSocket was opened');
+    socket.close();
     await expect(page.locator('.admin-live-pill.is-paused')).toBeVisible({ timeout: 15_000 });
     await page.waitForTimeout(6_000);
     // Backoff starts at 0.8 s and doubles, so six offline seconds allow only a handful of attempts.

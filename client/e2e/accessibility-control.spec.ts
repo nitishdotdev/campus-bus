@@ -25,8 +25,13 @@ async function injectViolations(page: Page) {
   });
 }
 
-function nodesFor(violations: Array<{ id: string; nodes: Array<{ target: string[] }> }>, id: string): string[] {
-  return violations.filter((v) => v.id === id).flatMap((v) => v.nodes.map((n) => n.target.join(' ')));
+type AxeViolations = Awaited<ReturnType<ReturnType<typeof accessibilityScan>['analyze']>>['violations'];
+
+// Only string selectors are matched. The injected controls live in the main document, so they always have one.
+function nodesFor(violations: AxeViolations, id: string): string[] {
+  return violations
+    .filter((v) => v.id === id)
+    .flatMap((v) => v.nodes.map((n) => n.target.filter((t): t is string => typeof t === 'string').join(' ')));
 }
 
 test('the legacy scan reports injected violations on the sign-in page', async ({ page }) => {

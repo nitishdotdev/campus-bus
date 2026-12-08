@@ -16,6 +16,7 @@ for (const [width, height] of viewports) {
     }));
     expect(cards).toHaveLength(3);
     const [student, driver, admin] = cards;
+    if (!student || !driver || !admin) throw new Error('expected three role cards');
     if (width >= 1024) {
       expect(student.y).toBe(driver.y);
       expect(student.y).toBe(admin.y);

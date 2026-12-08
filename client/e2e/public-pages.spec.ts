@@ -49,11 +49,12 @@ test('footer and social links use the public destinations and verified profiles'
   }
   await expect(page.getByRole('link', { name: 'nikusi099@gmail.com' })).toHaveAttribute('href', 'mailto:nikusi099@gmail.com');
   await page.goto('/about');
-  for (const [label, url] of [
+  const socialLinks: ReadonlyArray<readonly [string, string]> = [
     ['Instagram', 'https://www.instagram.com/nitishdotdev'],
     ['LinkedIn', 'https://www.linkedin.com/in/nitishdotdev'],
     ['GitHub', 'https://github.com/nitishdotdev'],
-  ]) {
+  ];
+  for (const [label, url] of socialLinks) {
     const link = page.getByRole('link', { name: label, exact: true });
     await expect(link).toHaveAttribute('href', url);
     await expect(link).toHaveAttribute('target', '_blank');

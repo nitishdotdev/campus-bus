@@ -9,7 +9,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "preview": "vite preview --host 127.0.0.1 --port 5173 --strictPort",
     "test:e2e": "playwright test --project=chromium",
-    "test:e2e:all-browsers": "playwright test"
+    "test:e2e:all-browsers": "playwright test",
+    "typecheck:e2e": "npm run build -w @campusbus/shared && tsc -p tsconfig.e2e.json"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",
