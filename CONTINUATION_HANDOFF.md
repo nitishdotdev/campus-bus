@@ -131,3 +131,31 @@ Verified (server 184/184, shared 33/33, lint, typecheck, production build pass):
 - TEST_REPORT.md, CAMPUSBUS_AUDIT_FINDINGS.md and the compliance matrix: not updated in this session.
 - Dashboard rendering in a browser (admin map, driver GPS flow, student ETA labels): not verified.
 - Production smoke tests and merge of PR #18: not started.
+
+## Final remediation candidate
+
+**Remote base:** `86be18b` (unchanged on the remote branch when checked through the GitHub connector).
+**Local head:** the commit that contains this section. Patches run `86be18b..HEAD`.
+**Local gates at this head:** lint, typecheck, build pass. Server 218/218 (21 files). Shared 33/33. Dependency audit 0 findings.
+
+Commits in order (after `86be18b`):
+
+1. `599cb1e` admin live-state publish and student hide-disabled
+2. `054bd77` handoff
+3. `ba767fd` live-version reconciliation
+4. `fe26a30` handoff
+5. `fdf5190` driver release and assignment notices
+6. `fdec66e` student ETA and shared merge
+7. `687aef8` handoff
+8. `102e258` session revocation via LISTEN/NOTIFY
+9. `78955a6` per-user API budget and proxy tests
+10. `04b83f8` required proxy secret, HSTS, listener release fix
+11. `acd5804` handoff
+12. `c2b0e83` sign-in limits, production trust boundary, dedicated listener connection
+13. chat-lifecycle tests and release documents (see `git log -1`)
+
+**Patch application:** `git am` the patches in numeric order on `86be18b`. The archive `CampusBus-final-remediation-patches.zip` contains them and `PATCH-MANIFEST.txt`.
+
+**Read first:** `docs/RELEASE_CHECKLIST.md` (verdict and blockers), `docs/TRUST_ARCHITECTURE.md`, `CAMPUSBUS_AUDIT_FINDINGS.md`, `docs/DASHBOARD_MATRIX.md`, `TEST_REPORT.md` (final section).
+
+**Verdict:** not ready to merge. Blockers are listed in `docs/RELEASE_CHECKLIST.md`.

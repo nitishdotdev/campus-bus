@@ -513,3 +513,23 @@ The response headers match the policy in `client/vercel.json`. The HTML also car
 - Browser-level CSP console check on a live response: the sandbox cannot reach `*.vercel.app`, so no in-browser violation check was run against the deployed page.
 - Live map and socket behaviour on the preview: `VITE_SOCKET_URL` is not set for the preview build.
 - Production: not yet deployed at the time of writing. See the release record below.
+
+## Final remediation candidate
+
+Commits from `86be18b` (remote base) through `c2b0e83`, plus the chat-lifecycle test commit. Local PostgreSQL 16. Commands run from the repository root.
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| Lint | `npm run lint` | PASS |
+| Typecheck | `npm run typecheck` | PASS |
+| Production build | `npm run build` | PASS |
+| Shared tests | `npm run test -w @campusbus/shared` | 33 passed |
+| Server tests | `TEST_DATABASE_URL=... cd server && npx vitest run` | 218 passed, 21 files |
+| Dependency audit (all) | `npm audit` | 0 findings |
+| Dependency audit (production) | `npm audit --omit=dev` | 0 findings |
+
+New test files in this stage: `revocation-events` (4), `driver-revocation` (2), `proxyForwarding` (5), `rateLimitSharedNetwork` (3), `loginLoad` (8), `loginLimitConfig` (8), `directAccess` (8), `listenerConnection` (5), `productionConfig` (6), `securityHeaders` (1), `chatLifecycle` (5).
+
+Browser tests (Playwright, Chromium, Firefox, WebKit) were not run. The sandbox cannot download browsers. CI logs for the Firefox failure are not reachable from here.
+
+Results from earlier stages are in the sections above and are not repeated here.
