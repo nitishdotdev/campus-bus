@@ -39,6 +39,15 @@ function pageHtml(sectionOpen: string = SECTION_LABELLEDBY): string {
 </html>`;
 }
 
+// Serve the page from a routed URL rather than page.setContent, so page.reload() keeps the same document.
+const REPRO_URL = 'http://repro.test/index.html';
+
+async function openPage(page: Page, sectionOpen?: string): Promise<void> {
+  const body = pageHtml(sectionOpen);
+  await page.route('http://repro.test/**', (route) => route.fulfill({ contentType: 'text/html', body }));
+  await page.goto(REPRO_URL);
+}
+
 function scan(page: Page, mode: Mode) {
   const builder = new AxeBuilder({ page }).withTags(TAGS);
   return (mode === 'legacy' ? builder.setLegacyMode() : builder).analyze();
@@ -47,14 +56,14 @@ function scan(page: Page, mode: Mode) {
 for (const mode of MODES) {
   test.describe(`axe ${mode} mode`, () => {
     test('control: getByLabel before any scan', async ({ page }) => {
-      await page.setContent(pageHtml());
+      await openPage(page);
       await test.step('getByLabel count, no scan', async () => {
         await expect(page.getByLabel('Password')).toHaveCount(1);
       });
     });
 
     test('positive control: scan reports the deliberate violations', async ({ page }) => {
-      await page.setContent(pageHtml());
+      await openPage(page);
       const results = await test.step(`${mode} axe scan`, () => scan(page, mode));
       const ids = results.violations.map((v) => v.id);
       expect(ids).toContain('button-name');
@@ -62,7 +71,7 @@ for (const mode of MODES) {
     });
 
     test('scan, then getByLabel on a section with aria-labelledby', async ({ page }) => {
-      await page.setContent(pageHtml());
+      await openPage(page);
       await test.step(`${mode} axe scan`, () => scan(page, mode));
       await test.step('getByLabel count after scan', async () => {
         await expect(page.getByLabel('Password')).toHaveCount(1);
@@ -70,7 +79,7 @@ for (const mode of MODES) {
     });
 
     test('scan, then fill through getByLabel', async ({ page }) => {
-      await page.setContent(pageHtml());
+      await openPage(page);
       await test.step(`${mode} axe scan`, () => scan(page, mode));
       await test.step('getByLabel fill after scan', async () => {
         await page.getByLabel('Password').fill('not-a-real-password');
@@ -78,7 +87,7 @@ for (const mode of MODES) {
     });
 
     test('scan, then getByRole region with a name', async ({ page }) => {
-      await page.setContent(pageHtml());
+      await openPage(page);
       await test.step(`${mode} axe scan`, () => scan(page, mode));
       await test.step('getByRole region count after scan', async () => {
         await expect(page.getByRole('region', { name: 'Map controls' })).toHaveCount(1);
@@ -86,7 +95,7 @@ for (const mode of MODES) {
     });
 
     test('scan, then getByText (control, non-label locator)', async ({ page }) => {
-      await page.setContent(pageHtml());
+      await openPage(page);
       await test.step(`${mode} axe scan`, () => scan(page, mode));
       await test.step('getByText count after scan', async () => {
         await expect(page.getByText('Sign in', { exact: true }).first()).toBeVisible();
@@ -94,7 +103,7 @@ for (const mode of MODES) {
     });
 
     test('upstream trigger: read ariaLabelledByElements in page, then getByLabel', async ({ page }) => {
-      await page.setContent(pageHtml());
+      await openPage(page);
       await test.step(`${mode} axe scan`, () => scan(page, mode));
       await test.step('page.evaluate reads ariaLabelledByElements', async () => {
         await page.evaluate(() => {
@@ -108,7 +117,7 @@ for (const mode of MODES) {
     });
 
     test('control: reload between scan and lookup', async ({ page }) => {
-      await page.setContent(pageHtml());
+      await openPage(page);
       await test.step(`${mode} axe scan`, () => scan(page, mode));
       await test.step('page.reload', () => page.reload());
       await test.step('getByLabel count after reload', async () => {
@@ -117,7 +126,7 @@ for (const mode of MODES) {
     });
 
     test('control: aria-label instead of aria-labelledby', async ({ page }) => {
-      await page.setContent(pageHtml('<section id="sec" aria-label="Sign in">'));
+      await openPage(page, '<section id="sec" aria-label="Sign in">');
       await test.step(`${mode} axe scan`, () => scan(page, mode));
       await test.step('getByLabel count after scan', async () => {
         await expect(page.getByLabel('Password')).toHaveCount(1);
@@ -129,7 +138,7 @@ for (const mode of MODES) {
         const context = await browser.newContext();
         const page = await context.newPage();
         try {
-          await page.setContent(pageHtml());
+          await openPage(page);
           await test.step(`context ${i}: ${mode} axe scan`, () => scan(page, mode));
           await test.step(`context ${i}: getByLabel after scan`, async () => {
             await expect(page.getByLabel('Password')).toHaveCount(1);

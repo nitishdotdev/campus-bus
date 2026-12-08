@@ -121,7 +121,9 @@ jobs:
             const f = '../diagnostic-results/repro-results.json';
             if (!fs.existsSync(f)) { console.log('no JSON results written'); process.exit(0); }
             const r = JSON.parse(fs.readFileSync(f, 'utf8'));
-            const walk = (suite, out) => { for (const s of suite.suites || []) walk(s, out); for (const spec of suite.specs || []) for (const t of spec.tests || []) for (const res of t.results || []) out.push([spec.title, res.status, (res.error && res.error.message || '').split('\n')[0].slice(0, 300), (res.steps || []).filter(s => s.error).map(s => s.title).join(' | ')]); return out; };
+            const clean = (m) => (m || '').replace(/\x1b\[[0-9;]*m/g, '');
+            const keyLines = (m) => clean(m).split('\n').filter(l => /Page crashed|Expected|Received|Error:/.test(l)).slice(0, 4).map(l => l.trim()).join(' / ').slice(0, 400);
+            const walk = (suite, out) => { for (const s of suite.suites || []) walk(s, out); for (const spec of suite.specs || []) for (const t of spec.tests || []) for (const res of t.results || []) out.push([spec.title, res.status, keyLines(res.error && res.error.message), (res.steps || []).filter(s => s.error).map(s => s.title).join(' | ')]); return out; };
             for (const [title, status, err, step] of walk(r, [])) console.log(status.toUpperCase(), '-', title, err ? '\n    error: ' + err : '', step ? '\n    failing step: ' + step : '');
           "
           echo "=== Minimal reproduction log (tail, Playwright debug lines removed) ==="
