@@ -796,6 +796,57 @@ describe('live state follows administrative changes', () => {
     const after = await call('GET', '/api/buses', { cookie: student.cookie });
     expect(after.body.buses.some((b: any) => b.busId === busId)).toBe(false);
   });
+
+  async function freshBusAndDriver(code: string, email: string) {
+    const hash = await hashPassword(PASSWORD);
+    const driver = (await sql<{ id: number }>(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ($1, $2, 'driver', $3) RETURNING id",
+      [email, `Driver ${code}`, hash]
+    ))[0]!.id;
+    const bus = (await sql<{ id: number }>('INSERT INTO buses (code, capacity) VALUES ($1, 30) RETURNING id', [code]))[0]!.id;
+    await sql('INSERT INTO bus_live (bus_id) VALUES ($1)', [bus]);
+    return { driver, bus };
+  }
+
+  it('a snapshot taken before an assignment ends cannot overwrite the newer state', async () => {
+    const admin = await login('admin@t.test', 'admin');
+    const { driver, bus } = await freshBusAndDriver('B11', 'd11@t.test');
+    const created = await call('POST', '/api/admin/assignments', { ...writeAs(admin), body: { driverId: driver, busId: bus, routeId: 1 } });
+    expect(created.status).toBe(201);
+
+    const beforeEnd = await call('GET', '/api/admin/fleet', writeAs(admin));
+    const stale = beforeEnd.body.buses.find((b: any) => b.busId === bus);
+    expect(stale.driverName).toBe('Driver B11');
+
+    const ended = await call('PATCH', `/api/admin/assignments/${created.body.assignmentId}`, { ...writeAs(admin), body: { active: false } });
+    expect(ended.status).toBe(200);
+    const afterEnd = await call('GET', '/api/admin/fleet', writeAs(admin));
+    const current = afterEnd.body.buses.find((b: any) => b.busId === bus);
+    expect(current.driverName).toBeNull();
+    // The version must move forward so a client that holds the older snapshot keeps the newer state.
+    expect(current.version).toBeGreaterThan(stale.version);
+  });
+
+  it('disabling a driver publishes the release of a bus that has no active trip', async () => {
+    const admin = await login('admin@t.test', 'admin');
+    const { driver, bus } = await freshBusAndDriver('B12', 'd12@t.test');
+    const created = await call('POST', '/api/admin/assignments', { ...writeAs(admin), body: { driverId: driver, busId: bus, routeId: 2 } });
+    expect(created.status).toBe(201);
+
+    const viewer = await connectSocket(await ticketFor(admin));
+    const ack = await new Promise<any>((resolve) => viewer.emit('fleet:subscribe', {}, resolve));
+    expect(ack.ok).toBe(true);
+    const updates: any[] = [];
+    viewer.on('bus:update', (b: any) => updates.push(b));
+
+    const disabled = await call('PATCH', `/api/admin/users/${driver}`, { ...writeAs(admin), body: { status: 'disabled' } });
+    expect(disabled.status).toBe(200);
+    await wait(300);
+    const last = updates.filter((b) => b.busId === bus).at(-1);
+    expect(last).toBeDefined();
+    expect(last.driverName).toBeNull();
+    viewer.close();
+  });
 });
 
 describe('retention', () => {

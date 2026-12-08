@@ -192,7 +192,7 @@ function LiveRoutePanel({
   boardingStopId?: number;
   onRouteChange: (id: number) => void;
 }) {
-  const live = useLiveBuses({ kind: 'route', routeId: route.id });
+  const live = useLiveBuses({ kind: 'route', routeId: route.id, hideDisabled: true });
   const everConnected = useEverConnected(live.connected);
   const [chosenId, setChosenId] = useState<number | null>(initialBusId);
   const buses = live.buses;

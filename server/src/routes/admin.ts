@@ -413,10 +413,14 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
           );
           affectedBusIds.push(t.bus_id);
         }
-        await c.query(
-          'UPDATE assignments SET active = false, ended_at = now() WHERE driver_id = $1 AND active',
+        const released = await c.query<{ bus_id: number }>(
+          'UPDATE assignments SET active = false, ended_at = now() WHERE driver_id = $1 AND active RETURNING bus_id',
           [id]
         );
+        for (const r of released.rows) {
+          await c.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE bus_id = $1', [r.bus_id]);
+          affectedBusIds.push(r.bus_id);
+        }
       }
       return u.rows[0]!;
     });
@@ -528,6 +532,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
         if (err.code === '23505') throw fail(409, 'CODE_TAKEN', 'A bus with this code or registration number already exists.');
         throw err;
       });
+      await c.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE bus_id = $1', [id]);
       return updated.rows[0];
     });
     await audit(db, actor(req), 'bus.updated', 'bus', id, { changes: Object.keys(body) });
@@ -587,6 +592,10 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       await c.query(
         'UPDATE routes SET name = COALESCE($2, name), status = COALESCE($3, status), updated_at = now() WHERE id = $1',
         [id, body.name ?? null, body.status ?? null]
+      );
+      await c.query(
+        'UPDATE bus_live SET version = version + 1, updated_at = now() WHERE route_id = $1 OR bus_id = ANY($2::bigint[])',
+        [id, [...endedByBus.keys()]]
       );
     });
     await audit(db, actor(req), 'route.updated', 'route', id, { changes: Object.keys(body) });
@@ -710,6 +719,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       const trip = await c.query("SELECT 1 FROM trips WHERE assignment_id = $1 AND status = 'active'", [id]);
       if (trip.rowCount) throw fail(409, 'TRIP_ACTIVE', 'End the active trip before ending this assignment.');
       await c.query('UPDATE assignments SET active = false, ended_at = COALESCE(ended_at, now()) WHERE id = $1', [id]);
+      await c.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE bus_id = $1', [a.rows[0].bus_id]);
       return a.rows[0];
     });
     await audit(db, actor(req), 'assignment.ended', 'assignment', id, {});

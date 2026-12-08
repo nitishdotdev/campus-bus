@@ -67,7 +67,7 @@ export function StudentRouteDetailPage() {
 }
 
 function RouteDetail({ route }: { route: RouteDto }) {
-  const live = useLiveBuses({ kind: 'route', routeId: route.id });
+  const live = useLiveBuses({ kind: 'route', routeId: route.id, hideDisabled: true });
   const everConnected = useEverConnected(live.connected);
   const buses: MapBus[] = useMemo(
     () =>

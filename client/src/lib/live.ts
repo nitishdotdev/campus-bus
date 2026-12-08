@@ -4,7 +4,8 @@ import { computeTrackingStatus, type BusLive, type FreshnessThresholds, type Tra
 import { api, ApiError, SOCKET_URL } from './api';
 import { useThresholds } from './config';
 
-export type LiveScope = { kind: 'route'; routeId: number } | { kind: 'fleet' };
+/** `hideDisabled` drops buses an administrator has disabled, for student-facing views. */
+export type LiveScope = { kind: 'route'; routeId: number; hideDisabled?: boolean } | { kind: 'fleet' };
 
 interface Snapshot {
   buses: BusLive[];
@@ -189,6 +190,10 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
   const offsetRef = useRef(0);
   const scopeKey = scope.kind === 'route' ? `route:${scope.routeId}` : 'fleet';
 
+  // Read inside merge so the callback stays stable while the flag is still current.
+  const hideDisabledRef = useRef(false);
+  hideDisabledRef.current = scope.kind === 'route' && scope.hideDisabled === true;
+
   const merge = useCallback((incoming: BusLive[], serverTime: string) => {
     const parsed = Date.parse(serverTime);
     if (Number.isFinite(parsed)) offsetRef.current = parsed - Date.now();
@@ -196,7 +201,10 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       const next = { ...prev };
       for (const b of incoming) {
         const current = next[b.busId];
-        if (!current || b.version >= current.version) next[b.busId] = b;
+        // A version only moves forward, so an older snapshot or a replayed event is ignored.
+        if (current && b.version < current.version) continue;
+        if (hideDisabledRef.current && b.busStatus === 'disabled') delete next[b.busId];
+        else next[b.busId] = b;
       }
       return next;
     });
