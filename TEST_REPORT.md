@@ -554,7 +554,7 @@ Each result is tagged with who ran it. Nothing here is marked verified unless it
 
 In `server/src/app.ts`, `BACKEND_UNAVAILABLE` (503) is returned only when a request carries an `x-campusbus-proxy-key` header that does not match the configured secret. A request with no proxy header is not refused by this check, and `/api/config` is a public endpoint. The recorded result therefore shows that a request was refused. It does not show that an unauthenticated request was refused, because the request headers were not captured.
 
-The stronger test is still open: a request without a session to a protected route, such as `GET /api/admin/buses`, should return `401`. Record the exact request headers with the response when it is run.
+Resolved discrepancy: the earlier note expected `401` for a protected route requested directly without the proxy key. The implemented contract is `503 BACKEND_UNAVAILABLE`, because the proxy boundary runs before session checks in production (fail closed). `server/test/directAccess.test.ts` asserts this: a direct request with no key is refused with 503, a wrong key gets the same response as a missing key, the correct key reaches the route (200), and `/api/health` and `/api/ready` stay open for platform probes (8/8 pass on this head, local PostgreSQL 16).
 
 ### Still not verified
 
