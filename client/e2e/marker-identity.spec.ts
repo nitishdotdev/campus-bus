@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from './support/test';
-import { newSession, signIn, type Session } from './support/trip';
+import { apiCall, newSession, signIn, type Session } from './support/trip';
 import { clientContextOptions } from './support/client';
 
 // Regression: Leaflet's setIcon rebuilds a marker's children, so every selection or status change used to replace
@@ -8,7 +8,11 @@ import { clientContextOptions } from './support/client';
 //
 // Prerequisites are established by this spec rather than inherited from other specs. The seed assigns CB-01 and
 // CB-02 to drivers and sets route_id, but a bus only appears on the administrator map once it has an accepted fix.
-// So each test starts a simulated trip for both buses, waits for both markers, and ends the trips in cleanup.
+// So each test starts a simulated trip for both buses and waits for both markers.
+// Simulated buses move while their trip runs, so the test ends both trips once the markers exist. Ending a trip keeps
+// the last accepted position on the map, so the markers stay present and stop moving. Playwright can then click them
+// reliably. Cleanup ends any trip the test started through the API, so a failure cannot leave a running trip behind
+// for later specs.
 const PASSWORD = 'demo-password-change-me';
 const PROBE = 'data-identity-probe';
 const DRIVER_EMAIL = { 'CB-01': 'driver1@campusbus.test', 'CB-02': 'driver2@campusbus.test' } as const;
@@ -27,23 +31,29 @@ function markerFor(page: Page, code: string): Locator {
   return page.locator('.fleet-marker-wrap').filter({ has: page.locator('.fleet-code', { hasText: new RegExp(`^${code}$`) }) });
 }
 
-async function endTripIfRunning(page: Page): Promise<void> {
-  const end = page.getByRole('button', { name: 'End Trip' }).first();
-  if (await end.isVisible().catch(() => false)) {
-    await end.click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Confirm end trip' }).click();
-    await expect(page.getByRole('button', { name: /Start/ }).first()).toBeVisible({ timeout: 20_000 });
-  }
+/** Ends the driver's active trip, if any, through the same API call the driver screen makes. */
+async function endActiveTripByApi(session: Session): Promise<void> {
+  const r = await session.context.request.get('/api/driver/assignment');
+  const body = (await r.json()) as { activeTrip: { id: number } | null };
+  if (body.activeTrip) await apiCall(session.page, 'POST', `/api/driver/trips/${body.activeTrip.id}/end`);
 }
 
 /** Signs in as the bus's assigned driver and starts a simulated trip, which gives the bus an accepted fix. */
 async function startSimulatedTrip(browser: Browser, code: keyof typeof DRIVER_EMAIL): Promise<Session> {
   const session = await newSession(browser);
   await signIn(session.page, 'driver', DRIVER_EMAIL[code]);
-  await endTripIfRunning(session.page);
+  // Clear any trip left by an earlier run, so this spec starts from no running trip.
+  await endActiveTripByApi(session);
+  await session.page.goto('/driver');
   await session.page.getByRole('button', { name: /Start simulated trip/ }).click();
   await expect(session.page.getByRole('button', { name: 'End Trip' }).first()).toBeVisible({ timeout: MARKER_WAIT_MS });
   return session;
+}
+
+/** Closes the bus popup a selection opens, so it cannot cover the next marker. */
+async function closeBusPopup(page: Page): Promise<void> {
+  const close = page.locator('.leaflet-popup-close-button');
+  if (await close.isVisible().catch(() => false)) await close.click();
 }
 
 test('the inner bus marker element keeps its identity across selection updates', async ({ browser }) => {
@@ -63,6 +73,11 @@ test('the inner bus marker element keeps its identity across selection updates',
     await expect(busA).toHaveCount(1, { timeout: MARKER_WAIT_MS });
     await expect(busB).toHaveCount(1, { timeout: MARKER_WAIT_MS });
 
+    // Stop the simulated motion, so the markers hold still while the test clicks them. Both markers remain on the map.
+    for (const driver of drivers) await endActiveTripByApi(driver);
+    await expect(busA).toHaveCount(1);
+    await expect(busB).toHaveCount(1);
+
     const innerA = busA.locator('.bus-marker');
     const innerB = busB.locator('.bus-marker');
     await expect(innerA).toHaveCount(1);
@@ -78,6 +93,7 @@ test('the inner bus marker element keeps its identity across selection updates',
     await expect(innerA).toHaveAttribute(PROBE, 'A');
     await expect(busA.locator('.bus-marker')).toHaveCount(1);
     await expect(innerB).not.toHaveClass(/is-selected/);
+    await closeBusPopup(page);
 
     // Select B. A loses is-selected but is the same element; B gains is-selected and keeps its stamp.
     await innerB.click();
@@ -91,7 +107,7 @@ test('the inner bus marker element keeps its identity across selection updates',
   } finally {
     // Cleanup runs even when an assertion fails, so later specs start from no running trips.
     for (const driver of drivers) {
-      await endTripIfRunning(driver.page).catch(() => undefined);
+      await endActiveTripByApi(driver).catch(() => undefined);
       await driver.context.close();
     }
     await context.close();
