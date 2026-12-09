@@ -695,3 +695,16 @@ Open items for the owner or a session with GitHub credentials:
 2. Fix or, if the log shows an environment crash, rerun that job.
 3. After a green CI run on `main`, the production workflow deploys automatically when the repository
    variable `CAMPUSBUS_DEPLOY_ENABLED` is `true`.
+
+### Second CI run on `main` (`d850777`) and what the timing shows
+
+Run `48396938542`: `verify` passed (513 s), `browsers (firefox)` passed (601 s), `browsers (webkit)`
+failed (534 s). The only WebKit run that passed on this code took 573 s for the same step, so the
+failure happens in the last few percent of the suite, not early. Playwright runs one worker in file
+order, so that places it in the last specs: `zz-driver-notifications`, `zz-driver-release` or
+`zz-integrated-workflow` (the integrated three-role workflow, which clicks a map marker and reads its
+popup).
+
+The exact test is still unknown. The failure artifact `playwright-report-webkit` (6.7 MB) exists but
+its download returns `401 Requires authentication`, and the job log returns `403 Must have admin rights
+to Repository`. A session with repository credentials can read either one.
