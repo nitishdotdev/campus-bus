@@ -11,6 +11,7 @@ import { generateTemporaryPassword, hashPassword, PASSWORD_MAX, PASSWORD_MIN } f
 import { randomToken, sha256, revokeAllUserSessions, revokeUserSessions } from '../lib/sessions.js';
 import { requireAuth } from '../middleware/auth.js';
 import { countRoutes, getRoute, listRoutes } from '../services/catalog.js';
+import { recordDriverNotification } from '../services/driverNotifications.js';
 import { fleetRows, getBusLive, toBusLive } from '../services/live.js';
 
 const idSchema = z.number().int().positive();
@@ -413,11 +414,12 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
           );
           affectedBusIds.push(t.bus_id);
         }
-        const released = await c.query<{ bus_id: number }>(
-          'UPDATE assignments SET active = false, ended_at = now() WHERE driver_id = $1 AND active RETURNING bus_id',
+        const released = await c.query<{ id: number; bus_id: number }>(
+          'UPDATE assignments SET active = false, ended_at = now() WHERE driver_id = $1 AND active RETURNING id, bus_id',
           [id]
         );
         for (const r of released.rows) {
+          await recordDriverNotification(c, { driverId: id, assignmentId: r.id, kind: 'revoked' });
           await c.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE bus_id = $1', [r.bus_id]);
           affectedBusIds.push(r.bus_id);
         }
@@ -518,9 +520,10 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       if (body.status === 'disabled') {
         const live = await c.query('SELECT 1 FROM trips WHERE bus_id = $1 AND status = \'active\'', [id]);
         if (live.rowCount) throw fail(409, 'TRIP_ACTIVE', 'End the active trip before disabling this bus.');
-        const ended = await c.query<{ driver_id: number; route_id: number }>(
-          'UPDATE assignments SET active = false, ended_at = now() WHERE bus_id = $1 AND active RETURNING driver_id, route_id', [id]
+        const ended = await c.query<{ id: number; driver_id: number; route_id: number }>(
+          'UPDATE assignments SET active = false, ended_at = now() WHERE bus_id = $1 AND active RETURNING id, driver_id, route_id', [id]
         );
+        for (const r of ended.rows) await recordDriverNotification(c, { driverId: r.driver_id, assignmentId: r.id, kind: 'revoked' });
         released.push(...ended.rows.map((r) => ({ driverId: r.driver_id, routeId: r.route_id })));
       }
       const updated = await c.query(
@@ -586,10 +589,13 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       if (body.status === 'disabled') {
         const live = await c.query("SELECT 1 FROM trips WHERE route_id = $1 AND status = 'active'", [id]);
         if (live.rowCount) throw fail(409, 'TRIP_ACTIVE', 'End the active trip on this route before disabling it.');
-        const ended = await c.query<{ bus_id: number; driver_id: number }>(
-          'UPDATE assignments SET active = false, ended_at = now() WHERE route_id = $1 AND active RETURNING bus_id, driver_id', [id]
+        const ended = await c.query<{ id: number; bus_id: number; driver_id: number }>(
+          'UPDATE assignments SET active = false, ended_at = now() WHERE route_id = $1 AND active RETURNING id, bus_id, driver_id', [id]
         );
-        for (const row of ended.rows) endedByBus.set(row.bus_id, row.driver_id);
+        for (const row of ended.rows) {
+          await recordDriverNotification(c, { driverId: row.driver_id, assignmentId: row.id, kind: 'revoked' });
+          endedByBus.set(row.bus_id, row.driver_id);
+        }
         releasedDrivers.push(...ended.rows.map((row) => row.driver_id));
       }
       await c.query(
@@ -681,6 +687,10 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const db = collegeDb(pool, req.user!.collegeId);
     const body = parseBody(schemas.assignmentCreate, req.body);
     const created = await withTransaction(db, async (c) => {
+      // Lock the driver and bus rows so that two administrators assigning the same driver or bus cannot both pass the checks.
+      // The unique indexes on assignments remain the final guard.
+      await c.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [body.driverId]);
+      await c.query('SELECT id FROM buses WHERE id = $1 FOR UPDATE', [body.busId]);
       const driver = await c.query<{ role: string; status: string }>('SELECT role, status FROM users WHERE id = $1', [body.driverId]);
       if (driver.rows[0]?.role !== 'driver') throw fail(422, 'INVALID_DRIVER', 'Selected user is not a driver.');
       if (driver.rows[0].status !== 'active') throw fail(409, 'DRIVER_DISABLED', 'Selected driver is disabled.');
@@ -696,6 +706,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
         'INSERT INTO assignments (driver_id, bus_id, route_id) VALUES ($1, $2, $3) RETURNING id',
         [body.driverId, body.busId, body.routeId]
       );
+      await recordDriverNotification(c, { driverId: body.driverId, assignmentId: inserted.rows[0]!.id, kind: 'assigned' });
       await c.query(
         `UPDATE bus_live SET route_id = $2, trip_id = NULL, source = NULL,
                 lat = NULL, lng = NULL, accuracy_m = NULL, heading_deg = NULL, speed_mps = NULL,
@@ -724,6 +735,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       const trip = await c.query("SELECT 1 FROM trips WHERE assignment_id = $1 AND status = 'active'", [id]);
       if (trip.rowCount) throw fail(409, 'TRIP_ACTIVE', 'End the active trip before ending this assignment.');
       await c.query('UPDATE assignments SET active = false, ended_at = COALESCE(ended_at, now()) WHERE id = $1', [id]);
+      await recordDriverNotification(c, { driverId: a.rows[0].driver_id, assignmentId: id, kind: 'revoked' });
       await c.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE bus_id = $1', [a.rows[0].bus_id]);
       return a.rows[0];
     });

@@ -111,8 +111,11 @@ describe('rollback compatibility for migration 015', () => {
     expect(preMigrationTicket).toBeTruthy();
   });
 
-  it('3: migration 015 applies, adds a nullable college_id, and clears pre-cutover tickets', async () => {
-    expect(await migrate(DATABASE_URL, false, () => undefined)).toEqual(['015_socket_ticket_college.sql']);
+  it('3: migrations 015 and 016 apply; 015 adds a nullable college_id and clears pre-cutover tickets; 016 adds an additive table', async () => {
+    expect(await migrate(DATABASE_URL, false, () => undefined)).toEqual(['015_socket_ticket_college.sql', '016_driver_notifications.sql']);
+    // 016 is additive: the table exists and the previous backend, which never names it, is unaffected.
+    const table = await pool.query("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'driver_notifications' AND table_type = 'BASE TABLE'");
+    expect(table.rowCount).toBe(1);
     const column = (
       await pool.query<{ is_nullable: string }>(
         "SELECT is_nullable FROM information_schema.columns WHERE table_name = 'socket_tickets' AND column_name = 'college_id'"
