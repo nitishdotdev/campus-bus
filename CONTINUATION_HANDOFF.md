@@ -159,3 +159,21 @@ Commits in order (after `86be18b`):
 **Read first:** `docs/RELEASE_CHECKLIST.md` (verdict and blockers), `docs/TRUST_ARCHITECTURE.md`, `CAMPUSBUS_AUDIT_FINDINGS.md`, `docs/DASHBOARD_MATRIX.md`, `TEST_REPORT.md` (final section).
 
 **Verdict:** not ready to merge. Blockers are listed in `docs/RELEASE_CHECKLIST.md`.
+
+## Current status (2026-12-09, after merging `feat/campusbus-map-workflow`)
+
+The verdict above is historical. `feat/campusbus-map-workflow` is merged into `main` as `46e2397`
+(PR #19). It brings the map rendering fixes, driver assignment notifications, student and fleet
+synchronization, the student availability rule (fleet list, route view and route socket snapshot),
+and the fixes for the Firefox and WebKit CI failures.
+
+- Pull-request head `51c8d14`: every CI job passed (run `48390766164`).
+- CI on `main` for `46e2397` and `d850777`: `verify` and Firefox passed, WebKit failed both times.
+- The WebKit failure lands in the last few seconds of a suite that takes about 573 s when it passes,
+  which points at the last spec, `zz-integrated-workflow`. The job log (`403`) and the uploaded
+  Playwright report (`401`) both need repository credentials to read.
+- Production is **not** redeployed. The release job needs a successful CI run on `main`, and the last
+  observed production revision is `4af9e75b`.
+
+Next action: read the WebKit log or report with repository credentials, fix that spec, then let the
+release workflow run. See the last section of `TEST_REPORT.md` for the evidence.
