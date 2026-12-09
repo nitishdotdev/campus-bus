@@ -326,6 +326,24 @@ export function listenForFleetInvalidation(onInvalidated: () => void): () => voi
   return () => liveConnection.remove(subscriber);
 }
 
+/**
+ * Keeps the shared connection open for a signed-in driver who has no bus. The socket only opens while a
+ * subscriber exists, so without this an assignment made while the page is open would never reach the
+ * driver's own room. The subscriber requests no route and ignores bus updates.
+ */
+export function useAssignmentEvents(): void {
+  useEffect(() => {
+    const subscriber: Subscriber = {
+      subscribe: () => undefined,
+      onUpdate: () => undefined,
+      onConnection: () => undefined,
+      onAuthError: () => undefined
+    };
+    liveConnection.add(subscriber);
+    return () => liveConnection.remove(subscriber);
+  }, []);
+}
+
 export function useChatUpdates(tripId: number, reload: () => void) {
   const [connected, setConnected] = useState(false);
   useEffect(() => {

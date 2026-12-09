@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import type { TelemetrySource } from '@campusbus/shared';
 import { useAuth } from '../../lib/auth';
 import { ApiError, api } from '../../lib/api';
-import { ASSIGNMENT_CHANGED_EVENT, useLiveBuses } from '../../lib/live';
+import { ASSIGNMENT_CHANGED_EVENT, useAssignmentEvents, useLiveBuses } from '../../lib/live';
 import { useDriverTelemetry, type TelemetryState } from '../../lib/driverTelemetry';
 import { useDriverNotifications, type DriverNotifications } from '../../lib/driverNotifications';
 import { useApiData } from '../../lib/useApiData';
@@ -99,6 +99,8 @@ function LiveRouteProvider({ routeId, children }: { routeId: number; children: R
  */
 export function DriverRoot() {
   const { user } = useAuth();
+  // Keeps the socket open even without a bus, so an assignment made while this page is open still arrives.
+  useAssignmentEvents();
   const assignment = useApiData<DriverAssignmentData>('/api/driver/assignment');
   const config = useApiData<{ simulatedGpsAllowed: boolean }>('/api/config');
   const { reload } = assignment;

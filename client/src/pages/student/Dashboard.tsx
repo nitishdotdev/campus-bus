@@ -130,7 +130,7 @@ export function StudentDashboard() {
 
       {activeRoute && (
         <div className="nb-dash-grid">
-          <LiveRoutePanel key={`${activeRoute.id}:${initialBusId}`} route={activeRoute} userId={user?.id} boardingStopId={activeRoute.id === preferredRoute?.id ? preferredStop?.id : undefined} routes={routeList} initialBusId={initialBusId} onRouteChange={(id) => setParams({ route: String(id) })} />
+          <LiveRoutePanel key={`${activeRoute.id}:${urlBusId ?? 'none'}`} route={activeRoute} userId={user?.id} boardingStopId={activeRoute.id === preferredRoute?.id ? preferredStop?.id : undefined} routes={routeList} initialBusId={initialBusId} onRouteChange={(id) => setParams({ route: String(id) })} />
         </div>
       )}
 

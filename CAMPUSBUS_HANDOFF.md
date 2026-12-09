@@ -50,8 +50,27 @@ Published checkpoint: the commit that adds the driver notification UI (see `git 
 - Owner steps: open the preview on a phone with GPS, confirm tiles load, confirm Render and
   Vercel deploy logs after merge.
 
+## Checkpoint: integrated three-role workflow (on top of the synchronization checkpoint above)
+- New spec `client/e2e/zz-integrated-workflow.spec.ts` with helpers in `client/e2e/support/trip.ts`:
+  admin ends and reassigns driver1's bus, driver receives the notification without a reload, student
+  explicitly selects the bus, driver starts a trip and walks GPS, markers move on all three maps,
+  stops advance, trip ends, cancellation clears the driver and student views. Restores the seeded assignment.
+- Defects fixed here:
+  1. Driver socket closed while the driver had no bus, so `assignment:assigned` never arrived.
+     Fix: `useAssignmentEvents()` (client/src/lib/live.ts) keeps the shared connection open for a driver.
+  2. Student's selected bus was dropped on cancellation, but the "no longer on this route" notice was lost:
+     the live panel was keyed on the remembered choice, so clearing that choice remounted the panel.
+     Fix: the panel key now depends only on the route and the URL's bus.
+- Not yet covered: `bus:removed` for bus disable and route disable is handled by the synchronization
+  checkpoint's server changes; no browser test exercises those paths.
+
+## Test results (integrated checkpoint)
+- Chromium: campusbus, map-rendering, zz-driver-notifications, zz-driver-release, zz-integrated-workflow: 18/18 pass.
+- Lint and typecheck pass.
+
 ## Next actionable task
-Student-facing sync after assignment (remaining task 1), then the integrated three-role test.
+Phase 2 error-state review (admin, driver and student), then the Phase 3 security checks. Browser tests for
+bus disable and route disable removal.
 
 ## Checkpoint: student and fleet synchronization after assignment changes (local commit on this branch)
 - Semantics: `bus_live.route_id` is the route of the bus's live assignment. It is set by admin assignment and copied by trip start, so ending an assignment now clears it (`server/src/services/liveAssignment.ts`).
