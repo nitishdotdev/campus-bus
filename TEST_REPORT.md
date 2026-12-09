@@ -657,8 +657,14 @@ open gate on this head.
 | `browsers (firefox)` | **passed** | **passed** |
 | `browsers (webkit)` | **passed** | failed at the WebKit browser step |
 
-Each browser job failed in exactly one of the two runs and passed in the other, while the code under test did
-not change. That pattern is flakiness in the browser suites, not a defect that a code change can target.
+A third run (`48386893503`, `f0f70a4`) repeated the pattern: `verify` and Firefox passed, WebKit failed. Each
+browser job has failed while the code under test did not change, and every job has also passed on
+unchanged code. That pattern is flakiness in the browser suites, not a defect that a code change can target.
 The failing test names are still unknown, because the job logs need an authenticated request and this
 session has no GitHub token. Until a log names the test, guessing at a change would risk weakening a
 spec that is not the cause.
+
+WebKit also cannot run in this sandbox independently of CI: its WPE headless browser aborts with
+"Could not create EGL display: no supported platform available" after the system libraries are supplied.
+Chromium's full build does start, but its local results are not comparable with CI, because this sandbox
+has no system font set and the screenshot and layout checks differ.
