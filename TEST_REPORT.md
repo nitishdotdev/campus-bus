@@ -582,3 +582,27 @@ Results, run locally by the agent on Chromium with one worker and a local Postgr
 - Not run: CI, Firefox, WebKit, and any physical device.
 
 A stale `shared/dist` build made the app fail to load locally, with `mergeBusState` missing from the export. Rebuilding `shared` fixed it. This is a local build artifact. CI builds `shared` before the browser tests.
+
+### Map rendering and empty states (branch `feat/campusbus-map-workflow`)
+
+Cause of the broken street map: `client/vercel.json` sends a document-wide `Referrer-Policy: no-referrer`. OpenStreetMap's tile usage policy needs a Referer, so tile requests were refused. The fix sets `referrerPolicy: 'strict-origin-when-cross-origin'` on the tile layer only (`client/src/lib/mapGeometry.ts`). The browser applies that to the tile `<img>` elements, so the document header and its other protections are unchanged.
+
+Other changes in the same commit: a ResizeObserver re-measures both maps when their container is hidden, resized or relaid out; maps start from the first valid stop or accepted bus position instead of a fixed campus point; coordinates that are non-finite, out of range, or (0, 0) are never drawn; the fleet map draws each route in its own colour with a text legend; route layers are rebuilt only when stop content changes; both maps show an empty state when nothing valid exists. Route lines are labelled as schematic. The driver's no-assignment screens now have a "No bus assigned yet" heading.
+
+New tests, `client/e2e/map-rendering.spec.ts` (3 tests). The referrer test adds the production `no-referrer` header to app documents, because the dev server does not send it, and then checks the Referer each tile request carries. Verified: it fails without the fix (Referer `undefined`) and passes with it (`http://127.0.0.1:5173/`).
+
+Results, run locally in this session on Chromium 1243, with PostgreSQL 16 and the client's Playwright 1.64.1 configuration:
+
+- Lint, typecheck and production build: pass.
+- `npm test`: shared 33/33, server 228/228 (same counts as the baseline before these changes).
+- Full Chromium browser suite: 101 passed, 0 failed.
+- Not run locally: Firefox and WebKit (CI runs them), and any physical device.
+
+Finding during the work: starting the student map at a world-level zoom made the driver-trip test fail, because the bus marker never moved on the student's map. Starting from the first valid point, or from a campus-centred point, passed. The fix starts from real data, so no coordinate is invented.
+
+Still not verified:
+
+- A real OpenStreetMap tile response with the new Referer in production. The local sandbox's egress policy returns 403 for `tile.openstreetmap.org`, so no real tile request could be made from here. The deterministic tests answer tiles locally.
+- The ResizeObserver path is not directly asserted by a test. It is covered by code review only.
+- Driver assignment notifications are real-time only. The assignment row persists, but no separate persistent notification record exists yet.
+- The student "Select a bus to start tracking" state is not implemented. The student panel auto-selects a bus, so the no-selection state never occurs. Changing this is a product decision.

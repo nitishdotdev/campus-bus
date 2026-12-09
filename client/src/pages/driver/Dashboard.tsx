@@ -64,7 +64,12 @@ export function DriverDashboard() {
 
       {!dataReady && !d.loadError && <p className="nb-loading-line" role="status">Loading your assignment…</p>}
       {dataReady && !a && (
-        <p className="nb-empty" role="status">You have no bus assigned. Contact the transport office to be assigned a bus.</p>
+        <section className="nb-panel" aria-labelledby="no-bus-title">
+          <div className="nb-panel-body">
+            <h2 id="no-bus-title" className="nb-card-title">No bus assigned yet</h2>
+            <p className="nb-empty" role="status">You have no bus assigned. Contact the transport office to be assigned a bus.</p>
+          </div>
+        </section>
       )}
 
       <div className="nb-driver-panels">
