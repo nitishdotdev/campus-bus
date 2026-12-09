@@ -648,3 +648,17 @@ GitHub Actions on `55d023c` (run `48375031697`): `browsers (firefox)` passed and
 passed. `verify` failed at "Browser end-to-end and accessibility tests (Chromium)". The failing test name
 is not available to this session, because the job log requires an authenticated request. It is the only
 open gate on this head.
+
+### Two runs on the same code (`55d023c` and `f323b9b`, which differs only in documentation)
+
+| Job | Run `48375031697` (`55d023c`) | Run `48382061060` (`f323b9b`) |
+| --- | --- | --- |
+| `verify` (lint, typecheck, build, server and shared tests, recovery drill, audits, Chromium suite, three sign-in runs) | failed at the Chromium browser step | **passed** |
+| `browsers (firefox)` | **passed** | **passed** |
+| `browsers (webkit)` | **passed** | failed at the WebKit browser step |
+
+Each browser job failed in exactly one of the two runs and passed in the other, while the code under test did
+not change. That pattern is flakiness in the browser suites, not a defect that a code change can target.
+The failing test names are still unknown, because the job logs need an authenticated request and this
+session has no GitHub token. Until a log names the test, guessing at a change would risk weakening a
+spec that is not the cause.
