@@ -1,7 +1,7 @@
 # CampusBus handoff
 
 Branch: `feat/campusbus-map-workflow` (draft PR #19, not merged, not deployed).
-Published checkpoint: `e6e27d6` (pushed to origin).
+Published checkpoint: the commit that adds the driver notification UI (see `git log -1`); previous checkpoint `517ab51`.
 
 ## Completed
 - Map fixes (commit a11cfc8): OSM tile Referer under production policy, ResizeObserver,
@@ -15,7 +15,13 @@ Published checkpoint: `e6e27d6` (pushed to origin).
   "Select a bus to start tracking"; remembered choice validated against the live list;
   "Choose another bus"; unavailable-location notice without fabricated position or ETA.
 
+- Driver assignment notification UI: list with unread count, Mark as read, Mark all as read,
+  View current assignment (only while the assignment is active), loading/error/empty states,
+  refresh on assignment events and when back online. Spec: `client/e2e/zz-driver-notifications.spec.ts`
+  (revokes and restores driver1's assignment; restores in `finally`).
+
 ## Test results (last run)
+- Chromium: zz-driver-release and zz-driver-notifications 5/5 pass.
 - Lint and typecheck: pass after e6e27d6.
 - Chromium focused e2e (campusbus, map-rendering, student-responsive): 13/13 pass.
 - Server 238/238 and shared 33/33 at 0967179 (notification milestone).
@@ -45,4 +51,4 @@ Published checkpoint: `e6e27d6` (pushed to origin).
   Vercel deploy logs after merge.
 
 ## Next actionable task
-Driver notification UI (remaining task 1).
+Student-facing sync after assignment (remaining task 1), then the integrated three-role test.

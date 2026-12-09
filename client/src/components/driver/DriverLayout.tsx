@@ -5,6 +5,7 @@ import { useAuth } from '../../lib/auth';
 import { ApiError, api } from '../../lib/api';
 import { ASSIGNMENT_CHANGED_EVENT, useLiveBuses } from '../../lib/live';
 import { useDriverTelemetry, type TelemetryState } from '../../lib/driverTelemetry';
+import { useDriverNotifications, type DriverNotifications } from '../../lib/driverNotifications';
 import { useApiData } from '../../lib/useApiData';
 import { useAnnouncements, useReadAnnouncements, type AnnouncementDto, type RouteDto, type RouteStop } from '../../lib/studentData';
 import { ThemeToggle } from '../auth/AuthLayout';
@@ -51,6 +52,7 @@ export interface DriverData {
   announcements: AnnouncementDto[] | null;
   announcementsError: string | null;
   unreadCount: number;
+  notifications: DriverNotifications;
   isRead: (id: number) => boolean;
   markRead: (ids: number[]) => void;
   openDialog: (kind: DialogKind) => void;
@@ -112,6 +114,7 @@ export function DriverRoot() {
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const reads = useReadAnnouncements(user?.id);
   const announcements = useAnnouncements();
+  const notifications = useDriverNotifications();
 
   const aData = assignment.data;
   // The server is the source of truth for the active trip. Each reload replaces the local copy.
@@ -196,6 +199,7 @@ export function DriverRoot() {
     announcements: announcements.items,
     announcementsError: announcements.error,
     unreadCount,
+    notifications,
     isRead: (id: number) => reads.readIds.has(id),
     markRead: reads.markRead,
     openDialog: setDialog,
@@ -215,7 +219,7 @@ export function DriverRoot() {
 
 function DriverShell({ unreadCount }: { unreadCount: number }) {
   const { user, signOut } = useAuth();
-  const { message, setMessage, displayName } = useDriver();
+  const { message, setMessage, displayName, notifications } = useDriver();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -264,6 +268,10 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
         <span className="nb-divider" aria-hidden="true" />
         <span className="nb-header-label">Driver Dashboard</span>
         <div className="nb-header-end">
+          <Link to="/driver#driver-notifications" className="nb-bell" aria-label={`Assignment notifications, ${notifications.unreadCount} unread`}>
+            <Icon name="route" />
+            {notifications.unreadCount > 0 && <span className="nb-count" aria-hidden="true">{notifications.unreadCount}</span>}
+          </Link>
           <Link to="/driver/announcements" className="nb-bell" aria-label={`Announcements, ${unreadCount} unread`}>
             <Icon name="bell" />
             {unreadCount > 0 && <span className="nb-count" aria-hidden="true">{unreadCount}</span>}
