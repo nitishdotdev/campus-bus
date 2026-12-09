@@ -1,8 +1,9 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { Role } from '@campusbus/shared';
-import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { accessibilityScan } from './support/accessibility';
+import { expect, test, type Browser, type BrowserContext, type Page } from './support/test';
+import { clientContextOptions } from './support/client';
 
 // Administrator acceptance scenarios from the brief, run against the isolated e2e database.
 // The administrator signs in once; later tests reuse that session through stored state so the
@@ -20,14 +21,14 @@ async function signIn(page: Page, role: Role, email: string, password: string) {
 }
 
 async function adminPage(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ storageState: STATE, viewport: { width: 1280, height: 860 } });
+  const context = await browser.newContext({ ...clientContextOptions(),  storageState: STATE, viewport: { width: 1280, height: 860 } });
   const page = await context.newPage();
   return { context, page };
 }
 
 test.beforeAll(async ({ browser }) => {
   await mkdir(path.dirname(STATE), { recursive: true });
-  const context = await browser.newContext();
+  const context = await browser.newContext(clientContextOptions());
   const page = await context.newPage();
   await signIn(page, 'admin', 'admin@campusbus.test', PASSWORD);
   await context.storageState({ path: STATE });
@@ -188,7 +189,7 @@ test.describe('administrator scenarios', () => {
   });
 
   test('scenario 4: a driver is denied the administrator area', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     await signIn(page, 'driver', 'driver1@campusbus.test', PASSWORD);
     await page.goto('/admin');
@@ -227,7 +228,7 @@ test.describe('administrator scenarios', () => {
     const { context, page } = await adminPage(browser);
     await page.goto('/admin');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    const results = await accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     const serious = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(serious.map((v) => `${v.id}: ${v.nodes.length} node(s)`)).toEqual([]);
     await context.close();
@@ -246,7 +247,7 @@ test.describe('administrator scenarios', () => {
     await expect(page.getByRole('button', { name: 'Dark theme' })).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/admin');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    const results = await new AxeBuilder({ page }).withTags(['wcag2aa']).include('.admin-app').analyze();
+    const results = await accessibilityScan(page).withTags(['wcag2aa']).include('.admin-app').analyze();
     const contrast = results.violations.filter((v) => v.id === 'color-contrast');
     expect(contrast.map((v) => `${v.nodes.length} node(s)`)).toEqual([]);
 

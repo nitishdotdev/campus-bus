@@ -536,9 +536,9 @@ describe('trips, telemetry and concurrency', () => {
   it('refuses simulated trips when simulation is disabled', async () => {
     // Production with simulation enabled now fails closed at startup instead of silently overriding.
     expect(() =>
-      loadConfig({ NODE_ENV: 'production', DATABASE_URL: TEST_DB, COOKIE_SECURE: 'true', ALLOW_SIMULATED_GPS: 'true' })
+      loadConfig({ NODE_ENV: 'production', DATABASE_URL: TEST_DB, COOKIE_SECURE: 'true', API_PROXY_SECRET: 'p'.repeat(40), ALLOW_SIMULATED_GPS: 'true' })
     ).toThrow(/ALLOW_SIMULATED_GPS/);
-    const off = loadConfig({ NODE_ENV: 'production', DATABASE_URL: TEST_DB, COOKIE_SECURE: 'true' });
+    const off = loadConfig({ NODE_ENV: 'production', DATABASE_URL: TEST_DB, COOKIE_SECURE: 'true', API_PROXY_SECRET: 'p'.repeat(40) });
     expect(off.simulatedGpsAllowed).toBe(false);
   });
 
@@ -740,6 +740,111 @@ describe('realtime fan-out', () => {
     const b1 = resync.buses.find((b: any) => b.busCode === 'B1');
     expect(b1.version).toBeGreaterThanOrEqual(fix.version);
     await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(driver), body: {} });
+    viewer.close();
+  });
+});
+
+describe('live state follows administrative changes', () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  let busId = 0;
+  let newDriverId = 0;
+
+  beforeAll(async () => {
+    const hash = await hashPassword(PASSWORD);
+    newDriverId = (await sql<{ id: number }>(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ('d9@t.test', 'Driver 9', 'driver', $1) RETURNING id",
+      [hash]
+    ))[0]!.id;
+    busId = (await sql<{ id: number }>("INSERT INTO buses (code, capacity) VALUES ('B9', 30) RETURNING id"))[0]!.id;
+    await sql('INSERT INTO bus_live (bus_id) VALUES ($1)', [busId]);
+  });
+
+  it('an admin fleet viewer sees an assignment and its release without reloading', async () => {
+    const admin = await login('admin@t.test', 'admin');
+    const viewer = await connectSocket(await ticketFor(admin));
+    const ack = await new Promise<any>((resolve) => viewer.emit('fleet:subscribe', {}, resolve));
+    expect(ack.ok).toBe(true);
+    const updates: any[] = [];
+    viewer.on('bus:update', (b: any) => updates.push(b));
+
+    const created = await call('POST', '/api/admin/assignments', {
+      ...writeAs(admin), body: { driverId: newDriverId, busId, routeId: 1 }
+    });
+    expect(created.status).toBe(201);
+    await wait(300);
+    const assigned = updates.filter((b) => b.busId === busId).at(-1);
+    expect(assigned?.driverName).toBe('Driver 9');
+    expect(assigned?.routeId).toBe(1);
+
+    const ended = await call('PATCH', `/api/admin/assignments/${created.body.assignmentId}`, {
+      ...writeAs(admin), body: { active: false }
+    });
+    expect(ended.status).toBe(200);
+    await wait(300);
+    expect(updates.filter((b) => b.busId === busId).at(-1)?.driverName).toBeNull();
+    viewer.close();
+  });
+
+  it('students stop seeing a disabled bus in the fleet', async () => {
+    const admin = await login('admin@t.test', 'admin');
+    const student = await login('authz@test.dev');
+    const before = await call('GET', '/api/buses', { cookie: student.cookie });
+    expect(before.body.buses.some((b: any) => b.busId === busId)).toBe(true);
+
+    const disabled = await call('PATCH', `/api/admin/buses/${busId}`, { ...writeAs(admin), body: { status: 'disabled' } });
+    expect(disabled.status).toBe(200);
+    const after = await call('GET', '/api/buses', { cookie: student.cookie });
+    expect(after.body.buses.some((b: any) => b.busId === busId)).toBe(false);
+  });
+
+  async function freshBusAndDriver(code: string, email: string) {
+    const hash = await hashPassword(PASSWORD);
+    const driver = (await sql<{ id: number }>(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ($1, $2, 'driver', $3) RETURNING id",
+      [email, `Driver ${code}`, hash]
+    ))[0]!.id;
+    const bus = (await sql<{ id: number }>('INSERT INTO buses (code, capacity) VALUES ($1, 30) RETURNING id', [code]))[0]!.id;
+    await sql('INSERT INTO bus_live (bus_id) VALUES ($1)', [bus]);
+    return { driver, bus };
+  }
+
+  it('a snapshot taken before an assignment ends cannot overwrite the newer state', async () => {
+    const admin = await login('admin@t.test', 'admin');
+    const { driver, bus } = await freshBusAndDriver('B11', 'd11@t.test');
+    const created = await call('POST', '/api/admin/assignments', { ...writeAs(admin), body: { driverId: driver, busId: bus, routeId: 1 } });
+    expect(created.status).toBe(201);
+
+    const beforeEnd = await call('GET', '/api/admin/fleet', writeAs(admin));
+    const stale = beforeEnd.body.buses.find((b: any) => b.busId === bus);
+    expect(stale.driverName).toBe('Driver B11');
+
+    const ended = await call('PATCH', `/api/admin/assignments/${created.body.assignmentId}`, { ...writeAs(admin), body: { active: false } });
+    expect(ended.status).toBe(200);
+    const afterEnd = await call('GET', '/api/admin/fleet', writeAs(admin));
+    const current = afterEnd.body.buses.find((b: any) => b.busId === bus);
+    expect(current.driverName).toBeNull();
+    // The version must move forward so a client that holds the older snapshot keeps the newer state.
+    expect(current.version).toBeGreaterThan(stale.version);
+  });
+
+  it('disabling a driver publishes the release of a bus that has no active trip', async () => {
+    const admin = await login('admin@t.test', 'admin');
+    const { driver, bus } = await freshBusAndDriver('B12', 'd12@t.test');
+    const created = await call('POST', '/api/admin/assignments', { ...writeAs(admin), body: { driverId: driver, busId: bus, routeId: 2 } });
+    expect(created.status).toBe(201);
+
+    const viewer = await connectSocket(await ticketFor(admin));
+    const ack = await new Promise<any>((resolve) => viewer.emit('fleet:subscribe', {}, resolve));
+    expect(ack.ok).toBe(true);
+    const updates: any[] = [];
+    viewer.on('bus:update', (b: any) => updates.push(b));
+
+    const disabled = await call('PATCH', `/api/admin/users/${driver}`, { ...writeAs(admin), body: { status: 'disabled' } });
+    expect(disabled.status).toBe(200);
+    await wait(300);
+    const last = updates.filter((b) => b.busId === bus).at(-1);
+    expect(last).toBeDefined();
+    expect(last.driverName).toBeNull();
     viewer.close();
   });
 });
@@ -1190,6 +1295,36 @@ describe('pagination', () => {
 });
 
 describe('API rate limit', () => {
+  it('gives each proxied client address its own budget, and ignores a forged address without the proxy key', async () => {
+    // Regression for the e2e sign-in failure: one shared address exhausted the whole suite's budget (429 on sign-in).
+    // The proxy supplies each real client address under the key. Without the key, the header must be ignored.
+    const tight = createApp({
+      config,
+      db,
+      hub,
+      limits: { apiPerMinuteIp: 3, loginPerIp: 10_000, signupPerIp: 10_000 }
+    });
+    const srv = createServer(tight);
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    const proxied = (ip: string) =>
+      fetch(`${url}/api/config`, { headers: { origin: ORIGIN, 'x-campusbus-proxy-key': proxyKey, 'x-campusbus-client-ip': ip } });
+    const forged = (ip: string) => fetch(`${url}/api/config`, { headers: { origin: ORIGIN, 'x-campusbus-client-ip': ip } });
+    try {
+      for (let i = 0; i < 3; i++) expect((await proxied('203.0.113.10')).status).toBe(200);
+      expect((await proxied('203.0.113.10')).status).toBe(429);
+      // A second real client behind the proxy still has its full budget.
+      expect((await proxied('203.0.113.11')).status).toBe(200);
+      // Without the proxy key, every forged address counts against the socket's own address, so rotating the header does not help.
+      expect((await forged('198.51.100.1')).status).toBe(200);
+      expect((await forged('198.51.100.2')).status).toBe(200);
+      expect((await forged('198.51.100.3')).status).toBe(200);
+      expect((await forged('198.51.100.4')).status).toBe(429);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
   it('limits every API route per address and exempts health and readiness', async () => {
     const tightHub = hub;
     const tight = createApp({

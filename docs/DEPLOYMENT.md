@@ -28,6 +28,8 @@ Use the existing services and database. Confirm the Render GitHub repository and
 | Render | `COOKIE_SECURE`, `SERVE_CLIENT`, `TRUST_PROXY` | `true`, `false`, `1` |
 | Render | `DATABASE_URL`, `DATABASE_SSL` | Existing Neon connection / `require` |
 | Render | `ALLOW_SIMULATED_GPS`, `DEMO_PASSWORD` | `false`, unset |
+| Render | `DATABASE_DIRECT_URL` | Optional. Direct, non-pooled Neon URL for the revocation listener. Unset uses the main URL without `-pooler`. |
+| Render | `LOGIN_FAILURES_PER_ACCOUNT`, `LOGIN_FAILURES_PER_ADDRESS`, `LOGIN_WINDOW_MINUTES` | Optional. Defaults `5`, `200`, `15`. Change only with the institution's agreement. |
 | Render | Health and auto-deployment | `/api/ready`, deploy `main` after GitHub checks pass |
 | GitHub environment `production` | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `VERCEL_TOKEN` | Existing Vercel scope, project and authorized deploy token as secrets |
 | GitHub environment `production` | `SMOKE_EMAIL`, `SMOKE_PASSWORD` | Existing designated production administrator as secrets |
@@ -90,3 +92,10 @@ records. Older releases query unscoped tables and would expose data across
 institutions. If a college-aware rollback is unavailable, take the API offline
 and use the tested recovery procedure or a forward fix. Restoring a prior
 database snapshot requires reconciling committed data since the backup.
+
+### Release-candidate prerequisites (see `docs/RELEASE_CHECKLIST.md`)
+
+- Vercel production project: `campus-bus-yjtp` holds `API_PROXY_SECRET`, `CAMPUSBUS_BACKEND_ORIGIN` and `VITE_SOCKET_URL`. Confirm it is the production project before cutover.
+- Render service `campus-bus-klef` holds `API_PROXY_SECRET`. Values must match. Verify with the post-deploy checks.
+- Confirm `APP_ORIGINS` spelling against the production frontend origin before deploy.
+

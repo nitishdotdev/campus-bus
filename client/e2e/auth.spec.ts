@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from './support/test';
+import { accessibilityScan } from './support/accessibility';
 
 const viewports = [[320, 640], [375, 812], [390, 844], [430, 932], [768, 1024], [1024, 768], [1280, 720], [1366, 768], [1440, 900], [1920, 1080]] as const;
 
@@ -16,6 +16,7 @@ for (const [width, height] of viewports) {
     }));
     expect(cards).toHaveLength(3);
     const [student, driver, admin] = cards;
+    if (!student || !driver || !admin) throw new Error('expected three role cards');
     if (width >= 1024) {
       expect(student.y).toBe(driver.y);
       expect(student.y).toBe(admin.y);
@@ -138,7 +139,7 @@ test('keyboard focus, both themes, persistent preference and accessible forms', 
   await page.keyboard.press('Tab');
   const theme = page.getByRole('button', { name: 'Dark theme' });
   await expect(theme).toBeFocused();
-  const audit = () => new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  const audit = () => accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect((await audit()).violations.map(({ id }) => id)).toEqual([]);
   await page.keyboard.press('Enter');
   await expect(theme).toHaveAttribute('aria-pressed', 'true');

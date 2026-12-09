@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
 import { createPool } from './db.js';
 import { createApp } from './app.js';
+import { openListenerClient } from './db.js';
 import { attachRealtime } from './realtime/hub.js';
 import { logger } from './lib/logger.js';
 import { purgeExpired } from './services/retention.js';
@@ -27,8 +28,28 @@ export async function start(): Promise<void> {
   // Register Express first so Socket.IO can wrap the existing request listener
   // and handle its own requests without also passing them to Express.
   const httpServer = createServer((req, res) => app(req, res));
-  const hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins });
-  const app = createApp({ config, db, hub, releaseRevision, clientDir: path.resolve(here, '../../client/dist') });
+  // Session revocations are delivered over LISTEN, which a transaction-mode pooler cannot keep open.
+  const pooledHost = new URL(config.databaseUrl).hostname.includes('-pooler');
+  if (config.env === 'production' && pooledHost && !config.databaseDirectUrl) {
+    logger.warn('DATABASE_URL uses a pooled host and DATABASE_DIRECT_URL is unset; the revocation listener uses the direct endpoint derived from it');
+  }
+  const hub = attachRealtime(httpServer, {
+    db,
+    allowedOrigins: config.appOrigins,
+    listener: () => openListenerClient(config)
+  });
+  const app = createApp({
+    config,
+    db,
+    hub,
+    releaseRevision,
+    clientDir: path.resolve(here, '../../client/dist'),
+    limits: {
+      windowMs: config.loginWindowMs,
+      loginFailuresPerAccount: config.loginFailuresPerAccount,
+      loginPerIp: config.loginFailuresPerAddress
+    }
+  });
 
   const retention = setInterval(() => {
     purgeExpired(db, config.telemetryRetentionDays).catch((err: unknown) => logger.error({ err: String(err) }, 'retention failed'));

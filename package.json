@@ -19,7 +19,7 @@
     "dev": "npm run build -w @campusbus/shared && concurrently -n api,web -c blue,magenta \"npm run dev -w @campusbus/server\" \"npm run dev -w @campusbus/client\"",
     "start": "npm run start -w @campusbus/server",
     "lint": "eslint .",
-    "typecheck": "npm run build -w @campusbus/shared && npm run typecheck -ws --if-present",
+    "typecheck": "npm run build -w @campusbus/shared && npm run typecheck -ws --if-present && npm run typecheck:e2e -w @campusbus/client",
     "test": "npm run test -w @campusbus/shared && npm run test -w @campusbus/server",
     "test:e2e": "npm run test:e2e -w @campusbus/client",
     "db:up": "docker compose up -d db",
@@ -44,6 +44,10 @@
     "ws": "^8.23.1",
     "engine.io-client": {
       "ws": "8.23.1"
-    }
+    },
+    "@axe-core/playwright": {
+      "playwright-core": "1.64.1"
+    },
+    "playwright-core": "1.64.1"
   }
 }

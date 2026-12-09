@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { computeTrackingStatus, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
+import { computeTrackingStatus, mergeBusState, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
 import { api, ApiError, SOCKET_URL } from './api';
 import { useThresholds } from './config';
 
-export type LiveScope = { kind: 'route'; routeId: number } | { kind: 'fleet' };
+/** `hideDisabled` drops buses an administrator has disabled, for student-facing views. */
+/** Window event fired when the server reports that this user's assignment changed. */
+export const ASSIGNMENT_CHANGED_EVENT = 'campusbus:assignment-changed';
+
+export type LiveScope = { kind: 'route'; routeId: number; hideDisabled?: boolean } | { kind: 'fleet' };
 
 interface Snapshot {
   buses: BusLive[];
@@ -87,6 +91,10 @@ class LiveConnection {
     socket.on('bus:update', (bus: BusLive) => {
       for (const subscriber of this.subscribers) subscriber.onUpdate(bus);
     });
+    // Assignment changes arrive on the user's own room. Pages refetch their assignment on this event.
+    const assignmentChanged = () => window.dispatchEvent(new Event(ASSIGNMENT_CHANGED_EVENT));
+    socket.on('assignment:released', assignmentChanged);
+    socket.on('assignment:assigned', assignmentChanged);
     socket.on('chat:changed', (tripId: number) => {
       for (const subscriber of this.subscribers) subscriber.onChatChange?.(tripId);
     });
@@ -192,14 +200,7 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
   const merge = useCallback((incoming: BusLive[], serverTime: string) => {
     const parsed = Date.parse(serverTime);
     if (Number.isFinite(parsed)) offsetRef.current = parsed - Date.now();
-    setBuses((prev) => {
-      const next = { ...prev };
-      for (const b of incoming) {
-        const current = next[b.busId];
-        if (!current || b.version >= current.version) next[b.busId] = b;
-      }
-      return next;
-    });
+    setBuses((prev) => mergeBusState(prev, incoming));
     setLoaded(true);
     setError(null);
   }, []);
@@ -281,7 +282,8 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       thresholds
     });
 
-  return { buses: Object.values(buses).sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, loaded, error, statusOf, nowMs };
+  const visible = Object.values(buses).filter((b) => !(scope.kind === 'route' && scope.hideDisabled === true && b.busStatus === 'disabled'));
+  return { buses: visible.sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, loaded, error, statusOf, nowMs };
 }
 
 

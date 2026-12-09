@@ -1,6 +1,8 @@
 import type { Role } from '@campusbus/shared';
-import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from './support/test';
+import { accessibilityScan } from './support/accessibility';
+import { DENY_GEOLOCATION, REBASE_FIX_TIMESTAMPS, isChromium } from './support/gps';
+import { clientContextOptions } from './support/client';
 
 /** End Trip opens a confirmation dialog; the first End Trip control is the dashboard's. */
 async function confirmEndTrip(page: Page): Promise<void> {
@@ -19,6 +21,7 @@ const ROUTE_A = [
 
 /** Playwright geolocation uses latitude/longitude; the fixtures use lat/lng. */
 const geo = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: p.lng, accuracy: 6 });
+
 
 /**
  * Inserts intermediate points so consecutive fixes are about stepM metres apart.
@@ -46,13 +49,14 @@ async function signIn(page: Page, role: Role, email: string): Promise<void> {
 }
 
 async function newSession(browser: Browser, email: string, opts: { geo?: boolean; start?: { lat: number; lng: number } } = {}) {
-  const context: BrowserContext = await browser.newContext({
+  const context: BrowserContext = await browser.newContext({ ...clientContextOptions(), 
     ...(opts.geo
       ? { permissions: ['geolocation'], geolocation: geo(opts.start ?? ROUTE_A[0]!) }
       : {}),
     viewport: { width: 1280, height: 860 }
   } as Parameters<Browser['newContext']>[0]);
   const page = await context.newPage();
+  if (opts.geo && !isChromium(browser)) await page.addInitScript(REBASE_FIX_TIMESTAMPS);
   return { context, page };
 }
 
@@ -95,8 +99,28 @@ test.describe('CampusBus end to end', () => {
       await expect(admin.page.getByRole('heading', { name: 'Live Fleet Tracking' })).toBeVisible();
 
       // First accepted fix puts a marker on the student's map.
+      const telemetryReplies: string[] = [];
+      driver.page.on('response', async (response) => {
+        if (!response.url().includes('/telemetry')) return;
+        const body = await response.json().catch(() => null);
+        telemetryReplies.push(`${response.status()} accepted=${body?.accepted ?? '-'} reason=${body?.reason ?? body?.error?.code ?? '-'}`);
+      });
       await driver.context.setGeolocation(geo(ROUTE_A[0]!));
-      await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 30_000 }).toBe('Live');
+      try {
+        await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 30_000 }).toBe('Live');
+      } catch (error) {
+        // Evidence for a bus that never goes live: what the driver's browser reported and what the server answered.
+        // Coordinates and tokens are not recorded.
+        const browserFix = await driver.page
+          .evaluate(() => new Promise((resolve) => navigator.geolocation.getCurrentPosition(
+            (p) => resolve({ timestamp: p.timestamp, now: Date.now(), accuracy: p.coords.accuracy }),
+            (e) => resolve({ errorCode: e.code }),
+            { enableHighAccuracy: true, timeout: 5_000 })))
+          .catch((e: Error) => ({ evaluateError: e.message.slice(0, 120) }));
+        const driverText = (await driver.page.locator('body').innerText().catch(() => '')).slice(0, 600);
+        const report = { studentBadge: await busBadge(student.page, 'CB-01'), telemetryReplies, browserFix, driverText };
+        throw new Error(`Bus did not go live. Diagnostics: ${JSON.stringify(report, null, 2)}\n${(error as Error).message}`);
+      }
       const first = await markerTransform(student.page, 'CB-01');
       const initialAdminPosition = await markerTransform(admin.page, 'CB-01');
 
@@ -157,6 +181,7 @@ test.describe('CampusBus end to end', () => {
   test('driver without location permission sees a clear blocked state', async ({ browser }) => {
     const driver = await newSession(browser, 'driver1@campusbus.test');
     try {
+      if (!isChromium(browser)) await driver.page.addInitScript(DENY_GEOLOCATION);
       await signIn(driver.page, 'driver', 'driver1@campusbus.test');
       await driver.page.getByRole('button', { name: 'Start trip and share location' }).click();
       await expect(driver.page.getByText(/Location permission is blocked/)).toBeVisible({ timeout: 15_000 });
@@ -245,7 +270,7 @@ test.describe('access, accessibility and layout', () => {
 
   test('sign-in and student pages have no serious or critical WCAG 2.2 AA violations', async ({ page }) => {
     await page.goto('/signin?role=student');
-    const signin = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+    const signin = await accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
     const blocking = signin.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(blocking.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
@@ -254,13 +279,13 @@ test.describe('access, accessibility and layout', () => {
     await page.goto('/student/buses');
     await page.getByRole('link', { name: /View route for Placeholder route A/ }).click({ timeout: 20_000 });
     await expect(page.getByRole('region', { name: /Live map/ })).toBeVisible();
-    const route =await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+    const route =await accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
     const blockingRoute = route.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(blockingRoute.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });
 
   test('route page has no horizontal overflow on a 390 px phone', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const page = await context.newPage();
     try {
       await signIn(page, 'student', 'student@campusbus.test');

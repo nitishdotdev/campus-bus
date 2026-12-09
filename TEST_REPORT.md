@@ -469,3 +469,67 @@ Procedure: the final `CampusBus.zip` was extracted into an empty directory. In t
 This run used the ZIP before this section was appended. The only later change is this document, so the archive now differs from the verified tree in this file alone.
 
 Total automated tests: 124 (29 shared, 71 server, 24 browser). Result: all passed.
+
+## Multi-college remediation (PR #18, branch `remediation/multi-college-security-hardening`)
+
+Scope: tenant isolation at runtime, socket ticket binding, audit attribution, explicit recovery configuration, and frontend security headers. Audited base: `d196249`.
+
+### Changes verified
+
+| Area | Evidence |
+|---|---|
+| Two-college isolation (`server/test/tenant-isolation.test.ts`) | Colleges share bus codes, route codes, stop names, driver names and schedules. Cross-college probes for students, admins, drivers, chat, saved routes, stats, search, sockets, campus settings, assignments and user actions must match a nonexistent-id response exactly. Mutation check: bypassing tenant scope on `GET /api/routes` fails the suite. |
+| Audit attribution | A College B self-service password change was stored under College A. Fixed. Regression test in the same suite. |
+| Socket tickets bound to college (migration 015) | Redemption requires the ticket college to match the live user's college. Mutation check: removing the match fails the binding test. Also covered: single use, origin binding, expiry, revoked sessions, and exactly one winner under 8 concurrent redemptions. |
+| Recovery drill configuration (`recovery-config.ts`) | No built-in credential. Missing or malformed `RECOVERY_BASE_URL` fails before any connection. Unit tests cover four cases. |
+| Frontend headers (`client/vercel.json`) | Read from a live preview response (see below): `Content-Security-Policy`, `Strict-Transport-Security: max-age=63072000; includeSubDomains`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`. |
+
+### Commands and results (local, commit `2b96aee`)
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0 |
+| `npm run typecheck` | exit 0 |
+| `npm run build` | exit 0 |
+| `npm test` | shared 29 passed; server 158 passed (includes the isolation suite and recovery-config tests) |
+| `npm run verify:recovery` (explicit `RECOVERY_BASE_URL`) | `RECOVERY CHECK PASSED`: 25 tables match, 15 migrations, repeatable restore |
+| `npm run test:e2e` | 94 passed on Chromium. The sandbox used a Chromium 1243 build linked to the expected 1255 path, so this is not official-version evidence. |
+
+### GitHub Actions (CI on PR #18)
+
+- Attempt 1 on `2b96aee`: failed in `e2e/live-connection.spec.ts` (`beforeAll` admin sign-in did not leave `/signin` within 20 s). Cause not diagnosed.
+- Attempt 2 (`gh run rerun --failed`): passed.
+- The sign-in path is unchanged by this PR. Treat the attempt 1 failure as an open flake.
+
+### Live preview headers
+
+Preview: `campus-bus-yjtp-33em2p46w-nitishsolves-projects.vercel.app`, deployment `dpl_4CdNdNhGAFUSXMe4DD8e2BEs5Vj1`, READY, built from `2b96aee`. Read through a temporary share link created with approval; the link expires 8 December 2026 at 10:42 UTC.
+
+The response headers match the policy in `client/vercel.json`. The HTML also carries a meta CSP injected by `client/vite.config.ts`. That tag already exists on `main`. Its `connect-src` contains the Render host only when `VITE_SOCKET_URL` is set at build time. The production build sets it (CI checks `wss://campus-bus-klef.onrender.com` in `client/dist/index.html`). The preview build does not, so live sockets will not work on the preview.
+
+### Not verified
+
+- Firefox and WebKit: not run. The current CI workflow runs Chromium only.
+- Browser-level CSP console check on a live response: the sandbox cannot reach `*.vercel.app`, so no in-browser violation check was run against the deployed page.
+- Live map and socket behaviour on the preview: `VITE_SOCKET_URL` is not set for the preview build.
+- Production: not yet deployed at the time of writing. See the release record below.
+
+## Final remediation candidate
+
+Commits from `86be18b` (remote base) through `c2b0e83`, plus the chat-lifecycle test commit. Local PostgreSQL 16. Commands run from the repository root.
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| Lint | `npm run lint` | PASS |
+| Typecheck | `npm run typecheck` | PASS |
+| Production build | `npm run build` | PASS |
+| Shared tests | `npm run test -w @campusbus/shared` | 33 passed |
+| Server tests | `TEST_DATABASE_URL=... cd server && npx vitest run` | 218 passed, 21 files |
+| Dependency audit (all) | `npm audit` | 0 findings |
+| Dependency audit (production) | `npm audit --omit=dev` | 0 findings |
+
+New test files in this stage: `revocation-events` (4), `driver-revocation` (2), `proxyForwarding` (5), `rateLimitSharedNetwork` (3), `loginLoad` (8), `loginLimitConfig` (8), `directAccess` (8), `listenerConnection` (5), `productionConfig` (6), `securityHeaders` (1), `chatLifecycle` (5).
+
+Browser tests (Playwright, Chromium, Firefox, WebKit) were not run. The sandbox cannot download browsers. CI logs for the Firefox failure are not reachable from here.
+
+Results from earlier stages are in the sections above and are not repeated here.

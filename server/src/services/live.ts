@@ -99,8 +99,9 @@ export async function getBusLive(db: Queryable, busId: number): Promise<BusLive 
 }
 
 /** Latest state of every bus on a route, for the first paint and for resubscription. */
-export async function routeSnapshot(db: Queryable, routeId: number): Promise<BusLive[]> {
-  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE bl.route_id = $1 ORDER BY b.code`, [routeId]);
+export async function routeSnapshot(db: Queryable, routeId: number, { includeDisabled = true } = {}): Promise<BusLive[]> {
+  const disabledFilter = includeDisabled ? '' : " AND b.status = 'active'";
+  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE bl.route_id = $1${disabledFilter} ORDER BY b.code`, [routeId]);
   return rows.map((r) => toBusLive(r));
 }
 
@@ -114,7 +115,10 @@ export async function driverRouteSnapshot(db: Queryable, routeId: number, driver
 }
 
 export async function studentFleetRows(db: Queryable): Promise<LiveRow[]> {
-  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE bl.route_id IS NULL OR r.status = 'active' ORDER BY b.code`);
+  // Disabled buses are hidden from students even when they are not on a route.
+  const { rows } = await db.query<LiveRow>(
+    `${LIVE_SELECT} WHERE b.status = 'active' AND (bl.route_id IS NULL OR r.status = 'active') ORDER BY b.code`
+  );
   return rows;
 }
 

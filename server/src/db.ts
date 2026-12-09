@@ -19,6 +19,32 @@ export function collegeDb(db: Db, collegeId: number): Db {
 }
 export type Queryable = Pick<pg.Pool, 'query'> | pg.PoolClient;
 
+/**
+ * URL for the LISTEN connection. Neon's transaction-mode pooler cannot keep LISTEN registered, so the
+ * listener uses the direct endpoint: DATABASE_DIRECT_URL when set, otherwise the main URL without "-pooler".
+ */
+export function listenerUrl(config: Pick<Config, 'databaseUrl' | 'databaseDirectUrl'>): string {
+  if (config.databaseDirectUrl) return config.databaseDirectUrl;
+  const url = new URL(config.databaseUrl);
+  url.hostname = url.hostname.replace(/-pooler(?=\.)/, '');
+  return url.toString();
+}
+
+/** A dedicated, long-lived connection for LISTEN. It is not taken from the pool. */
+export async function openListenerClient(config: Pick<Config, 'databaseUrl' | 'databaseDirectUrl' | 'databaseSsl'>): Promise<{ client: pg.Client; close: () => void }> {
+  const url = new URL(listenerUrl(config));
+  if (config.databaseSsl) {
+    for (const option of ['ssl', 'sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'uselibpqcompat']) url.searchParams.delete(option);
+  }
+  const client = new pg.Client({
+    connectionString: url.toString(),
+    ssl: config.databaseSsl ? { rejectUnauthorized: true } : undefined,
+    application_name: 'campusbus-revocations'
+  });
+  await client.connect();
+  return { client, close: () => void client.end().catch(() => undefined) };
+}
+
 export function createPool(config: Pick<Config, 'databaseUrl' | 'databaseSsl'>): pg.Pool {
   const url = new URL(config.databaseUrl);
   if (config.databaseSsl) {

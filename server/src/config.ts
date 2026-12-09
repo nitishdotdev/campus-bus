@@ -7,6 +7,12 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   DATABASE_SSL: z.enum(['disable', 'require']).default('disable'),
+  // Optional non-pooled connection for LISTEN/NOTIFY. Unset means the listener uses the main URL
+  // with the pooler suffix removed, which is how Neon exposes its direct endpoint.
+  DATABASE_DIRECT_URL: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.string().regex(/^postgres(ql)?:\/\//, 'DATABASE_DIRECT_URL must be a postgres:// URL').optional()
+  ),
   APP_ORIGINS: z.string().default('http://localhost:5173,http://localhost:4000'),
   PUBLIC_SITE_ORIGIN: z.preprocess(
     (value) => value === '' ? undefined : value,
@@ -23,6 +29,11 @@ const schema = z.object({
   GEOFENCE_DWELL_MS: z.coerce.number().min(0).max(120_000).default(5000),
   GEOFENCE_MAX_ACCURACY_M: z.coerce.number().min(1).max(500).default(50),
   TELEMETRY_RETENTION_DAYS: z.coerce.number().min(1).max(365).default(7),
+  // Sign-in limits count failed attempts only. A campus behind one address shares the per-address
+  // budget, so the defaults are sized from the local load test (server/test/loginLoad.test.ts).
+  LOGIN_FAILURES_PER_ACCOUNT: z.coerce.number().int().min(1).max(50).default(5),
+  LOGIN_FAILURES_PER_ADDRESS: z.coerce.number().int().min(10).max(5000).default(200),
+  LOGIN_WINDOW_MINUTES: z.coerce.number().int().min(1).max(240).default(15),
   ALLOW_SIMULATED_GPS: bool('false'),
   // Read only by the development seed. There is no default: an unset value makes the seed refuse to run.
   // An empty value (as in .env.example) means unset.
@@ -34,6 +45,7 @@ export interface Config {
   port: number;
   databaseUrl: string;
   databaseSsl: boolean;
+  databaseDirectUrl?: string;
   appOrigins: string[];
   publicSiteOrigin?: string;
   serveClient: boolean;
@@ -44,6 +56,9 @@ export interface Config {
   thresholds: { liveMaxAgeS: number; staleAfterS: number; poorAccuracyM: number };
   geofence: { radiusM: number; dwellMs: number; maxAccuracyM: number };
   telemetryRetentionDays: number;
+  loginFailuresPerAccount: number;
+  loginFailuresPerAddress: number;
+  loginWindowMs: number;
   simulatedGpsAllowed: boolean;
   demoPassword: string | undefined;
 }
@@ -66,6 +81,9 @@ function hostOf(url: string): string | null {
 export function assertProductionSettings(e: z.infer<typeof schema>, databaseSsl: boolean): void {
   const problems: string[] = [];
   if (!e.COOKIE_SECURE) problems.push('COOKIE_SECURE must be true (session cookies must not travel over plain HTTP)');
+  // Without the shared secret the backend cannot tell a proxied request from a direct one, so every
+  // student behind the proxy would share one rate-limit budget.
+  if (!e.API_PROXY_SECRET) problems.push('API_PROXY_SECRET must be set (the backend cannot verify the Vercel proxy without it)');
   if (e.DEMO_PASSWORD !== undefined) problems.push('DEMO_PASSWORD must be unset in production (demo accounts are never created there)');
   if (e.ALLOW_SIMULATED_GPS) problems.push('ALLOW_SIMULATED_GPS must be false in production (simulated positions are not real tracking)');
   const dbHost = hostOf(e.DATABASE_URL);
@@ -113,6 +131,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: e.PORT,
     databaseUrl: e.DATABASE_URL,
     databaseSsl,
+    databaseDirectUrl: e.DATABASE_DIRECT_URL,
     appOrigins,
     publicSiteOrigin: production ? publicSiteOrigin : undefined,
     serveClient: e.SERVE_CLIENT,
@@ -127,6 +146,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     geofence: { radiusM: e.GEOFENCE_RADIUS_M, dwellMs: e.GEOFENCE_DWELL_MS, maxAccuracyM: e.GEOFENCE_MAX_ACCURACY_M },
     telemetryRetentionDays: e.TELEMETRY_RETENTION_DAYS,
+    loginFailuresPerAccount: e.LOGIN_FAILURES_PER_ACCOUNT,
+    loginFailuresPerAddress: e.LOGIN_FAILURES_PER_ADDRESS,
+    loginWindowMs: e.LOGIN_WINDOW_MINUTES * 60_000,
     // Simulated GPS is a development aid only; it is forced off in production.
     simulatedGpsAllowed: !production && e.ALLOW_SIMULATED_GPS,
     demoPassword: e.DEMO_PASSWORD

@@ -1,5 +1,7 @@
 import type { Role } from '@campusbus/shared';
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page } from './support/test';
+import { REBASE_FIX_TIMESTAMPS, isChromium } from './support/gps';
+import { clientContextOptions } from './support/client';
 
 // Live fleet scenarios that need more than one driver: several buses on the map at once (13), a
 // trip's status changing on the administrator's Trips page (29), and a driver whose connection to the
@@ -14,10 +16,12 @@ interface Session {
 }
 
 async function session(browser: Browser, geolocation = false): Promise<Session> {
-  const context = await browser.newContext({
+  const context = await browser.newContext({ ...clientContextOptions(), 
     ...(geolocation ? { permissions: ['geolocation'], geolocation: START } : {}),
     viewport: { width: 1280, height: 860 }
   });
+  // Firefox and WebKit need the fix-timestamp shim for emulated GPS (see support/gps.ts).
+  if (geolocation && !isChromium(browser)) await context.addInitScript(REBASE_FIX_TIMESTAMPS);
   return { context, page: await context.newPage() };
 }
 

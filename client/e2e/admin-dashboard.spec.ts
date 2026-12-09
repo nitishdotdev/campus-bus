@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './support/test';
 
 // One sign-in, then the viewport is resized across the release set. Signing in once per size
 // would trip the sign-in rate limiter. Screenshots are written when CAMPUSBUS_ADMIN_SCREENSHOTS

@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from './support/test';
+import { accessibilityScan } from './support/accessibility';
 
 const pages = [
   ['/how-it-works', 'Your campus journey, simplified.', 'How It Works | CampusBus'],
@@ -29,7 +29,7 @@ for (const [path, heading, title] of pages) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth), `${path} at ${width}px`).toBeLessThanOrEqual(width);
     }
 
-    const audit = () => new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+    const audit = () => accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
     expect((await audit()).violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) }))).toEqual([]);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Menu' }).click();
@@ -49,11 +49,12 @@ test('footer and social links use the public destinations and verified profiles'
   }
   await expect(page.getByRole('link', { name: 'nikusi099@gmail.com' })).toHaveAttribute('href', 'mailto:nikusi099@gmail.com');
   await page.goto('/about');
-  for (const [label, url] of [
+  const socialLinks: ReadonlyArray<readonly [string, string]> = [
     ['Instagram', 'https://www.instagram.com/nitishdotdev'],
     ['LinkedIn', 'https://www.linkedin.com/in/nitishdotdev'],
     ['GitHub', 'https://github.com/nitishdotdev'],
-  ]) {
+  ];
+  for (const [label, url] of socialLinks) {
     const link = page.getByRole('link', { name: label, exact: true });
     await expect(link).toHaveAttribute('href', url);
     await expect(link).toHaveAttribute('target', '_blank');

@@ -6,7 +6,7 @@ import { formatKolkataTime, haversineMeters, type BusLive, type TrackingStatus }
 import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
 import { useLiveBuses } from '../../lib/live';
-import { formatEtaMinutes, ISO_DAY_SHORT, nextDeparture, useAccessibleFleet, useEverConnected, type BoardingPreference, type RouteDto } from '../../lib/studentData';
+import { etaLabel, ISO_DAY_SHORT, nextDeparture, useAccessibleFleet, useEverConnected, type BoardingPreference, type RouteDto } from '../../lib/studentData';
 import { useStudent } from '../../components/student/StudentLayout';
 import { BannerArt, Icon, type IconName } from '../../components/student/Icons';
 import { LiveMap, type MapBus } from '../../components/LiveMap';
@@ -192,7 +192,7 @@ function LiveRoutePanel({
   boardingStopId?: number;
   onRouteChange: (id: number) => void;
 }) {
-  const live = useLiveBuses({ kind: 'route', routeId: route.id });
+  const live = useLiveBuses({ kind: 'route', routeId: route.id, hideDisabled: true });
   const everConnected = useEverConnected(live.connected);
   const [chosenId, setChosenId] = useState<number | null>(initialBusId);
   const buses = live.buses;
@@ -310,7 +310,7 @@ function TrackedBusPanel({
             </div>
             <div>
               <dt><Icon name="clock" size={18} /> ETA</dt>
-              <dd>{selected.tripActive ? formatEtaMinutes(selected.etaToNextStopS, selected.etaUncertaintyS) : 'Available when a trip starts'}</dd>
+              <dd>{etaLabel(selected, statusOf(selected))}</dd>
             </div>
             <div>
               <dt><Icon name="check" size={18} /> Last update</dt>

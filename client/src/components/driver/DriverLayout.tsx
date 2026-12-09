@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import type { TelemetrySource } from '@campusbus/shared';
 import { useAuth } from '../../lib/auth';
 import { ApiError, api } from '../../lib/api';
-import { useLiveBuses } from '../../lib/live';
+import { ASSIGNMENT_CHANGED_EVENT, useLiveBuses } from '../../lib/live';
 import { useDriverTelemetry, type TelemetryState } from '../../lib/driverTelemetry';
 import { useApiData } from '../../lib/useApiData';
 import { useAnnouncements, useReadAnnouncements, type AnnouncementDto, type RouteDto, type RouteStop } from '../../lib/studentData';
@@ -100,6 +100,12 @@ export function DriverRoot() {
   const assignment = useApiData<DriverAssignmentData>('/api/driver/assignment');
   const config = useApiData<{ simulatedGpsAllowed: boolean }>('/api/config');
   const { reload } = assignment;
+  // A released or new assignment changes what this driver may do. Refetch right away, so an
+  // empty result clears the trip and the GPS watcher stops sending.
+  useEffect(() => {
+    window.addEventListener(ASSIGNMENT_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(ASSIGNMENT_CHANGED_EVENT, reload);
+  }, [reload]);
   const [trip, setTrip] = useState<ActiveTrip | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -118,9 +124,13 @@ export function DriverRoot() {
   const stopsKey = route ? route.stops.map((s) => `${s.lat},${s.lng}`).join('|') : '';
   const stops = useMemo(() => route?.stops ?? EMPTY_STOPS, [stopsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onTripEnded = useCallback(() => {
+  const onTripEnded = useCallback((reason: 'assignment' | 'trip') => {
     setTrip(null);
-    setMessage('The server closed this trip. Start a new trip to share location.');
+    setMessage(
+      reason === 'assignment'
+        ? 'Your bus assignment changed, so location sharing has stopped. Check your assignment before starting a trip.'
+        : 'The server closed this trip. Start a new trip to share location.'
+    );
   }, []);
 
   const telemetry = useDriverTelemetry({

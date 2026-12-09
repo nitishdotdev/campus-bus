@@ -85,6 +85,19 @@ export function daysLabel(days: number[]): string {
   return sorted.map((d) => ISO_DAY_SHORT[d - 1]).join(', ');
 }
 
+/**
+ * The ETA a student sees. A time estimate is only meaningful while the bus's position is current,
+ * so a stale or offline position shows that the estimate is unavailable instead of a number.
+ */
+export function etaLabel(
+  bus: { tripActive: boolean; etaToNextStopS: number | null; etaUncertaintyS: number | null },
+  status: TrackingStatus
+): string {
+  if (!bus.tripActive) return 'Available when a trip starts';
+  if (status !== 'LIVE' && status !== 'DEGRADED') return 'Not available: location is not current';
+  return formatEtaMinutes(bus.etaToNextStopS, bus.etaUncertaintyS);
+}
+
 export function formatEtaMinutes(etaS: number | null, uncertaintyS: number | null): string {
   if (etaS === null) return 'Unavailable';
   const minutes = Math.max(1, Math.round(etaS / 60));

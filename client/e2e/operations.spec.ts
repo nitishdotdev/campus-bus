@@ -1,6 +1,7 @@
 import type { Role } from '@campusbus/shared';
-import { expect, test, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type BrowserContext, type Page, type WebSocketRoute } from './support/test';
+import { accessibilityScan } from './support/accessibility';
+import { clientContextOptions } from './support/client';
 
 /** End Trip opens a confirmation dialog; the first End Trip control is the dashboard's. */
 async function confirmEndTrip(page: Page): Promise<void> {
@@ -72,7 +73,7 @@ async function activeTrip(context: BrowserContext): Promise<{ id: number; lastSe
 }
 
 async function accessibilityViolations(page: Page): Promise<string[]> {
-  const results = await new AxeBuilder({ page })
+  const results = await accessibilityScan(page)
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
   return results.violations
@@ -84,7 +85,7 @@ test.describe.configure({ mode: 'serial' });
 
 test.describe('administrator and driver pages', () => {
   test('every admin section and the driver page pass automated WCAG 2.2 AA checks', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     await signIn(page, 'admin', ADMIN, DEMO_PASSWORD);
     await expect(page).toHaveURL(/\/admin/);
@@ -105,7 +106,7 @@ test.describe('administrator and driver pages', () => {
   });
 
   test('the overview shows campus totals from the server, not placeholder numbers', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     await signIn(page, 'admin', ADMIN, DEMO_PASSWORD);
     await page.goto('/admin');
@@ -119,7 +120,7 @@ test.describe('administrator and driver pages', () => {
   });
 
   test('when the statistics request fails, each card says Unavailable instead of showing zero', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     await signIn(page, 'admin', ADMIN, DEMO_PASSWORD);
     await page.route('**/api/admin/stats', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"INTERNAL","message":"boom"}}' }));
@@ -139,7 +140,7 @@ test.describe('password recovery', () => {
     });
     expect([201, 409]).toContain(signup.status());
 
-    const adminContext = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const adminContext = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const admin = await adminContext.newPage();
     await signIn(admin, 'admin', ADMIN, DEMO_PASSWORD);
     await admin.goto('/admin/students');
@@ -151,7 +152,7 @@ test.describe('password recovery', () => {
     expect(temporary).toMatch(/^[A-Za-z0-9]{16}$/);
     await adminContext.close();
 
-    const studentContext = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const studentContext = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const student = await studentContext.newPage();
     await signIn(student, 'student', RECOVERY_EMAIL, temporary);
     await expect(student).toHaveURL(/\/account\/password/);
@@ -172,7 +173,7 @@ test.describe('password recovery', () => {
     await studentContext.close();
 
     // The temporary password no longer works; the new one does.
-    const retry = await browser.newContext();
+    const retry = await browser.newContext(clientContextOptions());
     const retryPage = await retry.newPage();
     await retryPage.goto('/signin?role=student');
     await retryPage.getByLabel('Email').fill(RECOVERY_EMAIL);
@@ -186,7 +187,7 @@ test.describe('password recovery', () => {
 
 test.describe('live GPS reliability and recovery', () => {
   test('GPS signal unavailable is reported as its own state while the trip stays active', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     await mockGeolocation(page, 'unavailable', R2_START);
     await signIn(page, 'driver', DRIVER_B, DEMO_PASSWORD);
@@ -200,7 +201,7 @@ test.describe('live GPS reliability and recovery', () => {
   });
 
   test('a driver who reloads mid-trip resumes the same trip and keeps sending', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     await mockGeolocation(page, 'fixed', R2_START);
     await signIn(page, 'driver', DRIVER_B, DEMO_PASSWORD);
@@ -221,7 +222,7 @@ test.describe('live GPS reliability and recovery', () => {
   });
 
   test('a driver who loses the connection sees Offline, then resumes sending when it returns', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     await mockGeolocation(page, 'fixed', R2_START);
     await signIn(page, 'driver', DRIVER_B, DEMO_PASSWORD);
@@ -245,7 +246,7 @@ test.describe('live GPS reliability and recovery', () => {
 
 test.describe('map and live-link failure states', () => {
   test('when map tiles fail, bus positions and stops remain and a notice explains why', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     await page.route(/tile\.openstreetmap\.org/, (route) => route.abort());
     await signIn(page, 'student', STUDENT, DEMO_PASSWORD);
@@ -256,7 +257,7 @@ test.describe('map and live-link failure states', () => {
   });
 
   test('the admin live link pauses when the socket drops and reconnects without a reload', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     const open: WebSocketRoute[] = [];
     let blocked = false;

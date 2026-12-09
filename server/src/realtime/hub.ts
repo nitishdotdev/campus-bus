@@ -3,12 +3,16 @@ import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
 import { isChatMember } from '../services/chat.js';
 import type { BusLive } from '@campusbus/shared';
+import pg from 'pg';
 import { collegeDb, type Db } from '../db.js';
+import { REVOCATION_CHANNEL } from '../lib/sessions.js';
 import { consumeSocketTicket, validSocketTicket } from '../lib/socketTickets.js';
 import { driverRouteSnapshot, routeSnapshot, fleetRows, toBusLive } from '../services/live.js';
 
 export interface LiveHub {
   publishBus(bus: BusLive, collegeId: number, driverId?: number): void;
+  notifyUser(userId: number, event: string, payload: unknown): void;
+  releaseDriverRoute(userId: number, routeId: number): void;
   publishChat(collegeId: number, tripId: number): void;
   disconnectUser(userId: number): void;
   disconnectSession(sessionHash: string): void;
@@ -34,9 +38,20 @@ type Ack = (response: { ok: true; buses: BusLive[]; serverTime: string } | { ok:
  * Route rooms are shared by students and admins. Drivers receive only their own bus.
  * user:<id> so that disabling an account can disconnect its sockets.
  */
+/** A LISTEN connection and how to release it. */
+export interface ListenerHandle {
+  client: Pick<pg.ClientBase, 'on' | 'query' | 'removeAllListeners'>;
+  close: () => void;
+}
+
 export function attachRealtime(
   httpServer: HttpServer,
-  deps: { db: Db; allowedOrigins: string[] }
+  deps: {
+    db: Db & Pick<pg.Pool, 'connect'>;
+    allowedOrigins: string[];
+    /** Opens the dedicated LISTEN connection. Defaults to a pooled connection. */
+    listener?: () => Promise<ListenerHandle>;
+  }
 ): LiveHub {
   const allowed = new Set(deps.allowedOrigins);
   const io = new Server(httpServer, {
@@ -83,9 +98,14 @@ export function attachRealtime(
       try {
         const { routeId } = routeIdSchema.parse(payload);
         if (me.role === 'driver') {
-          const buses = await driverRouteSnapshot(db, routeId, me.userId);
-          if (!buses) return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
+          // Join before reading the snapshot: an update published while the snapshot is
+          // being read is then delivered too, and the client keeps the newer version.
           await socket.join(driverRoom(me.userId, routeId));
+          const buses = await driverRouteSnapshot(db, routeId, me.userId);
+          if (!buses) {
+            void socket.leave(driverRoom(me.userId, routeId));
+            return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
+          }
           return ack?.({ ok: true, buses, serverTime: new Date().toISOString() });
         }
         const { rows } = await db.query<{ status: string }>('SELECT status FROM routes WHERE id = $1', [routeId]);
@@ -94,7 +114,7 @@ export function attachRealtime(
           return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
         }
         await socket.join(`college:${me.collegeId}:route:${routeId}`);
-        const buses = await routeSnapshot(db, routeId);
+        const buses = await routeSnapshot(db, routeId, { includeDisabled: me.role === 'admin' });
         ack?.({ ok: true, buses, serverTime: new Date().toISOString() });
       } catch {
         ack?.({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'Invalid route.' } });
@@ -127,11 +147,13 @@ export function attachRealtime(
         return ack?.({ ok: false, error: { code: 'FORBIDDEN', message: 'Admins only.' } });
       }
       try {
-        const rows = await fleetRows(db);
+        // Join first, then read: see route:subscribe for why the order matters.
         await socket.join(`college:${me.collegeId}:fleet`);
+        const rows = await fleetRows(db);
         const now = Date.now();
         ack?.({ ok: true, buses: rows.map((r) => toBusLive(r, now)), serverTime: new Date(now).toISOString() });
       } catch {
+        void socket.leave(`college:${me.collegeId}:fleet`);
         ack?.({ ok: false, error: { code: 'LIVE_UNAVAILABLE', message: 'Live fleet is temporarily unavailable.' } });
       }
     });
@@ -161,7 +183,75 @@ export function attachRealtime(
   const sweep = setInterval(() => void revalidateSockets(), 30_000);
   sweep.unref();
 
+  // Revocations from any process or instance arrive here through LISTEN/NOTIFY and close the
+  // matching sockets at once. The periodic sweep above remains the fallback for a missed message.
+  let listener: ListenerHandle | null = null;
+  let closed = false;
+  const onRevocation = (message: { channel: string; payload?: string }) => {
+    if (message.channel !== REVOCATION_CHANNEL || !message.payload) return;
+    let parsed: { userId?: unknown; sessionHash?: unknown };
+    try {
+      parsed = JSON.parse(message.payload);
+    } catch {
+      return;
+    }
+    if (typeof parsed.userId === 'number') io.in(`user:${parsed.userId}`).disconnectSockets(true);
+    if (typeof parsed.sessionHash === 'string') io.in(`session:${parsed.sessionHash}`).disconnectSockets(true);
+  };
+  const dropListener = () => {
+    const broken = listener;
+    listener = null;
+    if (broken) {
+      broken.client.removeAllListeners();
+      broken.close();
+    }
+  };
+  const acquire: () => Promise<ListenerHandle> = deps.listener ?? (async () => {
+    const pooled = await deps.db.connect();
+    return { client: pooled, close: () => pooled.release(true) };
+  });
+  const listen = async (): Promise<void> => {
+    if (closed) return;
+    try {
+      const handle = await acquire();
+      // Shutdown may have started while the connection was being opened. Release it, or the pool never drains.
+      if (closed) {
+        handle.close();
+        return;
+      }
+      listener = handle;
+      handle.client.on('notification', onRevocation);
+      handle.client.on('error', () => reconnect());
+      handle.client.on('end', () => reconnect());
+      await handle.client.query(`LISTEN ${REVOCATION_CHANNEL}`);
+    } catch {
+      reconnect();
+    }
+  };
+  const reconnect = () => {
+    if (closed) return;
+    dropListener();
+    // Sockets may have missed revocations while the listener was down; the sweep covers that gap.
+    setTimeout(() => void listen(), 1_000).unref();
+  };
+  void listen();
+
+  const notifyUser = (userId: number, event: string, payload: unknown): void => {
+    io.in(`user:${userId}`).emit(event, payload);
+  };
+
   return {
+    /** Tells a user's open sockets about an assignment change addressed to them. */
+    notifyUser,
+    /**
+     * Ends a driver's route subscription after their assignment is released: the driver is
+     * told first (so the client can refetch and stop tracking), then the socket leaves the
+     * driver route room so no later protected update can reach it through that room.
+     */
+    releaseDriverRoute(userId: number, routeId: number): void {
+      notifyUser(userId, 'assignment:released', { routeId });
+      io.in(`user:${userId}`).socketsLeave(driverRoom(userId, routeId));
+    },
     publishBus(bus: BusLive, collegeId: number, driverId?: number): void {
       const rooms = [`college:${collegeId}:fleet`];
       if (bus.routeId !== null) {
@@ -180,7 +270,9 @@ export function attachRealtime(
       io.in(`session:${sessionHash}`).disconnectSockets(true);
     },
     async close(): Promise<void> {
+      closed = true;
       clearInterval(sweep);
+      dropListener();
       await new Promise<void>((resolve) => io.close(() => resolve()));
     }
   };

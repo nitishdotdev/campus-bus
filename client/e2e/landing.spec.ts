@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from './support/test';
+import { accessibilityScan } from './support/accessibility';
 
 const widths = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920];
 
@@ -113,7 +113,7 @@ test('mobile menu, keyboard navigation, FAQ and reduced motion', async ({ page }
 
 test('landing has no WCAG 2.2 AA axe violations on desktop or mobile', async ({ page }) => {
   await page.goto('/');
-  const audit = () => new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  const audit = () => accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect((await audit()).violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) }))).toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Menu' }).click();

@@ -100,3 +100,61 @@ Scope: the repository as delivered in round 3 (`shared`, `server`, `client`, scr
 ## Split deployment controls
 
 The frontend retains a host-only Secure, HttpOnly and SameSite=Strict cookie. The proxy preserves Origin and the CSRF token and forwards only selected headers. Render rejects foreign origins. Direct sockets require an allowlisted Origin and an origin-bound, single-use, hashed ticket issued against an active session. Tickets stay in memory on the frontend, are excluded from URLs and logs, and expire in at most 60 seconds. The database consumes a ticket atomically and the socket expires at the session deadline. Local verification covers unauthorized access, reuse, revocation and reconnection. See [deployment verification](DEPLOYMENT.md) for the remaining provider checks.
+
+## Final release candidate: controls and findings
+
+Evidence is by commit and test file. Browser behaviour is not covered here.
+
+### Findings from this stage
+
+- R-7 (fixed, `102e258`): a session revoked outside the server kept its socket for up to 30 seconds. Revocations now reach the server by `LISTEN`/`NOTIFY`.
+- R-8 (fixed, `78955a6`): one busy student exhausted the campus address budget. Signed-in requests now draw on a per-user budget.
+- R-9 (fixed, `c2b0e83`): the per-address sign-in limit of 60 failures per 15 minutes was too low for a campus. Now 200, configurable, successes never count.
+- R-10 (fixed, `c2b0e83`): in production, direct `/api` requests without the proxy key were accepted. They are now refused, except the two probes.
+- R-11 (fixed, `04b83f8`): a listener opened during shutdown was never released.
+- R-12 (fixed, `c2b0e83`): the revocation listener could not run through a transaction-mode pooler. It now uses a direct endpoint.
+- R-13 (hardening, `04b83f8`): production requires `API_PROXY_SECRET`.
+- R-14 (hardening, `04b83f8`): backend sends HSTS.
+
+### Compliance matrix
+
+| Area | Control | Status | Evidence |
+| --- | --- | --- | --- |
+| Trusted proxy | Client address from platform header only | VERIFIED | `proxyForwarding.test.ts` (5) |
+| Trusted proxy | Forged address without key ignored | VERIFIED | `integration.test.ts`; `directAccess.test.ts` |
+| Trusted proxy | Direct API access refused in production | VERIFIED | `directAccess.test.ts` (8) |
+| Trusted proxy | Health and readiness open to platform probes | VERIFIED | `directAccess.test.ts` |
+| Trusted proxy | Proxy secret never in browser, logs or error bodies | VERIFIED | Source (`client/api/proxy.js`, `app.ts` log line); `directAccess.test.ts` error-body test |
+| Trusted proxy | Secret value matches on Vercel and Render | BLOCKED | Names present; values not readable here |
+| Rate limits | Per-account failures, per-address failures, successes excluded | VERIFIED | `loginLoad.test.ts`, `loginLimitConfig.test.ts` |
+| Rate limits | Per-user API budget, per-address for anonymous | VERIFIED | `rateLimitSharedNetwork.test.ts` (3) |
+| Rate limits | Account rotation and multi-address attacks on one account | VERIFIED | `loginLoad.test.ts` (account cap across addresses) |
+| Rate limits | Recovery after window | VERIFIED | `loginLoad.test.ts` (1.2 s window) |
+| Rate limits | Enumeration: same body for unknown account and wrong password | VERIFIED | `loginLoad.test.ts` |
+| Rate limits | Progressive throttling | NOT IMPLEMENTED | Accepted fixed windows (see `CAMPUSBUS_AUDIT_FINDINGS.md` O-2) |
+| Rate limits | Distributed attacks across many addresses | PARTIAL | Per-account cap bounds them; per-address spray across accounts remains (O-1) |
+| Sessions | Revocation closes sockets immediately, any process | VERIFIED | `revocation-events.test.ts` |
+| Sessions | Periodic sweep as fallback | VERIFIED | Existing integration tests; code path unchanged |
+| Sessions | Listener reconnects and covers missed messages | PARTIAL | Sweep covers gaps; reconnect not separately tested under failure |
+| Sessions | Pooler compatibility of the listener | PARTIAL | URL rules tested; live Neon endpoint not tested |
+| Chat | Posting refused after trip end | VERIFIED | `chatLifecycle.test.ts` |
+| Chat | Non-member gets same response as missing trip | VERIFIED | `chatLifecycle.test.ts` |
+| Chat | Retention removes old messages | VERIFIED | `chatLifecycle.test.ts` |
+| Tenancy | Cross-college reads and subscriptions refused | VERIFIED | `tenant-isolation.test.ts`, `revocation-events.test.ts`, `driver-revocation.test.ts` |
+| Tenancy | No raw `public.` references in application code | VERIFIED | Source scan (only the readiness check) |
+| Tenancy | Global retention job scopes chat per college | VERIFIED | `services/retention.ts` |
+| Configuration | Production refuses unsafe settings | VERIFIED | `productionConfig.test.ts` (6) |
+| Configuration | Login settings validated | VERIFIED | `loginLimitConfig.test.ts` (8) |
+| Headers | Backend CSP, nosniff, referrer, framing, permissions, HSTS | VERIFIED (local) | `securityHeaders.test.ts` |
+| Headers | Vercel and Render production responses | BLOCKED | Post-deploy check |
+| Dependencies | Full audit, all severities | VERIFIED | 0 findings (known advisories only) |
+| Dependencies | Production audit | VERIFIED | 0 findings |
+| Backup | Backup, restore, constraints, tenant isolation, connectivity | VERIFIED | Manual restore check and `verify:recovery` |
+| Backup | Recovery fails safely without config | VERIFIED | Exit 1 with message |
+| Injection | SQL built from interpolated values | VERIFIED (scan) | Source scan: none |
+| Secrets | Hardcoded secrets in source | VERIFIED (scan) | Source scan: none; history scan not re-run |
+| CSRF, CORS, cookies | Existing controls | NOT RE-VERIFIED this stage | Carried forward from earlier stages |
+
+### Open risks
+
+See `CAMPUSBUS_AUDIT_FINDINGS.md` (O-1 to O-10).

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './support/test';
 test('capture student dashboard and fleet across responsive sizes', async ({ page }) => {
   await page.context().route('https://**.tile.openstreetmap.org/**', (route) => route.abort());
   await page.goto('/signin?role=student');

@@ -2,12 +2,12 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from './support/test';
+import { accessibilityScan } from './support/accessibility';
 
 const password = 'demo-password-change-me';
 const screenshots = process.env.CAMPUSBUS_DRIVER_SCREENSHOTS;
-const viewports = [[320, 640], [360, 800], [390, 844], [430, 932], [768, 1024], [1024, 768],
+const viewports: ReadonlyArray<readonly [number, number]> = [[320, 640], [360, 800], [390, 844], [430, 932], [768, 1024], [1024, 768],
   [1280, 720], [1366, 768], [1440, 900], [1536, 1024], [1920, 1080]];
 const routes = [
   ['Dashboard', '/driver'], ['My Trips', '/driver/trips'], ['My Bus', '/driver/bus'],
@@ -25,7 +25,7 @@ async function signIn(page: Page) {
 }
 
 async function audit(page: Page) {
-  const violations = (await new AxeBuilder({ page }).withTags(auditTags).analyze()).violations;
+  const violations = (await accessibilityScan(page).withTags(auditTags).analyze()).violations;
   expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map((v) => [v.id, v.nodes.map((node) => node.target)])).toEqual([]);
 }
