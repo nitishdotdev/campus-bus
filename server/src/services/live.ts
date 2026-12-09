@@ -115,9 +115,19 @@ export async function driverRouteSnapshot(db: Queryable, routeId: number, driver
 }
 
 export async function studentFleetRows(db: Queryable): Promise<LiveRow[]> {
-  // Students see only enabled buses that are assigned to an active route. Unassigned and disabled buses are excluded.
+  // Students see a bus only when all of these hold:
+  //  - the bus is enabled and its route is active;
+  //  - a current assignment (active, on the same route as bus_live.route_id) names an enabled driver.
+  // bus_live.route_id alone is not evidence of availability: a stale or seeded value with no current assignment must
+  // not expose an unassigned bus. Buses without such an assignment are excluded.
   const { rows } = await db.query<LiveRow>(
-    `${LIVE_SELECT} WHERE b.status = 'active' AND bl.route_id IS NOT NULL AND r.status = 'active' ORDER BY b.code`
+    `${LIVE_SELECT}
+     WHERE b.status = 'active' AND r.status = 'active' AND bl.route_id IS NOT NULL
+       AND EXISTS (
+         SELECT 1 FROM assignments a JOIN users u ON u.id = a.driver_id
+          WHERE a.bus_id = b.id AND a.route_id = bl.route_id AND a.active AND u.status = 'active'
+       )
+     ORDER BY b.code`
   );
   return rows;
 }

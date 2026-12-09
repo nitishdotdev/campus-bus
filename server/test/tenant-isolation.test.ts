@@ -206,7 +206,9 @@ describe('students cannot read another college', () => {
     const r = await call('GET', '/api/buses', { session: A.student });
     expect(r.status).toBe(200);
     const ids = r.body.buses.map((b: BusLive) => b.busId);
-    expect(ids).toEqual(expect.arrayContaining([A.busId, A.busId2]));
+    // B1 has a current assignment on an active route, so it is available. B2 is unassigned and must not be offered.
+    expect(ids).toContain(A.busId);
+    expect(ids).not.toContain(A.busId2);
     expect(ids).not.toContain(B.busId);
     expect(ids).not.toContain(B.busId2);
     expect(JSON.stringify(r.body)).not.toContain(NORTH);
