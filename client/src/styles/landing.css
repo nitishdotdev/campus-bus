@@ -486,7 +486,10 @@
 @media (max-width: 820px) {
   .lp-hero { grid-template-columns: minmax(0, 1fr); gap: 30px; padding: 27px 0 39px; }
   .lp-ready { margin-bottom: 14px; }
-  .lp-hero h1 { font-size: clamp(37px, 10.8cqw, 67px); margin-bottom: 13px; }
+  /* The fallback display font is wider than the bundled one. Without this cap the hero heading, which sizes itself
+     to its longest line, pushed the page past a 390 px viewport when the web font could not load. */
+  .lp-hero h1 { font-size: clamp(37px, 10.8cqw, 67px); margin-bottom: 13px; max-width: 100%; }
+  .lp-hero h1 span { max-width: 100%; }
   .lp-lead { margin: 0 0 15px 4px; }
   .lp-hero-actions { margin: 0 0 18px 2px; }
   .lp-preview { margin: 0 5px 0 0; font-size: clamp(11px, 2.24cqw, 15px); }

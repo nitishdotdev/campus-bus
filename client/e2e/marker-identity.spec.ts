@@ -9,14 +9,16 @@ import { clientContextOptions } from './support/client';
 // Prerequisites are established by this spec rather than inherited from other specs. The seed assigns CB-01 and
 // CB-02 to drivers and sets route_id, but a bus only appears on the administrator map once it has an accepted fix.
 // So each test starts a simulated trip for both buses and waits for both markers.
-// Simulated buses move while their trip runs, so the test ends both trips once the markers exist. Ending a trip keeps
-// the last accepted position on the map, so the markers stay present and stop moving. Playwright can then click them
-// reliably. Cleanup ends any trip the test started through the API, so a failure cannot leave a running trip behind
-// for later specs.
+//
+// A simulated bus keeps moving while its trip runs, so the test ends both trips once the markers exist. Ending a trip
+// keeps the last accepted position on the map, so the markers stay present and hold still. The two seeded routes are
+// adjacent and a selection opens a popup that can cover the other marker, so the spec closes the popup, and selects the
+// second bus from the fleet table (its keyboard route) instead of clicking a marker a popup may cover.
+// Cleanup ends any trip the test started through the API, so a failure cannot leave a running trip for later specs.
 const PASSWORD = 'demo-password-change-me';
 const PROBE = 'data-identity-probe';
 const DRIVER_EMAIL = { 'CB-01': 'driver1@campusbus.test', 'CB-02': 'driver2@campusbus.test' } as const;
-const MARKER_WAIT_MS = 40_000;
+const MARKER_WAIT_MS = 30_000;
 
 async function signInAsAdmin(page: Page): Promise<void> {
   await page.goto('/signin?role=admin');
@@ -41,23 +43,29 @@ async function endActiveTripByApi(session: Session): Promise<void> {
 /** Signs in as the bus's assigned driver and starts a simulated trip, which gives the bus an accepted fix. */
 async function startSimulatedTrip(browser: Browser, code: keyof typeof DRIVER_EMAIL): Promise<Session> {
   const session = await newSession(browser);
-  await signIn(session.page, 'driver', DRIVER_EMAIL[code]);
-  // Clear any trip left by an earlier run, so this spec starts from no running trip.
-  await endActiveTripByApi(session);
-  await session.page.goto('/driver');
-  await session.page.getByRole('button', { name: /Start simulated trip/ }).click();
-  await expect(session.page.getByRole('button', { name: 'End Trip' }).first()).toBeVisible({ timeout: MARKER_WAIT_MS });
-  return session;
+  try {
+    await signIn(session.page, 'driver', DRIVER_EMAIL[code]);
+    // Clear any trip left by an earlier run, so this spec starts from no running trip.
+    await endActiveTripByApi(session);
+    await session.page.goto('/driver');
+    await session.page.getByRole('button', { name: /Start simulated trip/ }).click({ timeout: 15_000 });
+    await expect(session.page.getByRole('button', { name: 'End Trip' }).first()).toBeVisible({ timeout: MARKER_WAIT_MS });
+    return session;
+  } catch (error) {
+    await session.context.close();
+    throw error;
+  }
 }
 
 /** Closes the bus popup a selection opens, so it cannot cover the next marker. */
 async function closeBusPopup(page: Page): Promise<void> {
   const close = page.locator('.leaflet-popup-close-button');
-  if (await close.isVisible().catch(() => false)) await close.click();
+  if (await close.isVisible().catch(() => false)) await close.click({ timeout: 10_000 });
+  await expect(page.locator('.leaflet-popup')).toHaveCount(0, { timeout: 10_000 });
 }
 
 test('the inner bus marker element keeps its identity across selection updates', async ({ browser }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const drivers: Session[] = [];
   const context = await browser.newContext(clientContextOptions());
   const page = await context.newPage();
@@ -87,20 +95,33 @@ test('the inner bus marker element keeps its identity across selection updates',
     await innerA.evaluate((el, attr) => el.setAttribute(attr, 'A'), PROBE);
     await innerB.evaluate((el, attr) => el.setAttribute(attr, 'B'), PROBE);
 
-    // Select A. Its existing element gains is-selected and keeps the stamp.
-    await innerA.click();
+    // Select A with a pointer, which is what a user does. Its existing element gains is-selected and keeps the stamp.
+    await innerA.click({ timeout: 15_000 });
     await expect(innerA).toHaveClass(/is-selected/);
     await expect(innerA).toHaveAttribute(PROBE, 'A');
     await expect(busA.locator('.bus-marker')).toHaveCount(1);
     await expect(innerB).not.toHaveClass(/is-selected/);
-    await closeBusPopup(page);
 
-    // Select B. A loses is-selected but is the same element; B gains is-selected and keeps its stamp.
-    await innerB.click();
+    // Close A's popup, which can cover B. Selection clears but the element itself is kept.
+    await closeBusPopup(page);
+    await expect(innerA).not.toHaveClass(/is-selected/);
+    await expect(innerA).toHaveAttribute(PROBE, 'A');
+    await expect(busA.locator('.bus-marker')).toHaveCount(1);
+
+    // Select B from the fleet table, which is the keyboard route. A map click here would depend on where the popup
+    // and the map controls happen to sit, which differs between browsers.
+    await page.getByRole('button', { name: 'Select bus CB-02' }).click({ timeout: 15_000 });
     await expect(innerB).toHaveClass(/is-selected/);
     await expect(innerB).toHaveAttribute(PROBE, 'B');
     await expect(innerA).not.toHaveClass(/is-selected/);
     await expect(innerA).toHaveAttribute(PROBE, 'A');
+
+    // Select A again from the table. The element that has been on the map since the start is still the same one.
+    await page.getByRole('button', { name: 'Select bus CB-01' }).click({ timeout: 15_000 });
+    await expect(innerA).toHaveClass(/is-selected/);
+    await expect(innerA).toHaveAttribute(PROBE, 'A');
+    await expect(innerB).not.toHaveClass(/is-selected/);
+    await expect(innerB).toHaveAttribute(PROBE, 'B');
 
     // The accessible title on the outer icon is updated in place with the status text.
     await expect(busA).toHaveAttribute('title', /^Bus CB-01, /);
