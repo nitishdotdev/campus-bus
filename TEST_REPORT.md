@@ -668,3 +668,30 @@ WebKit also cannot run in this sandbox independently of CI: its WPE headless bro
 "Could not create EGL display: no supported platform available" after the system libraries are supplied.
 Chromium's full build does start, but its local results are not comparable with CI, because this sandbox
 has no system font set and the screenshot and layout checks differ.
+
+## Merge of `feat/campusbus-map-workflow` into `main`
+
+The pull-request head `51c8d14` passed every CI job in run `48390766164` (verify, Firefox and WebKit).
+The branch was merged into `main` as `46e2397` and pushed.
+
+| Item | Result |
+| --- | --- |
+| PR head CI (all jobs) | **Passed**, run `48390766164` |
+| Merge commit on `main` | `46e2397` |
+| CI on `main` for `46e2397` | Run `48393952521`: `verify` passed, `browsers (firefox)` passed, `browsers (webkit)` **failed** |
+| Production release triggered | **No.** The release job requires a successful CI run on `main` |
+| Production revision observed | `4af9e75b`, unchanged from before the merge (`ccampusbus.vercel.app`) |
+
+The WebKit job has now failed in three of five runs and passed in two, always on unchanged application
+code. Its job log needs an authenticated request, so the failing test name is still unknown. The
+Playwright report that CI uploads on failure cannot be downloaded without the same credentials. This
+sandbox cannot run the WebKit build: the WPE headless browser aborts with
+"Could not create EGL display: no supported platform available", with and without a software EGL and an
+X server attempt.
+
+Open items for the owner or a session with GitHub credentials:
+
+1. Read the WebKit failure in run `48393952521`, job `148625090140`, with `gh run view --log-failed`.
+2. Fix or, if the log shows an environment crash, rerun that job.
+3. After a green CI run on `main`, the production workflow deploys automatically when the repository
+   variable `CAMPUSBUS_DEPLOY_ENABLED` is `true`.
