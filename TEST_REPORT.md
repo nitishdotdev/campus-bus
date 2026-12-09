@@ -608,3 +608,43 @@ Still not verified:
 - The ResizeObserver path is not directly asserted by a test. It is covered by code review only.
 - Driver assignment notifications are real-time only. The assignment row persists, but no separate persistent notification record exists yet.
 - The student "Select a bus to start tracking" state is not implemented. The student panel auto-selects a bus, so the no-selection state never occurs. Changing this is a product decision.
+
+## CI failure remediation (branch `feat/campusbus-map-workflow`, head `55d023c`)
+
+CI was red on `b3e9d2f` in run `48362870515`: `browsers (firefox)` and `browsers (webkit)` failed while
+`verify` passed. The GitHub API refuses job logs to this session (403, "Must have admin rights"), so the
+failure was reproduced locally instead of read from the log.
+
+Local reproduction: Playwright 1.64.1 Firefox and WebKit, the Ubuntu 24.04 libraries they need extracted
+into a private library directory, and PostgreSQL 16 from `@embedded-postgres/linux-x64`. The first full
+Firefox run gave 97 passed, 3 failed and 4 did not run, and named the two defects below.
+
+| Gate (this sandbox, head `55d023c`) | Command | Result |
+| --- | --- | --- |
+| Lint | `npm run lint` | exit 0 |
+| Typecheck (shared, server, client, e2e) | `npm run typecheck` | exit 0 |
+| Production build | `npm run build` | exit 0 |
+| Shared unit and property tests | `npm test` (shared) | 47 / 47 passed, 6 files |
+| Server unit and integration tests | `npm test` (server) | 260 / 260 passed, 25 files |
+| Student availability | `server/test/student-availability.test.ts` | 10 / 10 passed |
+| Tenant isolation | `server/test/tenant-isolation.test.ts` | 30 / 30 passed |
+| Firefox browser suite | `npx playwright test --project=firefox` | 104 / 104 passed, 22.3 min, exit 0 |
+| Chrome-family browser suite | `npx playwright test --project=chromium` | **Not usable here.** The browser process crashes with a protocol error in this sandbox. |
+| WebKit browser suite | `npx playwright test --project=webkit` | **Not usable here.** The bundle does not start with the extracted libraries. |
+| Production dependency audit | `npm run audit` | 0 vulnerabilities |
+| Full dependency audit | `npm audit` | 0 vulnerabilities |
+| Backup and restore drill | `npm run verify:recovery` | **Not run.** The embedded PostgreSQL package has no `pg_dump` or `pg_restore`. |
+
+Defects, found by the reproduction and fixed:
+
+| # | Defect | Evidence | Fix |
+| --- | --- | --- | --- |
+| F-1 | The marker identity spec timed out after 180 s. Its first selection opened a popup over the second marker, and pointer clicks on the covered marker retried until the timeout. | Firefox log, `e2e/marker-identity.spec.ts`: "leaflet-popup-content-wrapper … intercepts pointer events", "Test timeout of 180000ms exceeded" | Spec ends both simulated trips so the markers hold still, selects the second bus from the fleet table, closes a popup before the next selection, and uses bounded waits |
+| F-2 | A timed-out spec left driver2's trip running, so the next spec failed on a disabled start button and four tests did not run. | Firefox log: `operations` "GPS signal unavailable" resolved to `<button disabled>`, 4 did not run | Cleanup ends trips through the driver API in `finally`, so it runs even after a timeout |
+| F-3 | The landing page overflowed a 390 px viewport when fonts could not load: 412 px. | Firefox log: `Expected: <= 390, Received: 412`; hero `h1` measured 408 px with the fallback font | `client/src/styles/landing.css` caps the hero heading and its lines to the column at phone widths |
+| F-4 | A student's route view and route socket snapshot listed a bus whose `bus_live.route_id` was stale or seeded, without a current assignment. | Code review; the fleet list already excluded such buses | One availability predicate now serves the fleet list, `GET /api/routes/:id/live` and `route:subscribe`; regression tests added |
+
+GitHub Actions on `55d023c` (run `48375031697`): `browsers (firefox)` passed and `browsers (webkit)`
+passed. `verify` failed at "Browser end-to-end and accessibility tests (Chromium)". The failing test name
+is not available to this session, because the job log requires an authenticated request. It is the only
+open gate on this head.

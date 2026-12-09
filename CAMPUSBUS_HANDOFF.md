@@ -95,3 +95,52 @@ bus disable and route disable removal.
 - Not run here: Playwright. The sandbox cannot download browsers (CDN unreachable). A DOM-stability regression test
   is still required, and the Chromium, Firefox and WebKit CI results on this SHA are the evidence for the WebKit popup issue.
 - Publication: the sandbox has no GitHub push credentials. Bundle and patch exported instead; remote head was 3b553af at export.
+
+## Checkpoint: CI failure remediation (55d023c)
+
+CI evidence first. Run `48362870515` on `b3e9d2f`: `verify` (Chromium and the server suites) passed,
+`browsers (firefox)` and `browsers (webkit)` failed. The repository API returns no job logs to an
+unauthenticated caller, so the failure text came from a local reproduction instead of the CI log.
+
+Local reproduction (this sandbox): Playwright's Firefox and WebKit builds, the Ubuntu 24.04 system
+libraries they need, extracted from the distribution archive into a private library directory, and
+PostgreSQL 16 from `@embedded-postgres/linux-x64`. With that, `npx playwright test --project=firefox`
+reproduced the CI failure: 97 passed, 3 failed, 4 did not run.
+
+Root causes:
+
+1. `e2e/marker-identity.spec.ts` timed out after 180 s. Selecting CB-01 opens its popup; the popup
+   covered CB-02 and pointer clicks on the covered marker retried until the timeout. A simulated bus
+   also keeps moving, so Playwright's stability check kept retrying. The timeout cut the spec's cleanup,
+   which left driver2's trip running; the next spec (`operations`: "GPS signal unavailable") then found
+   its start button disabled, and four later tests did not run.
+2. `e2e/landing.spec.ts` ("fonts and images are unavailable") measured 412 px of document width at a
+   390 px viewport. The hero heading sets `width: max-content`; the fallback display font is wider than
+   the bundled one, so one line overflowed. Chromium has the bundled font on the CI image, so it passed.
+
+Fixes:
+
+- `client/e2e/marker-identity.spec.ts`: keeps `79ad6f7`'s method (end both simulated trips once both
+  markers exist, so the markers hold still; clean up through the driver API, so a failure cannot leave a
+  trip behind) and selects the second bus from the fleet table, its keyboard route, so no popup geometry
+  can block a click. A popup is closed before the next selection, and waits are bounded.
+- `client/src/styles/landing.css`: the hero heading and its lines are capped to the column at phone
+  widths, so fallback fonts cannot widen the page.
+- Student availability now applies to `GET /api/routes/:id/live` and to the `route:subscribe` socket
+  snapshot as well as `GET /api/buses` (commit `9ef33dc`).
+
+Results on this head (`55d023c`):
+
+- Firefox, full suite in this sandbox: **104 passed, 0 failed, 0 did not run** (22.3 min, exit 0).
+- Focused Firefox run of `marker-identity` and `landing`: 18 of 18 passed.
+- Shared tests 47 of 47, server tests 260 of 260 (25 files), including `student-availability` (10) and
+  `tenant-isolation` (30), with local PostgreSQL 16.
+- `npm run lint`, `npm run typecheck` and `npm run build` pass. `npm audit --omit=dev` and `npm audit`
+  report 0 vulnerabilities.
+- Not available here: Chromium crashes in this sandbox with a protocol error, and the WebKit bundle
+  cannot start without the libraries its own installer expects. WebKit and Chromium remain CI evidence.
+- Not available here: `npm run verify:recovery`, because the embedded PostgreSQL package has no
+  `pg_dump` or `pg_restore`.
+
+CI on `55d023c` (run `48375031697`): `browsers (firefox)` **passed**, `browsers (webkit)` **passed**,
+`verify` failed at its Chromium browser step. The failing test name needs the authenticated job log.
