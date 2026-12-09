@@ -83,3 +83,15 @@ bus disable and route disable removal.
 - Tests: `server/test/live-assignment-sync.test.ts` (10 tests; 9 fail against the previous server code). `shared/test/liveView.test.ts` (14 tests).
 - Results: shared 47/47, server 248/248, lint, typecheck and client build pass. Playwright browsers cannot be downloaded in this sandbox; browser specs still need CI.
 - Not done yet: Playwright spec for the student sync path; integrated three-role E2E; Phase 2 error states; Phase 3 security checks; full CI on the final head.
+
+## Checkpoint: marker DOM stability (commit 671905359f16a1975e13844e8b4d0458d6d39936)
+- Cause: Leaflet `setIcon` reuses the outer `.leaflet-marker-icon` but rebuilds its children, so every status or
+  selection change replaced the `.bus-marker` element under the pointer. Also the outer `title` never updated after creation.
+- Fix: `client/src/components/admin/FleetMap.tsx` (`restyleMarker`) and `client/src/components/LiveMap.tsx`
+  (`restyleBusMarker`) update class names, label text, `title` and `options.title` in place. `setIcon` is only a
+  fallback when the marker structure is missing.
+- Removed the temporary WebKit diagnostics from `client/e2e/zz-integrated-workflow.spec.ts`; the spec is identical to 8532701.
+- Checks run in the sandbox: `npm run typecheck` (server, client, e2e) pass; eslint on changed files passes.
+- Not run here: Playwright. The sandbox cannot download browsers (CDN unreachable). A DOM-stability regression test
+  is still required, and the Chromium, Firefox and WebKit CI results on this SHA are the evidence for the WebKit popup issue.
+- Publication: the sandbox has no GitHub push credentials. Bundle and patch exported instead; remote head was 3b553af at export.
