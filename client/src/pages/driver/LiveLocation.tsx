@@ -36,7 +36,14 @@ export function DriverLiveLocationPage() {
 
       {d.data === null && !d.loadError && <p className="nb-loading-line" role="status">Loading…</p>}
       {d.loadError && <p className="nb-alert nb-alert-error" role="alert">Location could not load: {d.loadError}</p>}
-      {d.data !== null && !a && <p className="nb-empty">No bus is assigned, so there is no location to share.</p>}
+      {d.data !== null && !a && (
+        <section className="nb-panel" aria-labelledby="no-bus-title">
+          <div className="nb-panel-body">
+            <h2 id="no-bus-title" className="nb-card-title">No bus assigned yet</h2>
+            <p className="nb-empty">No bus is assigned, so there is no location to share.</p>
+          </div>
+        </section>
+      )}
 
       {a && route && (
         <div className="nb-live-layout">

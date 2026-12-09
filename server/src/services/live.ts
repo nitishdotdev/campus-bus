@@ -98,10 +98,10 @@ export async function getBusLive(db: Queryable, busId: number): Promise<BusLive 
   return row ? toBusLive(row) : null;
 }
 
-/** Latest state of every bus on a route, for the first paint and for resubscription. */
-export async function routeSnapshot(db: Queryable, routeId: number, { includeDisabled = true } = {}): Promise<BusLive[]> {
-  const disabledFilter = includeDisabled ? '' : " AND b.status = 'active'";
-  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE bl.route_id = $1${disabledFilter} ORDER BY b.code`, [routeId]);
+/** Latest state of every bus on a route, for the first paint and for resubscription. Administrators only: it includes
+ * disabled buses. Student views use studentRouteSnapshot. */
+export async function routeSnapshot(db: Queryable, routeId: number): Promise<BusLive[]> {
+  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE bl.route_id = $1 ORDER BY b.code`, [routeId]);
   return rows.map((r) => toBusLive(r));
 }
 
@@ -114,12 +114,32 @@ export async function driverRouteSnapshot(db: Queryable, routeId: number, driver
   return rows.length ? rows.map((row) => toBusLive(row)) : null;
 }
 
+/**
+ * The one definition of student availability, used by the fleet list and by a single route view:
+ *  - the bus is enabled and its route is active;
+ *  - a current assignment (active, on the same route as bus_live.route_id) names an enabled driver.
+ * bus_live.route_id alone is not evidence of availability: a stale or seeded value with no current assignment must
+ * not expose an unassigned bus.
+ */
+const STUDENT_AVAILABILITY = `
+  b.status = 'active' AND r.status = 'active' AND bl.route_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM assignments a JOIN users u ON u.id = a.driver_id
+       WHERE a.bus_id = b.id AND a.route_id = bl.route_id AND a.active AND u.status = 'active'
+    )`;
+
 export async function studentFleetRows(db: Queryable): Promise<LiveRow[]> {
-  // Disabled buses are hidden from students even when they are not on a route.
-  const { rows } = await db.query<LiveRow>(
-    `${LIVE_SELECT} WHERE b.status = 'active' AND (bl.route_id IS NULL OR r.status = 'active') ORDER BY b.code`
-  );
+  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE ${STUDENT_AVAILABILITY} ORDER BY b.code`);
   return rows;
+}
+
+/** Buses a student may see on one route. Same availability rule as the fleet list, scoped to the route. */
+export async function studentRouteSnapshot(db: Queryable, routeId: number): Promise<BusLive[]> {
+  const { rows } = await db.query<LiveRow>(
+    `${LIVE_SELECT} WHERE bl.route_id = $1 AND ${STUDENT_AVAILABILITY} ORDER BY b.code`,
+    [routeId]
+  );
+  return rows.map((r) => toBusLive(r));
 }
 
 export async function fleetRows(db: Queryable): Promise<LiveRow[]> {

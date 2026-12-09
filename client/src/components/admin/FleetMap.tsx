@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { formatKolkataDateTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { etaText } from './adminShared';
+import { SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, routeColorMap, stopsSignature } from '../../lib/mapGeometry';
 
 export interface FleetRouteStops {
   routeId: number;
@@ -54,6 +55,29 @@ function markerIcon(code: string, status: TrackingStatus, selected: boolean): L.
   });
 }
 
+/**
+ * Updates an existing marker's look in place. Leaflet's setIcon reuses the outer marker element but rebuilds its
+ * children, which can remove the bus element under a pointer between pointer-down and pointer-up. So the status,
+ * code, selection and accessible title are changed on the existing nodes. setIcon is used only when the structure is missing.
+ */
+function restyleMarker(marker: L.Marker, code: string, status: TrackingStatus, selected: boolean): void {
+  const title = `Bus ${code}, ${status}`;
+  marker.options.title = title;
+  const root = marker.getElement();
+  const body = root?.querySelector<HTMLElement>('.fleet-marker');
+  const state = body?.querySelector<HTMLElement>('.fleet-state');
+  const codeEl = body?.querySelector<HTMLElement>('.fleet-code');
+  if (!root || !body || !state || !codeEl) {
+    marker.setIcon(markerIcon(code, status, selected));
+    return;
+  }
+  const className = `fleet-marker bus-marker fleet-${status.toLowerCase()}${selected ? ' is-selected' : ''}`;
+  if (body.className !== className) body.className = className;
+  if (state.textContent !== STATUS_TEXT[status]) state.textContent = STATUS_TEXT[status];
+  if (codeEl.textContent !== code) codeEl.textContent = code;
+  if (root.title !== title) root.title = title;
+}
+
 function popupHtml(bus: BusLive, status: TrackingStatus, nowMs: number): string {
   const p = bus.position;
   const eta = bus.tripActive && !bus.completed ? etaText(bus.etaToNextStopS, bus.etaUncertaintyS) : 'No active trip';
@@ -97,62 +121,83 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
   handlersRef.current = { onSelect, onOpenDetails };
   const [tileState, setTileState] = useState<'ok' | 'failed'>('ok');
   const [mapReady, setMapReady] = useState(false);
+  const routesRef = useRef(routes);
+  routesRef.current = routes;
+  const busesRef = useRef(buses);
+  busesRef.current = buses;
+
+  // Route layers are rebuilt only when route content changes, not when the parent passes a new array.
+  const routesKey = routes.map((r) => `${r.routeCode}#${stopsSignature(r.stops)}`).join('||');
+  const colors = useMemo(() => routeColorMap(routes.map((r) => r.routeCode)), [routes]);
+  const colorsRef = useRef(colors);
+  colorsRef.current = colors;
+  const hasMapData = useMemo(
+    () => buses.some((b) => b.position && isValidPoint(b.position.lat, b.position.lng)) || routes.some((r) => r.stops.some((s) => isValidPoint(s.lat, s.lng))),
+    [buses, routes]
+  );
 
   // Create the map once.
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
+    const container = containerRef.current;
     const markers = markersRef.current;
-    const map = L.map(containerRef.current, { scrollWheelZoom: true, zoomControl: true }).setView([28.6692, 77.4538], 14);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-    })
-      .on('tileerror', () => setTileState('failed'))
-      .on('tileload', () => setTileState('ok'))
-      .addTo(map);
+    // Start from real data: the first valid bus position or route stop. With none, show the neutral regional overview.
+    const start = firstValidPoint([...busesRef.current.flatMap((b) => (b.position ? [b.position] : [])), ...routesRef.current.flatMap((r) => r.stops)]);
+    const map = L.map(container, { scrollWheelZoom: true, zoomControl: true });
+    if (start) map.setView([start.lat, start.lng], 14);
+    else map.setView(WORLD_VIEW, WORLD_ZOOM);
+    osmTileLayer(setTileState).addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', () => handlersRef.current.onSelect(null));
     mapRef.current = map;
     setMapReady(true);
+    // Hidden, resized or re-laid-out containers (tabs, drawers, fullscreen) need Leaflet to re-measure.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => map.invalidateSize());
+    observer?.observe(container);
     return () => {
+      observer?.disconnect();
       // Stop any pan or zoom in progress, then remove markers explicitly, so no animation or marker outlives the map.
       map.stop();
       for (const entry of markers.values()) entry.marker.remove();
       markers.clear();
       map.remove();
       mapRef.current = null;
+      routeLayerRef.current = null;
       popupRef.current = null;
       setMapReady(false);
     };
   }, []);
 
-  // Route geometry: schematic legs between ordered stops, with numbered stops.
+  // Route geometry: schematic legs between ordered stops, one colour per route, with numbered stops.
   useEffect(() => {
     const map = mapRef.current;
     const layer = routeLayerRef.current;
     if (!map || !layer) return;
     layer.clearLayers();
-    for (const route of routes) {
-      if (route.stops.length < 2) continue;
-      const latlngs = route.stops.map((s): [number, number] => [s.lat, s.lng]);
-      L.polyline(latlngs, { className: 'fleet-route', color: '#111', weight: 5, dashArray: '10 8', opacity: 0.85 })
+    const routeColors = colorsRef.current;
+    for (const route of routesRef.current) {
+      const stops = route.stops.filter((s) => isValidPoint(s.lat, s.lng));
+      if (stops.length < 2) continue;
+      const color = routeColors.get(route.routeCode) ?? '#111';
+      const latlngs = stops.map((s): [number, number] => [s.lat, s.lng]);
+      L.polyline(latlngs, { className: 'fleet-route', color, weight: 5, dashArray: '10 8', opacity: 0.9 })
         .bindTooltip(`Route ${escapeHtml(route.routeCode)} (schematic, straight legs)`, { sticky: true })
         .addTo(layer);
-      route.stops.forEach((s, i) => {
-        L.circleMarker([s.lat, s.lng], { radius: 7, color: '#111', weight: 3, fillColor: '#fffdf8', fillOpacity: 1 })
+      stops.forEach((s, i) => {
+        L.circleMarker([s.lat, s.lng], { radius: 7, color, weight: 3, fillColor: '#fffdf8', fillOpacity: 1 })
           .bindTooltip(`${route.routeCode} ${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
           .addTo(layer);
       });
     }
-  }, [routes, mapReady]);
+  }, [routesKey, mapReady]);
 
-  // Bus markers: create, move, restyle or remove. Only the icon is replaced when its look changes.
+  // Bus markers: create, move, restyle in place or remove. Existing marker elements are kept so pointer targets survive updates.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const seen = new Set<number>();
     for (const bus of buses) {
-      if (!bus.position) continue;
+      if (!bus.position || !isValidPoint(bus.position.lat, bus.position.lng)) continue;
       seen.add(bus.busId);
       const status = statusOf(bus);
       const selected = bus.busId === selectedId;
@@ -168,7 +213,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       if (entry) {
         entry.marker.setLatLng(latlng);
         if (entry.signature !== signature) {
-          entry.marker.setIcon(markerIcon(bus.busCode, status, selected));
+          restyleMarker(entry.marker, bus.busCode, status, selected);
           entry.marker.setZIndexOffset(selected ? 1000 : 0);
           entry.signature = signature;
         }
@@ -188,10 +233,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         markersRef.current.delete(id);
       }
     }
-    if (!fittedRef.current && (buses.some((b) => b.position) || routes.some((r) => r.stops.length > 1))) {
-      fitAll(map, buses, routes);
-      fittedRef.current = true;
-    }
+    if (!fittedRef.current) fittedRef.current = fitAll(map, buses, routes);
   }, [buses, statusOf, selectedId, routes, mapReady]);
 
   // Popup for the selected bus. Its content is refreshed as new data arrives while it is open.
@@ -233,6 +275,11 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitToken]);
 
+  // Only routes drawn as lines appear in the legend, so every swatch matches a line on the map.
+  const legend = routes
+    .filter((r) => r.stops.filter((s) => isValidPoint(s.lat, s.lng)).length >= 2)
+    .map((r) => [r.routeCode, colors.get(r.routeCode) ?? '#111'] as const)
+    .filter(([code], i, all) => all.findIndex(([c]) => c === code) === i);
   return (
     <>
       {tileState === 'failed' && (
@@ -240,18 +287,37 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
           Map tiles could not load. Bus positions and stops are still shown, but the street background is missing.
         </p>
       )}
+      {!hasMapData && (
+        <p className="admin-notice fleet-notice" role="status">
+          No route stops or accepted bus positions to show yet.
+        </p>
+      )}
       <div className="fleet-map-wrap">
         <div ref={containerRef} className="fleet-map" role="region" aria-label={label} />
       </div>
+      {legend.length > 0 && (
+        <ul className="fleet-legend" aria-label="Route colours">
+          {legend.map(([code, color]) => (
+            <li key={code}>
+              <span className="fleet-legend-swatch" style={{ background: color }} aria-hidden="true" />
+              Route {code}
+            </li>
+          ))}
+        </ul>
+      )}
+      {legend.length > 0 && <p className="fleet-legend-note">{SCHEMATIC_NOTE}</p>}
     </>
   );
 }
 
-function fitAll(map: L.Map, buses: BusLive[], routes: FleetRouteStops[]): void {
-  const points: [number, number][] = [];
-  for (const b of buses) if (b.position) points.push([b.position.lat, b.position.lng]);
-  for (const r of routes) for (const s of r.stops) points.push([s.lat, s.lng]);
-  if (points.length === 0) return;
-  // Not animated: a zoom transition still running when the page leaves the map fires after the map is removed.
-  map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 16, animate: false });
+/**
+ * Fits the view to every valid bus position and route stop. Returns true once a fit has happened, so the caller
+ * does not refit on every GPS update. Not animated: a zoom still running when the page leaves the map fires after removal.
+ */
+function fitAll(map: L.Map, buses: BusLive[], routes: FleetRouteStops[]): boolean {
+  const points = [
+    ...buses.filter((b) => b.position).map((b) => ({ lat: b.position!.lat, lng: b.position!.lng })),
+    ...routes.flatMap((r) => r.stops)
+  ];
+  return fitInitialView(map, points);
 }

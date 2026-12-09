@@ -9,6 +9,7 @@ import { fail, idParam, parseBody } from '../lib/http.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getBusLive } from '../services/live.js';
 import { getRoute } from '../services/catalog.js';
+import { listDriverNotifications, markAllDriverNotificationsRead, markDriverNotificationRead } from '../services/driverNotifications.js';
 import { endTrip, recordTelemetry, startTrip, toTripSummary, type TripRow } from '../services/trips.js';
 import type { RateLimits } from '../app.js';
 
@@ -81,6 +82,21 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
       activeTrip: trip.rows[0] ? toTripSummary(trip.rows[0]) : null,
       telemetryIntervalMs: 5000
     });
+  });
+
+  // Persistent assignment notifications. They remain here when the driver is offline and are read at sign-in.
+  router.get('/notifications', async (req, res) => {
+    res.json(await listDriverNotifications(collegeDb(pool, req.user!.collegeId), req.user!.id));
+  });
+
+  router.post('/notifications/read-all', async (req, res) => {
+    await markAllDriverNotificationsRead(collegeDb(pool, req.user!.collegeId), req.user!.id);
+    res.json({ ok: true });
+  });
+
+  router.post('/notifications/:id/read', async (req, res) => {
+    await markDriverNotificationRead(collegeDb(pool, req.user!.collegeId), req.user!.id, idParam(req.params.id));
+    res.json({ ok: true });
   });
 
   /**

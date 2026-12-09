@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatKolkataTime, STATUS_LABEL, type TrackingStatus } from '@campusbus/shared';
 import { api } from '../../lib/api';
+import type { DriverNotificationDto } from '../../lib/driverNotifications';
 import { useAuth } from '../../lib/auth';
 import { kolkataIsoWeekday, type AnnouncementDto } from '../../lib/studentData';
 import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
@@ -64,8 +65,15 @@ export function DriverDashboard() {
 
       {!dataReady && !d.loadError && <p className="nb-loading-line" role="status">Loading your assignment…</p>}
       {dataReady && !a && (
-        <p className="nb-empty" role="status">You have no bus assigned. Contact the transport office to be assigned a bus.</p>
+        <section className="nb-panel" aria-labelledby="no-bus-title">
+          <div className="nb-panel-body">
+            <h2 id="no-bus-title" className="nb-card-title">No bus assigned yet</h2>
+            <p className="nb-empty" role="status">You have no bus assigned. Contact the transport office to be assigned a bus.</p>
+          </div>
+        </section>
       )}
+
+      <AssignmentNotifications />
 
       <div className="nb-driver-panels">
         <TripControls />
@@ -158,6 +166,85 @@ export function DriverDashboard() {
         <RecentAnnouncements announcements={d.announcements} error={d.announcementsError} isRead={d.isRead} markRead={d.markRead} />
       </div>
     </div>
+  );
+}
+
+/** Persistent assignment notifications. They are read from the server, so they are still here after the driver was offline. */
+function AssignmentNotifications() {
+  const { notifications: n } = useDriver();
+  const items = n.items;
+  return (
+    <section id="driver-notifications" className="nb-panel nb-driver-notifications" aria-labelledby="notifications-heading">
+      <PanelHead
+        tone="sky"
+        icon="bell"
+        title="Assignment Notifications"
+        id="notifications-heading"
+        right={n.unreadCount > 0 ? <span className="nb-count-pill">{n.unreadCount} unread</span> : undefined}
+      />
+      <div className="nb-panel-body">
+        {n.loading && items === null && <p className="nb-loading-line" role="status">Loading notifications…</p>}
+        {n.loadError && (
+          <div className="nb-alert nb-alert-error" role="alert">
+            <p>Your notifications could not load: {n.loadError}</p>
+            <button type="button" className="nb-btn" onClick={n.reload}>Try again</button>
+          </div>
+        )}
+        {items !== null && items.length === 0 && !n.loadError && (
+          <p className="nb-empty" role="status">No assignment notifications yet. You will see one here when the transport office assigns you a bus.</p>
+        )}
+        {items !== null && items.length > 0 && (
+          <>
+            <div className="nb-notif-toolbar">
+              <button type="button" className="nb-btn" disabled={n.busy || n.unreadCount === 0} onClick={() => void n.markAllRead()}>
+                Mark all as read
+              </button>
+              {n.loadError && <span className="nb-muted">Showing the last list loaded.</span>}
+            </div>
+            <ul className="nb-notif-list" aria-label="Assignment notifications">
+              {items.map((item) => (
+                <NotificationItem key={item.id} item={item} busy={n.busy} onRead={() => void n.markRead(item.id)} />
+              ))}
+            </ul>
+          </>
+        )}
+        {n.actionError && <p className="nb-alert nb-alert-error" role="alert">{n.actionError}</p>}
+      </div>
+    </section>
+  );
+}
+
+function NotificationItem({ item, busy, onRead }: { item: DriverNotificationDto; busy: boolean; onRead: () => void }) {
+  const revoked = item.kind === 'revoked';
+  const unread = item.readAt === null;
+  const stops = item.firstStop && item.lastStop ? `${item.firstStop} to ${item.lastStop}` : 'Stops not set for this route';
+  const title = revoked ? 'Assignment ended' : 'Assignment received';
+  return (
+    <li className={`nb-notif-item${unread ? ' is-unread' : ''}`}>
+      <div className="nb-notif-head">
+        <h3 className="nb-notif-title">{title}</h3>
+        <span className={`nb-notif-state${unread ? ' is-new' : ''}`}>{unread ? 'New' : 'Read'}</span>
+      </div>
+      <p>
+        Bus <strong>{item.busCode}</strong> on <strong>{item.routeName}</strong>
+      </p>
+      <p className="nb-muted">{stops}</p>
+      <p className="nb-fineprint">
+        {revoked ? 'Ended' : 'Assigned'} {formatKolkataTime(item.createdAt)} IST
+      </p>
+      <div className="nb-notif-actions">
+        {!revoked && item.assignmentActive && (
+          <Link className="nb-btn nb-btn-yellow" to="/driver/bus">View current assignment</Link>
+        )}
+        {!revoked && !item.assignmentActive && <span className="nb-muted">This assignment has since changed. Check My Bus for your current assignment.</span>}
+        {revoked && <span className="nb-muted">Check My Bus before starting a trip.</span>}
+        {unread && (
+          <button type="button" className="nb-btn" disabled={busy} onClick={onRead} aria-label={`Mark as read: ${title}, bus ${item.busCode}`}>
+            Mark as read
+          </button>
+        )}
+      </div>
+    </li>
   );
 }
 

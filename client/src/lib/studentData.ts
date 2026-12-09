@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { computeTrackingStatus, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { api } from './api';
+import { listenForFleetInvalidation } from './live';
 import { useThresholds } from './config';
 
 /** Route shape returned by GET /api/routes (students only receive active routes). */
@@ -206,10 +207,13 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
           if (!cancelled) setSnapshot((prev) => ({ ...prev, ok: false, loaded: true, error: e.message }));
         });
     void load();
+    // The server signals fleet changes (assignments, bus or route changes). Refetch at once; polling stays as recovery.
+    const stopListening = listenForFleetInvalidation(() => void load());
     const poll = setInterval(load, POLL_MS);
     return () => {
       cancelled = true;
       clearInterval(poll);
+      stopListening();
     };
   }, []);
 

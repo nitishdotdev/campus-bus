@@ -11,6 +11,7 @@ import { useStudent } from '../../components/student/StudentLayout';
 import { BannerArt, Icon, type IconName } from '../../components/student/Icons';
 import { LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
+import { clearTrackedBus, readTrackedBus, saveTrackedBus } from '../../lib/trackedBus';
 
 export function StudentDashboard() {
   const { user } = useAuth();
@@ -35,9 +36,14 @@ export function StudentDashboard() {
   const preferredBuses = fleet.buses.filter((bus) => bus.routeId === preferredRoute?.id);
   const preferredBus = preferredBuses.find((bus) => bus.tripActive && bus.status === 'LIVE')
     ?? preferredBuses.find((bus) => bus.tripActive) ?? preferredBuses[0];
+  // A bus named in the link wins. Otherwise the bus remembered for this student is used, if it belongs to the route shown.
+  // Nothing else is chosen automatically: the live panel asks the student to select a bus.
+  const urlBusId = Number(params.get('bus')) || null;
+  const remembered = user && urlBusId === null && !requestedRoute ? readTrackedBus(user.id) : null;
+  const rememberedRoute = remembered ? routeList.find((r) => r.id === remembered.routeId) ?? null : null;
   const activeRoute = requestedRoute ? routeList.find((r) => r.id === requestedRoute) ?? null
-    : preferredRoute ?? routeList[0] ?? null;
-  const initialBusId = Number(params.get('bus')) || null;
+    : rememberedRoute ?? preferredRoute ?? routeList[0] ?? null;
+  const initialBusId = urlBusId ?? (remembered && activeRoute && remembered.routeId === activeRoute.id ? remembered.busId : null);
 
   const savedRouteList = routeList.filter((route) => savedRoutes.data?.routeIds.includes(route.id));
   const relevant = preferredRoute ? [preferredRoute] : savedRouteList.length ? savedRouteList : routeList;
@@ -82,7 +88,7 @@ export function StudentDashboard() {
           hint="Buses available to your college"
           to="/student/buses"
           state={fleetState}
-          value={fleet.buses.filter((bus) => bus.busStatus !== 'disabled').length}
+          value={fleet.buses.filter((bus) => bus.routeId !== null && bus.busStatus !== 'disabled').length}
         />
         <StatCard
           tone="green"
@@ -124,7 +130,7 @@ export function StudentDashboard() {
 
       {activeRoute && (
         <div className="nb-dash-grid">
-          <LiveRoutePanel key={`${activeRoute.id}:${initialBusId}`} route={activeRoute} boardingStopId={activeRoute.id === preferredRoute?.id ? preferredStop?.id : undefined} routes={routeList} initialBusId={initialBusId} onRouteChange={(id) => setParams({ route: String(id) })} />
+          <LiveRoutePanel key={`${activeRoute.id}:${urlBusId ?? 'none'}`} route={activeRoute} userId={user?.id} boardingStopId={activeRoute.id === preferredRoute?.id ? preferredStop?.id : undefined} routes={routeList} initialBusId={initialBusId} onRouteChange={(id) => setParams({ route: String(id) })} />
         </div>
       )}
 
@@ -182,12 +188,14 @@ export function StudentDashboard() {
 function LiveRoutePanel({
   route,
   routes,
+  userId,
   initialBusId,
   boardingStopId,
   onRouteChange
 }: {
   route: RouteDto;
   routes: RouteDto[];
+  userId: number | undefined;
   initialBusId: number | null;
   boardingStopId?: number;
   onRouteChange: (id: number) => void;
@@ -195,11 +203,34 @@ function LiveRoutePanel({
   const live = useLiveBuses({ kind: 'route', routeId: route.id, hideDisabled: true });
   const everConnected = useEverConnected(live.connected);
   const [chosenId, setChosenId] = useState<number | null>(initialBusId);
+  const [unavailable, setUnavailable] = useState(false);
   const buses = live.buses;
-  // Fall back to the first bus with a trip in progress, then the first bus on the route.
-  const selected: BusLive | null =
-    chosenId === null ? buses.find((b) => b.tripActive && b.position) ?? buses[0] ?? null
-      : buses.find((b) => b.busId === chosenId) ?? null;
+  // No bus is selected automatically. Only a bus the student chose (or remembered) is shown.
+  const selected: BusLive | null = chosenId === null ? null : buses.find((b) => b.busId === chosenId) ?? null;
+
+  // Once the college's buses for this route have loaded, a chosen bus must still be one of them. A bus that is
+  // deleted, disabled or reassigned is cleared and the student is asked to choose again. Nothing replaces it.
+  useEffect(() => {
+    if (!live.loaded || chosenId === null) return;
+    if (buses.some((b) => b.busId === chosenId)) {
+      if (userId !== undefined) saveTrackedBus(userId, { busId: chosenId, routeId: route.id });
+      return;
+    }
+    setChosenId(null);
+    setUnavailable(true);
+    if (userId !== undefined) clearTrackedBus(userId);
+  }, [live.loaded, buses, chosenId, route.id, userId]);
+
+  const pick = (id: number) => {
+    setUnavailable(false);
+    setChosenId(id);
+    if (userId !== undefined) saveTrackedBus(userId, { busId: id, routeId: route.id });
+  };
+  const clearChoice = () => {
+    setChosenId(null);
+    setUnavailable(false);
+    if (userId !== undefined) clearTrackedBus(userId);
+  };
 
   const mapBuses: MapBus[] = useMemo(
     () =>
@@ -238,7 +269,7 @@ function LiveRoutePanel({
           buses={mapBuses}
           label={`Live map for ${route.name}`}
           selectedId={selected?.busId ?? null}
-          onSelect={setChosenId}
+          onSelect={pick}
           recenterControl
           trackingControls
         />
@@ -251,9 +282,11 @@ function LiveRoutePanel({
         buses={buses}
         selected={selected}
         loaded={live.loaded}
+        unavailable={unavailable}
         statusOf={live.statusOf}
         nowMs={live.nowMs}
-        onPick={setChosenId}
+        onPick={pick}
+        onClear={clearChoice}
       />
     </>
   );
@@ -265,18 +298,22 @@ function TrackedBusPanel({
   buses,
   selected,
   loaded,
+  unavailable,
   statusOf,
   nowMs,
-  onPick
+  onPick,
+  onClear
 }: {
   route: RouteDto;
   boardingStopId?: number;
   buses: BusLive[];
   selected: BusLive | null;
   loaded: boolean;
+  unavailable: boolean;
   statusOf: (b: BusLive) => TrackingStatus;
   nowMs: number;
   onPick: (id: number) => void;
+  onClear: () => void;
 }) {
   return (
     <section className="nb-panel nb-tracked" aria-labelledby="tracked-heading">
@@ -285,18 +322,26 @@ function TrackedBusPanel({
         <h2 id="tracked-heading">Tracked Bus</h2>
       </header>
       {!loaded && <p className="nb-loading-line" role="status">Loading buses…</p>}
-      {loaded && !selected && <p className="nb-empty">No bus is assigned to {route.name} yet.</p>}
+      {loaded && !selected && <SelectBusPrompt route={route} buses={buses} unavailable={unavailable} statusOf={statusOf} onPick={onPick} />}
       {selected && (
         <div className="nb-tracked-body">
-          {buses.length > 1 && (
-            <label className="nb-select-label">
-              <span>Bus</span>
-              <select value={selected.busId} onChange={(e) => onPick(Number(e.target.value))}>
-                {buses.map((b) => (
-                  <option key={b.busId} value={b.busId}>{b.busCode}</option>
-                ))}
-              </select>
-            </label>
+          <div className="nb-tracked-switch">
+            {buses.length > 1 && (
+              <label className="nb-select-label">
+                <span>Bus</span>
+                <select value={selected.busId} onChange={(e) => onPick(Number(e.target.value))}>
+                  {buses.map((b) => (
+                    <option key={b.busId} value={b.busId}>{b.busCode}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button type="button" className="nb-link-btn" onClick={onClear}>Choose another bus</button>
+          </div>
+          {!selected.position && (
+            <p className="nb-alert nb-alert-warn" role="status">
+              Live location is unavailable for this bus. Its route is shown below. No position or ETA is estimated.
+            </p>
           )}
           <div className="nb-tracked-head">
             <p className="nb-bus-code">{selected.busCode}</p>
@@ -344,6 +389,46 @@ function TrackedBusPanel({
 }
 
 /** Plain-language explanation of the tracking state, so colour is never the only signal. */
+/** Shown until a student chooses a bus. Lists the buses on this route; "Browse available buses" lists the whole college. */
+function SelectBusPrompt({
+  route,
+  buses,
+  unavailable,
+  statusOf,
+  onPick
+}: {
+  route: RouteDto;
+  buses: BusLive[];
+  unavailable: boolean;
+  statusOf: (b: BusLive) => TrackingStatus;
+  onPick: (id: number) => void;
+}) {
+  return (
+    <div className="nb-select-bus" aria-labelledby="select-bus-title">
+      <h3 id="select-bus-title">Select a bus to start tracking</h3>
+      {unavailable && <p className="nb-alert nb-alert-warn" role="status">The bus you were tracking is no longer on this route (it was unassigned, disabled or moved). Choose another bus.</p>}
+      {buses.length === 0 ? (
+        <p className="nb-empty">No buses are available on {route.name} right now.</p>
+      ) : (
+        <>
+          <p className="nb-muted">Choose a bus on {route.name} to see its location, next stop and ETA.</p>
+          <ul className="nb-bus-choices">
+            {buses.map((b) => (
+              <li key={b.busId}>
+                <button type="button" className="nb-btn" onClick={() => onPick(b.busId)}>
+                  Track {b.busCode}
+                </button>
+                <span className="nb-muted"> {statusOf(b)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <Link className="nb-btn nb-btn-yellow" to="/student/buses">Browse available buses</Link>
+    </div>
+  );
+}
+
 function statusSentence(bus: BusLive, status: TrackingStatus): string {
   switch (status) {
     case 'LIVE':

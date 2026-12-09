@@ -5,7 +5,7 @@ import { collegeDb, withTransaction, type Db } from '../db.js';
 import { fail, idParam, parseBody } from '../lib/http.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getRoute, listRoutes } from '../services/catalog.js';
-import { driverRouteSnapshot, studentFleetRows, routeSnapshot, toBusLive } from '../services/live.js';
+import { driverRouteSnapshot, routeSnapshot, studentFleetRows, studentRouteSnapshot, toBusLive } from '../services/live.js';
 
 export function publicRouter(deps: { db: Db; config: Config }): Router {
   const { db: pool, config } = deps;
@@ -54,9 +54,15 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
       res.json({ buses, serverTime: new Date().toISOString() });
       return;
     }
-    const route = await getRoute(db, id, req.user?.role === 'admin');
+    const isAdmin = user.role === 'admin';
+    const route = await getRoute(db, id, isAdmin);
     if (!route) throw fail(404, 'NOT_FOUND', 'Route not found.');
-    res.json({ buses: await routeSnapshot(db, id, { includeDisabled: user.role === 'admin' }), serverTime: new Date().toISOString() });
+    // Students get the same availability rule as the fleet list: a bus without a current assignment is not shown.
+    if (!isAdmin) {
+      res.json({ buses: await studentRouteSnapshot(db, id), serverTime: new Date().toISOString() });
+      return;
+    }
+    res.json({ buses: await routeSnapshot(db, id), serverTime: new Date().toISOString() });
   });
 
   router.get('/buses', requireAuth('student'), async (req, res) => {

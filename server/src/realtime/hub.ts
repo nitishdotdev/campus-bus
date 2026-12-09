@@ -7,10 +7,16 @@ import pg from 'pg';
 import { collegeDb, type Db } from '../db.js';
 import { REVOCATION_CHANNEL } from '../lib/sessions.js';
 import { consumeSocketTicket, validSocketTicket } from '../lib/socketTickets.js';
-import { driverRouteSnapshot, routeSnapshot, fleetRows, toBusLive } from '../services/live.js';
+import { driverRouteSnapshot, routeSnapshot, studentRouteSnapshot, fleetRows, toBusLive } from '../services/live.js';
 
 export interface LiveHub {
-  publishBus(bus: BusLive, collegeId: number, driverId?: number): void;
+  /**
+   * Publishes a bus's state to the fleet and to its current route. When the bus was previously live on
+   * another route, that route's subscribers receive a scoped removal (no data about the new route).
+   */
+  publishBus(bus: BusLive, collegeId: number, driverId?: number, previousRouteId?: number | null): void;
+  /** Tells a college's students to refetch their fleet. Carries no data, so it can be sent to all students. */
+  invalidateStudentFleet(collegeId: number): void;
   notifyUser(userId: number, event: string, payload: unknown): void;
   releaseDriverRoute(userId: number, routeId: number): void;
   publishChat(collegeId: number, tripId: number): void;
@@ -90,6 +96,8 @@ export function attachRealtime(
     const me = socket.data as unknown as SocketData;
     const db = collegeDb(deps.db, me.collegeId);
     socket.join([`user:${me.userId}`, `session:${me.sessionHash}`]);
+    // Students receive invalidation signals for the whole college fleet; see invalidateStudentFleet.
+    if (me.role === 'student') socket.join(`college:${me.collegeId}:students`);
     const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, me.expiresAt - Date.now()));
     expiry.unref();
     socket.once('disconnect', () => clearTimeout(expiry));
@@ -114,7 +122,10 @@ export function attachRealtime(
           return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
         }
         await socket.join(`college:${me.collegeId}:route:${routeId}`);
-        const buses = await routeSnapshot(db, routeId, { includeDisabled: me.role === 'admin' });
+        // A student gets the same availability rule as GET /api/buses and GET /api/routes/:id/live.
+        const buses = me.role === 'admin'
+          ? await routeSnapshot(db, routeId)
+          : await studentRouteSnapshot(db, routeId);
         ack?.({ ok: true, buses, serverTime: new Date().toISOString() });
       } catch {
         ack?.({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'Invalid route.' } });
@@ -252,13 +263,23 @@ export function attachRealtime(
       notifyUser(userId, 'assignment:released', { routeId });
       io.in(`user:${userId}`).socketsLeave(driverRoom(userId, routeId));
     },
-    publishBus(bus: BusLive, collegeId: number, driverId?: number): void {
+    publishBus(bus: BusLive, collegeId: number, driverId?: number, previousRouteId?: number | null): void {
       const rooms = [`college:${collegeId}:fleet`];
       if (bus.routeId !== null) {
         rooms.push(`college:${collegeId}:route:${bus.routeId}`);
         if (driverId !== undefined) rooms.push(driverRoom(driverId, bus.routeId));
       }
       io.to(rooms).emit('bus:update', bus);
+      // The previous route's subscribers only learn that the bus is no longer theirs. The new route's
+      // data is not sent to them.
+      if (previousRouteId !== undefined && previousRouteId !== null && previousRouteId !== bus.routeId) {
+        io.to(`college:${collegeId}:route:${previousRouteId}`).emit('bus:removed', {
+          busId: bus.busId, routeId: previousRouteId, version: bus.version, serverTime: bus.serverTime
+        });
+      }
+    },
+    invalidateStudentFleet(collegeId: number): void {
+      io.to(`college:${collegeId}:students`).emit('fleet:invalidated', {});
     },
     publishChat(collegeId: number, tripId: number): void {
       io.to(chatRoom(collegeId, tripId)).emit('chat:changed', tripId);

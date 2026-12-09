@@ -533,3 +533,138 @@ New test files in this stage: `revocation-events` (4), `driver-revocation` (2), 
 Browser tests (Playwright, Chromium, Firefox, WebKit) were not run. The sandbox cannot download browsers. CI logs for the Firefox failure are not reachable from here.
 
 Results from earlier stages are in the sections above and are not repeated here.
+
+## Post-release acceptance (production revision 4af9e75)
+
+Release: PR #18 merged to `main` as `4af9e75bc0495c08ebe8a8d6654da94f2ccd0934`. Main CI: https://github.com/nitishdotdev/campus-bus/actions/runs/48245988246 (success). Production release workflow: https://github.com/nitishdotdev/campus-bus/actions/runs/48247969168 (success). Both frontend and backend serve this revision.
+
+Each result is tagged with who ran it. Nothing here is marked verified unless it was run.
+
+| Check | Result | Verified by |
+| --- | --- | --- |
+| Automated CI, all browsers | 567/567 test executions (Chromium 97, Firefox 97, WebKit 97, repeated stability 15, shared 33, server 228, recovery drill, audits) | Operator report; CI conclusion checked on GitHub |
+| Production smoke | 57/57 (general 15, admin 12, student 18, driver 12) | Operator report |
+| `GET /api/ready` | 200, `{"status":"ready"}` | Operator report, from a laptop |
+| `GET /api/config` | 503, `BACKEND_UNAVAILABLE` | Operator report, from a laptop |
+| Security headers on the backend | HSTS `max-age=63072000; includeSubDomains`, CSP present, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` present | Operator report, from a laptop |
+| Migration 015 | Applied; `college_id` nullable by design (see `docs/MIGRATION_015.md`) | Code and migration file on `main` |
+| Neon session-revocation listener | Connected | Operator report |
+
+### How to read the `/api/config` result
+
+In `server/src/app.ts`, the `/api` proxy boundary runs before session checks. In `NODE_ENV=production`, every `/api` request without a valid `x-campusbus-proxy-key` is refused with `503 BACKEND_UNAVAILABLE`, except `/api/health` and `/api/ready`, which stay open for platform probes. A request with a wrong key gets the same response. `/api/config` is not exempt. So the recorded `503` for `/api/config` is the expected response to a direct, keyless request. It is a local-middleware contract, and it shows that the request was refused at the boundary. It does not by itself prove that the operator's request carried no key, because the request headers were not captured.
+
+Resolved discrepancy: the earlier note expected `401` for a protected route requested directly without the proxy key. The implemented contract is `503 BACKEND_UNAVAILABLE`, because the proxy boundary runs before session checks in production (fail closed). The earlier paragraph in this section said a request with no proxy header was not refused. That was true before fix R-10 (`c2b0e83`) and is no longer true. `server/test/directAccess.test.ts` asserts the current contract: a direct request with no key is refused with 503, a wrong key gets the same response as a missing key, the correct key reaches the route (200), and `/api/health` and `/api/ready` stay open for platform probes.
+
+Verification scope: the `directAccess` result is local middleware verification (local PostgreSQL 16, in-process app). The `/api/config` row in the production table is a single operator observation. Production verification of the correct-key path, through the Vercel proxy, is a separate check that is listed under "Still not verified".
+
+### Still not verified
+
+- Physical-device GPS on a real road, in a real bus. The procedure is `docs/GPS_REAL_DEVICE_TEST.md`, status NOT EXECUTED. Simulated and authenticated-socket tests do not establish it.
+- Live dashboard synchronization in production, with a real driver, student and administrator on the same college.
+- Stop progression on a real route. A Chromium browser test passes locally (see below) but has not run in CI, Firefox or WebKit. The stops are seeded placeholders, so this does not verify real stop positions.
+- Network recovery on a real device. The simulated connection-drop tests exist and pass in CI; a real signal loss is not verified.
+- Browser CSP console behaviour on the live page. Not checked, and not needed unless a required request is blocked.
+- The rollback deployment and the Neon snapshot are retained until final acceptance.
+
+### Known limitations carried forward
+
+- API rate limits are per client address. Students behind one campus NAT share one address and one budget (600 requests per minute on `/api`). Measure this on the real campus before relying on it.
+- A telemetry sample rejected by the server (for example `FUTURE_TIMESTAMP` from a device clock running fast) is not yet confirmed to be shown to the driver. Check the driver app's handling on a device.
+
+### Stop progression, Chromium (branch `release/post-release-acceptance`)
+
+New test in `client/e2e/campusbus.spec.ts`: "driver passes stops in order; student and admin see the next stop advance". The simulated bus starts at Main Gate and holds inside the 50 m radius for 14 s (the e2e dwell is 2 s). It then drives to Hostel Block and holds again. The test asserts that the student row and the admin popup show Library (placeholder) as the next stop. The server's rules are unchanged: one stop per confirmed arrival, no backward movement, and the future-timestamp and geofence checks still apply.
+
+Results, run locally by the agent on Chromium with one worker and a local PostgreSQL 16:
+
+- The new test passed four times: once alone, once in the full file, and twice with `--repeat-each=2`.
+- The full `campusbus.spec.ts` passed 9 of 9, including the existing trip test.
+- Lint and typecheck produced no errors.
+- Not run: CI, Firefox, WebKit, and any physical device.
+
+A stale `shared/dist` build made the app fail to load locally, with `mergeBusState` missing from the export. Rebuilding `shared` fixed it. This is a local build artifact. CI builds `shared` before the browser tests.
+
+### Map rendering and empty states (branch `feat/campusbus-map-workflow`)
+
+Cause of the broken street map: `client/vercel.json` sends a document-wide `Referrer-Policy: no-referrer`. OpenStreetMap's tile usage policy needs a Referer, so tile requests were refused. The fix sets `referrerPolicy: 'strict-origin-when-cross-origin'` on the tile layer only (`client/src/lib/mapGeometry.ts`). The browser applies that to the tile `<img>` elements, so the document header and its other protections are unchanged.
+
+Other changes in the same commit: a ResizeObserver re-measures both maps when their container is hidden, resized or relaid out; maps start from the first valid stop or accepted bus position instead of a fixed campus point; coordinates that are non-finite, out of range, or (0, 0) are never drawn; the fleet map draws each route in its own colour with a text legend; route layers are rebuilt only when stop content changes; both maps show an empty state when nothing valid exists. Route lines are labelled as schematic. The driver's no-assignment screens now have a "No bus assigned yet" heading.
+
+New tests, `client/e2e/map-rendering.spec.ts` (3 tests). The referrer test adds the production `no-referrer` header to app documents, because the dev server does not send it, and then checks the Referer each tile request carries. Verified: it fails without the fix (Referer `undefined`) and passes with it (`http://127.0.0.1:5173/`).
+
+Results, run locally in this session on Chromium 1243, with PostgreSQL 16 and the client's Playwright 1.64.1 configuration:
+
+- Lint, typecheck and production build: pass.
+- `npm test`: shared 33/33, server 228/228 (same counts as the baseline before these changes).
+- Full Chromium browser suite: 101 passed, 0 failed.
+- Not run locally: Firefox and WebKit (CI runs them), and any physical device.
+
+Finding during the work: starting the student map at a world-level zoom made the driver-trip test fail, because the bus marker never moved on the student's map. Starting from the first valid point, or from a campus-centred point, passed. The fix starts from real data, so no coordinate is invented.
+
+Still not verified:
+
+- A real OpenStreetMap tile response with the new Referer in production. The local sandbox's egress policy returns 403 for `tile.openstreetmap.org`, so no real tile request could be made from here. The deterministic tests answer tiles locally.
+- The ResizeObserver path is not directly asserted by a test. It is covered by code review only.
+- Driver assignment notifications are real-time only. The assignment row persists, but no separate persistent notification record exists yet.
+- The student "Select a bus to start tracking" state is not implemented. The student panel auto-selects a bus, so the no-selection state never occurs. Changing this is a product decision.
+
+## CI failure remediation (branch `feat/campusbus-map-workflow`, head `55d023c`)
+
+CI was red on `b3e9d2f` in run `48362870515`: `browsers (firefox)` and `browsers (webkit)` failed while
+`verify` passed. The GitHub API refuses job logs to this session (403, "Must have admin rights"), so the
+failure was reproduced locally instead of read from the log.
+
+Local reproduction: Playwright 1.64.1 Firefox and WebKit, the Ubuntu 24.04 libraries they need extracted
+into a private library directory, and PostgreSQL 16 from `@embedded-postgres/linux-x64`. The first full
+Firefox run gave 97 passed, 3 failed and 4 did not run, and named the two defects below.
+
+| Gate (this sandbox, head `55d023c`) | Command | Result |
+| --- | --- | --- |
+| Lint | `npm run lint` | exit 0 |
+| Typecheck (shared, server, client, e2e) | `npm run typecheck` | exit 0 |
+| Production build | `npm run build` | exit 0 |
+| Shared unit and property tests | `npm test` (shared) | 47 / 47 passed, 6 files |
+| Server unit and integration tests | `npm test` (server) | 260 / 260 passed, 25 files |
+| Student availability | `server/test/student-availability.test.ts` | 10 / 10 passed |
+| Tenant isolation | `server/test/tenant-isolation.test.ts` | 30 / 30 passed |
+| Firefox browser suite | `npx playwright test --project=firefox` | 104 / 104 passed, 22.3 min, exit 0 |
+| Chrome-family browser suite | `npx playwright test --project=chromium` | **Not usable here.** The browser process crashes with a protocol error in this sandbox. |
+| WebKit browser suite | `npx playwright test --project=webkit` | **Not usable here.** The bundle does not start with the extracted libraries. |
+| Production dependency audit | `npm run audit` | 0 vulnerabilities |
+| Full dependency audit | `npm audit` | 0 vulnerabilities |
+| Backup and restore drill | `npm run verify:recovery` | **Not run.** The embedded PostgreSQL package has no `pg_dump` or `pg_restore`. |
+
+Defects, found by the reproduction and fixed:
+
+| # | Defect | Evidence | Fix |
+| --- | --- | --- | --- |
+| F-1 | The marker identity spec timed out after 180 s. Its first selection opened a popup over the second marker, and pointer clicks on the covered marker retried until the timeout. | Firefox log, `e2e/marker-identity.spec.ts`: "leaflet-popup-content-wrapper … intercepts pointer events", "Test timeout of 180000ms exceeded" | Spec ends both simulated trips so the markers hold still, selects the second bus from the fleet table, closes a popup before the next selection, and uses bounded waits |
+| F-2 | A timed-out spec left driver2's trip running, so the next spec failed on a disabled start button and four tests did not run. | Firefox log: `operations` "GPS signal unavailable" resolved to `<button disabled>`, 4 did not run | Cleanup ends trips through the driver API in `finally`, so it runs even after a timeout |
+| F-3 | The landing page overflowed a 390 px viewport when fonts could not load: 412 px. | Firefox log: `Expected: <= 390, Received: 412`; hero `h1` measured 408 px with the fallback font | `client/src/styles/landing.css` caps the hero heading and its lines to the column at phone widths |
+| F-4 | A student's route view and route socket snapshot listed a bus whose `bus_live.route_id` was stale or seeded, without a current assignment. | Code review; the fleet list already excluded such buses | One availability predicate now serves the fleet list, `GET /api/routes/:id/live` and `route:subscribe`; regression tests added |
+
+GitHub Actions on `55d023c` (run `48375031697`): `browsers (firefox)` passed and `browsers (webkit)`
+passed. `verify` failed at "Browser end-to-end and accessibility tests (Chromium)". The failing test name
+is not available to this session, because the job log requires an authenticated request. It is the only
+open gate on this head.
+
+### Two runs on the same code (`55d023c` and `f323b9b`, which differs only in documentation)
+
+| Job | Run `48375031697` (`55d023c`) | Run `48382061060` (`f323b9b`) |
+| --- | --- | --- |
+| `verify` (lint, typecheck, build, server and shared tests, recovery drill, audits, Chromium suite, three sign-in runs) | failed at the Chromium browser step | **passed** |
+| `browsers (firefox)` | **passed** | **passed** |
+| `browsers (webkit)` | **passed** | failed at the WebKit browser step |
+
+A third run (`48386893503`, `f0f70a4`) repeated the pattern: `verify` and Firefox passed, WebKit failed. Each
+browser job has failed while the code under test did not change, and every job has also passed on
+unchanged code. That pattern is flakiness in the browser suites, not a defect that a code change can target.
+The failing test names are still unknown, because the job logs need an authenticated request and this
+session has no GitHub token. Until a log names the test, guessing at a change would risk weakening a
+spec that is not the cause.
+
+WebKit also cannot run in this sandbox independently of CI: its WPE headless browser aborts with
+"Could not create EGL display: no supported platform available" after the system libraries are supplied.
+Chromium's full build does start, but its local results are not comparable with CI, because this sandbox
+has no system font set and the screenshot and layout checks differ.

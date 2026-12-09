@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { TrackingStatus } from '@campusbus/shared';
+import { SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, stopsSignature } from '../lib/mapGeometry';
 
 export interface MapStop {
   name: string;
@@ -28,6 +29,26 @@ function busIcon(label: string, status: TrackingStatus, selected: boolean): L.Di
   });
 }
 
+/**
+ * Updates an existing bus marker in place. setIcon would rebuild the marker's children, which can remove the element
+ * under a pointer mid-click. Only the status class, selection class, label text and title change here.
+ */
+function restyleBusMarker(marker: L.Marker, label: string, status: TrackingStatus, selected: boolean): void {
+  const title = `${label}, ${status}`;
+  marker.options.title = title;
+  const root = marker.getElement();
+  const body = root?.querySelector<HTMLElement>(':scope > .bus-marker');
+  const text = body?.querySelector<HTMLElement>(':scope > span');
+  if (!root || !body || !text) {
+    marker.setIcon(busIcon(label, status, selected));
+    return;
+  }
+  const className = `bus-marker bus-${status.toLowerCase()}${selected ? ' bus-selected' : ''}`;
+  if (body.className !== className) body.className = className;
+  if (text.textContent !== label) text.textContent = label;
+  if (root.title !== title) root.title = title;
+}
+
 export interface LiveMapOptions {
   /** Bus currently chosen by the viewer; drawn with a selection outline. */
   selectedId?: number | null;
@@ -51,37 +72,51 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const stopLayerRef = useRef<L.LayerGroup | null>(null);
-  const markersRef = useRef<Map<number, L.Marker>>(new Map());
+  const markersRef = useRef<Map<number, { marker: L.Marker; signature: string }>>(new Map());
   const fittedRef = useRef(false);
   const onSelectRef = useRef(onSelect);
   const busesRef = useRef(buses);
+  const stopsRef = useRef(stops);
   const [tileState, setTileState] = useState<'ok' | 'failed'>('ok');
   onSelectRef.current = onSelect;
   busesRef.current = buses;
+  stopsRef.current = stops;
+
+  // Stops are redrawn only when their content changes, not whenever the parent passes a new array.
+  const stopsKey = stopsSignature(stops);
+  const hasMapData = useMemo(
+    () => stops.some((s) => isValidPoint(s.lat, s.lng)) || buses.some((b) => isValidPoint(b.lat, b.lng)),
+    [stops, buses]
+  );
 
   const recenter = () => {
     const map = mapRef.current;
     const bus = busesRef.current.find((b) => b.id === selectedId);
-    if (map && bus) map.panTo([bus.lat, bus.lng]);
+    if (map && bus && isValidPoint(bus.lat, bus.lng)) map.panTo([bus.lat, bus.lng]);
   };
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
+    const container = containerRef.current;
     const markers = markersRef.current;
-    const map = L.map(containerRef.current, { scrollWheelZoom: true, zoomControl: true }).setView([28.6692, 77.4538], 14);
+    // Until a valid coordinate arrives, show a neutral regional overview rather than any campus position.
+    const start = firstValidPoint([...stopsRef.current, ...busesRef.current]);
+    const map = L.map(container, { scrollWheelZoom: true, zoomControl: true });
+    if (start) map.setView([start.lat, start.lng], 15);
+    else map.setView(WORLD_VIEW, WORLD_ZOOM);
     // Tile failures never hide the bus positions or stops; they only add a notice.
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-    })
-      .on('tileerror', () => setTileState('failed'))
-      .on('tileload', () => setTileState('ok'))
-      .addTo(map);
+    osmTileLayer(setTileState).addTo(map);
     stopLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
+    // Hidden, resized or re-laid-out containers (tabs, drawers, fullscreen) need Leaflet to re-measure.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => map.invalidateSize());
+    observer?.observe(container);
     return () => {
+      observer?.disconnect();
+      map.stop();
       map.remove();
       mapRef.current = null;
+      stopLayerRef.current = null;
       markers.clear();
     };
   }, []);
@@ -91,52 +126,56 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     const layer = stopLayerRef.current;
     if (!map || !layer) return;
     layer.clearLayers();
-    if (stops.length === 0) return;
-    const latlngs = stops.map((s): [number, number] => [s.lat, s.lng]);
-    // Route geometry is schematic: straight segments between stops, not road directions.
-    L.polyline(latlngs, { color: '#111', weight: 5, dashArray: '10 8', opacity: 0.8 }).addTo(layer);
-    stops.forEach((s, i) => {
+    const valid = stopsRef.current;
+    if (!valid.some((s) => isValidPoint(s.lat, s.lng))) return;
+    const latlngs = valid.filter((s) => isValidPoint(s.lat, s.lng)).map((s): [number, number] => [s.lat, s.lng]);
+    if (latlngs.length > 1) {
+      // Schematic route: straight legs between stops, not road directions.
+      L.polyline(latlngs, { className: 'map-route-schematic', color: '#111', weight: 5, dashArray: '10 8', opacity: 0.8 }).addTo(layer);
+    }
+    valid.forEach((s, i) => {
+      if (!isValidPoint(s.lat, s.lng)) return;
       L.circleMarker([s.lat, s.lng], { radius: 7, color: '#111', weight: 3, fillColor: '#fffdf8', fillOpacity: 1 })
         .bindTooltip(`${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
         .addTo(layer);
     });
-    if (!fittedRef.current) {
-      map.fitBounds(L.latLngBounds(latlngs), { padding: [36, 36], maxZoom: 16 });
-      fittedRef.current = true;
-    }
-  }, [stops]);
+    if (!fittedRef.current) fittedRef.current = fitInitialView(map, [...stopsRef.current, ...busesRef.current]);
+    // Keyed on content: a new array with the same stops must not rebuild the layer or move the view.
+  }, [stopsKey]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const seen = new Set<number>();
     for (const b of buses) {
+      if (!isValidPoint(b.lat, b.lng)) continue;
       seen.add(b.id);
       const selected = b.id === selectedId;
+      const signature = `${b.label}|${b.status}|${selected ? 1 : 0}`;
+      const latlng: [number, number] = [b.lat, b.lng];
       const existing = markersRef.current.get(b.id);
       if (existing) {
-        existing.setLatLng([b.lat, b.lng]);
-        existing.setIcon(busIcon(b.label, b.status, selected));
-        existing.setZIndexOffset(selected ? 1000 : 0);
+        existing.marker.setLatLng(latlng);
+        if (existing.signature !== signature) {
+          restyleBusMarker(existing.marker, b.label, b.status, selected);
+          existing.marker.setZIndexOffset(selected ? 1000 : 0);
+          existing.signature = signature;
+        }
       } else {
-        const marker = L.marker([b.lat, b.lng], { icon: busIcon(b.label, b.status, selected), keyboard: false, title: `${b.label}, ${b.status}` });
+        const marker = L.marker(latlng, { icon: busIcon(b.label, b.status, selected), keyboard: false, title: `${b.label}, ${b.status}` });
         marker.on('click', () => onSelectRef.current?.(b.id));
         marker.addTo(map);
-        markersRef.current.set(b.id, marker);
+        markersRef.current.set(b.id, { marker, signature });
       }
     }
-    for (const [id, marker] of markersRef.current) {
+    for (const [id, entry] of markersRef.current) {
       if (!seen.has(id)) {
-        marker.remove();
+        entry.marker.remove();
         markersRef.current.delete(id);
       }
     }
-    if (!fittedRef.current && buses.length > 0 && stops.length === 0) {
-      const first = buses[0]!;
-      map.setView([first.lat, first.lng], 15);
-      fittedRef.current = true;
-    }
-  }, [buses, stops.length, selectedId]);
+    if (!fittedRef.current) fittedRef.current = fitInitialView(map, [...stopsRef.current, ...busesRef.current]);
+  }, [buses, selectedId]);
 
   const selectedBus = buses.find((bus) => bus.id === selectedId);
   const followLat = selectedBus?.lat;
@@ -167,6 +206,11 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
             : 'Map tiles could not load. Bus positions and stops are still shown, but the street background is missing.'}
         </p>
       )}
+      {!hasMapData && (
+        <p className="map-notice map-empty" role="status">
+          No stops or accepted bus positions to show yet.
+        </p>
+      )}
       <div className="live-map-wrap" ref={wrapperRef}>
         {trackingControls && (
           <div className="live-map-options">
@@ -187,11 +231,12 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
         )}
         <div ref={containerRef} className="live-map" role="region" aria-label={label} />
         {recenterControl && (
-          <button type="button" className="live-map-recenter" onClick={recenter} disabled={selectedId === null || !buses.some((b) => b.id === selectedId)}>
+          <button type="button" className="live-map-recenter" onClick={recenter} disabled={selectedId === null || !buses.some((b) => b.id === selectedId && isValidPoint(b.lat, b.lng))}>
             <span aria-hidden="true">◎</span> Recenter on selected bus
           </button>
         )}
       </div>
+      {stops.length > 1 && <p className="map-legend">{SCHEMATIC_NOTE}</p>}
     </>
   );
 }

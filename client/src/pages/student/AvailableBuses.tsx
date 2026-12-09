@@ -28,9 +28,11 @@ export function AvailableBusesPage() {
     const routesById = new Map(routes?.map((route) => [route.id, route]));
     const chosen = fleet.buses.filter((b) => {
       const route = b.routeId === null ? undefined : routesById.get(b.routeId);
+      if (b.routeId === null || b.busStatus === 'disabled') return false;
       if (trip === 'live' && b.status !== 'LIVE') return false;
       if (trip === 'active' && !b.tripActive) return false;
-      if (trip === 'scheduled' && (b.tripActive || !route?.schedules.length || b.busStatus === 'disabled')) return false;
+      // Disabled buses were excluded above, so only the trip and schedule conditions remain here.
+      if (trip === 'scheduled' && (b.tripActive || !route?.schedules.length)) return false;
       if (trip === 'inactive' && b.tripActive) return false;
       if (savedOnly && (b.routeId === null || !saved.data?.routeIds.includes(b.routeId))) return false;
       if (boarding && !route?.stops.some((stop) => stop.name === boarding)) return false;
