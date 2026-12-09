@@ -560,7 +560,7 @@ The stronger test is still open: a request without a session to a protected rout
 
 - Physical-device GPS on a real road, in a real bus. The procedure is `docs/GPS_REAL_DEVICE_TEST.md`, status NOT EXECUTED. Simulated and authenticated-socket tests do not establish it.
 - Live dashboard synchronization in production, with a real driver, student and administrator on the same college.
-- Stop progression on a real route. The browser test for this is added on the `release/post-release-acceptance` branch (see below); it has not run in CI yet.
+- Stop progression on a real route. A Chromium browser test passes locally (see below) but has not run in CI, Firefox or WebKit. The stops are seeded placeholders, so this does not verify real stop positions.
 - Network recovery on a real device. The simulated connection-drop tests exist and pass in CI; a real signal loss is not verified.
 - Browser CSP console behaviour on the live page. Not checked, and not needed unless a required request is blocked.
 - The rollback deployment and the Neon snapshot are retained until final acceptance.
@@ -569,3 +569,16 @@ The stronger test is still open: a request without a session to a protected rout
 
 - API rate limits are per client address. Students behind one campus NAT share one address and one budget (600 requests per minute on `/api`). Measure this on the real campus before relying on it.
 - A telemetry sample rejected by the server (for example `FUTURE_TIMESTAMP` from a device clock running fast) is not yet confirmed to be shown to the driver. Check the driver app's handling on a device.
+
+### Stop progression, Chromium (branch `release/post-release-acceptance`)
+
+New test in `client/e2e/campusbus.spec.ts`: "driver passes stops in order; student and admin see the next stop advance". The simulated bus starts at Main Gate and holds inside the 50 m radius for 14 s (the e2e dwell is 2 s). It then drives to Hostel Block and holds again. The test asserts that the student row and the admin popup show Library (placeholder) as the next stop. The server's rules are unchanged: one stop per confirmed arrival, no backward movement, and the future-timestamp and geofence checks still apply.
+
+Results, run locally by the agent on Chromium with one worker and a local PostgreSQL 16:
+
+- The new test passed four times: once alone, once in the full file, and twice with `--repeat-each=2`.
+- The full `campusbus.spec.ts` passed 9 of 9, including the existing trip test.
+- Lint and typecheck produced no errors.
+- Not run: CI, Firefox, WebKit, and any physical device.
+
+A stale `shared/dist` build made the app fail to load locally, with `mergeBusState` missing from the export. Rebuilding `shared` fixed it. This is a local build artifact. CI builds `shared` before the browser tests.

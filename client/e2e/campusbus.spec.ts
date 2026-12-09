@@ -72,6 +72,20 @@ async function busBadge(page: Page, code: string): Promise<string> {
   return (await row.locator('.badge').textContent())?.trim() ?? '';
 }
 
+/**
+ * Keeps the simulated bus inside a stop's 50 m radius for holdMs. Each step moves it between the stop
+ * and a point about 8 m north (0.00007 degrees of latitude), so every reading is a new fix inside the radius.
+ */
+async function holdAtStop(driver: { context: BrowserContext; page: Page }, stop: { lat: number; lng: number }, holdMs: number): Promise<void> {
+  const nudged = { lat: stop.lat + 0.00007, lng: stop.lng };
+  let step = 0;
+  for (let elapsed = 0; elapsed < holdMs; elapsed += 3_000) {
+    await driver.context.setGeolocation(geo(step % 2 === 0 ? stop : nudged));
+    await driver.page.waitForTimeout(3_000);
+    step++;
+  }
+}
+
 test.describe('CampusBus end to end', () => {
   test('driver starts a trip; student and admin see the bus move; stale, recovery and end-of-trip states', async ({ browser }) => {
     test.setTimeout(360_000);
@@ -171,6 +185,58 @@ test.describe('CampusBus end to end', () => {
       await expect(driver.page.getByText(/Trip ended/)).toBeVisible();
       await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 15_000 }).toBe('Scheduled');
       await expect(admin.page.getByRole('table', { name: 'Buses with a reported position' }).getByRole('row', { name: /CB-01/ }).getByText('Scheduled')).toBeVisible({ timeout: 15_000 });
+    } finally {
+      await driver.context.close();
+      await student.context.close();
+      await admin.context.close();
+    }
+  });
+
+  test('driver passes stops in order; student and admin see the next stop advance', async ({ browser }) => {
+    test.setTimeout(300_000);
+    const driver = await newSession(browser, 'driver1@campusbus.test', { geo: true, start: ROUTE_A[0] });
+    const student = await newSession(browser, 'student@campusbus.test');
+    const admin = await newSession(browser, 'admin@campusbus.test');
+
+    try {
+      await signIn(student.page, 'student', 'student@campusbus.test');
+      await student.page.waitForURL(/\/student$/);
+      await student.page.goto('/student/buses');
+      await student.page.getByRole('link', { name: /View route for Placeholder route A/ }).click({ timeout: 20_000 });
+      await expect(student.page.getByRole('region', { name: /Live map/ })).toBeVisible();
+
+      await signIn(driver.page, 'driver', 'driver1@campusbus.test');
+      await driver.page.getByRole('button', { name: 'Start trip and share location' }).click();
+      await expect(driver.page.getByText(/Trip active since/)).toBeVisible();
+      await expect(driver.page.getByText('Allowed')).toBeVisible({ timeout: 15_000 });
+
+      await signIn(admin.page, 'admin', 'admin@campusbus.test');
+      await expect(admin.page.getByRole('heading', { name: 'Live Fleet Tracking' })).toBeVisible();
+
+      // The trip starts at Main Gate. Holding inside its radius for longer than the e2e dwell (2 s) confirms the stop.
+      await driver.context.setGeolocation(geo(ROUTE_A[0]!));
+      await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 30_000 }).toBe('Live');
+      await holdAtStop(driver, ROUTE_A[0]!, 14_000);
+      await expect(student.page.locator('.bus-row', { hasText: 'CB-01' })).toContainText('Hostel Block (placeholder)', { timeout: 30_000 });
+
+      // Drive to Hostel Block in steps the server accepts (no jump faster than the plausibility ceiling), then hold there.
+      for (const p of densify(ROUTE_A.slice(0, 2)).slice(1)) {
+        await driver.context.setGeolocation(geo(p));
+        await driver.page.waitForTimeout(5_800);
+      }
+      await holdAtStop(driver, ROUTE_A[1]!, 14_000);
+      const studentRow = student.page.locator('.bus-row', { hasText: 'CB-01' });
+      await expect(studentRow).toContainText('Library (placeholder)', { timeout: 30_000 });
+      await expect(studentRow).not.toContainText('Hostel Block (placeholder)');
+
+      // The admin popup reports the same next stop.
+      await admin.page.locator('.leaflet-marker-icon', { has: admin.page.locator('.bus-marker', { hasText: 'CB-01' }) }).click();
+      const popup = admin.page.locator('.fleet-popup .leaflet-popup-content');
+      await expect(popup).toBeVisible();
+      await expect(popup).toContainText('Library (placeholder)', { timeout: 20_000 });
+
+      await confirmEndTrip(driver.page);
+      await expect(driver.page.getByText(/Trip ended/)).toBeVisible();
     } finally {
       await driver.context.close();
       await student.context.close();
