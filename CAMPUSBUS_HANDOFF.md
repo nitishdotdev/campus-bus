@@ -52,3 +52,15 @@ Published checkpoint: the commit that adds the driver notification UI (see `git 
 
 ## Next actionable task
 Student-facing sync after assignment (remaining task 1), then the integrated three-role test.
+
+## Checkpoint: student and fleet synchronization after assignment changes (local commit on this branch)
+- Semantics: `bus_live.route_id` is the route of the bus's live assignment. It is set by admin assignment and copied by trip start, so ending an assignment now clears it (`server/src/services/liveAssignment.ts`).
+- Revocation (`PATCH /api/admin/assignments/:id`) no longer refuses an active trip. It ends the trip (record kept), clears the live route and stops GPS acceptance (trip not active). Telemetry then returns `TRIP_NOT_ACTIVE`.
+- Driver disable, bus disable (already refused with an active trip) and route disable clear the live route of the buses they release.
+- Ordinary trip completion keeps the assignment and the live route. The bus can start a new trip.
+- Old-route sync: a route change publishes `bus:removed` (scoped, no new-route data) to the previous route's room, and `bus:update` to the new one.
+- Students join `college:<id>:students` and receive `fleet:invalidated` (no data) after admin fleet changes, and refetch. 10 s polling stays as recovery.
+- Client: `LiveBusView` in `shared/src/liveView.ts` holds the ordering rules (tombstones, per-bus event checkpoints). `useLiveBuses` uses it. `useAccessibleFleet` refetches on invalidation.
+- Tests: `server/test/live-assignment-sync.test.ts` (10 tests; 9 fail against the previous server code). `shared/test/liveView.test.ts` (14 tests).
+- Results: shared 47/47, server 248/248, lint, typecheck and client build pass. Playwright browsers cannot be downloaded in this sandbox; browser specs still need CI.
+- Not done yet: Playwright spec for the student sync path; integrated three-role E2E; Phase 2 error states; Phase 3 security checks; full CI on the final head.

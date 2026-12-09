@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { computeTrackingStatus, mergeBusState, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
+import { computeTrackingStatus, LiveBusView, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
 import { api, ApiError, SOCKET_URL } from './api';
 import { useThresholds } from './config';
 
@@ -28,6 +28,10 @@ const RELEASE_GRACE_MS = 250;
 interface Subscriber {
   subscribe: () => void;
   onUpdate: (bus: BusLive) => void;
+  /** The bus left a route this subscriber watches; version orders it against other updates. */
+  onRemove?: (busId: number, routeId: number, version: number) => void;
+  /** The college fleet changed; subscribers that show fleet-wide data should refetch it. */
+  onFleetInvalidated?: () => void;
   onChatChange?: (tripId: number) => void;
   onConnection: (connected: boolean) => void;
   onAuthError: (message: string) => void;
@@ -90,6 +94,12 @@ class LiveConnection {
     socket.on('connect_error', () => this.handleDown(socket));
     socket.on('bus:update', (bus: BusLive) => {
       for (const subscriber of this.subscribers) subscriber.onUpdate(bus);
+    });
+    socket.on('bus:removed', (payload: { busId: number; routeId: number; version: number }) => {
+      for (const subscriber of this.subscribers) subscriber.onRemove?.(payload.busId, payload.routeId, payload.version);
+    });
+    socket.on('fleet:invalidated', () => {
+      for (const subscriber of this.subscribers) subscriber.onFleetInvalidated?.();
     });
     // Assignment changes arrive on the user's own room. Pages refetch their assignment on this event.
     const assignmentChanged = () => window.dispatchEvent(new Event(ASSIGNMENT_CHANGED_EVENT));
@@ -197,14 +207,6 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
   const offsetRef = useRef(0);
   const scopeKey = scope.kind === 'route' ? `route:${scope.routeId}` : 'fleet';
 
-  const merge = useCallback((incoming: BusLive[], serverTime: string) => {
-    const parsed = Date.parse(serverTime);
-    if (Number.isFinite(parsed)) offsetRef.current = parsed - Date.now();
-    setBuses((prev) => mergeBusState(prev, incoming));
-    setLoaded(true);
-    setError(null);
-  }, []);
-
   useEffect(() => {
     const tick = setInterval(() => setNowMs(Date.now() + offsetRef.current), 1000);
     return () => clearInterval(tick);
@@ -212,6 +214,12 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
 
   useEffect(() => {
     let active = true;
+    // The ordering rules (removals, tombstones, snapshot checkpoints) live in LiveBusView, which is tested directly.
+    const view = new LiveBusView((b) => scope.kind === 'fleet' || b.routeId === scope.routeId);
+    const show = (changed: boolean) => {
+      if (active && changed) setBuses(view.state());
+    };
+
     const fetchSnapshot = async (): Promise<Snapshot> => {
       if (scope.kind === 'route') {
         const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', `/api/routes/${scope.routeId}/live`);
@@ -221,20 +229,30 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       return { buses: r.buses, serverTime: r.serverTime };
     };
 
+    const applySnapshot = (incoming: BusLive[], serverTime: string, checkpoint: number) => {
+      if (!active) return;
+      const parsed = Date.parse(serverTime);
+      if (Number.isFinite(parsed)) offsetRef.current = parsed - Date.now();
+      show(view.snapshot(incoming, checkpoint));
+      setLoaded(true);
+      setError(null);
+    };
+
     const subscriber: Subscriber = {
       subscribe: () => {
         const event = scope.kind === 'route' ? 'route:subscribe' : 'fleet:subscribe';
         const payload = scope.kind === 'route' ? { routeId: scope.routeId } : {};
+        const checkpoint = view.checkpoint();
         liveConnection.emit(event, payload, (ack) => {
           if (!active) return;
-          if (ack.ok && ack.buses && ack.serverTime) merge(ack.buses, ack.serverTime);
+          if (ack.ok && ack.buses && ack.serverTime) applySnapshot(ack.buses, ack.serverTime, checkpoint);
           else if (ack.error) setError(ack.error.message);
         });
       },
-      onUpdate: (b) => {
-        if (!active) return;
-        if (scope.kind === 'route' && b.routeId !== scope.routeId) return;
-        merge([b], b.serverTime);
+      onUpdate: (b) => show(view.update(b)),
+      onRemove: (busId, routeId, version) => {
+        if (scope.kind === 'route' && routeId !== scope.routeId) return;
+        show(view.remove(busId, version));
       },
       onConnection: (isConnected) => {
         if (active) setConnected(isConnected);
@@ -247,15 +265,20 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       }
     };
 
-    fetchSnapshot()
-      .then((s) => active && merge(s.buses, s.serverTime))
-      .catch((e: Error) => active && setError(e.message));
+    const load = () => {
+      const checkpoint = view.checkpoint();
+      fetchSnapshot()
+        .then((s) => applySnapshot(s.buses, s.serverTime, checkpoint))
+        .catch((e: Error) => active && setError(e.message));
+    };
+    load();
     liveConnection.add(subscriber);
 
     const poll = setInterval(() => {
       if (liveConnection.isConnected()) return;
+      const checkpoint = view.checkpoint();
       fetchSnapshot()
-        .then((s) => active && merge(s.buses, s.serverTime))
+        .then((s) => applySnapshot(s.buses, s.serverTime, checkpoint))
         .catch(() => undefined);
     }, POLL_MS);
 
@@ -268,9 +291,9 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       setBuses({});
       setLoaded(false);
     };
-    // scopeKey captures the scope identity; merge is stable.
+    // scopeKey captures the scope identity. The scope object is read once per key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, merge]);
+  }, [scopeKey]);
 
   const statusOf = (b: BusLive): TrackingStatus =>
     computeTrackingStatus({
@@ -286,6 +309,22 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
   return { buses: visible.sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, loaded, error, statusOf, nowMs };
 }
 
+
+/**
+ * Calls `onInvalidated` when the server reports that the college fleet changed (assignments, bus or route
+ * changes). It carries no data, so the caller refetches its own authorized view. Opens the shared connection if needed.
+ */
+export function listenForFleetInvalidation(onInvalidated: () => void): () => void {
+  const subscriber: Subscriber = {
+    subscribe: () => undefined,
+    onUpdate: () => undefined,
+    onConnection: () => undefined,
+    onAuthError: () => undefined,
+    onFleetInvalidated: onInvalidated
+  };
+  liveConnection.add(subscriber);
+  return () => liveConnection.remove(subscriber);
+}
 
 export function useChatUpdates(tripId: number, reload: () => void) {
   const [connected, setConnected] = useState(false);

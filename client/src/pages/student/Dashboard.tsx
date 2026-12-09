@@ -406,7 +406,7 @@ function SelectBusPrompt({
   return (
     <div className="nb-select-bus" aria-labelledby="select-bus-title">
       <h3 id="select-bus-title">Select a bus to start tracking</h3>
-      {unavailable && <p className="nb-alert nb-alert-warn" role="status">Your previously tracked bus is no longer available. Choose another bus.</p>}
+      {unavailable && <p className="nb-alert nb-alert-warn" role="status">The bus you were tracking is no longer on this route (it was unassigned, disabled or moved). Choose another bus.</p>}
       {buses.length === 0 ? (
         <p className="nb-empty">No buses are available on {route.name} right now.</p>
       ) : (
