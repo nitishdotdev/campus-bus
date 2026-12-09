@@ -29,6 +29,26 @@ function busIcon(label: string, status: TrackingStatus, selected: boolean): L.Di
   });
 }
 
+/**
+ * Updates an existing bus marker in place. setIcon would rebuild the marker's children, which can remove the element
+ * under a pointer mid-click. Only the status class, selection class, label text and title change here.
+ */
+function restyleBusMarker(marker: L.Marker, label: string, status: TrackingStatus, selected: boolean): void {
+  const title = `${label}, ${status}`;
+  marker.options.title = title;
+  const root = marker.getElement();
+  const body = root?.querySelector<HTMLElement>(':scope > .bus-marker');
+  const text = body?.querySelector<HTMLElement>(':scope > span');
+  if (!root || !body || !text) {
+    marker.setIcon(busIcon(label, status, selected));
+    return;
+  }
+  const className = `bus-marker bus-${status.toLowerCase()}${selected ? ' bus-selected' : ''}`;
+  if (body.className !== className) body.className = className;
+  if (text.textContent !== label) text.textContent = label;
+  if (root.title !== title) root.title = title;
+}
+
 export interface LiveMapOptions {
   /** Bus currently chosen by the viewer; drawn with a selection outline. */
   selectedId?: number | null;
@@ -137,7 +157,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
       if (existing) {
         existing.marker.setLatLng(latlng);
         if (existing.signature !== signature) {
-          existing.marker.setIcon(busIcon(b.label, b.status, selected));
+          restyleBusMarker(existing.marker, b.label, b.status, selected);
           existing.marker.setZIndexOffset(selected ? 1000 : 0);
           existing.signature = signature;
         }

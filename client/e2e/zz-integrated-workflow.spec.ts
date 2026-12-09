@@ -115,36 +115,7 @@ test.describe('integrated three-role workflow', () => {
         await holdAtStop(driver, ROUTE_A[0]!, 14_000);
         await expect(trackedNextStop(student.page)).toHaveText('Hostel Block (placeholder)', { timeout: 30_000 });
         await expect(driver.page.locator('.nb-trip-facts')).toContainText('Hostel Block (placeholder)', { timeout: 30_000 });
-        // DIAG-START (temporary, remove before commit)
-        admin.page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log('DIAG_CONSOLE', m.type(), m.text().slice(0, 300)); });
-        await admin.page.evaluate(() => {
-          const w = window as unknown as { __clk: string[]; __probe: Element | null };
-          w.__clk = [];
-          document.addEventListener('click', (e) => w.__clk.push(`${e.eventPhase}:${(e.target as HTMLElement).className}`), true);
-          const probe = [...document.querySelectorAll('.leaflet-marker-icon')].find((el) => el.textContent?.includes('CB-01')) ?? null;
-          w.__probe = probe;
-          if (probe) probe.setAttribute('data-diag', '1');
-        });
-        const diagMarker = admin.page.locator('.leaflet-marker-icon', { has: admin.page.locator('.bus-marker', { hasText: busCode }) });
-        console.log('DIAG_MARKER_COUNT_BEFORE', await diagMarker.count(), 'box', JSON.stringify(await diagMarker.boundingBox()));
-        await diagMarker.click();
-        for (let i = 0; i < 12; i++) {
-          const snap = await admin.page.evaluate(() => {
-            const w = window as unknown as { __clk: string[]; __probe: Element | null };
-            const popups = document.querySelectorAll('.fleet-popup');
-            return {
-              popups: popups.length,
-              popupText: (popups[0]?.textContent ?? '').slice(0, 120),
-              probeConnected: w.__probe ? w.__probe.isConnected : null,
-              clicks: w.__clk.slice(-4),
-              markers: document.querySelectorAll('.leaflet-marker-icon').length,
-              selectedRow: document.querySelectorAll('[aria-selected="true"]').length
-            };
-          });
-          console.log('DIAG_SAMPLE', i, JSON.stringify(snap));
-          await admin.page.waitForTimeout(400);
-        }
-        // DIAG-END
+        await admin.page.locator('.leaflet-marker-icon', { has: admin.page.locator('.bus-marker', { hasText: busCode }) }).click();
         await expect(admin.page.locator('.fleet-popup .leaflet-popup-content')).toContainText('Hostel Block (placeholder)', { timeout: 20_000 });
 
         // 10. GPS movement: walking toward Hostel Block moves the marker on all three dashboards.

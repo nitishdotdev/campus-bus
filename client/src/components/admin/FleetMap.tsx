@@ -55,6 +55,29 @@ function markerIcon(code: string, status: TrackingStatus, selected: boolean): L.
   });
 }
 
+/**
+ * Updates an existing marker's look in place. Leaflet's setIcon reuses the outer marker element but rebuilds its
+ * children, which can remove the bus element under a pointer between pointer-down and pointer-up. So the status,
+ * code, selection and accessible title are changed on the existing nodes. setIcon is used only when the structure is missing.
+ */
+function restyleMarker(marker: L.Marker, code: string, status: TrackingStatus, selected: boolean): void {
+  const title = `Bus ${code}, ${status}`;
+  marker.options.title = title;
+  const root = marker.getElement();
+  const body = root?.querySelector<HTMLElement>('.fleet-marker');
+  const state = body?.querySelector<HTMLElement>('.fleet-state');
+  const codeEl = body?.querySelector<HTMLElement>('.fleet-code');
+  if (!root || !body || !state || !codeEl) {
+    marker.setIcon(markerIcon(code, status, selected));
+    return;
+  }
+  const className = `fleet-marker bus-marker fleet-${status.toLowerCase()}${selected ? ' is-selected' : ''}`;
+  if (body.className !== className) body.className = className;
+  if (state.textContent !== STATUS_TEXT[status]) state.textContent = STATUS_TEXT[status];
+  if (codeEl.textContent !== code) codeEl.textContent = code;
+  if (root.title !== title) root.title = title;
+}
+
 function popupHtml(bus: BusLive, status: TrackingStatus, nowMs: number): string {
   const p = bus.position;
   const eta = bus.tripActive && !bus.completed ? etaText(bus.etaToNextStopS, bus.etaUncertaintyS) : 'No active trip';
@@ -168,7 +191,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     }
   }, [routesKey, mapReady]);
 
-  // Bus markers: create, move, restyle or remove. Only the icon is replaced when its look changes.
+  // Bus markers: create, move, restyle in place or remove. Existing marker elements are kept so pointer targets survive updates.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -190,7 +213,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       if (entry) {
         entry.marker.setLatLng(latlng);
         if (entry.signature !== signature) {
-          entry.marker.setIcon(markerIcon(bus.busCode, status, selected));
+          restyleMarker(entry.marker, bus.busCode, status, selected);
           entry.marker.setZIndexOffset(selected ? 1000 : 0);
           entry.signature = signature;
         }
