@@ -158,3 +158,10 @@ Evidence is by commit and test file. Browser behaviour is not covered here.
 ### Open risks
 
 See `CAMPUSBUS_AUDIT_FINDINGS.md` (O-1 to O-10).
+
+## Post-release backend acceptance (4af9e75)
+
+- Backend security headers were read directly from the production backend: HSTS `max-age=63072000; includeSubDomains`, CSP present, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` present. Recorded by the operator from a laptop.
+- `GET /api/config` returned 503 `BACKEND_UNAVAILABLE`. That response is produced when an `x-campusbus-proxy-key` header is present and invalid. A header-less request is not refused by this check. The stronger test, a no-session request to a protected route expecting 401, is still to be run and recorded with its headers.
+- Per-address rate limiting is shared by everyone behind one NAT address. This is an accepted limitation until measured on the campus network.
+- Tenant-scoped sessions, single-use college-bound socket tickets and the explicit recovery configuration are unchanged by this acceptance.

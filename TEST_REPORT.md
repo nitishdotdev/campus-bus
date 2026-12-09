@@ -533,3 +533,39 @@ New test files in this stage: `revocation-events` (4), `driver-revocation` (2), 
 Browser tests (Playwright, Chromium, Firefox, WebKit) were not run. The sandbox cannot download browsers. CI logs for the Firefox failure are not reachable from here.
 
 Results from earlier stages are in the sections above and are not repeated here.
+
+## Post-release acceptance (production revision 4af9e75)
+
+Release: PR #18 merged to `main` as `4af9e75bc0495c08ebe8a8d6654da94f2ccd0934`. Main CI: https://github.com/nitishdotdev/campus-bus/actions/runs/48245988246 (success). Production release workflow: https://github.com/nitishdotdev/campus-bus/actions/runs/48247969168 (success). Both frontend and backend serve this revision.
+
+Each result is tagged with who ran it. Nothing here is marked verified unless it was run.
+
+| Check | Result | Verified by |
+| --- | --- | --- |
+| Automated CI, all browsers | 567/567 test executions (Chromium 97, Firefox 97, WebKit 97, repeated stability 15, shared 33, server 228, recovery drill, audits) | Operator report; CI conclusion checked on GitHub |
+| Production smoke | 57/57 (general 15, admin 12, student 18, driver 12) | Operator report |
+| `GET /api/ready` | 200, `{"status":"ready"}` | Operator report, from a laptop |
+| `GET /api/config` | 503, `BACKEND_UNAVAILABLE` | Operator report, from a laptop |
+| Security headers on the backend | HSTS `max-age=63072000; includeSubDomains`, CSP present, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` present | Operator report, from a laptop |
+| Migration 015 | Applied; `college_id` nullable by design (see `docs/MIGRATION_015.md`) | Code and migration file on `main` |
+| Neon session-revocation listener | Connected | Operator report |
+
+### How to read the `/api/config` result
+
+In `server/src/app.ts`, `BACKEND_UNAVAILABLE` (503) is returned only when a request carries an `x-campusbus-proxy-key` header that does not match the configured secret. A request with no proxy header is not refused by this check, and `/api/config` is a public endpoint. The recorded result therefore shows that a request was refused. It does not show that an unauthenticated request was refused, because the request headers were not captured.
+
+The stronger test is still open: a request without a session to a protected route, such as `GET /api/admin/buses`, should return `401`. Record the exact request headers with the response when it is run.
+
+### Still not verified
+
+- Physical-device GPS on a real road, in a real bus. The procedure is `docs/GPS_REAL_DEVICE_TEST.md`, status NOT EXECUTED. Simulated and authenticated-socket tests do not establish it.
+- Live dashboard synchronization in production, with a real driver, student and administrator on the same college.
+- Stop progression on a real route. The browser test for this is added on the `release/post-release-acceptance` branch (see below); it has not run in CI yet.
+- Network recovery on a real device. The simulated connection-drop tests exist and pass in CI; a real signal loss is not verified.
+- Browser CSP console behaviour on the live page. Not checked, and not needed unless a required request is blocked.
+- The rollback deployment and the Neon snapshot are retained until final acceptance.
+
+### Known limitations carried forward
+
+- API rate limits are per client address. Students behind one campus NAT share one address and one budget (600 requests per minute on `/api`). Measure this on the real campus before relying on it.
+- A telemetry sample rejected by the server (for example `FUTURE_TIMESTAMP` from a device clock running fast) is not yet confirmed to be shown to the driver. Check the driver app's handling on a device.
