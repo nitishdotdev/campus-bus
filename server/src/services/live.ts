@@ -115,9 +115,9 @@ export async function driverRouteSnapshot(db: Queryable, routeId: number, driver
 }
 
 export async function studentFleetRows(db: Queryable): Promise<LiveRow[]> {
-  // Disabled buses are hidden from students even when they are not on a route.
+  // Students see only enabled buses that are assigned to an active route. Unassigned and disabled buses are excluded.
   const { rows } = await db.query<LiveRow>(
-    `${LIVE_SELECT} WHERE b.status = 'active' AND (bl.route_id IS NULL OR r.status = 'active') ORDER BY b.code`
+    `${LIVE_SELECT} WHERE b.status = 'active' AND bl.route_id IS NOT NULL AND r.status = 'active' ORDER BY b.code`
   );
   return rows;
 }

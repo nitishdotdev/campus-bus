@@ -88,7 +88,7 @@ export function StudentDashboard() {
           hint="Buses available to your college"
           to="/student/buses"
           state={fleetState}
-          value={fleet.buses.filter((bus) => bus.busStatus !== 'disabled').length}
+          value={fleet.buses.filter((bus) => bus.routeId !== null && bus.busStatus !== 'disabled').length}
         />
         <StatCard
           tone="green"

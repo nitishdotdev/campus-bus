@@ -788,6 +788,8 @@ describe('live state follows administrative changes', () => {
   it('students stop seeing a disabled bus in the fleet', async () => {
     const admin = await login('admin@t.test', 'admin');
     const student = await login('authz@test.dev');
+    const assigned = await call('POST', '/api/admin/assignments', { ...writeAs(admin), body: { driverId: newDriverId, busId, routeId: 1 } });
+    expect(assigned.status).toBe(201);
     const before = await call('GET', '/api/buses', { cookie: student.cookie });
     expect(before.body.buses.some((b: any) => b.busId === busId)).toBe(true);
 
@@ -795,6 +797,14 @@ describe('live state follows administrative changes', () => {
     expect(disabled.status).toBe(200);
     const after = await call('GET', '/api/buses', { cookie: student.cookie });
     expect(after.body.buses.some((b: any) => b.busId === busId)).toBe(false);
+  });
+
+  it('students do not see an enabled bus that has no route assignment', async () => {
+    const student = await login('authz@test.dev');
+    const { bus } = await freshBusAndDriver('UNASSIGNED-1', 'unassigned-driver@test.dev');
+    const { buses } = (await call('GET', '/api/buses', { cookie: student.cookie })).body;
+    expect(buses.some((b: any) => b.busId === bus)).toBe(false);
+    expect(buses.every((b: any) => b.routeId !== null)).toBe(true);
   });
 
   async function freshBusAndDriver(code: string, email: string) {
