@@ -3,7 +3,7 @@ import pg from 'pg';
 import { loadConfig } from '../src/config.js';
 import { collegeDb, createPool } from '../src/db.js';
 import { migrate } from '../src/cli/migrate.js';
-import { studentFleetRows } from '../src/services/live.js';
+import { studentFleetRows, studentRouteSnapshot } from '../src/services/live.js';
 import { hashPassword } from '../src/lib/passwords.js';
 
 // Regression: a student may see a bus only through a current, valid driver assignment on the same active route.
@@ -50,6 +50,11 @@ async function assign(driverId: number, busId: number, routeId: number, active =
 async function visibleCodes(): Promise<string[]> {
   const rows = await studentFleetRows(collegeDb(pool, ids.collegeId));
   return rows.map((r) => r.bus_code).sort();
+}
+
+async function routeCodes(routeId: number): Promise<string[]> {
+  const buses = await studentRouteSnapshot(collegeDb(pool, ids.collegeId), routeId);
+  return buses.map((b) => b.busCode).sort();
 }
 
 beforeAll(async () => {
@@ -152,6 +157,18 @@ describe('student availability requires a current, valid driver assignment', () 
 
   it('does not list a bus on an inactive route', async () => {
     expect(await visibleCodes()).not.toContain('R-1');
+  });
+
+  it('a single route view applies the same rule and shows only the bus with a current assignment', async () => {
+    // U-1 points at this route in bus_live but has no assignment; W-1 is assigned to a different route.
+    expect(await routeCodes(ids.routeActive)).toEqual(['V-1']);
+  });
+
+  it('a route view shows nothing for a disabled bus, a disabled driver or an inactive route', async () => {
+    const active = await routeCodes(ids.routeActive);
+    expect(active).not.toContain('D-1');
+    expect(active).not.toContain('X-1');
+    expect(await routeCodes(ids.routeDisabled)).toEqual([]);
   });
 
   it('stops listing the bus as soon as its current assignment ends, and lists it again when restored', async () => {

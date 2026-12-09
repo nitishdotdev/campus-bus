@@ -7,7 +7,7 @@ import pg from 'pg';
 import { collegeDb, type Db } from '../db.js';
 import { REVOCATION_CHANNEL } from '../lib/sessions.js';
 import { consumeSocketTicket, validSocketTicket } from '../lib/socketTickets.js';
-import { driverRouteSnapshot, routeSnapshot, fleetRows, toBusLive } from '../services/live.js';
+import { driverRouteSnapshot, routeSnapshot, studentRouteSnapshot, fleetRows, toBusLive } from '../services/live.js';
 
 export interface LiveHub {
   /**
@@ -122,7 +122,10 @@ export function attachRealtime(
           return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
         }
         await socket.join(`college:${me.collegeId}:route:${routeId}`);
-        const buses = await routeSnapshot(db, routeId, { includeDisabled: me.role === 'admin' });
+        // A student gets the same availability rule as GET /api/buses and GET /api/routes/:id/live.
+        const buses = me.role === 'admin'
+          ? await routeSnapshot(db, routeId)
+          : await studentRouteSnapshot(db, routeId);
         ack?.({ ok: true, buses, serverTime: new Date().toISOString() });
       } catch {
         ack?.({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'Invalid route.' } });

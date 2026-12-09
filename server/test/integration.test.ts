@@ -807,6 +807,15 @@ describe('live state follows administrative changes', () => {
     expect(buses.every((b: any) => b.routeId !== null)).toBe(true);
   });
 
+  it('the student route view hides a bus whose only route is a stale live value', async () => {
+    const student = await login('authz@test.dev');
+    const { bus } = await freshBusAndDriver('UNASSIGNED-2', 'unassigned-driver2@test.dev');
+    // bus_live names route 1, but no assignment does. The route view must not offer the bus.
+    await sql('UPDATE bus_live SET route_id = 1 WHERE bus_id = $1', [bus]);
+    const { buses } = (await call('GET', '/api/routes/1/live', { cookie: student.cookie })).body;
+    expect(buses.some((b: any) => b.busId === bus)).toBe(false);
+  });
+
   async function freshBusAndDriver(code: string, email: string) {
     const hash = await hashPassword(PASSWORD);
     const driver = (await sql<{ id: number }>(
