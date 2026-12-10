@@ -71,18 +71,23 @@ test('pressing a bus marker selects it without the page scrolling under the poin
     const inner = bus.locator('.bus-marker');
     await expect(inner).toHaveCount(1);
 
-    // The page stays at the position the admin page loads at, which is where the failing layout was measured.
-    // Preconditions, so the test cannot pass without the defect's geometry: the page is unscrolled, the map extends
-    // below the viewport so focusing it would require a scroll, and the marker is visible above the map's bottom edge.
+    // Layout depends on the page's content, so the viewport height is set from the measured marker, with the page
+    // unscrolled. The marker's centre then sits a fixed distance above the bottom edge, as in the failing layout,
+    // and the map extends below the edge. The preconditions below are asserted, so the test cannot pass otherwise.
+    const measured = await inner.boundingBox();
+    if (!measured) throw new Error('The bus marker has no layout box.');
+    await page.setViewportSize({ width: 1280, height: Math.round(measured.y + measured.height / 2 + MARKER_FROM_BOTTOM_PX) });
+    await expect.poll(() => page.evaluate(() => window.innerHeight)).toBeGreaterThan(0);
     const innerHeight = await page.evaluate(() => window.innerHeight);
     const scrollBefore = await page.evaluate(() => window.scrollY);
     expect(scrollBefore).toBe(0);
+    const box = await inner.boundingBox();
+    if (!box) throw new Error('The bus marker has no layout box after resizing.');
+    const centreY = box.y + box.height / 2;
+    expect(centreY).toBeLessThan(innerHeight);
+    expect(centreY).toBeGreaterThan(innerHeight - MARKER_FROM_BOTTOM_PX);
     const mapBottom = await page.locator('.fleet-map').evaluate((el) => el.getBoundingClientRect().bottom);
     expect(mapBottom).toBeGreaterThan(innerHeight);
-    const box = await inner.boundingBox();
-    if (!box) throw new Error('The bus marker has no layout box.');
-    expect(box.y + box.height).toBeLessThanOrEqual(innerHeight);
-    expect(box.y + box.height / 2).toBeGreaterThan(innerHeight - MARKER_FROM_BOTTOM_PX * 2);
 
     // A plain press and release at the marker, with no scrolling action between them.
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
