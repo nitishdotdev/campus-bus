@@ -90,6 +90,29 @@ changes. The e2e layout suite covers 320, 360, 390, 768 and 1280 px.
 - One skip link per page. `index.html` provides "Skip to content" targeting `#main`, and every layout's `<main>` uses `id="main"`. Do not add a layout-specific skip link: two overlapping links were a defect in the administrator layout.
 - Live status for GPS and connection sits in an `aria-live="polite"` region (`.telemetry`). Keep it when the panel is restyled.
 
+## Shell and sidebars
+
+- Desktop sidebars (student, driver and administrator) stretch to the full height of the layout row, so their background and
+  border reach the bottom of the page. The outer `aside` is not sticky. Only the inner wrapper (`.nb-sidebar-sticky`,
+  `.admin-sidebar-sticky`) sticks and scrolls, and only when the navigation is taller than the viewport.
+- On tablets and phones, the drawer or drop-down is the single scroll container. The inner wrapper is static there.
+- Decorative sidebar foliage is hidden on desktop viewports shorter than 860 px, where it would be clipped.
+- Card grids use `minmax(min(260px, 100%), 1fr)` and their items may shrink. Long stop names must wrap, not widen a track.
+
+## Map controls
+
+- Map controls sit in corners that do not collide: zoom at top-left, the recenter action at bottom-left, and the Leaflet
+  attribution at bottom-right. A corner control that is wider than the map's narrow width is a defect at 320 px.
+- Axe's `target-size` rule (WCAG 2.2 2.5.8) runs on every layout route. It also flags a target that is crowded by a neighbour.
+- The schematic-route note is the map's own `.map-legend`. Do not repeat it in a caption outside the map.
+
+## Student bus cards
+
+- Facts are grouped as tiles: driver, trip, seats (with a `meter`) and speed. The next stop and ETA share one line.
+  Registration and the last GPS fix go in a small meta line. Do not restore long label and value stacks on phones.
+- Only the bus's own next stop is highlighted, with a text tag. No highlight is shown when there is no active trip.
+- Save route is a toggle with `aria-pressed`. It uses the saved-routes endpoints. The card names the route, not the bus.
+
 ## Driver dashboard layout
 
 - Order on a phone: greeting, assigned bus (bus code, route, trip badge, and an "Open My Bus" link), facts (next stop, ETA,

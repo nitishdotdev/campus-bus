@@ -290,8 +290,8 @@
 .nb .live-map-wrap { position: relative; margin: 12px 16px 0; }
 .nb .live-map { height: min(60vh, 520px); min-height: 320px; margin: 0; border: var(--nb-border); border-radius: 6px; box-shadow: 4px 4px 0 var(--nb-ink); }
 .nb .live-map-recenter {
-  /* Top-right keeps the control clear of the Leaflet attribution at the bottom edge. */
-  position: absolute; right: 12px; top: 12px; z-index: 500; min-height: 40px; padding: 6px 12px;
+  /* Bottom-left keeps it clear of the zoom controls (top-left) and the attribution (bottom-right). Top-right crowded the zoom controls on narrow screens. */
+  position: absolute; left: 12px; bottom: 12px; z-index: 500; min-height: 40px; padding: 6px 12px;
   background: #fff; color: #000; border: var(--nb-border); border-radius: 6px; box-shadow: 3px 3px 0 var(--nb-ink);
   font: inherit; font-weight: 800; cursor: pointer;
 }

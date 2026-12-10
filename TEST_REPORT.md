@@ -1,5 +1,33 @@
 # Test report
 
+## Shell, student cards and checkpoint gates (PR #21, checkpoint after `72ac05a`)
+
+**CI on `72ac05a`.** `verify` and `browsers (webkit)` passed. `browsers (firefox)` failed in two tests. Both are fixed in this checkpoint, and neither has been run in Firefox locally, because the sandbox has no Firefox binary.
+- `responsive-matrix`, student pages at 1024 px: the route timeline's card grid used `minmax(260px, 1fr)`. Firefox let a long stop name widen the track by 4 px. Columns are now `minmax(min(260px, 100%), 1fr)`, and grid items may shrink.
+- `admin-scenarios`, route reorder: the test reloaded before the "Save stops" request had finished, so Firefox showed the old order. The test now waits for "Stops saved in order." before reloading. The product code is unchanged.
+
+**Shell.** Desktop sidebars for student, driver and administrator now stretch the full row height. Previously the sidebar background stopped at the viewport edge on tall pages (before and after captures in the session). Only the inner wrapper sticks and scrolls. On phones and tablets the drawer is the single scroll container. Captured at 1280 px: student Available Buses, driver dashboard and administrator overview.
+
+**Student.** Available Buses cards group facts into tiles, highlight only the bus's own next stop, and use a Save route toggle. The timeline rule moved to the student stylesheet, where student pages load it. The map's recenter control moved to bottom-left. The duplicate map caption on the student dashboard is removed.
+
+**Administrator.** Quick-action labels wrap inside their tiles. Overflow of "Post Announcement" is fixed.
+
+**Local Chromium runs on this checkpoint (sandbox, Chrome 158, Playwright-started servers):**
+- Full suite before the final map fix: 111 passed, 1 failed. The failure was `layout.spec.ts` at 320 px. Axe `target-size` flagged `.leaflet-control-zoom-in` on `/driver`, because the recenter control I had moved to the top-right crowded the zoom controls on a narrow map.
+- Fix: the recenter control moves to bottom-left, away from the zoom controls and the attribution. Re-run of `layout`, `responsive-matrix`, `zz-driver-release`, and `map-rendering`: 20 passed.
+- Student-facing specs (`campusbus`, `map-rendering`, `student-responsive`, `responsive-matrix`, `zz-integrated-workflow`): 17 passed, before the final map fix.
+- Administrator route scenario and the nine-width matrix for all three roles: 16 passed, before the final map fix.
+
+**Engineering gates.** `npm test`: all passed, 47 and 264 tests across the two test projects. `npm run build`: passed. `npm run audit`: exit 0. `npm run lint`, client typecheck and root typecheck: passed. The recovery drill was not repeated, because this checkpoint changes no migration, schema or storage code.
+
+**Cross-college review.** The existing `tenant-isolation.test.ts` covers reads, writes, chat, saved routes, assignments, telemetry, occupancy, end-trip, sockets and tickets across colleges. I reviewed those cases and found no new defect, so no server test was added.
+
+**Not verified or not done:**
+- Firefox and WebKit runs on this checkpoint: pending CI.
+- Vercel preview with real authenticated sessions: not inspected in this checkpoint.
+- Design skill installs (Impeccable, UI UX Pro Max, Frontend Design, Playwright MCP, axe-core): not attempted again. The sandbox blocks outbound hosts other than package managers, as recorded earlier.
+- Administrator workflows (route builder mobile alternatives, the bus and driver assignment lifecycle, and the empty and error states of the management tables) and the student Chat, Schedules, Saved Routes, Announcements and Account pages: not redesigned in this checkpoint.
+
 ## Driver dashboard redesign and responsive matrix (PR #21, in progress)
 
 Local runs in this sandbox, Chromium 158 through `CHROMIUM_PATH`. Playwright started its own servers. Firefox and WebKit could not be run locally, so they come from CI.
