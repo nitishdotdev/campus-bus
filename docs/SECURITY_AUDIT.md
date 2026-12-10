@@ -127,7 +127,8 @@ Evidence is by commit and test file. Browser behaviour is not covered here.
 | Trusted proxy | Proxy secret never in browser, logs or error bodies | VERIFIED | Source (`client/api/proxy.js`, `app.ts` log line); `directAccess.test.ts` error-body test |
 | Trusted proxy | Secret value matches on Vercel and Render | BLOCKED | Names present; values not readable here |
 | Rate limits | Per-account failures, per-address failures, successes excluded | VERIFIED | `loginLoad.test.ts`, `loginLimitConfig.test.ts` |
-| Rate limits | Per-session API budget, per-address for anonymous and backstop | VERIFIED | `rateLimitSharedNetwork.test.ts` (4) |
+| Rate limits | Per-session and per-account API budgets, per-address for anonymous and backstop | VERIFIED | `rateLimitSharedNetwork.test.ts` (5) |
+| Rate limits | Per-account sign-in attempt cap (session issuance) | VERIFIED | `sessionIssueLimit.test.ts` (2) |
 | Rate limits | Account rotation and multi-address attacks on one account | VERIFIED | `loginLoad.test.ts` (account cap across addresses) |
 | Rate limits | Recovery after window | VERIFIED | `loginLoad.test.ts` (1.2 s window) |
 | Rate limits | Enumeration: same body for unknown account and wrong password | VERIFIED | `loginLoad.test.ts` |
@@ -164,5 +165,10 @@ See `CAMPUSBUS_AUDIT_FINDINGS.md` (O-1 to O-10).
 - Backend security headers were read directly from the production backend: HSTS `max-age=63072000; includeSubDomains`, CSP present, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` present. Recorded by the operator from a laptop.
 - `GET /api/config` returned 503 `BACKEND_UNAVAILABLE`. That response is produced when an `x-campusbus-proxy-key` header is present and invalid. A header-less request is not refused by this check. The stronger test, a no-session request to a protected route expecting 401, is still to be run and recorded with its headers.
 - Per-address rate limiting is shared by everyone behind one NAT address. This is an accepted limitation until measured on the campus network.
-- Per-session API budget: one account signed in from N browsers can make up to N times 600 authenticated requests per minute. The per-address backstop (3000 per minute) still caps a single address, and sessions expire or are revoked on disable. Accepted in exchange for independent budgets per browser. Re-measure with the campus deployment.
+- Layered API budgets for signed-in traffic (see `TEST_REPORT.md`):
+  1. Per browser session: 600 requests per minute. Keeps one browser or tab-set from crowding others.
+  2. Per account, summed over all sessions: 1,800 requests per minute. This caps amplification: an account cannot multiply its budget by signing in more browsers.
+  3. Per address, anonymous and backstop: 600 and 3,000 per minute. Bounds a single network, including forged cookies, before the session lookup.
+  4. Per account sign-in attempts: 120 per 15 minutes, successes and failures both counted. Bounds how fast session rows are created for one account.
+- Residual risks: a distributed attacker using many addresses and many accounts is bounded per account and per address, not globally (O-1). A campus NAT shares the per-address budget by design; the per-session and per-account layers keep one busy device from starving others. Re-measure with the campus deployment before tightening any layer.
 - Tenant-scoped sessions, single-use college-bound socket tickets and the explicit recovery configuration are unchanged by this acceptance.

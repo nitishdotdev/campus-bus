@@ -32,6 +32,13 @@ export interface RateLimits {
   telemetryPerMinute: number;
   /** All API requests (any route, any method) allowed per network address per minute. */
   apiPerMinuteIp: number;
+  /**
+   * All API requests allowed per account per minute, summed over every session the account holds.
+   * Stops one account from multiplying its per-session budget by signing in more browsers.
+   */
+  apiPerMinuteAccount: number;
+  /** Sign-in attempts (successful or not) allowed per account per window. Caps session issuance. */
+  sessionIssuePerAccount: number;
 }
 
 export const DEFAULT_RATE_LIMITS: RateLimits = {
@@ -40,7 +47,13 @@ export const DEFAULT_RATE_LIMITS: RateLimits = {
   loginPerIp: 200,
   signupPerIp: 20,
   telemetryPerMinute: 120,
-  apiPerMinuteIp: 600
+  apiPerMinuteIp: 600,
+  // Three browsers' worth of a per-session budget. A household or a team of staff sharing one admin
+  // account can work normally; a single account cannot exceed this with any number of sessions.
+  apiPerMinuteAccount: 1800,
+  // Each sign-in creates a session. 120 attempts per account per 15 minutes is far beyond a person
+  // signing in on several devices, and bounds how fast session rows can be created for one account.
+  sessionIssuePerAccount: 120
 };
 
 export interface AppOptions {
@@ -119,12 +132,11 @@ export function createApp(opts: AppOptions): express.Express {
   const skipProbes = (req: Request) => req.path === '/health' || req.path === '/ready';
   // Each rejection is logged with the budget that refused it, so an operator can tell a per-user
   // ceiling from a per-address one. Logged at warn level, which is visible in production logs.
-  const rejectLogged = (budget: 'address-backstop' | 'request-budget') => (req: Request, res: Response) => {
-    const scope = budget === 'address-backstop' ? 'address' : req.user ? 'session' : 'address';
-    logger.warn(
-      { budget, scope, method: req.method, path: req.path, userId: req.user?.id, limitPerMinute: budget === 'address-backstop' ? limits.apiPerMinuteIp * 5 : limits.apiPerMinuteIp },
-      'api rate limit reached'
-    );
+  const rejectLogged = (budget: 'address-backstop' | 'request-budget' | 'account-budget') => (req: Request, res: Response) => {
+    const scope = budget === 'address-backstop' ? 'address' : budget === 'account-budget' ? 'account' : req.user ? 'session' : 'address';
+    const limitPerMinute =
+      budget === 'address-backstop' ? limits.apiPerMinuteIp * 5 : budget === 'account-budget' ? limits.apiPerMinuteAccount : limits.apiPerMinuteIp;
+    logger.warn({ budget, scope, method: req.method, path: req.path, userId: req.user?.id, limitPerMinute }, 'api rate limit reached');
     // The budget name is returned so a client or an operator can tell which ceiling was reached.
     res.status(429).json({
       error: { ...limitMessage.error, details: { budget, scope } }
@@ -138,6 +150,16 @@ export function createApp(opts: AppOptions): express.Express {
     keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret),
     skip: skipProbes,
     handler: rejectLogged('address-backstop')
+  });
+  const accountBudget = rateLimit({
+    windowMs: 60_000,
+    limit: limits.apiPerMinuteAccount,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => `account:${req.user!.id}`,
+    // Only signed-in requests count against an account. Anonymous traffic is covered per address.
+    skip: (req) => skipProbes(req) || !req.user,
+    handler: rejectLogged('account-budget')
   });
   const requestBudget = rateLimit({
     windowMs: 60_000,
@@ -169,6 +191,7 @@ export function createApp(opts: AppOptions): express.Express {
   app.use('/api', addressBackstop);
   app.use('/api', loadSession(db));
   app.use('/api', requestBudget);
+  app.use('/api', accountBudget);
   app.use('/api', csrfGuard(allowedOrigins));
   app.use('/api', passwordChangeGate());
 

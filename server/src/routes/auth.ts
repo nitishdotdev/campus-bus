@@ -57,6 +57,16 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     keyGenerator: (req) => `acct:${String(req.body?.email ?? '').toString().toLowerCase().slice(0, 254)}`,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many failed sign-in attempts. Try again later.' } }
   });
+  // Every attempt counts, successful or not, so one account cannot be used to mint sessions faster
+  // than a person could sign in on several devices.
+  const sessionIssuePerAccount = rateLimit({
+    windowMs: limits.windowMs,
+    limit: limits.sessionIssuePerAccount,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => `issue:${String(req.body?.email ?? '').toString().toLowerCase().slice(0, 254)}`,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts for this account. Try again later.' } }
+  });
   const loginPerIp = rateLimit({
     windowMs: limits.windowMs,
     limit: limits.loginPerIp,
@@ -136,7 +146,7 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     res.status(201).json({ user, csrfToken: session.csrfToken });
   });
 
-  router.post('/login', loginPerIp, loginPerAccount, async (req, res) => {
+  router.post('/login', loginPerIp, sessionIssuePerAccount, loginPerAccount, async (req, res) => {
     const body = parseBody(loginSchema, req.body);
     const { rows } = await db.query<{
       id: number;
