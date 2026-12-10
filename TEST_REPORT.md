@@ -1,5 +1,113 @@
 # Test report
 
+## Final deployment verification, PR #21
+
+[CI at `3621bc0`](https://github.com/nitishdotdev/campus-bus/actions/runs/48560045115) passed all three jobs. Chromium, Firefox and WebKit each passed 114 E2E tests, including the three-role lifecycle, accessibility and nine-width matrix. Shared and server suites passed 47 and 265 tests. Lint, typecheck, build and both dependency audits passed. The existing 26-table backup and restore drill remains the recovery baseline.
+
+Deployment review reproduced the unconfigured Preview's `503 BACKEND_UNAVAILABLE` and verified that the production Render API independently returned readiness and revision `49992b6046c4d9615f38b3d5204ca9a013251e74`. That API serves an older revision and is separate from the staging target. The protected Preview uses a standalone Render service and an empty Neon project provisioned for PR #21. The staging configuration and rollback procedure are in [Deployment](docs/DEPLOYMENT.md#pr-21-staging).
+
+The release audit identified a trip/live-bus lock-order inversion between concurrent revocation and telemetry. The cleanup transaction now acquires the trip row first, matching driver writes. The audit also found that the static frontend CSP allowed only the production socket host. The Preview alias now selects a staging-specific CSP, and the proxy forwards the public API revision header.
+
+### Release audit follow-up
+
+- The first isolated stage deployment at `2682e50` reported the same revision in the Vercel HTML, proxied readiness header and direct Render probe. The browser signed into all three roles, retained each session after reload, and confirmed the exact-origin CSP, host-only secure cookies and direct WebSockets. The deployed browser received a driver assignment, started a trip and advanced to the next stop using an emulated browser location. Desktop and mobile views were captured in each role.
+- Sign-in and session issuance now share the login schema's email normalization. The focused rate-limit and login-load suites passed 10 tests, and the focused revocation and proxy suites passed 4 and 6 tests respectively.
+- The first hardening CI run passed Firefox and WebKit (114 each). Chromium passed 113 tests and failed while positioning a marker 0.03125 px outside the test setup's edge band. The test now places the marker inside the band with a margin while retaining the geometry, scrolling and selection assertions.
+- No migration or production data change was needed. Stage accounts and trip records exist only in the dedicated database. Production is still on the earlier API revision. Its Render service currently uses Free compute, which can sleep and is below the always-on plan documented in the Blueprint. Physical-device GPS and the production smoke gate are separate from staged browser emulation.
+
+## Administrator and student workflows, PR #21
+
+Base checkpoint `de2b882`. Administrator checkpoint `a083af2` and student checkpoint `4367284` were pushed to draft PR #21.
+
+| Gate | Evidence |
+| --- | --- |
+| Shared tests | 47 passed |
+| Server tests | 265 passed on PostgreSQL 16, including the 30 tenant-isolation tests and regression coverage for replacement and repeat revocation |
+| Lint, typecheck, production build | Passed locally on Node 22. |
+| Audits | Production and full dependency audits each reported zero vulnerabilities |
+| Firefox route editor | Passed create, save and reorder after reload, coordinate rejection, and dismissing a discard prompt at 390 px |
+| Firefox Schedules | The baseline route overflowed at 1024 px by four pixels. The revised student matrix passed all nine widths. A separate authenticated measurement confirmed that the collapsed stop list has no layout box and its expanded box fits the viewport. |
+| Responsive and accessibility | Chromium passed the nine-width matrix for all three roles and the administrator, driver and student accessibility scans. Firefox passed the student matrix including the expanded schedule. |
+| Browser workflow regressions | Chromium passed assignment create, replace, revoke and duplicate prevention. Chromium and Firefox passed saved-route cross-page persistence and a live two-student message exchange. |
+| Screenshots | Reviewed the administrator overview and 390 px route editor, the student schedule at 1024 px, and the driver dashboard. |
+| Browser suite gate | The Chromium suite at `4367284` exposed an assertion that still expected the old Paused label. After the assertion was updated, the isolated socket drop and recovery scenario passed. Fresh full browser runs are required on the updated revision. |
+| Vercel preview | Both checkpoint previews built successfully. Their `/api/ready` returned `503 BACKEND_UNAVAILABLE`. The backend origin, proxy secret and socket URL are scoped to Production. No separate CampusBus preview API was listed. Authenticated role checks are blocked. |
+| Recovery | The prior 26-table restore passed. This checkpoint leaves migrations and storage unchanged. |
+
+The first concurrent browser run reused a disk-based administrator session across separate test databases. The scenario suite now keeps session state inside each test worker. The whole suite must still complete after the change. Playwright's optional GTK dependency preflight was skipped in the local WebKit test environment after a page-load check confirmed that the bundled headless WPE browser could run.
+
+## Shell, student cards and checkpoint gates (PR #21, checkpoint after `72ac05a`)
+
+**CI on `72ac05a`.** `verify` and `browsers (webkit)` passed. `browsers (firefox)` failed in two tests. Both are fixed in this checkpoint, and neither has been run in Firefox locally, because the sandbox has no Firefox binary.
+- `responsive-matrix`, student `/student/schedules` at 1024 px: Firefox reports `p`, `ol.nb-trip-route` and `li` 4 px past the viewport. **The first fix did not work.** CI on `56f682a` still failed this way. The card columns became `minmax(min(260px, 100%), 1fr)`, which did not change Firefox's result. The current checkpoint also bounds each card to its track (`width: 100%`, `max-width: 100%`), and the `details` and `summary` elements may shrink. Chromium shows zero overflow at 1024 and 1280 px. Firefox must be confirmed by CI, because the sandbox has no Firefox binary.
+- `layout.spec.ts` at 320 px, all three browsers on `56f682a`: axe `target-size` flagged the zoom-in control on `/driver`. The recenter control moved to the top-right and crowded it. The recenter control is now bottom-left (`ff103d3`).
+- `admin-scenarios`, route reorder: the test reloaded before the "Save stops" request had finished, so Firefox showed the old order. The test now waits for "Stops saved in order." before reloading. The product code is unchanged.
+
+**Shell.** Desktop sidebars for student, driver and administrator now stretch the full row height. Previously the sidebar background stopped at the viewport edge on tall pages (before and after captures in the session). Only the inner wrapper sticks and scrolls. On phones and tablets the drawer is the single scroll container. Captured at 1280 px: student Available Buses, driver dashboard and administrator overview.
+
+**Student.** Available Buses cards group facts into tiles, highlight only the bus's own next stop, and use a Save route toggle. The timeline rule moved to the student stylesheet, where student pages load it. The map's recenter control moved to bottom-left. The duplicate map caption on the student dashboard is removed.
+
+**Administrator.** Quick-action labels wrap inside their tiles. Overflow of "Post Announcement" is fixed.
+
+**Local Chromium runs on this checkpoint (sandbox, Chrome 158, Playwright-started servers):**
+- Full suite before the final map fix: 111 passed, 1 failed. The failure was `layout.spec.ts` at 320 px. Axe `target-size` flagged `.leaflet-control-zoom-in` on `/driver`, because the recenter control I had moved to the top-right crowded the zoom controls on a narrow map.
+- Fix: the recenter control moves to bottom-left, away from the zoom controls and the attribution. Re-run of `layout`, `responsive-matrix`, `zz-driver-release`, and `map-rendering`: 20 passed.
+- Student-facing specs (`campusbus`, `map-rendering`, `student-responsive`, `responsive-matrix`, `zz-integrated-workflow`): 17 passed, before the final map fix.
+- Administrator route scenario and the nine-width matrix for all three roles: 16 passed, before the final map fix.
+
+**Engineering gates.** `npm test`: all passed, 47 and 264 tests across the two test projects. `npm run build`: passed. `npm run audit`: exit 0. `npm run lint`, client typecheck and root typecheck: passed. The recovery drill was not repeated, because this checkpoint changes no migration, schema or storage code.
+
+**Cross-college review.** The existing `tenant-isolation.test.ts` covers reads, writes, chat, saved routes, assignments, telemetry, occupancy, end-trip, sockets and tickets across colleges. I reviewed those cases and found no new defect, so no server test was added.
+
+**Not verified or not done:**
+- Firefox and WebKit runs on this checkpoint: pending CI.
+- Vercel preview with real authenticated sessions: not inspected in this checkpoint.
+- Design skill installs (Impeccable, UI UX Pro Max, Frontend Design, Playwright MCP, axe-core): not attempted again. The sandbox blocks outbound hosts other than package managers, as recorded earlier.
+- Administrator workflows (route builder mobile alternatives, the bus and driver assignment lifecycle, and the empty and error states of the management tables) and the student Chat, Schedules, Saved Routes, Announcements and Account pages: not redesigned in this checkpoint.
+
+## Driver dashboard redesign and responsive matrix (PR #21, in progress)
+
+Local runs in this sandbox, Chromium 158 through `CHROMIUM_PATH`. Playwright started its own servers. Firefox and WebKit could not be run locally, so they come from CI.
+
+- `zz-driver-release`, `zz-driver-notifications`, `zz-integrated-workflow` and `operations`: 15 passed in the last run.
+- `campusbus.spec.ts`: 9 passed.
+- `responsive-matrix.spec.ts` (rewritten, see below): 3 passed, one test per role across 9 widths.
+- `npm run lint`, client typecheck and root typecheck: passed.
+
+**Responsive matrix.** Each role signs in once and visits each route once, then resizes the same page through 320 to 1920 px. This replaces a full reload at every width, which sent about 1,500 requests as one account. At each width it asserts: no API response other than 2xx or 304 (so no unexpected 401, 429 or 5xx); a seeded, authenticated value on routes with a known marker (for example `Total buses` at least 1, `CB-01` on driver and bus pages); no error or authentication text; no page-level overflow; and no overlap between visible buttons, links and fields outside maps and dialogs.
+
+**Defects found by these checks and fixed:**
+- After a driver ended a trip, a telemetry send still in flight could replace "Trip ended. Location sharing has stopped." with "The server closed this trip." The end action now marks the trip as ended by the driver, and the server-close message is suppressed for it. Covered by the integrated workflow, step 12.
+- Two skip links overlapped at the top of every administrator page. The administrator layout's own link is removed, and its `<main>` now uses `id="main"`, the same target as the global link.
+- The redesign had dropped the link from the dashboard to My Bus and the `aria-live` region for GPS status. Both are restored.
+
+**Test assertions changed on purpose** to match the redesign. These are not weakened checks:
+- The greeting is text, not a heading.
+- The no-assignment copy reads "You have no bus assigned, so there is no trip to run."
+- With no assignment, the page shows no trip controls. A disabled Start button is no longer rendered as a placeholder.
+- ETA is a definition-list value, not a link.
+- The map selector is `.nb-ops-map`, the new name of the driver map section.
+
+**Backup and restore drill** (`npm run verify:recovery`, with `RECOVERY_BASE_URL` set to a local role that can create databases): passed. All 26 tables matched after restore. The restored schema was migration-current. A second restore onto a populated database also matched. The drill ran against local test databases only.
+
+**Not verified yet:** a single full Chromium run after these changes, Firefox and WebKit in CI, and the Vercel preview.
+
+## Intermittent 429 in the administrator revoke call (PR #21, checkpoint `2ef7116`)
+
+The failing CI step was `client/e2e/zz-driver-notifications.spec.ts` at the administrator's `PATCH /api/admin/assignments/:id`. It returned `429 RATE_LIMITED` in the Chromium and Firefox jobs at `49e9ed8`.
+
+**Which limiter.** The 429 body, captured by the revised assertion message in `419b2e9` and `2a18927`, named `budget: request-budget` and `scope: user`. That is the signed-in budget in `server/src/app.ts`: 600 requests per minute, keyed by account.
+
+**Why it happened.** One administrator page load sends 10 to 20 API calls in development, because StrictMode mounts each fetch twice (measured locally: `/admin` 18, `/admin/trips` 20, `/admin/buses` 10). The responsive matrix loads 12 administrator routes at 9 widths on one account, and the suite signs the same demo accounts into many contexts. Every context drew on one account budget, so the budget ran out within a minute. The test passes locally in isolation and in full runs on Chrome 158, so the failure depends on timing: it depends on how many requests land in one fixed minute.
+
+**Fix.** The signed-in budget is now keyed by browser session (`session:<token hash>`), not by account. Each browser keeps its own 600 per minute. The per-address backstop is unchanged. Regression test: `server/test/rateLimitSharedNetwork.test.ts`, one account signed in from two browsers. It fails under the old key and passes under the new one.
+
+**Tradeoff.** An account signed in from N browsers can now make up to N times 600 authenticated requests per minute. The per-address backstop (3000 per minute) still bounds one address. This is recorded in `docs/SECURITY_AUDIT.md`.
+
+**Verification.** Server suite: 261 / 261 passed locally, including the new test. CI run `48513564312` on `2ef7116`: `verify` (Chromium, including `zz-driver-notifications`), `browsers (firefox)` and `browsers (webkit)` all passed. Before the fix, the same commit range failed in Chromium and Firefox at the same assertion.
+
+**Not verified here.** Playwright's bundled Chromium and the Firefox and WebKit binaries cannot be downloaded in this session (the sandbox proxy blocks their CDN), so the cross-browser results come from GitHub Actions only.
+
 ## Public landing page and information pages
 
 All six public routes were checked as a production build. The Vercel route table resolves each clean URL to HTML with a route-specific title, canonical URL and social tags. The generated sitemap has six entries. Protected URLs use the noindex app shell, and API requests retain the existing proxy destination.
@@ -780,3 +888,66 @@ No defect was found in the security review that needed a code change.
   the admin defect it mirrors, not shown.
 - Error-state coverage is by code reading. No runtime test drives each listed state.
 - Map drags that start directly on a bus marker no longer pan the map. This is accepted.
+
+## UI refinement pass: administrator mobile drawer (feat/production-ui-ux-refinement)
+
+Scope of this pass: the administrator mobile drawer, map layering and drawer focus. The rest of the production UI
+refinement brief (responsive shell for all roles, route builder, assignment workflow, fleet and driver and student
+redesigns) is not done in this pass.
+
+Defect reproduced in Chrome 158 at 390×800 and 360×640 before the change: Leaflet tiles, zoom controls, route lines,
+bus markers and attribution painted above the open drawer (`elementFromPoint` returned a bus marker inside the drawer's
+area). The administrator portrait overlapped the first three navigation labels, and the drawer covered the header.
+
+Changes: `.leaflet-container` isolated with `isolation: isolate`; drawer moved below the header with `dvh` height;
+portrait kept in normal flow; scrim starts below the header; focus moves into the drawer on open, returns to the menu
+button on close and is trapped while open; body scroll locked while open.
+
+Results (chromium, local PostgreSQL 16, Google Chrome 158):
+- `npm run lint`: exit 0.
+- `npm run typecheck` (includes e2e typecheck): exit 0.
+- `npm run build`: exit 0.
+- `npm run audit` (production dependencies): 0 vulnerabilities.
+- `npm test`: shared 47 passed; server 260 passed.
+- `npm run test:e2e -- --project=chromium`: 107 existing tests passed before the drawer change and 107 passed after
+  it. The new `admin-mobile-drawer.spec.ts` (2 viewports) fails on the original code and passes with the change.
+
+Not run in this pass: Firefox and WebKit projects, the full e2e matrix at 320/430/540/912/1024/1440/1920 px, the
+`verify:recovery` drill, the full `npm audit` (dev tree), and physical-device or external map-tile checks (tiles are
+blocked in this environment).
+
+## Checkpoint 2: student Available Buses toolbar and actions, responsive matrix
+
+Changes: the Available Buses filter panel uses one grid so fields align at every width. The "Saved routes only" checkbox
+is a labelled 44px control instead of an unlabelled box. Card action buttons keep their full label and take a row on
+narrow cards instead of wrapping onto three lines.
+
+Verification (chromium, local PostgreSQL 16, Chrome 158):
+- `npm run lint`, `npm run typecheck`, `npm run build`: exit 0.
+- Chromium e2e full suite: 107 passed (before the new spec was added), including the drawer regression spec.
+- New `client/e2e/responsive-matrix.spec.ts`: 9 widths (320 to 1920) x 18 student, 6 driver and 12 administrator
+  routes. No page-level horizontal overflow and no unclipped off-viewport element on any route at any width: 3 passed.
+- Before-and-after screenshots at 360 and 1440 px were inspected by eye for this screen.
+
+Findings not fixed in this checkpoint (recorded so they are not lost):
+- Driver Trips does not show the assigned bus, route, next stop or GPS status at the top of the screen, which the brief
+  asks for first. Planned departures use full-width rows on desktop.
+- Student cards show each detail as a stacked label and value on phones, which makes the page long. Not changed yet.
+- Accessibility scans, Firefox and WebKit projects, visual regression baselines, cross-college authorization tests,
+  the three-role integrated workflow and the backup and restore drill are not run for this checkpoint.
+
+## Production and PR #21 endpoint probe (2026-12-10, GitHub Actions)
+
+Run from the `endpoint-probe` workflow because the build sandbox cannot reach these hosts. Status codes and non-secret headers only.
+
+| Origin | Path | Result |
+|---|---|---|
+| `ccampusbus.vercel.app` (production) | `/api/health`, `/api/ready`, `/api/config` | 200 |
+| `ccampusbus.vercel.app` (production) | `/api/auth/me` (no session) | 401 `UNAUTHENTICATED` |
+| `campus-bus-klef.onrender.com` (production) | `/api/health`, `/api/ready` | 200, `x-campusbus-revision: 49992b6046c4d9615f38b3d5204ca9a013251e74` |
+| `campus-bus-klef.onrender.com` (production) | `/api/config`, `/api/auth/me` (direct, no proxy key) | 503 `BACKEND_UNAVAILABLE`, as the proxy-key guard requires |
+| `campus-bus-pr21-staging.onrender.com` | `/api/health`, `/api/ready` | 200, `x-campusbus-revision: 67565ac7b0a4d560e73e093e3ae6f048128b787b` |
+| `campus-bus-pr21-staging.onrender.com` | `/api/config`, `/api/auth/me` (direct, no proxy key) | 503 `BACKEND_UNAVAILABLE`, as the guard requires |
+| Feature-branch Preview | any path | 302 to Vercel deployment protection, so the probe cannot reach it |
+
+Finding: production Vercel-to-Render proxying works at the time of the probe. The PR #21 staging backend and the feature-branch Preview used different `API_PROXY_SECRET` values, which is a likely source of the Preview `503 BACKEND_UNAVAILABLE`. Both were rotated to one new value on 2026-12-10. The Vercel Preview rebuild after rotation was not confirmed from this environment; verify it in a browser before treating the Preview as fixed.

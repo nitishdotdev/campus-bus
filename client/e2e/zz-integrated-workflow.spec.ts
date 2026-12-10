@@ -81,11 +81,11 @@ test.describe('integrated three-role workflow', () => {
         await expect(received.getByRole('link', { name: 'View current assignment' })).toHaveAttribute('href', '/driver/bus');
 
         // 4. Driver map draws the assigned route as a polyline with a real path, and shows its stops.
-        const driverRoute = driver.page.locator('.nb-driver-map .leaflet-overlay-pane path.map-route-schematic');
+        const driverRoute = driver.page.locator('.nb-ops-map .leaflet-overlay-pane path.map-route-schematic');
         await expect(driverRoute).toHaveCount(1, { timeout: 15_000 });
         expect((await driverRoute.getAttribute('d')) ?? '').toMatch(/M[^L]*L/);
         // Stops are circle markers in the overlay pane: one per stop, so the route has at least two.
-        await expect.poll(() => driver.page.locator('.nb-driver-map .leaflet-overlay-pane path.leaflet-interactive').count()).toBeGreaterThanOrEqual(2);
+        await expect.poll(() => driver.page.locator('.nb-ops-map .leaflet-overlay-pane path.leaflet-interactive').count()).toBeGreaterThanOrEqual(2);
 
         // 5-6. Student-facing information reflects the assignment. The student must select the bus; none is chosen for them.
         await student.page.goto('/student');
@@ -114,7 +114,7 @@ test.describe('integrated three-role workflow', () => {
         // 9. Stop progression, first stop: holding at Main Gate confirms it and the next stop becomes Hostel Block.
         await holdAtStop(driver, ROUTE_A[0]!, 14_000);
         await expect(trackedNextStop(student.page)).toHaveText('Hostel Block (placeholder)', { timeout: 30_000 });
-        await expect(driver.page.locator('.nb-trip-facts')).toContainText('Hostel Block (placeholder)', { timeout: 30_000 });
+        await expect(driver.page.locator('.nb-ops-facts')).toContainText('Hostel Block (placeholder)', { timeout: 30_000 });
         await admin.page.locator('.leaflet-marker-icon', { has: admin.page.locator('.bus-marker', { hasText: busCode }) }).click();
         await expect(admin.page.locator('.fleet-popup .leaflet-popup-content')).toContainText('Hostel Block (placeholder)', { timeout: 20_000 });
 
@@ -130,7 +130,7 @@ test.describe('integrated three-role workflow', () => {
         // 11. Stop progression, second stop: Hostel Block confirmed, next stop becomes Library, on all three.
         await holdAtStop(driver, ROUTE_A[1]!, 14_000);
         await expect(trackedNextStop(student.page)).toHaveText('Library (placeholder)', { timeout: 30_000 });
-        await expect(driver.page.locator('.nb-trip-facts')).toContainText('Library (placeholder)', { timeout: 30_000 });
+        await expect(driver.page.locator('.nb-ops-facts')).toContainText('Library (placeholder)', { timeout: 30_000 });
         await expect(admin.page.locator('.fleet-popup .leaflet-popup-content')).toContainText('Library (placeholder)', { timeout: 20_000 });
 
         // 12. Trip completion updates all three dashboards.

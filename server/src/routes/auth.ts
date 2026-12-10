@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { ROLES } from '@campusbus/shared';
@@ -15,7 +15,12 @@ import { rateLimitAddress } from '../lib/rateLimitAddress.js';
 import type { LiveHub } from '../realtime/hub.js';
 import type { RateLimits } from '../app.js';
 
-const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
+const loginEmail = z.string().trim().toLowerCase().max(254);
+const email = loginEmail.pipe(z.email());
+
+function loginAccountKey(req: Request): string {
+  return loginEmail.safeParse(req.body?.email).data ?? '';
+}
 
 const signupSchema = z.strictObject({
   email,
@@ -25,7 +30,7 @@ const signupSchema = z.strictObject({
 });
 
 const loginSchema = z.strictObject({
-  email: z.string().trim().toLowerCase().max(254),
+  email: loginEmail,
   password: z.string().min(1).max(PASSWORD_MAX),
   role: z.enum(ROLES)
 });
@@ -54,8 +59,18 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     skipSuccessfulRequests: true,
-    keyGenerator: (req) => `acct:${String(req.body?.email ?? '').toString().toLowerCase().slice(0, 254)}`,
+    keyGenerator: (req) => `acct:${loginAccountKey(req)}`,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many failed sign-in attempts. Try again later.' } }
+  });
+  // Every attempt counts, successful or not, so one account cannot be used to mint sessions faster
+  // than a person could sign in on several devices.
+  const sessionIssuePerAccount = rateLimit({
+    windowMs: limits.windowMs,
+    limit: limits.sessionIssuePerAccount,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => `issue:${loginAccountKey(req)}`,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts for this account. Try again later.' } }
   });
   const loginPerIp = rateLimit({
     windowMs: limits.windowMs,
@@ -136,7 +151,7 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     res.status(201).json({ user, csrfToken: session.csrfToken });
   });
 
-  router.post('/login', loginPerIp, loginPerAccount, async (req, res) => {
+  router.post('/login', loginPerIp, sessionIssuePerAccount, loginPerAccount, async (req, res) => {
     const body = parseBody(loginSchema, req.body);
     const { rows } = await db.query<{
       id: number;

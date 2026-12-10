@@ -7,12 +7,17 @@ import type { DriverNotificationDto } from '../../lib/driverNotifications';
 import { useAuth } from '../../lib/auth';
 import { kolkataIsoWeekday, type AnnouncementDto } from '../../lib/studentData';
 import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
-import { BannerArt, Icon, type IconName } from '../../components/student/Icons';
+import { Icon } from '../../components/student/Icons';
 import { LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PanelHead, TripBadge, connectionText, gpsSummary, permissionText, shortEta } from '../../components/driver/DriverParts';
 
-
+/**
+ * Operational driver dashboard. The order is the order of a trip: which bus and route are assigned and
+ * whether a trip is running, then the one primary action, then the live map and stop progress, then GPS and
+ * passenger details. Secondary items (notifications, quick actions, announcements) follow. Every value comes
+ * from the server or the browser's own GPS; nothing is estimated when the data is missing.
+ */
 export function DriverDashboard() {
   const { user } = useAuth();
   const d = useDriver();
@@ -23,9 +28,8 @@ export function DriverDashboard() {
 
   const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
   const ownStatus: TrackingStatus = ownBus && live ? live.statusOf(ownBus) : 'SCHEDULED';
-  const today = kolkataIsoWeekday(Date.now());
-  const todaysTrips = route ? route.schedules.filter((s) => s.days.includes(today)).length : null;
   const dataReady = d.data !== null;
+  const todaysTrips = route ? route.schedules.filter((sch) => sch.days.includes(kolkataIsoWeekday(Date.now()))).length : null;
 
   const currentBus = ownBus?.tripId === d.trip?.id ? ownBus : null;
   const nextStop = d.trip
@@ -42,42 +46,74 @@ export function DriverDashboard() {
   );
 
   return (
-    <div className="nb-dashboard">
+    <div className="nb-dashboard nb-driver-ops">
       <h1 className="sr-only">Dashboard</h1>
       <ServiceNotices />
 
-      <section className="nb-welcome nb-welcome-driver" aria-labelledby="welcome-heading">
-        <div className="nb-welcome-text">
-          <h2 id="welcome-heading">Welcome back, {firstName}! <span aria-hidden="true">👋</span></h2>
-          <p>Manage your trips, share your live location and keep students updated.</p>
-        </div>
-        <BannerArt />
-      </section>
+      <p className="nb-ops-greeting">
+        Welcome back, {firstName}. <span className="nb-muted">Your trip, your bus, your location.</span>
+      </p>
 
       {d.loadError && <p className="nb-alert nb-alert-error" role="alert">Your assignment could not load: {d.loadError}</p>}
-
-      <section className="nb-stats nb-driver-stats" aria-label="Today at a glance">
-        <StatCard tone="yellow" icon="bus" label="My Bus" hint={a ? `${a.routeName}` : 'No bus assigned'} to="/driver/bus" value={a ? a.busCode : null} ready={dataReady} />
-        <StatCard tone="green" icon="route" label="Today's Trips" hint="Scheduled departures today (IST)" to="/driver/trips" value={todaysTrips === null ? null : String(todaysTrips)} ready={dataReady} />
-        <StatCard tone="pink" icon="pin" label="Next Stop" hint={d.trip ? 'From live GPS progress' : 'Shown during a trip'} to="/driver/live-location" value={nextStop} ready={dataReady} />
-        <StatCard tone="blue" icon="clock" label="ETA" hint={d.trip ? 'To the next stop' : 'Shown during a trip'} to="/driver/live-location" value={eta} ready={dataReady} />
-      </section>
-
       {!dataReady && !d.loadError && <p className="nb-loading-line" role="status">Loading your assignment…</p>}
+
       {dataReady && !a && (
-        <section className="nb-panel" aria-labelledby="no-bus-title">
+        <section className="nb-panel nb-ops-hero nb-ops-hero-empty" aria-labelledby="no-bus-title">
           <div className="nb-panel-body">
             <h2 id="no-bus-title" className="nb-card-title">No bus assigned yet</h2>
-            <p className="nb-empty" role="status">You have no bus assigned. Contact the transport office to be assigned a bus.</p>
+            <p className="nb-empty" role="status">
+              You have no bus assigned, so there is no trip to run. The transport office assigns buses. Assignments appear in the notifications below when they are made.
+            </p>
           </div>
         </section>
       )}
 
+      {dataReady && a && (
+        <section className="nb-panel nb-ops-hero" aria-labelledby="assignment-heading">
+          <header className="nb-ops-hero-top">
+            <div className="nb-ops-hero-id">
+              <p className="nb-eyebrow">Assigned bus</p>
+              <h2 id="assignment-heading" className="nb-ops-bus">{a.busCode}</h2>
+              <p className="nb-ops-route">
+                {a.routeName} <span className="nb-muted">{a.routeCode}</span>
+              </p>
+              <Link className="nb-ops-bus-link" to="/driver/bus">Open My Bus · {a.busCode}</Link>
+            </div>
+            <TripBadge live={Boolean(d.trip)} label={d.trip ? 'TRIP IN PROGRESS' : 'NO ACTIVE TRIP'} />
+          </header>
+          <dl className="nb-ops-facts">
+            <div>
+              <dt>Next stop</dt>
+              <dd>{nextStop}</dd>
+            </div>
+            <div>
+              <dt>ETA</dt>
+              <dd>{eta}</dd>
+            </div>
+            <div>
+              <dt>Today&apos;s Trips</dt>
+              <dd>{todaysTrips === null ? 'Loading' : String(todaysTrips)}</dd>
+            </div>
+            <div>
+              <dt>Live status</dt>
+              <dd><StatusBadge status={ownStatus} /></dd>
+            </div>
+          </dl>
+          {d.trip && (
+            <p className="nb-trip-since">
+              Trip active since {formatKolkataTime(d.trip.startedAt)}
+              {d.trip.source === 'simulated' ? ' · SIMULATED GPS (development)' : ''}
+            </p>
+          )}
+        </section>
+      )}
+
+      {dataReady && a && <TripActions />}
+
       <AssignmentNotifications />
 
-      <div className="nb-driver-panels">
-        <TripControls />
-        <section className="nb-panel nb-map-panel nb-driver-map" aria-labelledby="live-heading">
+      <div className="nb-ops-grid">
+        <section className="nb-panel nb-map-panel nb-ops-map" aria-labelledby="live-heading">
           <PanelHead
             tone="yellow"
             icon="pin"
@@ -87,11 +123,9 @@ export function DriverDashboard() {
           />
           {a && route ? (
             <>
-              <div className="nb-assigned-route">
-                <label htmlFor="driver-assigned-route">Campus route</label>
-                <select id="driver-assigned-route" disabled aria-describedby="driver-route-note"><option>{route.name}</option></select>
-                <p id="driver-route-note" className="nb-muted">Only your assigned route is available.</p>
-              </div>
+              <p className="nb-ops-route-note">
+                Showing <strong>{route.name}</strong>. Only your assigned route is available.
+              </p>
               {live?.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
               <LiveMap stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl />
               <p className="nb-fineprint">
@@ -105,67 +139,147 @@ export function DriverDashboard() {
           )}
         </section>
 
-        <section className="nb-panel nb-current-trip" aria-labelledby="current-trip-heading">
-          <PanelHead
-            tone="green"
-            icon="bus"
-            title="Current Trip"
-            id="current-trip-heading"
-            right={<TripBadge live={Boolean(d.trip)} label={d.trip ? 'IN PROGRESS' : 'NO ACTIVE TRIP'} />}
-          />
-          {!a && <p className="nb-empty">No bus assigned, so no trip can be shown.</p>}
-          {a && route && (
-            <div className="nb-trip-body">
-              {!d.trip && <p className="nb-empty">No active trip. Start a trip from Trip Controls when the bus is ready.</p>}
-              {d.trip && d.data?.bus && <OccupancyForm key={d.trip.id} tripId={d.trip.id} capacity={d.data.bus.capacity} passengers={currentBus?.passengerCount ?? null} />}
-              <ol className="nb-trip-route" aria-label="Route">
-                <li>{route.stops[0]?.name ?? 'Origin unavailable'} <span className="nb-muted">Origin</span></li>
-                <li>{route.stops[route.stops.length - 1]?.name ?? 'Destination unavailable'} <span className="nb-muted">Destination</span></li>
-              </ol>
-              <dl className="nb-trip-facts">
-                <div>
-                  <dt><Icon name="pin" size={18} /> Next stop</dt>
-                  <dd>{nextStop}</dd>
-                </div>
-                <div>
-                  <dt><Icon name="clock" size={18} /> ETA</dt>
-                  <dd>{eta}</dd>
-                </div>
-              </dl>
-              {d.trip && (
-                <p className="nb-trip-since">
-                  Trip active since {formatKolkataTime(d.trip.startedAt)}
-                  {d.trip.source === 'simulated' ? ' · SIMULATED GPS (development)' : ''}
-                </p>
-              )}
-              {d.trip && (
-                <div className="telemetry" aria-live="polite">
-                  <dl className="nb-gps-facts">
-                    <dt>Permission</dt>
-                    <dd>{permissionText(d.telemetry)}</dd>
-                    <dt>GPS</dt>
-                    <dd>{gpsSummary(d.telemetry)}</dd>
-                    <dt>Connection</dt>
-                    <dd>{connectionText(d.telemetry)}</dd>
-                  </dl>
-                </div>
-              )}
-              {d.trip && d.telemetry.notice && <p className="nb-alert nb-alert-warn" role="status">{d.telemetry.notice}</p>}
-              <div className="nb-trip-actions">
-                <button type="button" className="nb-btn nb-btn-danger" disabled={!d.trip || d.busy} onClick={() => d.openDialog('end')}>
-                  <Icon name="stop" size={18} /> End Trip
-                </button>
-                <button type="button" className="nb-btn" disabled={!d.trip} onClick={() => d.openDialog('status')}>
-                  <Icon name="refresh" size={18} /> Update Status
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
+        <div className="nb-ops-side">
+          {a && route && <RouteProgress stops={d.stops.length ? d.stops : route.stops} nextStopIndex={d.trip ? d.trip.nextStopIndex : null} />}
+          {a && <GpsAndPassengers />}
+        </div>
+      </div>
+
+      <div className="nb-ops-secondary">
         <QuickActions />
         <RecentAnnouncements announcements={d.announcements} error={d.announcementsError} isRead={d.isRead} markRead={d.markRead} />
       </div>
     </div>
+  );
+}
+
+/** The primary action for the trip. One clear start or end control, plus the status update while a trip runs. */
+function TripActions() {
+  const d = useDriver();
+  const a = d.data?.assignment ?? null;
+  const [scheduleId, setScheduleId] = useState('');
+  const todaysDepartures = d.data?.route?.schedules.filter((entry) => entry.days.includes(kolkataIsoWeekday(Date.now()))) ?? [];
+  const canStart = Boolean(a) && !d.trip && !d.busy && d.data !== null;
+
+  let hint: string;
+  if (d.trip) hint = 'GPS is shared with students until you end the trip.';
+  else if (d.busy) hint = 'Starting…';
+  else hint = 'Start when the bus leaves. Students see the bus as live only after the first GPS fix.';
+
+  return (
+    <section className="nb-panel nb-ops-actions" aria-labelledby="actions-title">
+      <h2 id="actions-title" className="sr-only">Trip Controls</h2>
+      <div className="nb-ops-actions-row">
+        {!d.trip ? (
+          <button
+            type="button"
+            className="nb-btn nb-btn-go nb-ops-primary"
+            aria-label="Start trip and share location"
+            disabled={!canStart}
+            onClick={() => void d.startTrip('production', Number(scheduleId) || undefined)}
+          >
+            <Icon name="play" size={22} /> Start Trip
+          </button>
+        ) : (
+          <button type="button" className="nb-btn nb-btn-danger nb-ops-primary" disabled={d.busy} onClick={() => d.openDialog('end')}>
+            <Icon name="stop" size={22} /> End Trip
+          </button>
+        )}
+        {d.trip && (
+          <button type="button" className="nb-btn nb-ops-secondary-action" onClick={() => d.openDialog('status')}>
+            <Icon name="refresh" size={20} /> Update Status
+          </button>
+        )}
+      </div>
+      {!d.trip && canStart && todaysDepartures.length > 0 && (
+        <label className="nb-field nb-ops-schedule">
+          <span>Published departure</span>
+          <select value={scheduleId} onChange={(event) => setScheduleId(event.target.value)}>
+            <option value="">Unscheduled trip</option>
+            {todaysDepartures.map((entry) => <option key={entry.id} value={entry.id}>{entry.departureTime} IST</option>)}
+          </select>
+        </label>
+      )}
+      <p className="nb-muted nb-ops-hint" role="status">
+        {!a && d.data !== null ? 'Start is unavailable until a bus is assigned.' : hint}
+      </p>
+      {d.simulationAllowed && !d.trip && a && d.data?.route && (
+        <button type="button" className="nb-btn nb-btn-quiet nb-ops-sim" onClick={() => void d.startTrip('simulated')} disabled={d.busy}>
+          Start simulated trip (dev only)
+          <span className="sr-only"> Uses a simulated route, not GPS. Available only in development.</span>
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** Stop-by-stop progress. Passed, next and upcoming are labelled in words, so colour is never the only signal. */
+function RouteProgress({ stops, nextStopIndex }: { stops: { name: string }[]; nextStopIndex: number | null }) {
+  if (stops.length === 0) {
+    return (
+      <section className="nb-panel nb-ops-progress" aria-labelledby="progress-heading">
+        <PanelHead tone="green" icon="route" title="Stops" id="progress-heading" />
+        <p className="nb-empty">No stops are published for this route.</p>
+      </section>
+    );
+  }
+  return (
+    <section className="nb-panel nb-ops-progress" aria-labelledby="progress-heading">
+      <PanelHead tone="green" icon="route" title="Stops" id="progress-heading" />
+      <ol className="nb-timeline" aria-label="Route stops in order">
+        {stops.map((stop, index) => {
+          const state = nextStopIndex === null ? 'upcoming' : index < nextStopIndex ? 'passed' : index === nextStopIndex ? 'next' : 'upcoming';
+          // Stop state is shown only while a trip runs. Before that, the list is plain: no repeated labels.
+          const word = nextStopIndex === null ? null : state === 'passed' ? 'Passed' : state === 'next' ? 'Next' : 'Upcoming';
+          return (
+            <li key={`${index}-${stop.name}`} className={`nb-timeline-item is-${state}`} aria-current={state === 'next' ? 'step' : undefined}>
+              <span className="nb-timeline-dot" aria-hidden="true" />
+              <span className="nb-timeline-name">{stop.name}</span>
+              {word && <span className="nb-timeline-word">{word}</span>}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+/** Live GPS state and passenger count. Permission problems are stated in words with the next step. */
+function GpsAndPassengers() {
+  const d = useDriver();
+  const live = useLiveRoute();
+  const a = d.data?.assignment ?? null;
+  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
+  const reported = d.trip && ownBus?.tripId === d.trip.id ? ownBus.passengerCount : null;
+  const t = d.telemetry;
+  const blocked = t.permission === 'denied' || t.permission === 'unsupported' || t.permission === 'insecure';
+  return (
+    <section className="nb-panel nb-ops-gps" aria-labelledby="gps-heading">
+      <PanelHead tone="sky" icon="navigate" title="GPS and passengers" id="gps-heading" />
+      <div className="nb-panel-body">
+        {blocked && (
+          <p className="nb-alert nb-alert-error" role="alert">
+            Location is not being shared: {permissionText(t)}. Allow location for this site in your browser, then reload the page.
+          </p>
+        )}
+        {d.trip && t.notice && <p className="nb-alert nb-alert-warn" role="status">{t.notice}</p>}
+        <div className="telemetry" aria-live="polite">
+          <dl className="nb-gps-facts">
+            <dt>Permission</dt>
+            <dd>{permissionText(t)}</dd>
+            <dt>GPS</dt>
+            <dd>{gpsSummary(t)}</dd>
+            <dt>Connection</dt>
+            <dd>{connectionText(t)}</dd>
+          </dl>
+        </div>
+        {d.trip ? (
+          <OccupancyForm key={d.trip.id} tripId={d.trip.id} capacity={d.data?.bus?.capacity ?? 0} passengers={reported ?? null} />
+        ) : (
+          <p className="nb-muted nb-ops-hint">Passenger count can be updated once a trip starts.</p>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -248,56 +362,6 @@ function NotificationItem({ item, busy, onRead }: { item: DriverNotificationDto;
   );
 }
 
-function TripControls() {
-  const d = useDriver();
-  const a = d.data?.assignment ?? null;
-  const [scheduleId, setScheduleId] = useState('');
-  const todaysDepartures = d.data?.route?.schedules.filter((entry) => entry.days.includes(kolkataIsoWeekday(Date.now()))) ?? [];
-  const canStart = Boolean(a) && !d.trip && !d.busy && d.data !== null;
-  return (
-    <section className="nb-panel nb-driver-controls" aria-labelledby="controls-heading">
-      <PanelHead tone="sky" icon="play" title="Trip Controls" id="controls-heading" />
-      {canStart && todaysDepartures.length > 0 && <label className="nb-field">
-        <span>Published departure</span>
-        <select value={scheduleId} onChange={(event) => setScheduleId(event.target.value)}>
-          <option value="">Unscheduled trip</option>
-          {todaysDepartures.map((entry) => <option key={entry.id} value={entry.id}>{entry.departureTime} IST</option>)}
-        </select>
-      </label>}
-      <div className="nb-control-grid">
-        <button
-          type="button"
-          className="nb-btn nb-btn-go"
-          aria-label="Start trip and share location"
-          disabled={!canStart}
-          onClick={() => void d.startTrip('production', Number(scheduleId) || undefined)}
-        >
-          <Icon name="play" size={20} /> Start Trip
-        </button>
-        <button type="button" className="nb-btn" disabled aria-describedby="pause-note">
-          <Icon name="pause" size={20} /> Pause Trip
-        </button>
-        <button type="button" className="nb-btn" disabled aria-describedby="pause-note">
-          <Icon name="play" size={20} /> Resume Trip
-        </button>
-        <button type="button" className="nb-btn nb-btn-danger" disabled={!d.trip || d.busy} onClick={() => d.openDialog('end')}>
-          <Icon name="stop" size={20} /> End Trip
-        </button>
-      </div>
-      <p id="pause-note" className="nb-fineprint">
-        Pause and resume are unavailable. The trip has no paused state and GPS sharing continues until the trip ends.
-      </p>
-      {!a && d.data !== null && <p className="nb-muted">Start is unavailable until a bus is assigned.</p>}
-      {d.simulationAllowed && !d.trip && a && d.data?.route && (
-        <button type="button" className="nb-btn nb-btn-quiet" onClick={() => void d.startTrip('simulated')} disabled={d.busy}>
-          Start simulated trip (dev only)
-          <span className="sr-only"> Uses a simulated route, not GPS. Available only in development.</span>
-        </button>
-      )}
-    </section>
-  );
-}
-
 function QuickActions() {
   const d = useDriver();
   return (
@@ -310,11 +374,11 @@ function QuickActions() {
         </Link>
         <button type="button" className="nb-tile" onClick={() => d.openDialog('update')}>
           <Icon name="megaphone" size={26} />
-          <span>Send Update</span>
+          <span>Send update</span>
         </button>
         <button type="button" className="nb-tile" onClick={() => d.openDialog('issue')}>
           <Icon name="alert" size={26} />
-          <span>Report Issue</span>
+          <span>Report issue</span>
         </button>
       </div>
     </section>
@@ -339,7 +403,7 @@ function RecentAnnouncements({
         icon="megaphone"
         title="Recent Announcements"
         id="announcements-heading"
-        right={<Link to="/driver/announcements" className="nb-viewall">View All <span aria-hidden="true">→</span></Link>}
+        right={<Link to="/driver/announcements" className="nb-viewall">View all <span aria-hidden="true">→</span></Link>}
       />
       {error && announcements === null && <p className="nb-alert nb-alert-error" role="alert">{error}</p>}
       {announcements === null && !error && <p className="nb-loading-line" role="status">Loading announcements…</p>}
@@ -368,42 +432,12 @@ function RecentAnnouncements({
   );
 }
 
-function StatCard({
-  tone,
-  icon,
-  label,
-  hint,
-  value,
-  ready,
-  to
-}: {
-  tone: 'yellow' | 'green' | 'pink' | 'blue';
-  icon: IconName;
-  label: string;
-  hint: string;
-  value: string | null;
-  ready: boolean;
-  to: string;
-}) {
-  const shown = !ready ? 'Loading' : value ?? 'Unavailable';
-  return (
-    <Link to={to} className={`nb-stat nb-tone-${tone}`}>
-      <Icon name={icon} size={28} />
-      <span className="nb-stat-text">
-        <span className="nb-stat-label">{label}</span>
-        <span className={`nb-stat-value${ready && value !== null ? '' : ' nb-stat-muted'}`}>{shown}</span>
-        <span className="nb-stat-hint">{hint}</span>
-      </span>
-    </Link>
-  );
-}
-
 function OccupancyForm({ tripId, capacity, passengers }: { tripId: number; capacity: number; passengers: number | null }) {
   const [entered, setEntered] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   return (
-    <form className="nb-toolbar" onSubmit={async (event) => {
+    <form className="nb-occupancy" onSubmit={async (event) => {
       event.preventDefault();
       setBusy(true);
       setMessage('');
@@ -420,8 +454,8 @@ function OccupancyForm({ tripId, capacity, passengers }: { tripId: number; capac
         <span>Passengers ({passengers ?? 'unreported'} / {capacity})</span>
         <input type="number" inputMode="numeric" min={0} max={capacity} value={entered} onChange={(event) => setEntered(event.target.value)} required />
       </label>
-      <button className="nb-btn" disabled={busy} type="submit">Update occupancy</button>
-      {message && <p role="status">{message}</p>}
+      <button className="nb-btn" disabled={busy} type="submit">Update passenger count</button>
+      {message && <p role="status" className="nb-muted">{message}</p>}
     </form>
   );
 }

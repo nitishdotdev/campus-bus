@@ -19,9 +19,8 @@ function serviceTime(now: number) {
 }
 
 export function SchedulesPage() {
-  const { routes, routesError } = useStudent();
+  const { routes, routesError, savedRoutes, savedRoutesError } = useStudent();
   const fleet = useAccessibleFleet(routes);
-  const saved = useApiData<{ routeIds: number[] }>('/api/saved-routes');
   const linked = useApiData<{ trips: LinkedTrip[] }>('/api/scheduled-trips');
   useEffect(() => {
     const poll = setInterval(linked.reload, 15_000);
@@ -48,7 +47,7 @@ export function SchedulesPage() {
     const search = query.trim().toLowerCase();
     return routeList.flatMap((route) => {
       if (routeFilter && String(route.id) !== routeFilter) return [];
-      if (savedOnly && !saved.data?.routeIds.includes(route.id)) return [];
+      if (savedOnly && !savedRoutes?.includes(route.id)) return [];
       if (stopFilter && !route.stops.some((stop) => stop.name === stopFilter)) return [];
       const assigned = fleet.buses.filter((bus) => bus.routeId === route.id && bus.busStatus !== 'disabled');
       if (busFilter && !assigned.some((bus) => String(bus.busId) === busFilter)) return [];
@@ -69,7 +68,7 @@ export function SchedulesPage() {
     }).sort((a, b) => (period === 'upcoming' ? a.offset - b.offset : 0)
       || a.schedule.departureTime.localeCompare(b.schedule.departureTime)
       || a.route.name.localeCompare(b.route.name));
-  }, [routeList, query, routeFilter, busFilter, dayFilter, stopFilter, savedOnly, saved.data, fleet.buses, period, today, clock, now, dateWeekday, dateFormat, notices.data]);
+  }, [routeList, query, routeFilter, busFilter, dayFilter, stopFilter, savedOnly, savedRoutes, fleet.buses, period, today, clock, now, dateWeekday, dateFormat, notices.data]);
   const next = rows.filter((row) => row.offset < 8).filter((row) => period !== 'today' || row.offset === 0).reduce<typeof rows[number] | undefined>(
     (best, row) => !best || row.offset < best.offset ||
       (row.offset === best.offset && row.schedule.departureTime < best.schedule.departureTime) ? row : best, undefined
@@ -82,7 +81,7 @@ export function SchedulesPage() {
       <p className="nb-muted">Published departures in India Standard Time. Trip status appears only when a driver links a real trip to that departure.</p>
       {next && <p className="nb-tag">Next published departure · {next.route.name} · {next.offset === 0 ? 'Today' : ISO_DAY_SHORT[(today - 1 + next.offset) % 7]} at {next.schedule.departureTime}</p>}
       <ServiceNotices routeId={routeFilter ? Number(routeFilter) : undefined} />
-      <div className="nb-toolbar">
+      <div className="nb-toolbar nb-toolbar-filters" role="search" aria-label="Filter schedules">
         <label className="nb-field"><span>View</span><select value={period} onChange={(e) => setPeriod(e.target.value)}>
           <option value="weekly">Weekly schedules</option><option value="today">Today</option><option value="upcoming">Upcoming departures</option>
         </select></label>
@@ -100,35 +99,40 @@ export function SchedulesPage() {
         <label className="nb-field"><span>Boarding stop</span><select value={stopFilter} onChange={(e) => setStopFilter(e.target.value)}>
           <option value="">Any stop</option>{stops.map((stop) => <option key={stop}>{stop}</option>)}
         </select></label>
-        <label><input type="checkbox" checked={savedOnly} disabled={!saved.data} onChange={(e) => setSavedOnly(e.target.checked)} /> Saved routes only</label>
+        <label className="nb-check"><input type="checkbox" checked={savedOnly} disabled={!savedRoutes} onChange={(e) => setSavedOnly(e.target.checked)} /> <span>Saved routes only</span></label>
       </div>
+      {savedRoutesError && <p className="nb-alert nb-alert-warn" role="status">Saved routes filter is unavailable: {savedRoutesError}</p>}
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Schedules could not load: {routesError}</p>}
       {linked.error && <p className="nb-alert nb-alert-warn" role="status">Linked trip status is unavailable.</p>}
       {routes === null && !routesError && <p className="nb-loading-line" role="status">Loading schedules…</p>}
       {routes !== null && rows.length === 0 && <p className="nb-empty">No scheduled departures match these filters.</p>}
-      <ul className="nb-card-grid">
+      <ul className="nb-card-grid nb-schedule-grid">
         {rows.map(({ route, schedule, assigned }) => {
           const trips = linked.data?.trips.filter((trip) => trip.scheduleId === schedule.id && (!dateFilter || trip.serviceDate === dateFilter)) ?? [];
           const status = notices.data?.notices.find((notice) => notice.scheduleId === schedule.id && notice.serviceDate === (dateFilter || todayDate));
           return (
-            <li key={schedule.id} className="nb-card">
+            <li key={schedule.id} className="nb-card nb-schedule-card">
+              <h2 className="nb-card-title">{route.name}</h2>
+              <p className="nb-schedule-time"><strong>{schedule.departureTime} IST</strong> · {daysLabel(schedule.days)}</p>
+              {status && <p role="status">{status.status === 'cancelled' ? 'Cancelled' : 'Confirmed delay'} · {status.note}</p>}
+              <p>{route.stops[0]?.name ?? 'Origin unpublished'} → {route.stops.at(-1)?.name ?? 'Destination unpublished'}</p>
               <details>
-                <summary><strong>{schedule.departureTime} IST · {route.name}</strong> · {daysLabel(schedule.days)}</summary>
-                {status && <p role="status">{status.status === 'cancelled' ? 'Cancelled' : 'Confirmed delay'} · {status.note}</p>}
-                <p>{route.stops[0]?.name ?? 'Origin unpublished'} → {route.stops.at(-1)?.name ?? 'Destination unpublished'}</p>
-                {(schedule.arrivalTime || schedule.direction) && <p>{schedule.arrivalTime ? `Expected arrival ${schedule.arrivalTime} IST` : ''} {schedule.direction ? ` · ${schedule.direction}` : ''}</p>}
-                <ol className="nb-trip-route">{route.stops.map((stop) => <li key={stop.id}>{stop.name}</li>)}</ol>
-                <h3>Buses assigned to this route</h3>
-                {assigned.length === 0 && <p>No bus is assigned.</p>}
-                <ul>
-                  {assigned.map((bus) => <li key={bus.busId}>{bus.busCode} · {bus.driverName ?? 'Driver unassigned'} · {bus.capacity ?? 'Unknown'} seats</li>)}
-                </ul>
-                {trips.map((trip) => (
-                  <p key={trip.id}>
-                    {fleet.buses.find((bus) => bus.busId === trip.busId)?.busCode ?? 'Bus'} · {trip.status === 'active' ? 'Trip in progress' : 'Trip ended'}
-                    {trip.status === 'active' && <Link className="nb-link-btn" to={`/student?route=${route.id}&bus=${trip.busId}#live-panel`}>View live map</Link>}
-                  </p>
-                ))}
+                <summary>Stops and buses</summary>
+                <div className="nb-schedule-details">
+                  {(schedule.arrivalTime || schedule.direction) && <p>{schedule.arrivalTime ? `Expected arrival ${schedule.arrivalTime} IST` : ''} {schedule.direction ? ` · ${schedule.direction}` : ''}</p>}
+                  <ol className="nb-trip-route">{route.stops.map((stop) => <li key={stop.id}>{stop.name}</li>)}</ol>
+                  <h3>Buses assigned to this route</h3>
+                  {assigned.length === 0 && <p>No bus is assigned.</p>}
+                  <ul>
+                    {assigned.map((bus) => <li key={bus.busId}>{bus.busCode} · {bus.driverName ?? 'Driver unassigned'} · {bus.capacity ?? 'Unknown'} seats</li>)}
+                  </ul>
+                  {trips.map((trip) => (
+                    <p key={trip.id}>
+                      {fleet.buses.find((bus) => bus.busId === trip.busId)?.busCode ?? 'Bus'} · {trip.status === 'active' ? 'Trip in progress' : 'Trip ended'}
+                      {trip.status === 'active' && <Link className="nb-link-btn" to={`/student?route=${route.id}&bus=${trip.busId}#live-panel`}>View live map</Link>}
+                    </p>
+                  ))}
+                </div>
               </details>
             </li>
           );

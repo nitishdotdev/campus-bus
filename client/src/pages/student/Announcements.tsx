@@ -39,7 +39,7 @@ export function StudentAnnouncementsPage() {
                   {read ? <span className="nb-tag">Read</span> : <span className="nb-tag nb-tag-yellow">New</span>}
                 </div>
               </div>
-              <p>{a.body}</p>
+              <p className="nb-announcement-body">{a.body}</p>
               <div className="nb-announcement-foot">
                 <time dateTime={a.createdAt} className="nb-muted">{formatKolkataTime(a.createdAt)}</time>
                 {!read && (

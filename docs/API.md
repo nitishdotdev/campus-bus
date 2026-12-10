@@ -52,7 +52,7 @@ This document describes version 1, the only API version. A breaking change needs
 | 409 | `TRIP_NOT_ACTIVE` | Telemetry sent for a trip that has ended. |
 | 422 | `INVALID_STOP_ORDER` | Stop positions are not 0..n-1 in order. |
 | 422 | `SIMULATION_DISABLED` | Simulated trip requested while simulation is off. |
-| 429 | `RATE_LIMITED` | Too many requests for this limit. Limits are per process and in memory (see `docs/DEPLOYMENT.md`). Includes the all-API limit of 600 per minute per address. |
+| 429 | `RATE_LIMITED` | Too many requests for this limit. Limits are per process and in memory (see `docs/DEPLOYMENT.md`). Signed-in requests have 600 per minute per browser session, 1,800 per minute per account across all its sessions, and anonymous requests have 600 per minute per address (backstop 3,000 per address). Sign-in attempts are capped at 120 per account per 15 minutes. The 429 body names the budget in `details` (`budget`, `scope`). |
 | 500 | `INTERNAL` | Unexpected error. Details are logged, not returned. |
 
 A repeated `seq` is not an error. It returns `200` with `accepted: false, reason: "DUPLICATE"` and changes nothing. Every other rejected sample returns `422` (see the table above). See the telemetry section below.
@@ -246,9 +246,9 @@ All admin routes require the admin role. Bodies are strict.
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/api/admin/assignments` | – | Up to 200, active assignments first. |
-| POST | `/api/admin/assignments` | `{ driverId, busId, routeId }` | Enforced by partial unique indexes: one active assignment per driver and per bus. Returns `DRIVER_ALREADY_ASSIGNED` or `BUS_ALREADY_ASSIGNED`. |
-| PATCH | `/api/admin/assignments/:id` | `{ "active": false }` | Ends an assignment. Assignments are not deleted, which keeps history. |
+| GET | `/api/admin/assignments` | – | Up to 100 rows per page, active assignments first. |
+| POST | `/api/admin/assignments` | `{ driverId, busId, routeId, replacesAssignmentId? }` | Creates an assignment or atomically replaces the named active assignment after its trip ends. Partial unique indexes enforce one active assignment per driver and bus. A failed replacement preserves the previous assignment. |
+| PATCH | `/api/admin/assignments/:id` | `{ "active": false }` | Revokes the assignment and ends its running trip, if any. Revoking an ended assignment is an idempotent success and leaves the current assignment intact. |
 
 ### Trips and incidents
 

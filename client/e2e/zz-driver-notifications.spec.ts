@@ -55,7 +55,7 @@ test('driver notifications appear live, survive being offline, and can be marked
 
     await signIn(admin.page, 'admin', 'admin@campusbus.test');
     const revoke = await apiCall(admin.page, 'PATCH', `/api/admin/assignments/${assignmentId}`, { active: false });
-    expect(revoke.status).toBe(200);
+    expect(revoke.status, `revoke response: ${JSON.stringify(revoke.json)}`).toBe(200);
     try {
       // Live: the driver's own assignment and notification list update without a page reload.
       await expect(driver.page.getByRole('heading', { name: 'No bus assigned yet' })).toBeVisible({ timeout: 15_000 });

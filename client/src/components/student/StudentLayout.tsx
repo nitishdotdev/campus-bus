@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { api } from '../../lib/api';
+import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
 import { useAnnouncements, useReadAnnouncements, useRoutes, type AnnouncementDto, type RouteDto } from '../../lib/studentData';
 import studentWordmark from '../../assets/student/campusbus-wordmark.png';
@@ -11,6 +13,10 @@ import './student.css';
 interface StudentData {
   routes: RouteDto[] | null;
   routesError: string | null;
+  savedRoutes: number[] | null;
+  savedRoutesError: string | null;
+  savingRoute: number | null;
+  toggleSavedRoute: (routeId: number) => Promise<void>;
   announcements: AnnouncementDto[] | null;
   announcementsError: string | null;
   unreadCount: number;
@@ -45,6 +51,27 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean; badge?: '
 export function StudentRoot() {
   const { user } = useAuth();
   const routes = useRoutes();
+  const saved = useApiData<{ routeIds: number[] }>('/api/saved-routes');
+  const { data: savedData, setData: setSavedData } = saved;
+  const [savingRoute, setSavingRoute] = useState<number | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const savingRef = useRef(false);
+  const toggleSavedRoute = useCallback(async (routeId: number) => {
+    if (!savedData || savingRef.current) return;
+    savingRef.current = true;
+    setSavingRoute(routeId);
+    setSaveError(null);
+    const isSaved = savedData.routeIds.includes(routeId);
+    try {
+      await api(isSaved ? 'DELETE' : 'PUT', `/api/saved-routes/${routeId}`);
+      setSavedData({ routeIds: isSaved ? savedData.routeIds.filter((id) => id !== routeId) : [routeId, ...savedData.routeIds] });
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Could not update saved routes.');
+    } finally {
+      savingRef.current = false;
+      setSavingRoute(null);
+    }
+  }, [savedData, setSavedData]);
   const announcements = useAnnouncements();
   const reads = useReadAnnouncements(user?.id);
   const items = announcements.items;
@@ -54,13 +81,17 @@ export function StudentRoot() {
     () => ({
       routes: routes.routes,
       routesError: routes.error,
+      savedRoutes: savedData?.routeIds ?? null,
+      savedRoutesError: saveError ?? saved.error,
+      savingRoute,
+      toggleSavedRoute,
       announcements: items,
       announcementsError: announcements.error ?? reads.readError,
       unreadCount,
       isRead: (id: number) => reads.readIds.has(id),
       markRead: reads.markRead
     }),
-    [routes.routes, routes.error, items, announcements.error, reads.readError, unreadCount, reads.readIds, reads.markRead]
+    [routes.routes, routes.error, savedData, saveError, saved.error, savingRoute, toggleSavedRoute, items, announcements.error, reads.readError, unreadCount, reads.readIds, reads.markRead]
   );
 
   return (
@@ -194,6 +225,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
 
       <div className="nb-body">
         <aside id="nb-sidebar" ref={sidebar} className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Student navigation">
+          <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <img className="nb-sidebar-portrait" alt="" src={studentIllustration} />
             <span className="nb-student-tag">STUDENT</span>
@@ -228,6 +260,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
           </button>
           {signOutError && <p className="nb-alert nb-alert-error" role="alert">{signOutError}</p>}
           <div className="nb-foliage" aria-hidden="true" />
+          </div>
         </aside>
 
         <main id="main" tabIndex={-1} className="nb-main">

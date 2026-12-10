@@ -1,4 +1,19 @@
-# Release checklist: final remediation candidate
+# Release checklist
+
+## Administrator and student workflows, PR #21
+
+- [x] Confirm the draft branch and inspect CI at checkpoint `de2b882`.
+- [x] Add route editor validation, save feedback and unsaved-change protection.
+- [x] Make replacement atomic, preserve revocation history and guard repeat requests.
+- [x] Add scoped fleet readiness counts and show every listed driver's current assignment.
+- [x] Share saved-route state, refine schedules and chat, and preserve the student account security flow.
+- [x] Reproduce Firefox schedule overflow at 1024 px, then measure the updated collapsed and expanded layout.
+- [x] Capture and review authenticated administrator, student and driver screens locally.
+- [ ] Finish all browser and accessibility gates for the final revision. See [TEST_REPORT.md](../TEST_REPORT.md).
+- [ ] Verify authenticated access for all three roles on the matching Vercel preview.
+- [ ] Keep this PR in draft until the release gates pass. Merge and production deployment require final approval.
+
+## Earlier remediation candidate, PR #18
 
 Status key: VERIFIED (evidence at the stated commit), FIXED (change made, verification partial), PARTIAL, BLOCKED (cannot be done here), NOT APPLICABLE.
 

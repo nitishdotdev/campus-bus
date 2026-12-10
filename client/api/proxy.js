@@ -3,12 +3,60 @@ import { isIP } from 'node:net';
 const MAX_BODY = 16 * 1024;
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS']);
 const REQUEST_HEADERS = ['accept', 'content-type', 'cookie', 'origin', 'x-csrf-token'];
-const RESPONSE_HEADERS = ['content-type', 'retry-after', 'ratelimit', 'ratelimit-policy', 'x-content-type-options'];
+const RESPONSE_HEADERS = ['content-type', 'retry-after', 'ratelimit', 'ratelimit-policy', 'x-content-type-options', 'x-campusbus-revision'];
+const IDEMPOTENT = new Set(['GET', 'HEAD', 'OPTIONS']);
+// Connection-level failures that happen before the backend has processed anything.
+const FAST_FAILURE_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN']);
+const RETRY_DELAY_MS = 150;
+const RETRY_AFTER_SECONDS = '2';
+const MAX_CAUSE_DEPTH = 5;
 
-function sendError(res, status, code, message) {
+/**
+ * Walks nested causes and AggregateError members to find the underlying network code.
+ * Returns a sanitized classification only; messages and addresses are never returned.
+ */
+export function classifyUpstreamError(error) {
+  const seen = new Set();
+  const queue = [{ node: error, depth: 0 }];
+  let code;
+  let timedOut = false;
+  while (queue.length) {
+    const { node, depth } = queue.shift();
+    if (!node || typeof node !== 'object' || seen.has(node) || depth > MAX_CAUSE_DEPTH) continue;
+    seen.add(node);
+    if (node.name === 'TimeoutError' || node.name === 'AbortError') timedOut = true;
+    if (typeof node.code === 'string' && (code === undefined || FAST_FAILURE_CODES.has(node.code))) {
+      code = node.code;
+    }
+    if (Array.isArray(node.errors)) for (const e of node.errors) queue.push({ node: e, depth: depth + 1 });
+    if (node.cause) queue.push({ node: node.cause, depth: depth + 1 });
+  }
+  if (timedOut) return { kind: 'timeout', code: 'TIMEOUT', fast: false };
+  if (code) return { kind: 'connection', code: code.slice(0, 40), fast: FAST_FAILURE_CODES.has(code) };
+  return { kind: 'unknown', code: 'UNKNOWN', fast: false };
+}
+
+function logUpstreamFailure(method, path, classification, attempts) {
+  // Diagnostic only: no URL, headers, cookies or the proxy secret are logged.
+  console.error(JSON.stringify({
+    event: 'proxy_upstream_failure', method, route: path.split('/')[0] || 'root',
+    kind: classification.kind, code: classification.code, attempts
+  }));
+}
+
+function sendError(res, status, code, message, extraHeaders = {}) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  for (const [name, value] of Object.entries(extraHeaders)) res.setHeader(name, value);
   res.end(JSON.stringify({ error: { code, message } }));
+}
+
+function unavailable(res, extraHeaders = {}) {
+  return sendError(res, 503, 'BACKEND_UNAVAILABLE', 'CampusBus is temporarily unavailable. Try again shortly.', extraHeaders);
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function requestBody(req) {
@@ -64,10 +112,27 @@ export default async function proxy(req, res) {
       return sendError(res, 413, 'PAYLOAD_TOO_LARGE', 'Request body is too large.');
     }
 
-    const upstream = await fetch(backend, {
+    const init = {
       method, headers, body: body?.length ? body : undefined,
       redirect: 'manual', signal: AbortSignal.timeout(25_000)
-    });
+    };
+    // Only idempotent requests are retried, and only for fast connection failures.
+    const maxAttempts = IDEMPOTENT.has(method) ? 2 : 1;
+    let upstream;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        upstream = await fetch(backend, init);
+        break;
+      } catch (error) {
+        const classification = classifyUpstreamError(error);
+        const retryable = classification.fast && attempt < maxAttempts;
+        if (!retryable) {
+          logUpstreamFailure(method, path, classification, attempt);
+          return unavailable(res, { 'Retry-After': RETRY_AFTER_SECONDS });
+        }
+        await delay(RETRY_DELAY_MS);
+      }
+    }
 
     // Never forward a redirect that might move the browser session to another origin.
     if (upstream.status >= 300 && upstream.status < 400) {
@@ -81,8 +146,9 @@ export default async function proxy(req, res) {
     const cookies = upstream.headers.getSetCookie();
     if (cookies.length) res.setHeader('Set-Cookie', cookies);
     res.end(upstream.body ? Buffer.from(await upstream.arrayBuffer()) : undefined);
-  } catch {
+  } catch (error) {
     // Upstream error details and the credentials used on this hop stay server-side.
-    sendError(res, 503, 'BACKEND_UNAVAILABLE', 'CampusBus is temporarily unavailable. Try again shortly.');
+    logUpstreamFailure(method, path, classifyUpstreamError(error), 1);
+    unavailable(res, { 'Retry-After': RETRY_AFTER_SECONDS });
   }
 }

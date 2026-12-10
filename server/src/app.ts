@@ -32,6 +32,13 @@ export interface RateLimits {
   telemetryPerMinute: number;
   /** All API requests (any route, any method) allowed per network address per minute. */
   apiPerMinuteIp: number;
+  /**
+   * All API requests allowed per account per minute, summed over every session the account holds.
+   * Stops one account from multiplying its per-session budget by signing in more browsers.
+   */
+  apiPerMinuteAccount: number;
+  /** Sign-in attempts (successful or not) allowed per account per window. Caps session issuance. */
+  sessionIssuePerAccount: number;
 }
 
 export const DEFAULT_RATE_LIMITS: RateLimits = {
@@ -40,7 +47,13 @@ export const DEFAULT_RATE_LIMITS: RateLimits = {
   loginPerIp: 200,
   signupPerIp: 20,
   telemetryPerMinute: 120,
-  apiPerMinuteIp: 600
+  apiPerMinuteIp: 600,
+  // Three browsers' worth of a per-session budget. A household or a team of staff sharing one admin
+  // account can work normally; a single account cannot exceed this with any number of sessions.
+  apiPerMinuteAccount: 1800,
+  // Each sign-in creates a session. 120 attempts per account per 15 minutes is far beyond a person
+  // signing in on several devices, and bounds how fast session rows can be created for one account.
+  sessionIssuePerAccount: 120
 };
 
 export interface AppOptions {
@@ -112,11 +125,23 @@ export function createApp(opts: AppOptions): express.Express {
   // Coarse per-address ceiling for the whole API. Health and readiness are exempt so
   // platform probes cannot be rate limited into a false outage.
   // Students on one campus share one public address, so a per-address budget alone lets one busy
-  // student lock out the rest. Signed-in requests therefore draw on a per-user budget, and anonymous
+  // student lock out the rest. Signed-in requests therefore draw on a per-session budget, and anonymous
   // requests on a per-address one. A higher per-address backstop, sized for a whole campus, runs
   // before the session lookup so a flood of forged cookies cannot reach the database unchecked.
   const limitMessage = { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait a minute and try again.' } };
   const skipProbes = (req: Request) => req.path === '/health' || req.path === '/ready';
+  // Each rejection is logged with the budget that refused it, so an operator can tell a per-user
+  // ceiling from a per-address one. Logged at warn level, which is visible in production logs.
+  const rejectLogged = (budget: 'address-backstop' | 'request-budget' | 'account-budget') => (req: Request, res: Response) => {
+    const scope = budget === 'address-backstop' ? 'address' : budget === 'account-budget' ? 'account' : req.user ? 'session' : 'address';
+    const limitPerMinute =
+      budget === 'address-backstop' ? limits.apiPerMinuteIp * 5 : budget === 'account-budget' ? limits.apiPerMinuteAccount : limits.apiPerMinuteIp;
+    logger.warn({ budget, scope, method: req.method, path: req.path, userId: req.user?.id, limitPerMinute }, 'api rate limit reached');
+    // The budget name is returned so a client or an operator can tell which ceiling was reached.
+    res.status(429).json({
+      error: { ...limitMessage.error, details: { budget, scope } }
+    });
+  };
   const addressBackstop = rateLimit({
     windowMs: 60_000,
     limit: limits.apiPerMinuteIp * 5,
@@ -124,16 +149,29 @@ export function createApp(opts: AppOptions): express.Express {
     legacyHeaders: false,
     keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret),
     skip: skipProbes,
-    message: limitMessage
+    handler: rejectLogged('address-backstop')
+  });
+  const accountBudget = rateLimit({
+    windowMs: 60_000,
+    limit: limits.apiPerMinuteAccount,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => `account:${req.user!.id}`,
+    // Only signed-in requests count against an account. Anonymous traffic is covered per address.
+    skip: (req) => skipProbes(req) || !req.user,
+    handler: rejectLogged('account-budget')
   });
   const requestBudget = rateLimit({
     windowMs: 60_000,
     limit: limits.apiPerMinuteIp,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
-    keyGenerator: (req) => (req.user ? `user:${req.user.id}` : rateLimitAddress(req, config.apiProxySecret)),
+    // Keyed by the browser's session, not the account: each signed-in browser or tab-set is a separate client.
+    // Keying by account let one administrator's concurrent sessions share a single 600 requests per minute,
+    // so a page load fanning out to roughly 20 calls could starve every other session on that account.
+    keyGenerator: (req) => (req.user ? `session:${req.user.sessionTokenHash}` : rateLimitAddress(req, config.apiProxySecret)),
     skip: skipProbes,
-    message: limitMessage
+    handler: rejectLogged('request-budget')
   });
   app.use('/api', (req, _res, next) => {
     const key = req.get('x-campusbus-proxy-key');
@@ -153,6 +191,7 @@ export function createApp(opts: AppOptions): express.Express {
   app.use('/api', addressBackstop);
   app.use('/api', loadSession(db));
   app.use('/api', requestBudget);
+  app.use('/api', accountBudget);
   app.use('/api', csrfGuard(allowedOrigins));
   app.use('/api', passwordChangeGate());
 

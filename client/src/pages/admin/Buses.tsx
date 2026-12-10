@@ -176,7 +176,7 @@ export function BusesPage() {
       </AsyncStatus>
 
       {list.data && rows.length > 0 && (
-        <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
+        <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Buses, scroll sideways for more columns">
           <table className="admin-table">
             <caption>Buses</caption>
             <thead>

@@ -60,17 +60,17 @@ test('driver pages use assigned records, show unsupported options and work with 
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await signIn(page);
-  await expect(page.getByRole('heading', { name: /Welcome back, Demo/ })).toBeVisible();
+  await expect(page.getByText(/Welcome back, Demo/)).toBeVisible();
   await expect(page.getByRole('link', { name: /My Bus.*CB-01/ })).toBeVisible();
   await expect(page.getByText('NO ACTIVE TRIP', { exact: true })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Campus route' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Pause Trip' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Resume Trip' })).toBeDisabled();
+  // The route is shown as text, not as a disabled select, and no placeholder pause or resume control is rendered.
+  await expect(page.getByText('Only your assigned route is available.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Pause Trip|Resume Trip/ })).toHaveCount(0);
   const timetable = await (await page.request.get('/api/driver/assignment')).json();
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(new Date());
   const day = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(weekday) + 1;
   const count = timetable.route.schedules.filter((entry: { days: number[] }) => entry.days.includes(day)).length;
-  await expect(page.getByRole('link', { name: /Today's Trips/ }).locator('.nb-stat-value')).toHaveText(String(count));
+  await expect(page.locator('.nb-ops-facts > div', { hasText: "Today's Trips" }).locator('dd')).toHaveText(String(count));
 
   const update = page.getByRole('button', { name: 'Send Update' });
   await update.focus();
@@ -137,8 +137,9 @@ test('driver dashboard distinguishes loading, error and no-assignment states', a
     assignment: null, route: null, bus: null, activeTrip: null, telemetryIntervalMs: 5000
   } }));
   await page.reload();
-  await expect(page.getByText('You have no bus assigned.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start trip and share location' })).toBeDisabled();
+  await expect(page.getByText('You have no bus assigned, so there is no trip to run.', { exact: false })).toBeVisible();
+  // With no assignment there are no trip controls at all: no disabled placeholder Start button.
+  await expect(page.getByRole('button', { name: 'Start trip and share location' })).toHaveCount(0);
   await expect(page.getByText('The map appears once a bus and route are assigned.')).toBeVisible();
 });
 
@@ -146,7 +147,7 @@ test('eleven driver viewports keep the mobile controls above the map', async ({ 
   await useRealTiles(page);
   await signIn(page);
   await expect(page.getByRole('region', { name: 'Trip Controls' })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Campus route' })).toBeVisible();
+  await expect(page.getByText('Only your assigned route is available.')).toBeVisible();
   for (const [width, height] of viewports) {
     await page.setViewportSize({ width, height });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -221,7 +222,8 @@ test('active navigation keeps one watcher, rejects stale fixes and serializes GP
     await expect(page.getByText(/weak|stale/i).filter({ hasText: /95/ }).first()).toBeVisible();
     await page.waitForTimeout(5200);
     expect(posts).toBe(0);
-    await expect(page.getByRole('link', { name: /ETA.*Unavailable/ })).toBeVisible();
+    const eta = page.locator('.nb-ops-facts > div').filter({ has: page.locator('dt', { hasText: 'ETA' }) });
+    await expect(eta.locator('dd')).toHaveText('Unavailable');
     const nav = page.getByRole('navigation', { name: 'Primary' });
     await nav.getByRole('link', { name: 'My Trips' }).click();
     await expect(page.getByRole('region', { name: 'Active trip' })).toContainText('CB-01');

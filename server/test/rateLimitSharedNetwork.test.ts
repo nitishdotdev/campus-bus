@@ -40,8 +40,8 @@ async function call(path: string, opts: { cookie?: string; method?: string; body
   return { status: r.status, cookie: setCookie ? setCookie.split(';')[0] : undefined };
 }
 
-async function studentCookie(email: string): Promise<string> {
-  const r = await call('/api/auth/login', { method: 'POST', body: { email, password: PASSWORD, role: 'student' } });
+async function studentCookie(email: string, ip?: string): Promise<string> {
+  const r = await call('/api/auth/login', { method: 'POST', body: { email, password: PASSWORD, role: 'student' }, ip });
   if (r.status !== 200 || !r.cookie) throw new Error(`login ${email}: ${r.status}`);
   return r.cookie;
 }
@@ -62,7 +62,10 @@ beforeAll(async () => {
   hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins });
   const app = createApp({
     config, db, hub, releaseRevision: randomBytes(20).toString('hex'),
-    limits: { loginFailuresPerAccount: 500, loginPerIp: 100_000, signupPerIp: 100_000, telemetryPerMinute: 100_000, apiPerMinuteIp: PER_USER_LIMIT }
+    limits: {
+      loginFailuresPerAccount: 500, loginPerIp: 100_000, signupPerIp: 100_000, telemetryPerMinute: 100_000,
+      sessionIssuePerAccount: 100_000, apiPerMinuteIp: PER_USER_LIMIT, apiPerMinuteAccount: PER_USER_LIMIT * 3
+    }
   });
   httpServer.on('request', app);
   await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
@@ -72,7 +75,7 @@ beforeAll(async () => {
   const hash = await hashPassword(PASSWORD);
   const college = (await db.query("SELECT id FROM colleges WHERE slug = 'existing-campus'")).rows[0]?.id
     ?? (await db.query("INSERT INTO colleges (slug, name) VALUES ('existing-campus', 'Existing campus') RETURNING id")).rows[0].id;
-  for (const n of [1, 2, 3]) {
+  for (const n of [1, 2, 3, 4, 5]) {
     await db.query("INSERT INTO users (email, full_name, role, password_hash, college_id) VALUES ($1, $2, 'student', $3, $4)",
       [`campus${n}@x.test`, `Student ${n}`, hash, college]);
   }
@@ -94,6 +97,38 @@ describe('shared campus address', () => {
     expect(busyStatuses.at(-1)).toBe(429);
     // Another student on the same address is unaffected.
     expect((await call('/api/buses', { cookie: quiet })).status).toBe(200);
+  });
+
+  it('one account signed in from two browsers gets a budget for each session', async () => {
+    // A second sign-in is a second client: its own browser, its own session. Exhausting the first must not
+    // refuse the second, and the first must still be refused once its own budget is used up.
+    // Own address, so the per-address backstop shared with the tests above cannot decide this one.
+    const ip = '203.0.113.60';
+    const first = await studentCookie('campus3@x.test', ip);
+    const second = await studentCookie('campus3@x.test', ip);
+    expect(first).not.toBe(second);
+    const firstStatuses: number[] = [];
+    for (let i = 0; i < PER_USER_LIMIT + 2; i++) firstStatuses.push((await call('/api/buses', { cookie: first, ip })).status);
+    expect(firstStatuses.at(-1)).toBe(429);
+    expect((await call('/api/buses', { cookie: second, ip })).status).toBe(200);
+  });
+
+  it('one account cannot multiply its budget by signing in more sessions', async () => {
+    // Each session stays within its own budget, but the account as a whole is capped. Four sessions, three
+    // calls each, uses the account's 12 requests. A fifth session of the same account is then refused.
+    const ip = '203.0.113.61';
+    const cookies: string[] = [];
+    // Each sign-in comes from its own address, as separate devices would. Anonymous sign-ins are budgeted per
+    // address, so one address would refuse the fourth sign-in before the account budget is even reached.
+    for (let i = 0; i < 4; i++) cookies.push(await studentCookie('campus4@x.test', `203.0.113.${70 + i}`));
+    for (const cookie of cookies) {
+      for (let i = 0; i < 3; i++) expect((await call('/api/buses', { cookie, ip })).status).toBe(200);
+    }
+    const fifth = await studentCookie('campus4@x.test', '203.0.113.80');
+    const refused = await call('/api/buses', { cookie: fifth, ip });
+    expect(refused.status).toBe(429);
+    // Other accounts on the same address are unaffected by this account's exhaustion.
+    expect((await call('/api/buses', { cookie: await studentCookie('campus5@x.test', '203.0.113.81'), ip })).status).toBe(200);
   });
 
   it('anonymous traffic from one address is still limited', async () => {

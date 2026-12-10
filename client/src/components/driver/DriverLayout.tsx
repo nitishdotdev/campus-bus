@@ -113,6 +113,8 @@ export function DriverRoot() {
   const [trip, setTrip] = useState<ActiveTrip | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Set while the driver is ending a trip, so a telemetry send that is still in flight cannot replace "Trip ended" with a "server closed" message.
+  const endingByDriverRef = useRef(false);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const reads = useReadAnnouncements(user?.id);
   const announcements = useAnnouncements();
@@ -131,6 +133,7 @@ export function DriverRoot() {
 
   const onTripEnded = useCallback((reason: 'assignment' | 'trip') => {
     setTrip(null);
+    if (reason === 'trip' && endingByDriverRef.current) return;
     setMessage(
       reason === 'assignment'
         ? 'Your bus assignment changed, so location sharing has stopped. Check your assignment before starting a trip.'
@@ -149,6 +152,7 @@ export function DriverRoot() {
     async (source: TelemetrySource, scheduleId?: number) => {
       setBusy(true);
       setMessage(null);
+      endingByDriverRef.current = false;
       try {
         const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source, scheduleId });
         setTrip(r.trip);
@@ -165,6 +169,7 @@ export function DriverRoot() {
   const endTrip = useCallback(async () => {
     if (!trip) return false;
     setBusy(true);
+    endingByDriverRef.current = true;
     try {
       await api('POST', `/api/driver/trips/${trip.id}/end`, {});
       setTrip(null);
@@ -172,6 +177,7 @@ export function DriverRoot() {
       reload();
       return true;
     } catch (err) {
+      endingByDriverRef.current = false;
       setMessage(err instanceof ApiError ? err.message : 'Could not end the trip. Try again.');
       return false;
     } finally {
@@ -318,6 +324,7 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
         </button>
 
         <aside id="nb-sidebar" className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Driver navigation">
+          <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <DriverPortrait className="nb-sidebar-portrait" />
             <span className="nb-driver-tag">DRIVER</span>
@@ -346,6 +353,7 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
           </button>
           {signOutError && <p className="nb-alert nb-alert-error" role="alert">{signOutError}</p>}
           <div className="nb-foliage" aria-hidden="true" />
+          </div>
         </aside>
 
         <main id="main" tabIndex={-1} className="nb-main">

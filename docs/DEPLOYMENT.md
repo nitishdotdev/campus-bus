@@ -42,6 +42,24 @@ Render sets `PORT` and `RENDER_GIT_COMMIT`. The API build stamps its checkout SH
 
 Preview deployments use Preview-scoped values with their own exact frontend origin in the isolated Render service's `APP_ORIGINS`. The proxied API requires a backend and shared secret and returns a safe unavailable response for unconfigured previews. Keep Preview deployments away from the production database, and leave the preview's socket URL unset until an isolated backend exists. Local development continues using the Vite proxy.
 
+## PR #21 staging
+
+Use the [protected branch alias](https://campus-bus-yjtp-git-feat-productio-96fea4-nitishsolves-projects.vercel.app) for browser sessions. Its hostname selects the exact staging WebSocket origin in the response CSP. The per-build CSP also permits only the configured socket origin. The immutable deployment URL is useful for revision metadata. For Socket.IO and CSRF, use the stable branch alias.
+
+| Where | Setting | Value |
+| --- | --- | --- |
+| Vercel Preview, branch `feat/production-ui-ux-refinement` only | `CAMPUSBUS_BACKEND_ORIGIN`, `VITE_SOCKET_URL` | `https://campus-bus-pr21-staging.onrender.com` |
+| Vercel Preview, same branch | `VITE_API_BASE_URL` | Unset so browser HTTP remains same-origin |
+| Vercel Preview, same branch, and staging Render only | `API_PROXY_SECRET` | Matching staging-only random secret of at least 32 characters |
+| Staging Render | `APP_ORIGINS` | `https://campus-bus-yjtp-git-feat-productio-96fea4-nitishsolves-projects.vercel.app` |
+| Staging Render | `DATABASE_URL`, `DATABASE_SSL` | Standalone Neon project **CampusBus PR 21 staging** connection string / `require` |
+| Staging Render | `NODE_ENV`, `COOKIE_SECURE`, `SERVE_CLIENT`, `TRUST_PROXY`, `ALLOW_SIMULATED_GPS` | `production`, `true`, `false`, `1`, `false` |
+| Staging Render | Node, build and start | Node 22.23.5 / `npm ci --include=dev && npm run build:api` / `npm run db:migrate && npm start` |
+
+On Render, manually deploy the PR commit to **campus-bus-pr21-staging**. Vercel builds the branch Preview from Git. After changing Preview variables in Vercel, rebuild the Preview. Compare the frontend `campusbus-revision` meta tag with the `X-CampusBus-Revision` header from both the direct and proxied `/api/ready`. The staged service uses test accounts and test records. The free Render instance can sleep, so wake it and get a direct ready response before running the browser checks.
+
+To roll back staging, select a previous compatible staging API deploy and promote the matching Preview deployment to the branch alias. Keep the separate staging database and exact browser origin. Before the first paired revision is verified, leave the Preview blocked rather than routing it to the production API.
+
 ## Ordering, backups and rollback
 
 1. Confirm provider access, scoped variables, repository/project bindings and the existing production database. Verify Neon recovery is available. Take a backup with the existing `db:backup` command using the backend-only binding. Keep the encrypted backup outside Git and use a separate target for recovery tests.

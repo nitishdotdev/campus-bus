@@ -1,0 +1,39 @@
+# Read-only production endpoint probe, run manually with workflow_dispatch from a branch.
+# It prints status codes and non-secret diagnostic headers. It sends no credentials and writes nothing.
+name: Endpoint probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/production-ui-ux-refinement]
+    paths: [.github/workflows/endpoint-probe.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Probe Vercel proxy and Render origin
+        run: |
+          probe() {
+            local label="$1" url="$2" attempt
+            for attempt in 1 2; do
+              local hdr=/tmp/h.txt body=/tmp/b.txt code
+              code="$(curl -sS -m 45 -D "$hdr" -o "$body" -w '%{http_code}' -H 'Cache-Control: no-cache' "$url" 2>/tmp/err.txt || echo "CURL_ERR:$(head -c 200 /tmp/err.txt)")"
+              echo "== [$label] attempt $attempt $url status=$code"
+              grep -i -E '^(x-campusbus-revision|retry-after|content-type|server|x-vercel-id|x-render-origin-server|x-request-id|ratelimit-policy):' "$hdr" 2>/dev/null | tr -d '\r' || true
+              head -c 300 "$body" 2>/dev/null; echo
+              sleep 5
+            done
+          }
+          for origin in https://campus-bus-yjtp-git-feat-productio-96fea4-nitishsolves-projects.vercel.app https://campus-bus-pr21-staging.onrender.com; do
+            probe "$origin" "$origin/api/health"
+            probe "$origin" "$origin/api/ready"
+            probe "$origin" "$origin/api/config"
+            probe "$origin" "$origin/api/auth/me"
+          done
+          echo "== frontend revision meta"
+          curl -sS -m 45 -H 'Cache-Control: no-cache' https://ccampusbus.vercel.app/ | grep -o '<meta[^>]*campusbus-revision[^>]*>' || echo "no revision meta found"

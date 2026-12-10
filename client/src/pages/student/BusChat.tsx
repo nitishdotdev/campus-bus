@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { formatKolkataTime } from '@campusbus/shared';
 import { api } from '../../lib/api';
@@ -51,7 +51,10 @@ export function BusChat() {
             <h2 className="nb-card-title">{room.busCode}</h2>
             <p>{room.routeName} · {room.driverName}</p>
             <p>{room.status === 'ended' ? 'Ended' : room.live ? 'Live' : 'Location unavailable'}{room.unread ? ` · ${room.unread} unread` : ''}</p>
-            <button className="nb-btn" type="button" onClick={() => setParams({ trip: String(room.tripId) })}>Open chat for {room.busCode}</button>
+            <button className="nb-btn" type="button" aria-pressed={room.tripId === tripId}
+              onClick={() => setParams(room.tripId === tripId ? {} : { trip: String(room.tripId) })}>
+              {room.tripId === tripId ? 'Close' : 'Open'} chat for {room.busCode}
+            </button>
           </li>
         ))}
       </ul>
@@ -85,10 +88,17 @@ function TripChat({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => 
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [report, setReport] = useState<number | null>(null);
   const [reason, setReason] = useState('');
   const newest = history.data?.messages[0]?.id;
+  const list = useRef<HTMLOListElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const atLatest = useRef(true);
+  useEffect(() => { heading.current?.focus(); }, []);
+  useLayoutEffect(() => {
+    if (list.current && atLatest.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [newest]);
   const nextBefore = cursor === undefined ? history.data?.nextBefore : cursor;
   const messages = new Map([...older, ...(history.data?.messages ?? [])].map((m) => [m.id, m]));
   const handleRead = useCallback((through: number) =>
@@ -96,11 +106,14 @@ function TripChat({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => 
   [room.tripId, roomsChanged]);
   useEffect(() => {
     if (newest && !document.hidden) void handleRead(newest);
+    const onVisible = () => { if (newest && !document.hidden) void handleRead(newest); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [newest, handleRead]);
 
   return (
-    <section className="nb-card" aria-labelledby="trip-chat-title">
-      <h2 id="trip-chat-title">{room.busCode} trip chat</h2>
+    <section className="nb-card nb-chat" aria-labelledby="trip-chat-title">
+      <h2 id="trip-chat-title" ref={heading} tabIndex={-1}>{room.busCode} trip chat</h2>
       <p role="status">{connected ? 'Live message updates' : 'Reconnecting. Messages refresh periodically.'}</p>
       {history.error && <p role="alert">{history.error}</p>}
       {!history.data && !history.error && <p role="status">Loading messages…</p>}
@@ -112,15 +125,19 @@ function TripChat({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => 
           setOlder([...older, ...page.messages]);
           setCursor(page.nextBefore);
         } catch (error) {
-          setNotice(error instanceof Error ? error.message : 'Could not load older messages.');
+          setNotice({ text: error instanceof Error ? error.message : 'Could not load older messages.', error: true });
         } finally {
           setLoadingOlder(false);
         }
-      }}>Load older messages</button>}
-      <ol className="nb-chat-messages" aria-label="Messages">
+      }}>{loadingOlder ? 'Loading older messages…' : 'Load older messages'}</button>}
+      <ol className="nb-chat-messages" aria-label="Messages" ref={list} tabIndex={messages.size ? 0 : undefined}
+        onScroll={(event) => {
+          const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+          atLatest.current = scrollHeight - scrollTop - clientHeight < 40;
+        }}>
         {[...messages.values()].sort((a, b) => a.id - b.id).map((m) => (
-          <li key={m.id}>
-            <strong>{m.senderName} · {m.role}</strong>
+          <li key={m.id} className={m.own ? 'nb-chat-own' : undefined}>
+            <strong>{m.own ? 'You' : m.senderName}</strong>
             <time dateTime={m.createdAt}>{formatKolkataTime(m.createdAt)}</time>
             <p>{m.body}</p>
             {!m.own && <button className="nb-link-btn" type="button" onClick={() => { setReport(m.id); setReason(''); }}>Report message</button>}
@@ -132,33 +149,36 @@ function TripChat({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => 
         try {
           await api('POST', `/api/chat/${room.tripId}/reports`, { messageId: report, reason });
           setReport(null);
-          setNotice('Report sent to your college administrator.');
+          setNotice({ text: 'Report sent to your college administrator.' });
         } catch (error) {
-          setNotice(error instanceof Error ? error.message : 'Could not send report.');
+          setNotice({ text: error instanceof Error ? error.message : 'Could not send report.', error: true });
         }
       }}>
         <label className="nb-field"><span>Reason for reporting</span><input required maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
         <button className="nb-btn" type="submit" disabled={!reason.trim()}>Send report</button>
         <button className="nb-btn" type="button" onClick={() => setReport(null)}>Cancel report</button>
       </form>}
-      {room.status === 'active' && <form className="nb-toolbar" onSubmit={async (event) => {
+      {room.status === 'ended' && <p className="nb-muted">This trip ended. The chat history is read-only.</p>}
+      {room.status === 'active' && <form className="nb-toolbar nb-chat-composer" onSubmit={async (event) => {
         event.preventDefault();
+        if (busy || !text.trim()) return;
         setBusy(true);
-        setNotice('');
+        setNotice(null);
         try {
           await api('POST', path, { message: text });
-          setText('');
+          setText((draft) => draft === text ? '' : draft);
+          atLatest.current = true;
           history.reload();
         } catch (error) {
-          setNotice(error instanceof Error ? error.message : 'Could not send. Try again.');
+          setNotice({ text: error instanceof Error ? error.message : 'Could not send. Try again.', error: true });
         } finally {
           setBusy(false);
         }
       }}>
-        <label className="nb-field"><span>Message</span><textarea required maxLength={500} value={text} onChange={(event) => setText(event.target.value)} /></label>
+        <label className="nb-field"><span>Message</span><textarea required rows={2} maxLength={500} value={text} onChange={(event) => setText(event.target.value)} /></label>
         <button className="nb-btn nb-btn-yellow" type="submit" disabled={busy || !text.trim()}>{busy ? 'Sending…' : 'Send message'}</button>
       </form>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     </section>
   );
 }

@@ -194,7 +194,7 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
       </AsyncStatus>
 
       {list.data && list.data.items.length > 0 && (
-        <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
+        <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Accounts, scroll sideways for more columns">
           <table className="admin-table">
             <caption>{initialRole === 'student' ? 'Students' : 'Users'}</caption>
             <thead>

@@ -207,6 +207,13 @@ function lifecycle(label: () => string, college: () => College, other: () => Col
     const leaked = events1.slice(mark).filter((e) => e.event === 'bus:update');
     expect(leaked).toEqual([]);
 
+    const repeatedEnd = await call('PATCH', `/api/admin/assignments/${assigned.body.assignmentId}`, {
+      body: { active: false }, session: admin
+    });
+    expect(repeatedEnd.status).toBe(200);
+    const stillRunning = await sql<{ status: string }>('SELECT status FROM trips WHERE id = $1', [started.body.trip.id]);
+    expect(stillRunning[0]?.status).toBe('active');
+
     // 5. The first driver cannot send telemetry or start a trip with the released assignment.
     const tripAttempt = await call('POST', '/api/driver/trips', { body: {}, session: driver1.session });
     expect(tripAttempt.status).toBe(409);
@@ -237,4 +244,75 @@ function lifecycle(label: () => string, college: () => College, other: () => Col
 describe('driver assignment revocation over live sockets', () => {
   lifecycle(() => 'south', () => south, () => north);
   lifecycle(() => 'north', () => north, () => south);
+
+  it('waits for an in-flight trip write without locking its live bus first', async () => {
+    const { admin, driver1: driver } = north;
+    const assigned = await call('POST', '/api/admin/assignments', {
+      body: { driverId: driver.id, busId: north.busId2, routeId: driver.routeId }, session: admin
+    });
+    expect(assigned.status).toBe(201);
+    const started = await call('POST', '/api/driver/trips', { body: {}, session: driver.session });
+    expect(started.status).toBe(201);
+
+    const writer = await db.connect();
+    let revocation: ReturnType<typeof call> | undefined;
+    try {
+      await writer.query('BEGIN');
+      const pid = (await writer.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
+      await writer.query('SELECT id FROM trips WHERE id = $1 FOR UPDATE', [started.body.trip.id]);
+      revocation = call('PATCH', `/api/admin/assignments/${assigned.body.assignmentId}`, {
+        body: { active: false }, session: admin
+      });
+      await expect.poll(async () => (await sql<{ waiting: boolean }>(
+        'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))) AS waiting', [pid]
+      ))[0]?.waiting, { timeout: 2000 }).toBe(true);
+      // An in-flight GPS write already owns the trip and must still be able to lock its bus.
+      await writer.query('SELECT bus_id FROM bus_live WHERE bus_id = $1 FOR UPDATE NOWAIT', [north.busId2]);
+    } finally {
+      await writer.query('ROLLBACK');
+      writer.release();
+      if (revocation) expect((await revocation).status).toBe(200);
+    }
+    const live = await sql<{ trip_active: boolean }>('SELECT trip_active FROM bus_live WHERE bus_id = $1', [north.busId2]);
+    expect(live[0]?.trip_active).toBe(false);
+  });
+
+  it('replaces an idle assignment atomically and rejects changes during its trip', async () => {
+    const { admin, driver1, driver2, otherRouteId } = south;
+    const [current] = await sql<{ id: number }>('SELECT id FROM assignments WHERE driver_id = $1 AND active', [driver2.id]);
+    const replacement = {
+      driverId: driver1.id, busId: driver1.busId, routeId: otherRouteId, replacesAssignmentId: current!.id
+    };
+    const start = await call('POST', '/api/driver/trips', { body: {}, session: driver2.session });
+    expect(start.status).toBe(201);
+    const running = await call('POST', '/api/admin/assignments', { body: replacement, session: admin });
+    expect(running.body.error.code).toBe('TRIP_ACTIVE');
+    expect(await sql('SELECT id FROM assignments WHERE id = $1 AND active', [current!.id])).toHaveLength(1);
+    await call('POST', `/api/driver/trips/${start.body.trip.id}/end`, { body: {}, session: driver2.session });
+
+    const foreign = await call('POST', '/api/admin/assignments', {
+      body: { ...replacement, routeId: north.driver1.routeId }, session: admin
+    });
+    expect(foreign.status).toBe(404);
+    expect(await sql('SELECT id FROM assignments WHERE id = $1 AND active', [current!.id])).toHaveLength(1);
+
+    const oldSocket = await connectSocket(await ticketFor(driver2.session));
+    const newSocket = await connectSocket(await ticketFor(driver1.session));
+    try {
+      expect((await ack(oldSocket, 'route:subscribe', { routeId: driver1.routeId })).ok).toBe(true);
+      const release = new Promise((resolve) => oldSocket.once('assignment:released', resolve));
+      const assigned = new Promise((resolve) => newSocket.once('assignment:assigned', resolve));
+      const replaced = await call('POST', '/api/admin/assignments', { body: replacement, session: admin });
+      expect(replaced.status).toBe(201);
+      expect(await release).toEqual({ routeId: driver1.routeId });
+      expect(await assigned).toEqual({ busId: driver1.busId, routeId: otherRouteId });
+      expect(await sql('SELECT id FROM assignments WHERE bus_id = $1 AND active', [driver1.busId]))
+        .toEqual([{ id: replaced.body.assignmentId }]);
+      expect(await sql('SELECT route_id, trip_active FROM bus_live WHERE bus_id = $1', [driver1.busId]))
+        .toEqual([{ route_id: otherRouteId, trip_active: false }]);
+    } finally {
+      oldSocket.close();
+      newSocket.close();
+    }
+  });
 });

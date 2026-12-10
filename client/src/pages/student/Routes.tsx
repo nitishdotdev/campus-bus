@@ -11,18 +11,17 @@ import { LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
 
 export function StudentRoutesPage() {
-  const { routes, routesError } = useStudent();
-  const saved = useApiData<{ routeIds: number[] }>('/api/saved-routes');
-  const visible = routes?.filter((route) => saved.data?.routeIds.includes(route.id));
+  const { routes, routesError, savedRoutes, savedRoutesError } = useStudent();
+  const visible = routes?.filter((route) => savedRoutes?.includes(route.id));
   return (
     <section className="nb-page" aria-labelledby="routes-title">
       <h1 id="routes-title" className="nb-page-title">Saved Routes</h1>
-      <p className="nb-muted">Open a route you saved to see its stops and live buses.</p>
+      <p className="nb-muted">Save routes to find their stops, departures and live buses.</p>
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>}
       {routes === null && !routesError && <p className="nb-loading-line" role="status">Loading routes…</p>}
-      {saved.error && <p role="alert">{saved.error}</p>}
-      {saved.loading && <p role="status">Loading saved routes…</p>}
-      {saved.data && visible?.length === 0 && <p className="nb-empty">No active saved routes. Open a route from <Link to="/student/buses">Available Buses</Link> to save it.</p>}
+      {savedRoutesError && <p role="alert">{savedRoutesError}</p>}
+      {savedRoutes === null && !savedRoutesError && <p role="status">Loading saved routes…</p>}
+      {savedRoutes && visible?.length === 0 && <p className="nb-empty">No active saved routes. Open a route from <Link to="/student/buses">Available Buses</Link> to save it.</p>}
       <ul className="nb-card-grid" aria-label="Routes">
         {visible?.map((r) => (
           <li key={r.id} className="nb-card">
@@ -146,25 +145,15 @@ export function BusRow({ bus, status, nowMs }: { bus: BusLive; status: TrackingS
 }
 
 function SaveRouteButton({ routeId }: { routeId: number }) {
-  const saved = useApiData<{ routeIds: number[] }>('/api/saved-routes');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const active = saved.data?.routeIds.includes(routeId) ?? false;
+  const { savedRoutes, savedRoutesError, savingRoute, toggleSavedRoute } = useStudent();
+  const active = savedRoutes?.includes(routeId) ?? false;
   return (
     <div>
-      <button type="button" className="nb-btn" aria-pressed={active} disabled={!saved.data || busy} onClick={async () => {
-        setBusy(true);
-        setError(null);
-        try {
-          await api(active ? 'DELETE' : 'PUT', `/api/saved-routes/${routeId}`);
-          saved.reload();
-        } catch (failure) {
-          setError(failure instanceof Error ? failure.message : 'Could not update saved routes.');
-        } finally {
-          setBusy(false);
-        }
-      }}>{active ? 'Remove saved route' : 'Save route'}</button>
-      {(error || saved.error) && <p role="alert">{error || saved.error}</p>}
+      <button type="button" className="nb-btn" aria-pressed={active} disabled={!savedRoutes || savingRoute !== null}
+        onClick={() => void toggleSavedRoute(routeId)}>
+        {savingRoute === routeId ? 'Saving…' : active ? 'Remove saved route' : 'Save route'}
+      </button>
+      {savedRoutesError && <p role="alert">{savedRoutesError}</p>}
     </div>
   );
 }

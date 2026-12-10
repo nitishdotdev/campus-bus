@@ -124,7 +124,7 @@ jobs:
             fi
             sleep 15
           done
-          bash scripts/wait-for-render.sh 1
+          bash scripts/wait-for-render.sh 8
       - name: Run the three-role production smoke suite
         env:
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
@@ -157,7 +157,7 @@ jobs:
         run: |
           tip="$(git ls-remote origin refs/heads/main | cut -f1)"
           test "$tip" = "$RELEASE_SHA" || { echo "::error::main moved from $RELEASE_SHA."; exit 1; }
-          bash scripts/wait-for-render.sh 1
+          bash scripts/wait-for-render.sh 8
       - name: Verify the frontend serves the same revision
         run: |
           html="$(curl --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "$FRONTEND_ORIGIN/")"
