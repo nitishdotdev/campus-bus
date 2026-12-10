@@ -226,7 +226,9 @@ Verification (WebKit, GitHub CI, branch commit `1bfbeec`, run `48468474073`):
 Known scope notes:
 
 - The native listener stops a drag that starts on a bus marker from panning the map. Accepted; to confirm in review.
-- `LiveMap.tsx` (student and driver maps) uses the same marker-click pattern and the same focusable map container.
-  It is unchanged and has no regression test on this branch.
-- The release requirements that are not done on this branch: GPS, map and network error states across roles,
-  student availability enforcement checks, the remaining security checks, and the TEST_REPORT update.
+- `LiveMap.tsx` (student, driver and admin route-preview maps) now uses the same protection through the shared
+  helper `client/src/lib/markerPress.ts` (commit `a4c793f`). Regression: `client/e2e/live-map-press.spec.ts`.
+  Its first version ended the trip in setup, which removed the marker because students and drivers see a bus
+  position only while its trip is active. Fixed in `6193c6c`. Verified in focused run `48475022352` (3 of 3,
+  WebKit). A red control for the live-map spec on pre-fix code was not run.
+- Release requirements status is recorded in `TEST_REPORT.md`, section "Release candidate: fix/campusbus-final-release".
