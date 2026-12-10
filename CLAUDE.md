@@ -92,6 +92,11 @@ docs/              API, deployment, architecture, GPS device test
 - Errors use `{ "error": { "code": "UPPER_SNAKE", "message": "…" } }`. Add a new code only when clients need to distinguish it.
 - Every fixed bug gets a regression test. Use property tests for trip transitions, telemetry ordering, authorization and geofence progression.
 - UI: Jellykit tokens from `app.css`. Visible focus rings. Respect `prefers-reduced-motion`. Every async view needs loading, empty, error and offline states.
+- UI standards live in [`DESIGN.md`](DESIGN.md). Read it before changing any screen. Summary of the rules that have caused defects:
+  - Leaflet containers keep `isolation: isolate` (in `app.css`). Do not remove it, and do not fix a layering problem with a higher `z-index`.
+  - Full-height drawers start below the administrator header (`--a-header-h`) and use `dvh`. Modal drawers manage focus, Tab, Escape and background scroll.
+  - Use shared components and tokens. Do not repeat raw colours, radii or shadows in component rules.
+  - Test responsive changes at the widths in `DESIGN.md`, and inspect screenshots by eye before reporting them as correct.
 - No TODOs in core flows, no fake buttons, no silent failures, no production mock data.
 - Do not add dependencies casually. Check the advisory status (`npm audit`) first.
 

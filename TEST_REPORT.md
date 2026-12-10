@@ -780,3 +780,30 @@ No defect was found in the security review that needed a code change.
   the admin defect it mirrors, not shown.
 - Error-state coverage is by code reading. No runtime test drives each listed state.
 - Map drags that start directly on a bus marker no longer pan the map. This is accepted.
+
+## UI refinement pass: administrator mobile drawer (feat/production-ui-ux-refinement)
+
+Scope of this pass: the administrator mobile drawer, map layering and drawer focus. The rest of the production UI
+refinement brief (responsive shell for all roles, route builder, assignment workflow, fleet and driver and student
+redesigns) is not done in this pass.
+
+Defect reproduced in Chrome 158 at 390×800 and 360×640 before the change: Leaflet tiles, zoom controls, route lines,
+bus markers and attribution painted above the open drawer (`elementFromPoint` returned a bus marker inside the drawer's
+area). The administrator portrait overlapped the first three navigation labels, and the drawer covered the header.
+
+Changes: `.leaflet-container` isolated with `isolation: isolate`; drawer moved below the header with `dvh` height;
+portrait kept in normal flow; scrim starts below the header; focus moves into the drawer on open, returns to the menu
+button on close and is trapped while open; body scroll locked while open.
+
+Results (chromium, local PostgreSQL 16, Google Chrome 158):
+- `npm run lint`: exit 0.
+- `npm run typecheck` (includes e2e typecheck): exit 0.
+- `npm run build`: exit 0.
+- `npm run audit` (production dependencies): 0 vulnerabilities.
+- `npm test`: shared 47 passed; server 260 passed.
+- `npm run test:e2e -- --project=chromium`: 107 existing tests passed before the drawer change and 107 passed after
+  it. The new `admin-mobile-drawer.spec.ts` (2 viewports) fails on the original code and passes with the change.
+
+Not run in this pass: Firefox and WebKit projects, the full e2e matrix at 320/430/540/912/1024/1440/1920 px, the
+`verify:recovery` drill, the full `npm audit` (dev tree), and physical-device or external map-tile checks (tiles are
+blocked in this environment).

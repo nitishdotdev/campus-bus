@@ -213,3 +213,13 @@ textarea { min-height: 80px; resize: vertical; }
   background: var(--lp-paper);
   padding: .035em .18em .035em .09em;
 }
+
+/*
+ * Leaflet gives its panes and controls z-index values up to 1000. Without a stacking context of
+ * its own, those values compete with the page's drawers, dialogs and headers, so map tiles and
+ * markers could paint above the mobile navigation drawer. Isolating the map keeps every pane
+ * inside the map, so page-level layers keep their order.
+ */
+.leaflet-container {
+  isolation: isolate;
+}

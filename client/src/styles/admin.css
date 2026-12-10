@@ -1544,17 +1544,23 @@
 }
 
 @media (max-width: 1023px) {
+  /*
+   * The drawer sits below the header so the header's menu button stays visible and aligned.
+   * dvh keeps the bottom edge inside the visible area when mobile browser toolbars change size.
+   */
   .admin-sidebar {
     position: fixed;
-    top: 0;
+    top: var(--a-header-h);
     left: 0;
-    height: 100vh;
+    height: calc(100vh - var(--a-header-h));
+    height: calc(100dvh - var(--a-header-h));
     width: min(288px, 86vw);
     display: none;
-    padding-top: 80px;
+    padding: 16px 14px 24px;
     border-right: var(--a-border);
     box-shadow: 6px 0 0 #000;
     z-index: 70;
+    overscroll-behavior: contain;
   }
   /* Closed drawer is removed from layout and focus order, so it cannot sit off-screen. */
   .admin-app-nav-open .admin-sidebar {
@@ -1566,7 +1572,10 @@
   .admin-scrim {
     display: block;
     position: fixed;
-    inset: 0;
+    top: var(--a-header-h);
+    right: 0;
+    bottom: 0;
+    left: 0;
     z-index: 60;
     background: rgba(0, 0, 0, 0.45);
     border: 0;
@@ -1586,17 +1595,9 @@
   .admin-main {
     padding: 18px;
   }
-  .admin-sidebar-portrait {
-    position: absolute;
-    top: 16px;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-  .admin-sidebar {
-    padding-top: 0;
-  }
+  /* The portrait stays in the normal flow so the navigation starts below it. */
   .admin-sidebar-top {
-    position: relative;
+    flex: none;
   }
 }
 

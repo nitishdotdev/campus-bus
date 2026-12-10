@@ -62,6 +62,47 @@ export function AdminLayout() {
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const navRef = useRef<HTMLElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const navWasOpen = useRef(false);
+
+  // The drawer is modal on small screens: focus moves into it on open and returns to the menu button on close.
+  useEffect(() => {
+    if (navOpen) {
+      navRef.current?.querySelector<HTMLElement>('a[href], button:not([disabled])')?.focus();
+    } else if (navWasOpen.current) {
+      const active = document.activeElement;
+      if (!active || active === document.body || navRef.current?.contains(active)) {
+        menuButtonRef.current?.focus();
+      }
+    }
+    navWasOpen.current = navOpen;
+  }, [navOpen]);
+
+  // While the drawer is open the page behind it does not scroll, and Tab cannot leave it.
+  useEffect(() => {
+    if (!navOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const trapTab = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !navRef.current) return;
+      const items = Array.from(navRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'));
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) return;
+      if (e.shiftKey && (document.activeElement === first || !navRef.current.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !navRef.current.contains(document.activeElement))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', trapTab);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', trapTab);
+    };
+  }, [navOpen]);
 
   // Close the drawer and menus whenever the destination changes.
   useEffect(() => {
@@ -123,6 +164,7 @@ export function AdminLayout() {
         <header className="admin-header">
           <div className="admin-header-left">
             <button
+              ref={menuButtonRef}
               className="admin-icon-btn admin-menu-btn"
               type="button"
               aria-expanded={navOpen}
