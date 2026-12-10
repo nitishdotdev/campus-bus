@@ -96,9 +96,50 @@ function installRecorder(): void {
     );
   }
 
+  // Synchronous call-site capture: any innerHTML write to a marker subtree records the caller's stack at the moment
+  // of the write. The stack is the only way to see which code rebuilt the marker's children.
+  const innerDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+  if (innerDesc?.set && innerDesc.get) {
+    const originalGet = innerDesc.get;
+    const originalSet = innerDesc.set;
+    Object.defineProperty(Element.prototype, 'innerHTML', {
+      configurable: true,
+      enumerable: innerDesc.enumerable,
+      get: originalGet,
+      set: function setInnerHtmlRecorded(this: Element, value: string) {
+        const marker = markerOf(this) ?? (this.matches('.leaflet-marker-icon') ? this : null);
+        if (marker) {
+          rec('inner-html-write', {
+            markerId: idOf(marker),
+            code: codeOf(marker),
+            writerId: idOf(this),
+            writerClass: (this.getAttribute('class') ?? '').slice(0, 80),
+            childrenBefore: this.childNodes.length,
+            bodyBefore: idOf(marker.querySelector('.fleet-marker')),
+            stack: (new Error().stack ?? '').split('\n').slice(2, 10).map((s) => s.trim().slice(0, 180))
+          });
+        }
+        originalSet.call(this, value);
+      }
+    });
+  }
+
   // Structural and visual changes: marker add/remove, popup add/remove, selection class flips, moves, viewport.
   const observer = new MutationObserver((mutations) => {
     for (const m of mutations) {
+      if (m.type === 'childList' && m.target instanceof Element) {
+        const within = markerOf(m.target) ?? (m.target.matches('.leaflet-marker-icon') ? m.target : null);
+        if (within) {
+          const summary = (node: Node): string =>
+            node instanceof Element ? `${node.tagName.toLowerCase()}.${(node.getAttribute('class') ?? '').split(' ')[0]}#${idOf(node)}` : node.nodeName;
+          if (m.removedNodes.length > 0) {
+            rec('marker-part-removed', { markerId: idOf(within), code: codeOf(within), parentId: idOf(m.target), removed: [...m.removedNodes].map(summary) });
+          }
+          if (m.addedNodes.length > 0) {
+            rec('marker-part-added', { markerId: idOf(within), code: codeOf(within), parentId: idOf(m.target), added: [...m.addedNodes].map(summary) });
+          }
+        }
+      }
       if (m.type === 'childList') {
         for (const node of m.addedNodes) {
           if (!(node instanceof Element)) continue;
