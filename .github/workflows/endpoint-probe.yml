@@ -29,7 +29,7 @@ jobs:
               sleep 5
             done
           }
-          for origin in https://ccampusbus.vercel.app https://campus-bus-klef.onrender.com; do
+          for origin in https://campus-bus-yjtp-git-feat-productio-96fea4-nitishsolves-projects.vercel.app https://campus-bus-pr21-staging.onrender.com; do
             probe "$origin" "$origin/api/health"
             probe "$origin" "$origin/api/ready"
             probe "$origin" "$origin/api/config"
