@@ -21,8 +21,11 @@ async function endActiveTripByApi(session: Session): Promise<void> {
   if (body.activeTrip) await apiCall(session.page, 'POST', `/api/driver/trips/${body.activeTrip.id}/end`);
 }
 
-/** Starts a simulated trip for driver1 so CB-01 has an accepted fix, then ends it so the marker holds still. */
-async function givePositionThenHold(browser: Browser): Promise<Session> {
+/**
+ * Starts a simulated trip for driver1 so CB-01 has an accepted fix. The trip stays active: students and drivers only
+ * see a bus position while its trip is active, so ending the trip would remove the marker under test.
+ */
+async function startSimulatedTrip(browser: Browser): Promise<Session> {
   const session = await newSession(browser);
   try {
     await signIn(session.page, 'driver', DRIVER1);
@@ -30,7 +33,6 @@ async function givePositionThenHold(browser: Browser): Promise<Session> {
     await session.page.goto('/driver');
     await session.page.getByRole('button', { name: /Start simulated trip/ }).click({ timeout: 15_000 });
     await expect(session.page.getByRole('button', { name: 'End Trip' }).first()).toBeVisible({ timeout: MARKER_WAIT_MS });
-    await endActiveTripByApi(session);
     return session;
   } catch (error) {
     await session.context.close();
@@ -61,7 +63,7 @@ async function placeMarkerNearBottomEdge(page: Page, marker: Locator): Promise<{
 
 test('student map: pressing a bus selects it and the page does not scroll under the pointer', async ({ browser }) => {
   test.setTimeout(240_000);
-  const driver = await givePositionThenHold(browser);
+  const driver = await startSimulatedTrip(browser);
   const context = await browser.newContext(clientContextOptions());
   const page = await context.newPage();
   try {
@@ -84,13 +86,14 @@ test('student map: pressing a bus selects it and the page does not scroll under 
     await expect(marker.locator('.bus-marker'), trail).toHaveClass(/bus-selected/, { timeout: 15_000 });
   } finally {
     await context.close();
+    await endActiveTripByApi(driver);
     await driver.context.close();
   }
 });
 
 test('driver map: pressing a bus does not scroll the page under the pointer', async ({ browser }) => {
   test.setTimeout(240_000);
-  const driver = await givePositionThenHold(browser);
+  const driver = await startSimulatedTrip(browser);
   try {
     await driver.page.setViewportSize({ width: 1280, height: 860 });
     await driver.page.goto('/driver');
@@ -108,6 +111,7 @@ test('driver map: pressing a bus does not scroll the page under the pointer', as
     expect(duringPress, `scroll during press: ${trail}`).toBe(scrollBefore);
     expect(afterRelease, `scroll after release: ${trail}`).toBe(scrollBefore);
   } finally {
+    await endActiveTripByApi(driver);
     await driver.context.close();
   }
 });
