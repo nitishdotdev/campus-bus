@@ -100,7 +100,7 @@ export function SchedulesPage() {
         <label className="nb-field"><span>Boarding stop</span><select value={stopFilter} onChange={(e) => setStopFilter(e.target.value)}>
           <option value="">Any stop</option>{stops.map((stop) => <option key={stop}>{stop}</option>)}
         </select></label>
-        <label><input type="checkbox" checked={savedOnly} disabled={!saved.data} onChange={(e) => setSavedOnly(e.target.checked)} /> Saved routes only</label>
+        <label className="nb-check"><input type="checkbox" checked={savedOnly} disabled={!saved.data} onChange={(e) => setSavedOnly(e.target.checked)} /> <span>Saved routes only</span></label>
       </div>
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Schedules could not load: {routesError}</p>}
       {linked.error && <p className="nb-alert nb-alert-warn" role="status">Linked trip status is unavailable.</p>}

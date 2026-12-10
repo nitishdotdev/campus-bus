@@ -174,7 +174,11 @@
 .nb-link-btn { background: none; border: 0; padding: 4px 0; font: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; color: #000; }
 .nb-backlink { font-weight: 700; }
 .nb-card-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
-.nb-card-grid > * { min-width: 0; }
+/* Each card is bounded by its track. Content inside may wrap, but must not widen the track (Firefox sized details/summary content wider). */
+.nb-card-grid > * { min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; }
+.nb-card-grid details, .nb-card-grid summary { min-width: 0; max-width: 100%; }
+.nb-card-grid summary { display: block; overflow-wrap: anywhere; }
+.nb-card-grid ol, .nb-card-grid ul { max-width: 100%; }
 .nb-card, .nb-panel {
   background: #fff; color: #000; border: var(--nb-border); border-radius: var(--nb-radius); box-shadow: var(--nb-card-shadow);
 }
