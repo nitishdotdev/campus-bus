@@ -199,26 +199,34 @@ release workflow run. See the last section of `TEST_REPORT.md` for the evidence.
 
 ## Resolution: WebKit marker press (branch `fix/campusbus-final-release`)
 
-Root cause, from the diagnostic runs (job logs, four full-suite WebKit passes, two of which failed):
+Root cause, from the instrumented full-suite WebKit runs (job logs, runs `48450897983`, `48456810392`, which
+reproduced the failure in 3 of 6 passes):
 
-- The admin bus marker is inside a Leaflet map container with `tabindex`, so a mouse press focuses it.
-- The map extends below the viewport (in the failing layout the map bottom was at 1116 px in an 860 px viewport).
-- Between mouse-down (focus change) and mouse-up, WebKit scrolled the page by 256 px to reveal the map.
-  The marker moved away from the pointer, so the release landed on the map. The map's click handler cleared
-  the selection, so no popup opened.
-- The recorded sequence in both failing passes: pointer-down on the marker at scroll 0, `focusin` on the map at
-  +1 ms, pointer-up on the map at scroll 256 with the marker no longer under the pointer.
+- The admin bus marker sits in a Leaflet map container with `tabindex`. A press on the marker focused that container.
+- The map extended below the viewport. Between mouse-down and mouse-up the page scrolled (0 to 256 px, 1116 px map
+  bottom in an 860 px viewport), so the marker moved away from the pointer and the release landed on the map.
+- The map's click handler then cleared the selection, so no popup opened.
 
-Fix: `FleetMap.tsx` cancels the default action of `mousedown` on a bus marker, so the press does not move focus,
-and no focus-driven scroll occurs. The marker's in-place DOM stability (`restyleMarker`) is unchanged.
+Fix (`client/src/components/admin/FleetMap.tsx`): a native `mousedown` listener on each bus marker element, added
+on the marker's `add` event. It calls `preventDefault()` (no focus change) and `stopPropagation()` (the map
+container never sees the press). Two earlier attempts did not work and are recorded here so they are not repeated:
+`preventDefault` on Leaflet's marker `mousedown` event, and `stopPropagation` on that event. Neither prevented the
+focus, and the regression output showed scrollY 141 during the press with `div.fleet-map` active. The cause of
+those failures was not established; the native listener does work.
 
-Regression: `client/e2e/marker-focus-scroll.spec.ts`. It sets the viewport from the measured marker position,
-asserts that the page is unscrolled and the map extends below the viewport, then presses and releases at the
-marker. It asserts selection and an unchanged scroll position. It failed 3 of 3 before the fix (commit
-`fa482a8`, run `48463371233`, `toHaveClass(/is-selected/)` received `fleet-scheduled`).
+Regression test: `client/e2e/marker-focus-scroll.spec.ts`. It sets the viewport from the measured marker position,
+asserts the page is unscrolled and the map extends below the viewport, then presses and releases at the marker.
+It asserts the scroll position during the press and after release, then the selection.
 
-Not verified in this file: that the fix passes the full suite. That is the focused verification workflow
-(`webkit-focused-verification.yml`), which runs the regression spec five times and the full WebKit suite twice.
+Verification (WebKit, GitHub CI, branch commit `1bfbeec`, run `48468474073`):
 
-Known gap: `LiveMap.tsx` (student and driver maps) uses the same marker-click pattern and the same focusable map
-container. It has not been changed, and it has no regression test in this branch.
+- Regression spec: 5 of 5 independent passes green. Before the fix it failed 3 of 3 (run `48463371233`).
+- Full WebKit suite: 2 of 2 passes green, 105 of 105 each, including the regression spec.
+
+Known scope notes:
+
+- The native listener stops a drag that starts on a bus marker from panning the map. Accepted; to confirm in review.
+- `LiveMap.tsx` (student and driver maps) uses the same marker-click pattern and the same focusable map container.
+  It is unchanged and has no regression test on this branch.
+- The release requirements that are not done on this branch: GPS, map and network error states across roles,
+  student availability enforcement checks, the remaining security checks, and the TEST_REPORT update.
