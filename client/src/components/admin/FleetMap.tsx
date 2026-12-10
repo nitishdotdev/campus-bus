@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
+import { keepPressOffMap } from '../../lib/markerPress';
 import 'leaflet/dist/leaflet.css';
 import { formatKolkataDateTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { etaText } from './adminShared';
@@ -60,12 +61,6 @@ function markerIcon(code: string, status: TrackingStatus, selected: boolean): L.
  * children, which can remove the bus element under a pointer between pointer-down and pointer-up. So the status,
  * code, selection and accessible title are changed on the existing nodes. setIcon is used only when the structure is missing.
  */
-/** Keeps a press on a bus marker from focusing the map container, so the page does not scroll under the pointer. */
-function keepPressOffMap(event: MouseEvent): void {
-  event.preventDefault();
-  event.stopPropagation();
-}
-
 function restyleMarker(marker: L.Marker, code: string, status: TrackingStatus, selected: boolean): void {
   const title = `Bus ${code}, ${status}`;
   marker.options.title = title;
@@ -225,12 +220,8 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         }
       } else {
         const marker = L.marker(latlng, { icon: markerIcon(bus.busCode, status, selected), title: `Bus ${bus.busCode}, ${status}`, alt: `Bus ${bus.busCode}, ${status}`, keyboard: false });
-        // A press on a bus must not move focus to the focusable map container: when the map extends below the viewport,
-        // the page then scrolls between mouse-down and mouse-up and the release lands on the map. This listener is native
-        // so it does not depend on Leaflet's event dispatch. Clicks are unaffected.
-        marker.on('add', () => {
-          marker.getElement()?.addEventListener('mousedown', keepPressOffMap);
-        });
+        // A press on a bus must not move focus to the map container (see keepPressOffMap).
+        keepPressOffMap(marker);
         marker.on('click', (e: L.LeafletMouseEvent) => {
           L.DomEvent.stopPropagation(e);
           handlersRef.current.onSelect(bus.busId);
