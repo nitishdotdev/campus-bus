@@ -1,4 +1,5 @@
 import { expect, test } from './support/test';
+import { collectPageErrors, installMarkerDiagnostics, withMarkerDiagnostics } from './support/marker-diagnostics';
 import {
   ROUTE_A,
   apiCall,
@@ -42,12 +43,13 @@ async function walkTo(driver: Session, from: { lat: number; lng: number }, to: {
 }
 
 test.describe('integrated three-role workflow', () => {
-  test('assignment, notification, explicit student selection, GPS, stops, completion and cancellation stay in sync', async ({ browser }) => {
+  test('assignment, notification, explicit student selection, GPS, stops, completion and cancellation stay in sync', async ({ browser }, testInfo) => {
     test.setTimeout(540_000);
     const driver = await newSession(browser, { geo: true, start: ROUTE_A[0] });
     const student = await newSession(browser);
     const admin = await newSession(browser);
     const sessions: Session[] = [driver, student, admin];
+    const adminErrors = collectPageErrors(admin.page);
 
     try {
       await signIn(driver.page, 'driver', 'driver1@campusbus.test');
@@ -112,11 +114,15 @@ test.describe('integrated three-role workflow', () => {
         await expect(admin.page.locator('.fleet-legend')).toContainText(`Route ${routeCode}`);
 
         // 9. Stop progression, first stop: holding at Main Gate confirms it and the next stop becomes Hostel Block.
-        await holdAtStop(driver, ROUTE_A[0]!, 14_000);
-        await expect(trackedNextStop(student.page)).toHaveText('Hostel Block (placeholder)', { timeout: 30_000 });
-        await expect(driver.page.locator('.nb-trip-facts')).toContainText('Hostel Block (placeholder)', { timeout: 30_000 });
-        await admin.page.locator('.leaflet-marker-icon', { has: admin.page.locator('.bus-marker', { hasText: busCode }) }).click();
-        await expect(admin.page.locator('.fleet-popup .leaflet-popup-content')).toContainText('Hostel Block (placeholder)', { timeout: 20_000 });
+        // Diagnostic only: records what the admin page does from here until the popup assertion. Assertions unchanged.
+        await installMarkerDiagnostics(admin.page);
+        await withMarkerDiagnostics(admin.page, testInfo, 'step9-first-stop', adminErrors, async () => {
+          await holdAtStop(driver, ROUTE_A[0]!, 14_000);
+          await expect(trackedNextStop(student.page)).toHaveText('Hostel Block (placeholder)', { timeout: 30_000 });
+          await expect(driver.page.locator('.nb-trip-facts')).toContainText('Hostel Block (placeholder)', { timeout: 30_000 });
+          await admin.page.locator('.leaflet-marker-icon', { has: admin.page.locator('.bus-marker', { hasText: busCode }) }).click();
+          await expect(admin.page.locator('.fleet-popup .leaflet-popup-content')).toContainText('Hostel Block (placeholder)', { timeout: 20_000 });
+        });
 
         // 10. GPS movement: walking toward Hostel Block moves the marker on all three dashboards.
         const driverBefore = await markerTransform(driver.page, busCode);

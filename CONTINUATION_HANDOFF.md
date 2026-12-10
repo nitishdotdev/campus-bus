@@ -177,3 +177,18 @@ and the fixes for the Firefox and WebKit CI failures.
 
 Next action: read the WebKit log or report with repository credentials, fix that spec, then let the
 release workflow run. See the last section of `TEST_REPORT.md` for the evidence.
+
+## Checkpoint: WebKit marker diagnostic (branch `fix/campusbus-final-release`)
+
+- Base: `main` at `8645fe40`, which is three commits past merge `46e23971`. Those commits change only
+  `CONTINUATION_HANDOFF.md` and `TEST_REPORT.md`, so the failing code is identical to that merge.
+- Failing job: WebKit job `148625090140` in main CI run `48393952521`. `zz-integrated-workflow.spec.ts`
+  clicks the admin bus marker at step 9. The click returns without error, and `.fleet-popup` never appears.
+- This checkpoint is diagnostic only. It adds `client/e2e/support/marker-diagnostics.ts`, a recorder that
+  runs inside the test and attaches its record on failure. It wraps step 9 in the spec without changing
+  any assertion. Product code is untouched. Nothing here is permanent logging.
+- `.github/workflows/webkit-diagnostic.yml` runs the failing spec five times as separate Playwright processes,
+  each with a database reset. It uploads per-run evidence. It is temporary and will be removed after the fix.
+- Local verification: `eslint` on the changed files passes. `typecheck:e2e` passes. The Playwright WebKit
+  browser and Postgres cannot run in this environment, so the reproduction runs in GitHub CI only.
+- Not yet established: the root cause. The next step is reading the diagnostic artifact from the workflow run.
