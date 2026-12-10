@@ -1506,7 +1506,7 @@
   gap: 8px;
   margin: 0;
   padding: 12px;
-  border: 2px solid var(--a-border);
+  border: 0;
 }
 
 .admin-stop-fields legend {

@@ -256,7 +256,7 @@ test.describe('map and live-link failure states', () => {
     await context.close();
   });
 
-  test('the admin live link pauses when the socket drops and reconnects without a reload', async ({ browser }) => {
+  test('the admin live link shows Disconnected when the socket drops and recovers without a reload', async ({ browser }) => {
     const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
     const open: WebSocketRoute[] = [];
@@ -287,7 +287,7 @@ test.describe('map and live-link failure states', () => {
 
     blocked = true;
     for (const ws of open.splice(0)) await ws.close();
-    await expect(liveLink).toContainText('Paused', { timeout: 20_000 });
+    await expect(liveLink).toContainText('Disconnected', { timeout: 20_000 });
 
     blocked = false;
     await expect(liveLink).toContainText('Connected', { timeout: 40_000 });

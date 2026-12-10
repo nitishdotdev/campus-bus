@@ -2,18 +2,21 @@
 
 ## Administrator and student workflows, PR #21
 
-Base checkpoint `de2b882`. GitHub Actions run `48550913697` was in progress when inspected. The administrator checkpoint was pushed as `a083af2`.
+Base checkpoint `de2b882`. Administrator checkpoint `a083af2` and student checkpoint `4367284` were pushed to draft PR #21.
 
 | Gate | Evidence |
 | --- | --- |
 | Shared tests | 47 passed |
 | Server tests | 265 passed on PostgreSQL 16, including the 30 tenant-isolation tests and regression coverage for replacement and repeat revocation |
+| Lint, typecheck, production build | Passed locally on Node 22. |
 | Audits | Production and full dependency audits each reported zero vulnerabilities |
 | Firefox route editor | Passed create, save and reorder after reload, coordinate rejection, and dismissing a discard prompt at 390 px |
 | Firefox Schedules | The baseline route overflowed at 1024 px by four pixels. The revised student matrix passed all nine widths. A separate authenticated measurement confirmed that the collapsed stop list has no layout box and its expanded box fits the viewport. |
+| Responsive and accessibility | Chromium passed the nine-width matrix for all three roles and the administrator, driver and student accessibility scans. Firefox passed the student matrix including the expanded schedule. |
+| Browser workflow regressions | Chromium passed assignment create, replace, revoke and duplicate prevention. Chromium and Firefox passed saved-route cross-page persistence and a live two-student message exchange. |
 | Screenshots | Reviewed the administrator overview and 390 px route editor, the student schedule at 1024 px, and the driver dashboard. |
-| Browser suite gate | Full Chromium, Firefox and WebKit runs are required. This entry records only gates whose results are available. |
-| Vercel preview | An administrator-checkpoint preview built successfully, but `/api/ready` returned `503 BACKEND_UNAVAILABLE`. The backend origin, proxy secret and socket URL are scoped to Production. No separate CampusBus preview API was listed. Authenticated role checks are blocked. |
+| Browser suite gate | The Chromium suite at `4367284` exposed an assertion that still expected the old Paused label. After the assertion was updated, the isolated socket drop and recovery scenario passed. Fresh full browser runs are required on the updated revision. |
+| Vercel preview | Both checkpoint previews built successfully. Their `/api/ready` returned `503 BACKEND_UNAVAILABLE`. The backend origin, proxy secret and socket URL are scoped to Production. No separate CampusBus preview API was listed. Authenticated role checks are blocked. |
 | Recovery | The prior 26-table restore passed. This checkpoint leaves migrations and storage unchanged. |
 
 The first concurrent browser run reused a disk-based administrator session across separate test databases. The scenario suite now keeps session state inside each test worker. The whole suite must still complete after the change. Playwright's optional GTK dependency preflight was skipped in the local WebKit test environment after a page-load check confirmed that the bundled headless WPE browser could run.
