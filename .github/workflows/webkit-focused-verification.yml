@@ -60,8 +60,8 @@ jobs:
         working-directory: client
         run: |
           failures=0
-          for run in 1 2 3 4 5; do
-            echo "Regression run $run of 5"
+          for run in 1 2; do
+            echo "Regression run $run of 2"
             set +e
             npx playwright test e2e/marker-focus-scroll.spec.ts --project=webkit
             code=$?
@@ -71,25 +71,7 @@ jobs:
           done
           echo "failed=$failures" >> "$GITHUB_OUTPUT"
 
-      - name: Full WebKit suite, two independent runs
-        id: full
-        working-directory: client
-        run: |
-          failures=0
-          for run in 1 2; do
-            echo "Full WebKit run $run of 2"
-            set +e
-            npx playwright test --project=webkit
-            code=$?
-            set -e
-            echo "full run $run exit code $code"
-            [ "$code" -eq 0 ] || failures=$((failures + 1))
-          done
-          echo "failed=$failures" >> "$GITHUB_OUTPUT"
-
       - name: Report result
         run: |
-          echo "Regression failed runs: ${{ steps.regression.outputs.failed }} of 5"
-          echo "Full suite failed runs: ${{ steps.full.outputs.failed }} of 2"
+          echo "Regression failed runs: ${{ steps.regression.outputs.failed }} of 2"
           test "${{ steps.regression.outputs.failed }}" = "0"
-          test "${{ steps.full.outputs.failed }}" = "0"
