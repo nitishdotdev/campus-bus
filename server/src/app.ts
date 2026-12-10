@@ -125,7 +125,10 @@ export function createApp(opts: AppOptions): express.Express {
       { budget, scope, method: req.method, path: req.path, userId: req.user?.id, limitPerMinute: budget === 'address-backstop' ? limits.apiPerMinuteIp * 5 : limits.apiPerMinuteIp },
       'api rate limit reached'
     );
-    res.status(429).json(limitMessage);
+    // The budget name is returned so a client or an operator can tell which ceiling was reached.
+    res.status(429).json({
+      error: { ...limitMessage.error, details: { budget, scope } }
+    });
   };
   const addressBackstop = rateLimit({
     windowMs: 60_000,
