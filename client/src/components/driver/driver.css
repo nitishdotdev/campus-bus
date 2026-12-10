@@ -87,7 +87,7 @@
 .nb .nb-trip-badge.on { background: var(--nb-green); }
 
 .nb .nb-trip-route { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-weight: 800; }
-.nb .nb-trip-route li { display: flex; flex-direction: column; gap: 2px; padding-left: 14px; border-left: 4px solid var(--nb-ink); }
+.nb .nb-trip-route li { display: flex; flex-direction: column; gap: 2px; padding-left: 14px; border-left: 4px solid var(--nb-ink); min-width: 0; overflow-wrap: anywhere; }
 .nb .nb-trip-since { margin: 0; font-weight: 700; }
 .nb .nb-gps-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 14px; }
 .nb .nb-gps-facts dt { font-weight: 800; color: var(--nb-muted); }

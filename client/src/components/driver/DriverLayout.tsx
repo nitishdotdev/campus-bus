@@ -324,6 +324,7 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
         </button>
 
         <aside id="nb-sidebar" className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Driver navigation">
+          <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <DriverPortrait className="nb-sidebar-portrait" />
             <span className="nb-driver-tag">DRIVER</span>
@@ -352,6 +353,7 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
           </button>
           {signOutError && <p className="nb-alert nb-alert-error" role="alert">{signOutError}</p>}
           <div className="nb-foliage" aria-hidden="true" />
+          </div>
         </aside>
 
         <main id="main" tabIndex={-1} className="nb-main">

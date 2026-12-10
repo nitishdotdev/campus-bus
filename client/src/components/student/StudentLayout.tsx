@@ -194,6 +194,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
 
       <div className="nb-body">
         <aside id="nb-sidebar" ref={sidebar} className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Student navigation">
+          <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <img className="nb-sidebar-portrait" alt="" src={studentIllustration} />
             <span className="nb-student-tag">STUDENT</span>
@@ -228,6 +229,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
           </button>
           {signOutError && <p className="nb-alert nb-alert-error" role="alert">{signOutError}</p>}
           <div className="nb-foliage" aria-hidden="true" />
+          </div>
         </aside>
 
         <main id="main" tabIndex={-1} className="nb-main">

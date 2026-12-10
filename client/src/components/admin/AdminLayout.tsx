@@ -258,6 +258,7 @@ export function AdminLayout() {
 
         <div className="admin-body">
           <aside className="admin-sidebar" id="admin-sidebar" ref={navRef} aria-label="Administrator sidebar">
+            <div className="admin-sidebar-sticky">
             <div className="admin-sidebar-top">
               <div className="admin-sidebar-portrait">
                 <AdminPortrait size={132} />
@@ -281,6 +282,7 @@ export function AdminLayout() {
               <span>{signingOut ? 'Signing out…' : 'Logout'}</span>
             </button>
             <SidebarFoliage className="admin-foliage" />
+            </div>
           </aside>
 
           {navOpen && <button className="admin-scrim" type="button" tabIndex={-1} aria-label="Close navigation" onClick={() => setNavOpen(false)} />}

@@ -96,6 +96,8 @@ test.describe('administrator scenarios', () => {
     // Move the last stop up one place, so the order is Alpha, Gamma, Beta.
     await page.getByRole('button', { name: 'Move stop 3 up' }).click();
     await page.getByRole('button', { name: 'Save stops' }).click();
+    // Wait for the server's confirmation before reloading, so the reload cannot abort the save.
+    await expect(page.getByText('Stops saved in order.')).toBeVisible();
 
     await page.reload();
     await page.getByRole('row', { name: new RegExp(routeCode) }).getByRole('button', { name: 'Edit' }).click();
