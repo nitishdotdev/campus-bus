@@ -61,7 +61,7 @@ export function AvailableBusesPage() {
       <h1 id="buses-title" className="nb-page-title">Available Buses</h1>
       <p className="nb-muted">Buses on routes open to you. Positions update every few seconds while the page is open.</p>
 
-      <div className="nb-toolbar">
+      <div className="nb-toolbar nb-toolbar-filters">
         <label className="nb-field">
           <span>Search by bus or route</span>
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="e.g. CB-01" />
@@ -86,10 +86,15 @@ export function AvailableBusesPage() {
           <option value="bus">Bus number</option><option value="live">Live buses first</option>
           <option value="saved">Saved routes first</option><option value="departure">Earliest upcoming departure</option>
         </select></label>
-        <label><input type="checkbox" checked={savedOnly} disabled={!saved.data} onChange={(e) => setSavedOnly(e.target.checked)} /> Saved routes only</label>
-        <button type="button" className="nb-btn" onClick={() => {
-          setQuery(''); setParams({}); setSort('bus'); setSavedOnly(false); setBoarding(''); setDestination('');
-        }}>Reset filters</button>
+        <div className="nb-filter-actions">
+          <label className="nb-check">
+            <input type="checkbox" checked={savedOnly} disabled={!saved.data} onChange={(e) => setSavedOnly(e.target.checked)} />
+            <span>Saved routes only</span>
+          </label>
+          <button type="button" className="nb-btn" onClick={() => {
+            setQuery(''); setParams({}); setSort('bus'); setSavedOnly(false); setBoarding(''); setDestination('');
+          }}>Reset filters</button>
+        </div>
       </div>
 
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Buses could not load: {routesError}</p>}
