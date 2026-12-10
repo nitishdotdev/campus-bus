@@ -196,3 +196,29 @@ release workflow run. See the last section of `TEST_REPORT.md` for the evidence.
   the failing spec passed 5 of 5 as isolated processes, each with a database reset. The failure is not
   reproduced in isolation, so the trigger is state from the full WebKit suite. Next: two full-suite runs
   with the failure record printed to the job log.
+
+## Resolution: WebKit marker press (branch `fix/campusbus-final-release`)
+
+Root cause, from the diagnostic runs (job logs, four full-suite WebKit passes, two of which failed):
+
+- The admin bus marker is inside a Leaflet map container with `tabindex`, so a mouse press focuses it.
+- The map extends below the viewport (in the failing layout the map bottom was at 1116 px in an 860 px viewport).
+- Between mouse-down (focus change) and mouse-up, WebKit scrolled the page by 256 px to reveal the map.
+  The marker moved away from the pointer, so the release landed on the map. The map's click handler cleared
+  the selection, so no popup opened.
+- The recorded sequence in both failing passes: pointer-down on the marker at scroll 0, `focusin` on the map at
+  +1 ms, pointer-up on the map at scroll 256 with the marker no longer under the pointer.
+
+Fix: `FleetMap.tsx` cancels the default action of `mousedown` on a bus marker, so the press does not move focus,
+and no focus-driven scroll occurs. The marker's in-place DOM stability (`restyleMarker`) is unchanged.
+
+Regression: `client/e2e/marker-focus-scroll.spec.ts`. It sets the viewport from the measured marker position,
+asserts that the page is unscrolled and the map extends below the viewport, then presses and releases at the
+marker. It asserts selection and an unchanged scroll position. It failed 3 of 3 before the fix (commit
+`fa482a8`, run `48463371233`, `toHaveClass(/is-selected/)` received `fleet-scheduled`).
+
+Not verified in this file: that the fix passes the full suite. That is the focused verification workflow
+(`webkit-focused-verification.yml`), which runs the regression spec five times and the full WebKit suite twice.
+
+Known gap: `LiveMap.tsx` (student and driver maps) uses the same marker-click pattern and the same focusable map
+container. It has not been changed, and it has no regression test in this branch.

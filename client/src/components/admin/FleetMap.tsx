@@ -219,6 +219,12 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         }
       } else {
         const marker = L.marker(latlng, { icon: markerIcon(bus.busCode, status, selected), title: `Bus ${bus.busCode}, ${status}`, alt: `Bus ${bus.busCode}, ${status}`, keyboard: false });
+        // A press on a bus would focus the focusable map container. When the map extends below the viewport, the browser
+        // then scrolls the page to reveal it between mouse-down and mouse-up, which moves the marker away from the
+        // pointer. The release lands on the map and clears the selection. Presses on a bus keep focus where it is.
+        marker.on('mousedown', (e: L.LeafletMouseEvent) => {
+          e.originalEvent.preventDefault();
+        });
         marker.on('click', (e: L.LeafletMouseEvent) => {
           L.DomEvent.stopPropagation(e);
           handlersRef.current.onSelect(bus.busId);
