@@ -23,7 +23,9 @@ Local runs in this sandbox, Chromium 158 through `CHROMIUM_PATH`. Playwright sta
 - ETA is a definition-list value, not a link.
 - The map selector is `.nb-ops-map`, the new name of the driver map section.
 
-**Not verified yet:** a single full Chromium run after these changes, Firefox and WebKit in CI, the backup and restore drill, and the Vercel preview.
+**Backup and restore drill** (`npm run verify:recovery`, with `RECOVERY_BASE_URL` set to a local role that can create databases): passed. All 26 tables matched after restore. The restored schema was migration-current. A second restore onto a populated database also matched. The drill ran against local test databases only.
+
+**Not verified yet:** a single full Chromium run after these changes, Firefox and WebKit in CI, and the Vercel preview.
 
 ## Intermittent 429 in the administrator revoke call (PR #21, checkpoint `2ef7116`)
 
