@@ -273,7 +273,6 @@ function LiveRoutePanel({
           recenterControl
           trackingControls
         />
-        <p className="nb-fineprint">Route lines join stops in order. They are schematic, not road directions.</p>
       </section>
 
       <TrackedBusPanel
