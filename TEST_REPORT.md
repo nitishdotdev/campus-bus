@@ -1,5 +1,21 @@
 # Test report
 
+## Intermittent 429 in the administrator revoke call (PR #21, checkpoint `2ef7116`)
+
+The failing CI step was `client/e2e/zz-driver-notifications.spec.ts` at the administrator's `PATCH /api/admin/assignments/:id`. It returned `429 RATE_LIMITED` in the Chromium and Firefox jobs at `49e9ed8`.
+
+**Which limiter.** The 429 body, captured by the revised assertion message in `419b2e9` and `2a18927`, named `budget: request-budget` and `scope: user`. That is the signed-in budget in `server/src/app.ts`: 600 requests per minute, keyed by account.
+
+**Why it happened.** One administrator page load sends 10 to 20 API calls in development, because StrictMode mounts each fetch twice (measured locally: `/admin` 18, `/admin/trips` 20, `/admin/buses` 10). The responsive matrix loads 12 administrator routes at 9 widths on one account, and the suite signs the same demo accounts into many contexts. Every context drew on one account budget, so the budget ran out within a minute. The test passes locally in isolation and in full runs on Chrome 158, so the failure depends on timing: it depends on how many requests land in one fixed minute.
+
+**Fix.** The signed-in budget is now keyed by browser session (`session:<token hash>`), not by account. Each browser keeps its own 600 per minute. The per-address backstop is unchanged. Regression test: `server/test/rateLimitSharedNetwork.test.ts`, one account signed in from two browsers. It fails under the old key and passes under the new one.
+
+**Tradeoff.** An account signed in from N browsers can now make up to N times 600 authenticated requests per minute. The per-address backstop (3000 per minute) still bounds one address. This is recorded in `docs/SECURITY_AUDIT.md`.
+
+**Verification.** Server suite: 261 / 261 passed locally, including the new test. CI run `48513564312` on `2ef7116`: `verify` (Chromium, including `zz-driver-notifications`), `browsers (firefox)` and `browsers (webkit)` all passed. Before the fix, the same commit range failed in Chromium and Firefox at the same assertion.
+
+**Not verified here.** Playwright's bundled Chromium and the Firefox and WebKit binaries cannot be downloaded in this session (the sandbox proxy blocks their CDN), so the cross-browser results come from GitHub Actions only.
+
 ## Public landing page and information pages
 
 All six public routes were checked as a production build. The Vercel route table resolves each clean URL to HTML with a route-specific title, canonical URL and social tags. The generated sitemap has six entries. Protected URLs use the noindex app shell, and API requests retain the existing proxy destination.
