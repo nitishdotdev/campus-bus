@@ -29,6 +29,7 @@ const ROLES: Record<string, { email: string; routes: RouteCheck[] }> = {
   student: {
     email: 'student@campusbus.test',
     routes: [
+      { path: '/student', marker: null },
       { path: '/student/buses', marker: /CB-01/ },
       { path: '/student/routes', marker: null },
       { path: '/student/schedules', marker: null },
@@ -57,8 +58,10 @@ const ROLES: Record<string, { email: string; routes: RouteCheck[] }> = {
       { path: '/admin/routes', marker: /Placeholder route A/ },
       { path: '/admin/drivers', marker: null },
       { path: '/admin/trips', marker: null },
+      { path: '/admin/assignments', marker: null },
       { path: '/admin/announcements', marker: /Demo announcement/ },
       { path: '/admin/users', marker: null },
+      { path: '/admin/students', marker: null },
       { path: '/admin/reports', marker: null },
       { path: '/admin/settings', marker: null },
       { path: '/admin/alerts', marker: null },
@@ -175,6 +178,16 @@ for (const [role, cfg] of Object.entries(ROLES)) {
 
           const found = await offenders(page);
           if (found.length) failures.push(`${where}: overflow ${found.join(' | ')}`);
+          if (route.path === '/student/schedules' && width === 1024) {
+            const schedule = page.locator('.nb-schedule-card').first();
+            const disclosure = schedule.locator('summary');
+            await expect(disclosure).toBeVisible();
+            await disclosure.click();
+            await expect(schedule.locator('.nb-trip-route')).toBeVisible();
+            const expanded = await offenders(page);
+            if (expanded.length) failures.push(`${where}: expanded overflow ${expanded.join(' | ')}`);
+            await disclosure.click();
+          }
           const overlaps = await controlOverlaps(page);
           if (overlaps.length) failures.push(`${where}: overlap ${overlaps.join(' | ')}`);
         }

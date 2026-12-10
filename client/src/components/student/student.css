@@ -177,7 +177,13 @@
 /* Each card is bounded by its track. Content inside may wrap, but must not widen the track (Firefox sized details/summary content wider). */
 .nb-card-grid > * { min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; }
 .nb-card-grid details, .nb-card-grid summary { min-width: 0; max-width: 100%; }
-.nb-card-grid summary { display: block; overflow-wrap: anywhere; }
+.nb-card-grid summary { overflow-wrap: anywhere; }
+.nb-schedule-grid { align-items: start; }
+.nb-schedule-card p { margin: 8px 0; }
+.nb-schedule-time strong { font-size: 1.125rem; }
+.nb-schedule-card summary { min-height: 44px; padding: 12px 0; cursor: pointer; font-weight: 800; }
+.nb-schedule-details { min-width: 0; overflow-wrap: anywhere; }
+.nb-schedule-card details:not([open]) .nb-schedule-details { display: none; }
 .nb-card-grid ol, .nb-card-grid ul { max-width: 100%; }
 .nb-card, .nb-panel {
   background: #fff; color: #000; border: var(--nb-border); border-radius: var(--nb-radius); box-shadow: var(--nb-card-shadow);
@@ -492,20 +498,45 @@
   flex: 1;
 }
 
+.nb-announcement-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.nb-chat-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.nb-chat-composer textarea {
+  width: 100%;
+  min-width: 0;
+  font-size: max(16px, 1rem);
+  resize: vertical;
+}
+
+@media (max-width: 767px) {
+  .nb-chat-composer { grid-template-columns: minmax(0, 1fr); }
+}
+
 .nb-chat-messages {
   display: grid;
   gap: .75rem;
   list-style: none;
   padding: 0;
   max-height: 45dvh;
+  overscroll-behavior: contain;
+  padding-inline-end: 4px;
   overflow-y: auto;
 }
 .nb-chat-messages li {
   border: var(--nb-border);
   padding: .75rem;
   overflow-wrap: anywhere;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: var(--radius-sm);
 }
-.nb-chat-messages time { display: block; }
+.nb-chat-messages .nb-chat-own { justify-self: end; background: var(--nb-yellow); color: #000; }
+.nb-chat-messages time { display: block; font-size: .875rem; }
 .nb-chat-messages p { white-space: pre-wrap; }
 
 .nb-student-wordmark {

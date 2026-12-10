@@ -4,8 +4,6 @@ import { formatKolkataTime } from '@campusbus/shared';
 import { etaLabel, nextDeparture, useAccessibleFleet } from '../../lib/studentData';
 import { useStudent } from '../../components/student/StudentLayout';
 import { Icon } from '../../components/student/Icons';
-import { useApiData } from '../../lib/useApiData';
-import { api } from '../../lib/api';
 import { StatusBadge } from '../../components/StatusBadge';
 
 type TripFilter = 'all' | 'live' | 'active' | 'scheduled' | 'inactive';
@@ -13,7 +11,7 @@ type FleetBus = ReturnType<typeof useAccessibleFleet>['buses'][number];
 type StopLike = { name: string; position: number };
 
 export function AvailableBusesPage() {
-  const { routes, routesError } = useStudent();
+  const { routes, routesError, savedRoutes, savedRoutesError, savingRoute, toggleSavedRoute } = useStudent();
   const fleet = useAccessibleFleet(routes);
   const [query, setQuery] = useState('');
   const [params, setParams] = useSearchParams();
@@ -22,9 +20,6 @@ export function AvailableBusesPage() {
   const [savedOnly, setSavedOnly] = useState(false);
   const [boarding, setBoarding] = useState('');
   const [destination, setDestination] = useState('');
-  const saved = useApiData<{ routeIds: number[] }>('/api/saved-routes');
-  const [savingRoute, setSavingRoute] = useState<number | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const stops = [...new Set(routes?.flatMap((route) => route.stops.map((stop) => stop.name)))].sort();
   const destinations = [...new Set(routes?.flatMap((route) => route.stops.at(-1)?.name ?? []))].sort();
 
@@ -39,7 +34,7 @@ export function AvailableBusesPage() {
       // Disabled buses were excluded above, so only the trip and schedule conditions remain here.
       if (trip === 'scheduled' && (b.tripActive || !route?.schedules.length)) return false;
       if (trip === 'inactive' && b.tripActive) return false;
-      if (savedOnly && (b.routeId === null || !saved.data?.routeIds.includes(b.routeId))) return false;
+      if (savedOnly && (b.routeId === null || !savedRoutes?.includes(b.routeId))) return false;
       if (boarding && !route?.stops.some((stop) => stop.name === boarding)) return false;
       if (destination && route?.stops.at(-1)?.name !== destination) return false;
       if (!q) return true;
@@ -48,7 +43,7 @@ export function AvailableBusesPage() {
     });
     if (sort === 'live') chosen.sort((a, b) => Number(b.status === 'LIVE') - Number(a.status === 'LIVE'));
     if (sort === 'saved') chosen.sort((a, b) =>
-      Number(saved.data?.routeIds.includes(b.routeId ?? -1) ?? false) - Number(saved.data?.routeIds.includes(a.routeId ?? -1) ?? false));
+      Number(savedRoutes?.includes(b.routeId ?? -1) ?? false) - Number(savedRoutes?.includes(a.routeId ?? -1) ?? false));
     if (sort === 'departure') {
       const order = new Map(routes?.map((route) => {
         const next = nextDeparture([route]);
@@ -57,27 +52,13 @@ export function AvailableBusesPage() {
       chosen.sort((a, b) => (order.get(a.routeId ?? -1) ?? '9').localeCompare(order.get(b.routeId ?? -1) ?? '9'));
     }
     return chosen;
-  }, [fleet.buses, routes, query, trip, saved.data, savedOnly, boarding, destination, sort]);
+  }, [fleet.buses, routes, query, trip, savedRoutes, savedOnly, boarding, destination, sort]);
 
   const loading = routes === null && !routesError || (routes !== null && !fleet.loaded);
   const filtersActive = Boolean(query || trip !== 'all' || savedOnly || boarding || destination || sort !== 'bus');
 
   const resetFilters = () => {
     setQuery(''); setParams({}); setSort('bus'); setSavedOnly(false); setBoarding(''); setDestination('');
-  };
-
-  // One saved-route list serves every card. Each card only reports its own toggle.
-  const toggleSaved = async (routeId: number, isSaved: boolean) => {
-    setSavingRoute(routeId);
-    setSaveError(null);
-    try {
-      await api(isSaved ? 'DELETE' : 'PUT', `/api/saved-routes/${routeId}`);
-      saved.reload();
-    } catch (failure) {
-      setSaveError(failure instanceof Error ? failure.message : 'Could not update saved routes.');
-    } finally {
-      setSavingRoute(null);
-    }
   };
 
   return (
@@ -112,7 +93,7 @@ export function AvailableBusesPage() {
         </select></label>
         <div className="nb-filter-actions">
           <label className="nb-check">
-            <input type="checkbox" checked={savedOnly} disabled={!saved.data} onChange={(e) => setSavedOnly(e.target.checked)} />
+            <input type="checkbox" checked={savedOnly} disabled={!savedRoutes} onChange={(e) => setSavedOnly(e.target.checked)} />
             <span>Saved routes only</span>
           </label>
           <button type="button" className="nb-btn" disabled={!filtersActive} onClick={resetFilters}>Reset filters</button>
@@ -121,7 +102,7 @@ export function AvailableBusesPage() {
 
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Buses could not load: {routesError}</p>}
       {fleet.error && fleet.loaded && !fleet.ok && <p className="nb-alert nb-alert-warn" role="status">Could not refresh bus positions. Showing the last known values.</p>}
-      {saveError && <p className="nb-alert nb-alert-error" role="alert">{saveError}</p>}
+      {savedRoutesError && <p className="nb-alert nb-alert-error" role="alert">{savedRoutesError}</p>}
       {loading && <p className="nb-loading-line" role="status">Loading buses…</p>}
       {fleet.loaded && fleet.buses.length === 0 && <p className="nb-empty">Your college has no buses to display.</p>}
       {fleet.loaded && fleet.buses.length > 0 && visible.length === 0 && (
@@ -135,16 +116,16 @@ export function AvailableBusesPage() {
       <ul className="nb-card-grid" aria-label="Buses">
         {visible.map((b) => {
           const stopList = routes?.find((route) => route.id === b.routeId)?.stops ?? [];
-          const isSaved = b.routeId !== null && (saved.data?.routeIds.includes(b.routeId) ?? false);
+          const isSaved = b.routeId !== null && (savedRoutes?.includes(b.routeId) ?? false);
           return (
             <BusCard
               key={b.busId}
               bus={b}
               stops={stopList}
               isSaved={isSaved}
-              savesReady={saved.data !== null}
+              savesReady={savedRoutes !== null && savingRoute === null}
               saving={savingRoute !== null && savingRoute === b.routeId}
-              onToggleSaved={() => { if (b.routeId !== null) void toggleSaved(b.routeId, isSaved); }}
+              onToggleSaved={() => { if (b.routeId !== null) void toggleSavedRoute(b.routeId); }}
             />
           );
         })}
@@ -163,7 +144,7 @@ function BusCard({ bus: b, stops, isSaved, savesReady, saving, onToggleSaved }: 
 }) {
   // Only an active, unfinished trip has a next stop. Only that one stop is highlighted.
   const nextName = b.tripActive && !b.completed ? b.nextStopName ?? null : null;
-  const nextIndex = nextName ? stops.findIndex((stop) => stop.name === nextName) : -1;
+  const nextIndex = b.tripActive && !b.completed ? b.nextStopIndex : -1;
   const speed = b.status === 'LIVE' && b.position?.speedMps != null ? `${Math.round(b.position.speedMps * 3.6)} km/h` : 'Unavailable';
   const tripState = b.tripActive ? (b.completed ? 'Route complete' : 'In progress') : 'Not on a trip';
   const hasCapacity = b.capacity != null && b.capacity > 0;
@@ -206,8 +187,8 @@ function BusCard({ bus: b, stops, isSaved, savesReady, saving, onToggleSaved }: 
 
       {stops.length > 0 && (
         <ol className="nb-trip-route" aria-label={`Stops for ${b.busCode}`}>
-          {stops.map((stop, index) => {
-            const isNext = index === nextIndex;
+          {stops.map((stop) => {
+            const isNext = stop.position === nextIndex;
             return (
               <li key={stop.position} className={isNext ? 'is-next' : undefined} aria-current={isNext ? 'step' : undefined}>
                 {stop.name}

@@ -1,15 +1,14 @@
-import { mkdir } from 'node:fs/promises';
-import path from 'node:path';
 import type { Role } from '@campusbus/shared';
 import { accessibilityScan } from './support/accessibility';
 import { expect, test, type Browser, type BrowserContext, type Page } from './support/test';
 import { clientContextOptions } from './support/client';
+import { apiCall } from './support/trip';
 
 // Administrator acceptance scenarios from the brief, run against the isolated e2e database.
 // The administrator signs in once; later tests reuse that session through stored state so the
 // sign-in rate limiter is not exhausted. Each test that creates records uses a unique suffix.
 const PASSWORD = 'demo-password-change-me';
-const STATE = path.resolve('test-results', 'admin-storage-state.json');
+let adminState: Awaited<ReturnType<BrowserContext['storageState']>>;
 const stamp = String(Date.now()).slice(-6);
 
 async function signIn(page: Page, role: Role, email: string, password: string) {
@@ -21,17 +20,16 @@ async function signIn(page: Page, role: Role, email: string, password: string) {
 }
 
 async function adminPage(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ ...clientContextOptions(),  storageState: STATE, viewport: { width: 1280, height: 860 } });
+  const context = await browser.newContext({ ...clientContextOptions(),  storageState: adminState, viewport: { width: 1280, height: 860 } });
   const page = await context.newPage();
   return { context, page };
 }
 
 test.beforeAll(async ({ browser }) => {
-  await mkdir(path.dirname(STATE), { recursive: true });
   const context = await browser.newContext(clientContextOptions());
   const page = await context.newPage();
   await signIn(page, 'admin', 'admin@campusbus.test', PASSWORD);
-  await context.storageState({ path: STATE });
+  adminState = await context.storageState();
   await context.close();
 });
 
@@ -165,26 +163,53 @@ test.describe('administrator scenarios', () => {
     await context.close();
   });
 
-  test('scenarios 27 and 28: an assignment is created, and a second assignment for the same driver is refused', async ({ browser }) => {
+  test('scenarios 27 and 28: create, replace and revoke an assignment while preventing duplicates', async ({ browser }) => {
     const { context, page } = await adminPage(browser);
-    await page.goto('/admin/trips');
-    const form = page.getByRole('form', { name: 'Create assignment' });
-    const pick = async (id: string) => {
-      // The selects are filled after the page loads, so wait for a real option to appear.
-      await expect.poll(async () => (await page.locator(`#${id} option`).evaluateAll((els) => els.map((el) => (el as HTMLOptionElement).value).filter(Boolean))).length, { timeout: 15_000 }).toBeGreaterThan(0);
-      const options = await page.locator(`#${id} option`).evaluateAll((els) => els.map((el) => (el as HTMLOptionElement).value).filter(Boolean));
-      await page.locator(`#${id}`).selectOption(options[0]!);
-    };
-    await pick('assign-driver');
-    await pick('assign-bus');
-    await pick('assign-route');
-    await form.getByRole('button', { name: 'Assign' }).click();
-    await expect(page.getByRole('status').or(page.getByRole('alert')).first()).toBeVisible();
-    await pick('assign-bus');
-    await pick('assign-route');
-    await form.getByRole('button', { name: 'Assign' }).click();
-    await expect(page.getByText(/already|conflict|active assignment/i).first()).toBeVisible();
-    await context.close();
+    const driverName = `Assignment Driver ${stamp}`;
+    const bus = `ASG-${stamp}`;
+    const spare = `SPARE-${stamp}`;
+    try {
+      await page.goto('/admin');
+      await expect(page.getByRole('heading', { name: 'Live Fleet Tracking' })).toBeVisible();
+      expect((await apiCall(page, 'POST', '/api/admin/drivers', {
+        fullName: driverName, email: `assignment-${stamp}@campusbus.test`, password: 'assignment-test-password'
+      })).status).toBe(201);
+      for (const code of [bus, spare]) {
+        expect((await apiCall(page, 'POST', '/api/admin/buses', { code, capacity: 30 })).status).toBe(201);
+      }
+
+      await page.goto('/admin/trips');
+      const driver = page.getByLabel('Driver', { exact: true });
+      const vehicle = page.getByLabel('Bus', { exact: true });
+      const route = page.getByLabel('Route', { exact: true });
+      await driver.selectOption({ label: driverName });
+      await vehicle.selectOption({ label: bus });
+      await route.selectOption({ label: 'R-1 (UNVERIFIED)' });
+      const create = page.getByRole('form', { name: 'Create assignment' });
+      await create.getByRole('button', { name: 'Assign' }).click();
+      await expect(page.getByText('Assignment created.', { exact: true })).toBeVisible();
+
+      await driver.selectOption({ label: driverName });
+      await vehicle.selectOption({ label: spare });
+      await route.selectOption({ label: 'R-2 (UNVERIFIED)' });
+      await create.getByRole('button', { name: 'Assign' }).click();
+      await expect(page.getByRole('alert')).toContainText('This driver already has an active assignment.');
+
+      await page.getByRole('button', { name: `Replace assignment of ${driverName}` }).click();
+      await vehicle.selectOption({ label: spare });
+      await route.selectOption({ label: 'R-2 (UNVERIFIED)' });
+      const replace = page.getByRole('form', { name: 'Replace assignment' });
+      await replace.getByRole('button', { name: 'Replace assignment', exact: true }).click();
+      await expect(page.getByText('Assignment replaced. The driver has been notified.')).toBeVisible();
+      const replacedRow = page.getByRole('row').filter({ hasText: driverName }).filter({ hasText: spare });
+      await expect(replacedRow).toContainText('Active');
+
+      await replacedRow.getByRole('button', { name: `End assignment of ${driverName}` }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'End assignment' }).click();
+      await expect(replacedRow).toContainText('Ended');
+    } finally {
+      await context.close();
+    }
   });
 
   test('scenario 30: an announcement is posted, published, and stays published after reload', async ({ browser }) => {

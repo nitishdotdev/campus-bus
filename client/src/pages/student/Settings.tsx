@@ -36,10 +36,11 @@ export function StudentSettingsPage() {
             <dt>Role</dt>
             <dd>Student</dd>
           </div>
-          <div><dt>College</dt><dd>{college.data?.campus.name ?? 'Unavailable'}</dd></div>
+          <div><dt>College</dt><dd>{college.data?.campus.name ?? (college.error ? 'Unavailable' : 'Loading…')}</dd></div>
           <div><dt>Transport contact</dt><dd>{college.data?.campus.transportEmail ? <a href={`mailto:${college.data.campus.transportEmail}`}>{college.data.campus.transportEmail}</a> : 'Unpublished'}</dd>
           </div>
         </dl>
+        {college.error && <p className="nb-alert nb-alert-warn" role="alert">{college.error}</p>}
         <p><Link className="nb-btn" to="/account/password">Change password</Link></p>
       </section>
 
@@ -76,7 +77,7 @@ const labels = {
 function NotificationSettings() {
   const saved = useApiData<{ preferences: Preferences }>('/api/notifications/preferences');
   const [draft, setDraft] = useState<Preferences | null>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const values = draft ?? saved.data?.preferences;
   return (
@@ -86,13 +87,16 @@ function NotificationSettings() {
       {saved.loading && !values && <p role="status">Loading notification settings…</p>}
       {values && <form onSubmit={async (event) => {
         event.preventDefault();
+        if (busy) return;
         setBusy(true);
+        setNotice(null);
         try {
           await api('PUT', '/api/notifications/preferences', values);
-          setNotice('Notification settings saved.');
-          saved.reload();
+          setNotice({ text: 'Notification settings saved.' });
+          saved.setData({ preferences: values });
+          setDraft(null);
         } catch (error) {
-          setNotice(error instanceof Error ? error.message : 'Could not save notification settings.');
+          setNotice({ text: error instanceof Error ? error.message : 'Could not save notification settings.', error: true });
         } finally {
           setBusy(false);
         }
@@ -108,7 +112,7 @@ function NotificationSettings() {
         </fieldset>
         <button type="submit" className="nb-btn" disabled={busy}>Save notification settings</button>
       </form>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     </section>
   );
 }

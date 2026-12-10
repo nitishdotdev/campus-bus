@@ -15,9 +15,8 @@ import { clearTrackedBus, readTrackedBus, saveTrackedBus } from '../../lib/track
 
 export function StudentDashboard() {
   const { user } = useAuth();
-  const { routes, routesError, announcements, announcementsError, unreadCount, isRead, markRead } = useStudent();
+  const { routes, routesError, announcements, announcementsError, unreadCount, isRead, markRead, savedRoutes } = useStudent();
   const fleet = useAccessibleFleet(routes);
-  const savedRoutes = useApiData<{ routeIds: number[] }>('/api/saved-routes');
   const service = useServiceNotices();
   const savedPreference = useApiData<BoardingPreference>('/api/boarding-preference');
   const preference = savedPreference.data?.preference;
@@ -45,7 +44,7 @@ export function StudentDashboard() {
     : rememberedRoute ?? preferredRoute ?? routeList[0] ?? null;
   const initialBusId = urlBusId ?? (remembered && activeRoute && remembered.routeId === activeRoute.id ? remembered.busId : null);
 
-  const savedRouteList = routeList.filter((route) => savedRoutes.data?.routeIds.includes(route.id));
+  const savedRouteList = routeList.filter((route) => savedRoutes?.includes(route.id));
   const relevant = preferredRoute ? [preferredRoute] : savedRouteList.length ? savedRouteList : routeList;
   const upcoming = nextDeparture(relevant, Date.now(), (scheduleId, date) => Boolean(
     service.data?.notices.some((notice) => notice.scheduleId === scheduleId && notice.serviceDate === date && notice.status === 'cancelled')
