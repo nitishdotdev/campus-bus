@@ -1,5 +1,5 @@
 # Temporary diagnostic workflow for the WebKit administrator-marker failure (zz-integrated-workflow, step 9).
-# It runs the full WebKit project, twice, each as a separate Playwright process with its own database reset.
+# It runs the full WebKit project, four times, each as a separate Playwright process with its own database reset.
 # It is removed once the root cause is fixed and verified. It is not a release gate.
 name: WebKit marker diagnostic
 
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   webkit-marker-diagnostic:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     services:
       postgres:
         image: postgres:16
@@ -57,14 +57,14 @@ jobs:
 
       # The failing spec passed five times in isolation (run 48446374950), so the trigger is state from the full
       # WebKit suite. Each pass below is the full WebKit project as one Playwright process with its own reset.
-      - name: Run the full WebKit suite twice with diagnostics
+      - name: Run the full WebKit suite four times with diagnostics
         id: runs
         working-directory: client
         run: |
           mkdir -p diagnostics
           failures=0
-          for run in 1 2; do
-            echo "Full-suite diagnostic run $run of 2"
+          for run in 1 2 3 4; do
+            echo "Full-suite diagnostic run $run of 4"
             set +e
             npx playwright test --project=webkit
             code=$?
@@ -91,5 +91,5 @@ jobs:
       - name: Report result
         if: always()
         run: |
-          echo "Failed runs: ${{ steps.runs.outputs.failed_runs }} of 2"
+          echo "Failed runs: ${{ steps.runs.outputs.failed_runs }} of 4"
           test "${{ steps.runs.outputs.failed_runs }}" = "0"
