@@ -117,6 +117,16 @@ export function createApp(opts: AppOptions): express.Express {
   // before the session lookup so a flood of forged cookies cannot reach the database unchecked.
   const limitMessage = { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait a minute and try again.' } };
   const skipProbes = (req: Request) => req.path === '/health' || req.path === '/ready';
+  // Each rejection is logged with the budget that refused it, so an operator can tell a per-user
+  // ceiling from a per-address one. Logged at warn level, which is visible in production logs.
+  const rejectLogged = (budget: 'address-backstop' | 'request-budget') => (req: Request, res: Response) => {
+    const scope = budget === 'address-backstop' ? 'address' : req.user ? 'user' : 'address';
+    logger.warn(
+      { budget, scope, method: req.method, path: req.path, userId: req.user?.id, limitPerMinute: budget === 'address-backstop' ? limits.apiPerMinuteIp * 5 : limits.apiPerMinuteIp },
+      'api rate limit reached'
+    );
+    res.status(429).json(limitMessage);
+  };
   const addressBackstop = rateLimit({
     windowMs: 60_000,
     limit: limits.apiPerMinuteIp * 5,
@@ -124,7 +134,7 @@ export function createApp(opts: AppOptions): express.Express {
     legacyHeaders: false,
     keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret),
     skip: skipProbes,
-    message: limitMessage
+    handler: rejectLogged('address-backstop')
   });
   const requestBudget = rateLimit({
     windowMs: 60_000,
@@ -133,7 +143,7 @@ export function createApp(opts: AppOptions): express.Express {
     legacyHeaders: false,
     keyGenerator: (req) => (req.user ? `user:${req.user.id}` : rateLimitAddress(req, config.apiProxySecret)),
     skip: skipProbes,
-    message: limitMessage
+    handler: rejectLogged('request-budget')
   });
   app.use('/api', (req, _res, next) => {
     const key = req.get('x-campusbus-proxy-key');
