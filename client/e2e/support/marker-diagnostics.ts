@@ -174,10 +174,10 @@ export async function withMarkerDiagnostics<T>(page: Page, testInfo: TestInfo, l
     const snapshot = await page
       .evaluate(() => (window as unknown as { __cbDiag?: { snapshot: () => unknown } }).__cbDiag?.snapshot() ?? null)
       .catch((reason: unknown) => `snapshot unavailable: ${String(reason)}`);
-    await testInfo.attach(`${label}-marker-diagnostics.json`, {
-      body: JSON.stringify({ snapshot, consoleErrors: errors.console, pageErrors: errors.pageErrors }, null, 2),
-      contentType: 'application/json'
-    });
+    const record = JSON.stringify({ label, snapshot, consoleErrors: errors.console, pageErrors: errors.pageErrors }, null, 2);
+    await testInfo.attach(`${label}-marker-diagnostics.json`, { body: record, contentType: 'application/json' });
+    // Also printed to the test output, so the record is readable in the CI job log without the uploaded artifact.
+    console.log(`[marker-diagnostics:${label}:begin]\n${record.slice(0, 400_000)}\n[marker-diagnostics:${label}:end]`);
     throw error;
   }
 }

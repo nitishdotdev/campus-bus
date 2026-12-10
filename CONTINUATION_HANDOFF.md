@@ -192,3 +192,7 @@ release workflow run. See the last section of `TEST_REPORT.md` for the evidence.
 - Local verification: `eslint` on the changed files passes. `typecheck:e2e` passes. The Playwright WebKit
   browser and Postgres cannot run in this environment, so the reproduction runs in GitHub CI only.
 - Not yet established: the root cause. The next step is reading the diagnostic artifact from the workflow run.
+- Diagnostic commit `352013d5`, run `48446374950` (https://github.com/nitishdotdev/campus-bus/actions/runs/48446374950):
+  the failing spec passed 5 of 5 as isolated processes, each with a database reset. The failure is not
+  reproduced in isolation, so the trigger is state from the full WebKit suite. Next: two full-suite runs
+  with the failure record printed to the job log.
