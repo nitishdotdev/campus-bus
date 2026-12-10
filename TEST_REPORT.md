@@ -8,6 +8,13 @@ Deployment review reproduced the unconfigured Preview's `503 BACKEND_UNAVAILABLE
 
 The release audit identified a trip/live-bus lock-order inversion between concurrent revocation and telemetry. The cleanup transaction now acquires the trip row first, matching driver writes. The audit also found that the static frontend CSP allowed only the production socket host. The Preview alias now selects a staging-specific CSP, and the proxy forwards the public API revision header.
 
+### Release audit follow-up
+
+- The first isolated stage deployment at `2682e50` reported the same revision in the Vercel HTML, proxied readiness header and direct Render probe. The browser signed into all three roles, retained each session after reload, and confirmed the exact-origin CSP, host-only secure cookies and direct WebSockets. The deployed browser received a driver assignment, started a trip and advanced to the next stop using an emulated browser location. Desktop and mobile views were captured in each role.
+- Sign-in and session issuance now share the login schema's email normalization. The focused rate-limit and login-load suites passed 10 tests, and the focused revocation and proxy suites passed 4 and 6 tests respectively.
+- The first hardening CI run passed Firefox and WebKit (114 each). Chromium passed 113 tests and failed while positioning a marker 0.03125 px outside the test setup's edge band. The test now places the marker inside the band with a margin while retaining the geometry, scrolling and selection assertions.
+- No migration or production data change was needed. Stage accounts and trip records exist only in the dedicated database. Production is still on the earlier API revision. Its Render service currently uses Free compute, which can sleep and is below the always-on plan documented in the Blueprint. Physical-device GPS and the production smoke gate are separate from staged browser emulation.
+
 ## Administrator and student workflows, PR #21
 
 Base checkpoint `de2b882`. Administrator checkpoint `a083af2` and student checkpoint `4367284` were pushed to draft PR #21.

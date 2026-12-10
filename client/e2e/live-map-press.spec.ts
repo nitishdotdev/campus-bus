@@ -48,7 +48,9 @@ async function placeMarkerNearBottomEdge(page: Page, marker: Locator): Promise<{
   await expect(marker).toHaveCount(1, { timeout: MARKER_WAIT_MS });
   const measured = await marker.boundingBox();
   if (!measured) throw new Error('The bus marker has no layout box.');
-  await page.setViewportSize({ width: 1280, height: Math.round(measured.y + measured.height / 2 + MARKER_FROM_BOTTOM_PX) });
+  // Leave space for subpixel layout rounding while keeping the same edge and scroll assertions.
+  const height = Math.floor(measured.y + measured.height / 2 + MARKER_FROM_BOTTOM_PX - 4);
+  await page.setViewportSize({ width: 1280, height });
   const innerHeight = await page.evaluate(() => window.innerHeight);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   const box = await marker.boundingBox();

@@ -78,9 +78,12 @@ afterAll(async () => {
 describe('session issuance cap', () => {
   it('refuses sign-ins beyond the per-account cap, even from fresh addresses', async () => {
     const statuses: number[] = [];
-    for (let i = 0; i < ISSUE_LIMIT + 2; i++) statuses.push((await login('issue@x.test', PASSWORD, `198.51.100.${10 + i}`)).status);
+    const addresses = ['issue@x.test', 'Issue@x.test', ' issue@x.test ', 'ISSUE@X.TEST', '  issue@x.test'];
+    for (const [i, email] of addresses.entries()) {
+      statuses.push((await login(email, PASSWORD, `198.51.100.${10 + i}`)).status);
+    }
     expect(statuses.slice(0, ISSUE_LIMIT)).toEqual([200, 200, 200]);
-    expect(statuses.at(-1)).toBe(429);
+    expect(statuses.slice(ISSUE_LIMIT)).toEqual([429, 429]);
   });
 
   it('counts failed attempts too, so a guessing run cannot probe past the cap', async () => {
