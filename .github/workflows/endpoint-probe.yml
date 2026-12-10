@@ -4,6 +4,9 @@ name: Endpoint probe
 
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/production-ui-ux-refinement]
+    paths: [.github/workflows/endpoint-probe.yml]
 
 permissions:
   contents: read
