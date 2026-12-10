@@ -40,8 +40,8 @@ async function call(path: string, opts: { cookie?: string; method?: string; body
   return { status: r.status, cookie: setCookie ? setCookie.split(';')[0] : undefined };
 }
 
-async function studentCookie(email: string): Promise<string> {
-  const r = await call('/api/auth/login', { method: 'POST', body: { email, password: PASSWORD, role: 'student' } });
+async function studentCookie(email: string, ip?: string): Promise<string> {
+  const r = await call('/api/auth/login', { method: 'POST', body: { email, password: PASSWORD, role: 'student' }, ip });
   if (r.status !== 200 || !r.cookie) throw new Error(`login ${email}: ${r.status}`);
   return r.cookie;
 }
@@ -94,6 +94,20 @@ describe('shared campus address', () => {
     expect(busyStatuses.at(-1)).toBe(429);
     // Another student on the same address is unaffected.
     expect((await call('/api/buses', { cookie: quiet })).status).toBe(200);
+  });
+
+  it('one account signed in from two browsers gets a budget for each session', async () => {
+    // A second sign-in is a second client: its own browser, its own session. Exhausting the first must not
+    // refuse the second, and the first must still be refused once its own budget is used up.
+    // Own address, so the per-address backstop shared with the tests above cannot decide this one.
+    const ip = '203.0.113.60';
+    const first = await studentCookie('campus3@x.test', ip);
+    const second = await studentCookie('campus3@x.test', ip);
+    expect(first).not.toBe(second);
+    const firstStatuses: number[] = [];
+    for (let i = 0; i < PER_USER_LIMIT + 2; i++) firstStatuses.push((await call('/api/buses', { cookie: first, ip })).status);
+    expect(firstStatuses.at(-1)).toBe(429);
+    expect((await call('/api/buses', { cookie: second, ip })).status).toBe(200);
   });
 
   it('anonymous traffic from one address is still limited', async () => {

@@ -108,7 +108,7 @@ Evidence is by commit and test file. Browser behaviour is not covered here.
 ### Findings from this stage
 
 - R-7 (fixed, `102e258`): a session revoked outside the server kept its socket for up to 30 seconds. Revocations now reach the server by `LISTEN`/`NOTIFY`.
-- R-8 (fixed, `78955a6`): one busy student exhausted the campus address budget. Signed-in requests now draw on a per-user budget.
+- R-8 (fixed, `78955a6`): one busy student exhausted the campus address budget. Signed-in requests now draw on a per-session budget. A per-user budget was later found to let one account's concurrent sessions starve each other (see the 429 investigation in `TEST_REPORT.md`); keying by session keeps the campus protection and removes that coupling.
 - R-9 (fixed, `c2b0e83`): the per-address sign-in limit of 60 failures per 15 minutes was too low for a campus. Now 200, configurable, successes never count.
 - R-10 (fixed, `c2b0e83`): in production, direct `/api` requests without the proxy key were accepted. They are now refused, except the two probes.
 - R-11 (fixed, `04b83f8`): a listener opened during shutdown was never released.
@@ -127,7 +127,7 @@ Evidence is by commit and test file. Browser behaviour is not covered here.
 | Trusted proxy | Proxy secret never in browser, logs or error bodies | VERIFIED | Source (`client/api/proxy.js`, `app.ts` log line); `directAccess.test.ts` error-body test |
 | Trusted proxy | Secret value matches on Vercel and Render | BLOCKED | Names present; values not readable here |
 | Rate limits | Per-account failures, per-address failures, successes excluded | VERIFIED | `loginLoad.test.ts`, `loginLimitConfig.test.ts` |
-| Rate limits | Per-user API budget, per-address for anonymous | VERIFIED | `rateLimitSharedNetwork.test.ts` (3) |
+| Rate limits | Per-session API budget, per-address for anonymous and backstop | VERIFIED | `rateLimitSharedNetwork.test.ts` (4) |
 | Rate limits | Account rotation and multi-address attacks on one account | VERIFIED | `loginLoad.test.ts` (account cap across addresses) |
 | Rate limits | Recovery after window | VERIFIED | `loginLoad.test.ts` (1.2 s window) |
 | Rate limits | Enumeration: same body for unknown account and wrong password | VERIFIED | `loginLoad.test.ts` |
@@ -164,4 +164,5 @@ See `CAMPUSBUS_AUDIT_FINDINGS.md` (O-1 to O-10).
 - Backend security headers were read directly from the production backend: HSTS `max-age=63072000; includeSubDomains`, CSP present, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` present. Recorded by the operator from a laptop.
 - `GET /api/config` returned 503 `BACKEND_UNAVAILABLE`. That response is produced when an `x-campusbus-proxy-key` header is present and invalid. A header-less request is not refused by this check. The stronger test, a no-session request to a protected route expecting 401, is still to be run and recorded with its headers.
 - Per-address rate limiting is shared by everyone behind one NAT address. This is an accepted limitation until measured on the campus network.
+- Per-session API budget: one account signed in from N browsers can make up to N times 600 authenticated requests per minute. The per-address backstop (3000 per minute) still caps a single address, and sessions expire or are revoked on disable. Accepted in exchange for independent budgets per browser. Re-measure with the campus deployment.
 - Tenant-scoped sessions, single-use college-bound socket tickets and the explicit recovery configuration are unchanged by this acceptance.

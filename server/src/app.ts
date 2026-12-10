@@ -112,7 +112,7 @@ export function createApp(opts: AppOptions): express.Express {
   // Coarse per-address ceiling for the whole API. Health and readiness are exempt so
   // platform probes cannot be rate limited into a false outage.
   // Students on one campus share one public address, so a per-address budget alone lets one busy
-  // student lock out the rest. Signed-in requests therefore draw on a per-user budget, and anonymous
+  // student lock out the rest. Signed-in requests therefore draw on a per-session budget, and anonymous
   // requests on a per-address one. A higher per-address backstop, sized for a whole campus, runs
   // before the session lookup so a flood of forged cookies cannot reach the database unchecked.
   const limitMessage = { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait a minute and try again.' } };
@@ -120,7 +120,7 @@ export function createApp(opts: AppOptions): express.Express {
   // Each rejection is logged with the budget that refused it, so an operator can tell a per-user
   // ceiling from a per-address one. Logged at warn level, which is visible in production logs.
   const rejectLogged = (budget: 'address-backstop' | 'request-budget') => (req: Request, res: Response) => {
-    const scope = budget === 'address-backstop' ? 'address' : req.user ? 'user' : 'address';
+    const scope = budget === 'address-backstop' ? 'address' : req.user ? 'session' : 'address';
     logger.warn(
       { budget, scope, method: req.method, path: req.path, userId: req.user?.id, limitPerMinute: budget === 'address-backstop' ? limits.apiPerMinuteIp * 5 : limits.apiPerMinuteIp },
       'api rate limit reached'
@@ -144,7 +144,10 @@ export function createApp(opts: AppOptions): express.Express {
     limit: limits.apiPerMinuteIp,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
-    keyGenerator: (req) => (req.user ? `user:${req.user.id}` : rateLimitAddress(req, config.apiProxySecret)),
+    // Keyed by the browser's session, not the account: each signed-in browser or tab-set is a separate client.
+    // Keying by account let one administrator's concurrent sessions share a single 600 requests per minute,
+    // so a page load fanning out to roughly 20 calls could starve every other session on that account.
+    keyGenerator: (req) => (req.user ? `session:${req.user.sessionTokenHash}` : rateLimitAddress(req, config.apiProxySecret)),
     skip: skipProbes,
     handler: rejectLogged('request-budget')
   });

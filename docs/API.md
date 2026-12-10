@@ -52,7 +52,7 @@ This document describes version 1, the only API version. A breaking change needs
 | 409 | `TRIP_NOT_ACTIVE` | Telemetry sent for a trip that has ended. |
 | 422 | `INVALID_STOP_ORDER` | Stop positions are not 0..n-1 in order. |
 | 422 | `SIMULATION_DISABLED` | Simulated trip requested while simulation is off. |
-| 429 | `RATE_LIMITED` | Too many requests for this limit. Limits are per process and in memory (see `docs/DEPLOYMENT.md`). Includes the all-API limit of 600 per minute per address. |
+| 429 | `RATE_LIMITED` | Too many requests for this limit. Limits are per process and in memory (see `docs/DEPLOYMENT.md`). Signed-in requests have 600 per minute per browser session; anonymous requests have 600 per minute per address. The 429 body names the budget in `details` (`budget`, `scope`). |
 | 500 | `INTERNAL` | Unexpected error. Details are logged, not returned. |
 
 A repeated `seq` is not an error. It returns `200` with `accepted: false, reason: "DUPLICATE"` and changes nothing. Every other rejected sample returns `422` (see the table above). See the telemetry section below.
