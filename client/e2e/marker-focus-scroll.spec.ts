@@ -59,6 +59,8 @@ test('pressing a bus marker selects it without the page scrolling under the poin
   const context = await browser.newContext(clientContextOptions());
   const page = await context.newPage();
   try {
+    // The failing layout was measured at 1280 x 860, where the map extends below the fold.
+    await page.setViewportSize({ width: 1280, height: 860 });
     await signInAsAdmin(page);
     await page.goto('/admin');
 
