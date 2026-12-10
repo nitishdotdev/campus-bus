@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { keepPressOffMap } from '../lib/markerPress';
 import type { TrackingStatus } from '@campusbus/shared';
 import { SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, stopsSignature } from '../lib/mapGeometry';
 
@@ -163,6 +164,8 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
         }
       } else {
         const marker = L.marker(latlng, { icon: busIcon(b.label, b.status, selected), keyboard: false, title: `${b.label}, ${b.status}` });
+        // A press on a bus must not move focus to the map container (see keepPressOffMap).
+        keepPressOffMap(marker);
         marker.on('click', () => onSelectRef.current?.(b.id));
         marker.addTo(map);
         markersRef.current.set(b.id, { marker, signature });

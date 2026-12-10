@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
+import { keepPressOffMap } from '../../lib/markerPress';
 import 'leaflet/dist/leaflet.css';
 import { formatKolkataDateTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { etaText } from './adminShared';
@@ -219,6 +220,8 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         }
       } else {
         const marker = L.marker(latlng, { icon: markerIcon(bus.busCode, status, selected), title: `Bus ${bus.busCode}, ${status}`, alt: `Bus ${bus.busCode}, ${status}`, keyboard: false });
+        // A press on a bus must not move focus to the map container (see keepPressOffMap).
+        keepPressOffMap(marker);
         marker.on('click', (e: L.LeafletMouseEvent) => {
           L.DomEvent.stopPropagation(e);
           handlersRef.current.onSelect(bus.busId);

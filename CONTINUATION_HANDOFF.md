@@ -177,3 +177,58 @@ and the fixes for the Firefox and WebKit CI failures.
 
 Next action: read the WebKit log or report with repository credentials, fix that spec, then let the
 release workflow run. See the last section of `TEST_REPORT.md` for the evidence.
+
+## Checkpoint: WebKit marker diagnostic (branch `fix/campusbus-final-release`)
+
+- Base: `main` at `8645fe40`, which is three commits past merge `46e23971`. Those commits change only
+  `CONTINUATION_HANDOFF.md` and `TEST_REPORT.md`, so the failing code is identical to that merge.
+- Failing job: WebKit job `148625090140` in main CI run `48393952521`. `zz-integrated-workflow.spec.ts`
+  clicks the admin bus marker at step 9. The click returns without error, and `.fleet-popup` never appears.
+- This checkpoint is diagnostic only. It adds `client/e2e/support/marker-diagnostics.ts`, a recorder that
+  runs inside the test and attaches its record on failure. It wraps step 9 in the spec without changing
+  any assertion. Product code is untouched. Nothing here is permanent logging.
+- `.github/workflows/webkit-diagnostic.yml` runs the failing spec five times as separate Playwright processes,
+  each with a database reset. It uploads per-run evidence. It is temporary and will be removed after the fix.
+- Local verification: `eslint` on the changed files passes. `typecheck:e2e` passes. The Playwright WebKit
+  browser and Postgres cannot run in this environment, so the reproduction runs in GitHub CI only.
+- Not yet established: the root cause. The next step is reading the diagnostic artifact from the workflow run.
+- Diagnostic commit `352013d5`, run `48446374950` (https://github.com/nitishdotdev/campus-bus/actions/runs/48446374950):
+  the failing spec passed 5 of 5 as isolated processes, each with a database reset. The failure is not
+  reproduced in isolation, so the trigger is state from the full WebKit suite. Next: two full-suite runs
+  with the failure record printed to the job log.
+
+## Resolution: WebKit marker press (branch `fix/campusbus-final-release`)
+
+Root cause, from the instrumented full-suite WebKit runs (job logs, runs `48450897983`, `48456810392`, which
+reproduced the failure in 3 of 6 passes):
+
+- The admin bus marker sits in a Leaflet map container with `tabindex`. A press on the marker focused that container.
+- The map extended below the viewport. Between mouse-down and mouse-up the page scrolled (0 to 256 px, 1116 px map
+  bottom in an 860 px viewport), so the marker moved away from the pointer and the release landed on the map.
+- The map's click handler then cleared the selection, so no popup opened.
+
+Fix (`client/src/components/admin/FleetMap.tsx`): a native `mousedown` listener on each bus marker element, added
+on the marker's `add` event. It calls `preventDefault()` (no focus change) and `stopPropagation()` (the map
+container never sees the press). Two earlier attempts did not work and are recorded here so they are not repeated:
+`preventDefault` on Leaflet's marker `mousedown` event, and `stopPropagation` on that event. Neither prevented the
+focus, and the regression output showed scrollY 141 during the press with `div.fleet-map` active. The cause of
+those failures was not established; the native listener does work.
+
+Regression test: `client/e2e/marker-focus-scroll.spec.ts`. It sets the viewport from the measured marker position,
+asserts the page is unscrolled and the map extends below the viewport, then presses and releases at the marker.
+It asserts the scroll position during the press and after release, then the selection.
+
+Verification (WebKit, GitHub CI, branch commit `1bfbeec`, run `48468474073`):
+
+- Regression spec: 5 of 5 independent passes green. Before the fix it failed 3 of 3 (run `48463371233`).
+- Full WebKit suite: 2 of 2 passes green, 105 of 105 each, including the regression spec.
+
+Known scope notes:
+
+- The native listener stops a drag that starts on a bus marker from panning the map. Accepted; to confirm in review.
+- `LiveMap.tsx` (student, driver and admin route-preview maps) now uses the same protection through the shared
+  helper `client/src/lib/markerPress.ts` (commit `a4c793f`). Regression: `client/e2e/live-map-press.spec.ts`.
+  Its first version ended the trip in setup, which removed the marker because students and drivers see a bus
+  position only while its trip is active. Fixed in `6193c6c`. Verified in focused run `48475022352` (3 of 3,
+  WebKit). A red control for the live-map spec on pre-fix code was not run.
+- Release requirements status is recorded in `TEST_REPORT.md`, section "Release candidate: fix/campusbus-final-release".

@@ -708,3 +708,75 @@ popup).
 The exact test is still unknown. The failure artifact `playwright-report-webkit` (6.7 MB) exists but
 its download returns `401 Requires authentication`, and the job log returns `403 Must have admin rights
 to Repository`. A session with repository credentials can read either one.
+
+## Release candidate: `fix/campusbus-final-release` (PR #20)
+
+This section separates three kinds of evidence. **Run** means executed here or in GitHub CI and read from the job
+log. **Reviewed** means checked by reading the code and existing tests, not by running them. **Owner-assisted**
+means a check that needs a person, a physical device or an external service, and was not run.
+
+### Run
+
+| Check | Where | Result |
+|---|---|---|
+| ESLint on changed files | local (Node 22) | Pass |
+| `npm run typecheck -w @campusbus/client` | local | Pass |
+| `npm run typecheck:e2e -w @campusbus/client` | local | Pass |
+| Admin bus-marker press regression (`marker-focus-scroll`) | GitHub CI, WebKit, run `48474271535` | 3 of 3 passed |
+| Shared live-map press regression (`live-map-press`, student and driver) | GitHub CI, WebKit, run `48474271535` | Failed 3 of 3: the marker never appeared because the setup ended the trip |
+| Same two specs after the setup fix (`6193c6c`) | GitHub CI, WebKit, run `48475022352` | 3 of 3 passed (live-map 2 tests + admin regression) |
+
+Earlier evidence for the admin marker defect is unchanged: red run `48463371233` (3 of 3), green run `48468474073`
+(regression 5 of 5, full WebKit suite 2 of 2 at 105 of 105 each). Full CI on PR #20 for the previous head `885b22a`:
+run `48471254215`, with verify, Chromium, Firefox and WebKit all passing.
+
+Not run here: Playwright browsers cannot be downloaded in this sandbox, and there is no PostgreSQL, so the
+server integration suite and the recovery drill ran only in CI. The full matrix for the final head is the PR's
+latest `CI` run, linked from the PR description.
+
+### Reviewed (code reading and existing test names)
+
+- **Assignment enforcement.** Starting a trip locks the assignment row and requires an active assignment, an active
+  bus and an active route (`server/src/services/trips.ts`). Telemetry requires the trip to belong to the caller and to
+  be active. Revocation (`PATCH /assignments/:id`), disabling a bus or route, and disabling a driver all end the
+  assignment, end any active trip and clear `bus_live` through `clearLiveAssignments`, so later samples get
+  `TRIP_NOT_ACTIVE`. Existing tests: `prevents conflicting active assignments`, `disabling a driver publishes the
+  release of a bus that has no active trip`, `a snapshot taken before an assignment ends cannot overwrite the newer state`.
+- **Driver snapshot after disablement.** The driver route snapshot requires a current active assignment, so a
+  disabled bus or route drops out of it. No change needed.
+- **Student HTTP and WebSocket visibility.** Both use the one availability rule in `services/live.ts`
+  (`studentRouteSnapshot`), and the socket checks route status for students. Existing tests: `students stop seeing a
+  disabled bus in the fleet`, `students do not see an enabled bus that has no route assignment`.
+- **Cross-college isolation.** Database access goes through `collegeDb`, and socket rooms include the college id.
+  Existing tests: `college boundaries` describe block, and `isolates driver snapshots and socket updates for buses on
+  the same route`.
+- **Socket authorization.** Origin check, single-use ticket, admin-only fleet subscription, driver rooms keyed to the
+  driver, chat membership check. Existing tests: `rejects unauthenticated sockets and restricts fleet to admins`,
+  `rejects malformed, expired and revoked tickets`.
+- **GPS authorization.** Only the trip's own driver can post samples, and simulated and production sources cannot
+  be mixed (`SOURCE_MISMATCH`).
+- **Migrations.** Migrations are plain SQL applied in filename order, and CI runs them against PostgreSQL through
+  `npm test` and `verify:recovery`. No new migration was added on this branch.
+- **Proxy documentation.** `docs/DEPLOYMENT.md`, `docs/ARCHITECTURE.md`, `docs/TRUST_ARCHITECTURE.md`,
+  `docs/SECURITY_AUDIT.md` and `docs/RELEASE_CHECKLIST.md` all describe the same topology: same-origin HTTP through the
+  Vercel proxy with `API_PROXY_SECRET`, and direct Render sockets with one-use tickets. No conflict was found.
+- **Error states.** Each listed state has a visible message or recovery action in code: admin live-update failure,
+  stale and missing fixes ("No accepted fix yet"), tile failure and offline notices in `LiveMap`; driver no assignment,
+  GPS permission denied, GPS unavailable, weak accuracy, server rejection (422), network retry and offline, assignment
+  ended and trip ended notices; student no selected bus, no buses available, invalidated selection, paused live
+  updates, unavailable location, ETA shown as "Unavailable" rather than estimated. Not exercised at runtime.
+
+No defect was found in the security review that needed a code change.
+
+### Owner-assisted (not run)
+
+- Physical-device GPS on a phone: permission prompts, real accuracy, and the trip path. See the physical-device checklist above.
+- Real street tiles from the external map provider in production. The sandbox cannot reach it.
+- Production acceptance of the final commit after merge, using the Render and Vercel smoke steps in `docs/RELEASE_CHECKLIST.md`.
+
+### Limitations that remain
+
+- Live-map press regression has no red control on pre-fix code, so its ability to fail on the old code is inferred from
+  the admin defect it mirrors, not shown.
+- Error-state coverage is by code reading. No runtime test drives each listed state.
+- Map drags that start directly on a bus marker no longer pan the map. This is accepted.
