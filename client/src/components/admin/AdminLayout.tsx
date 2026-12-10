@@ -159,7 +159,6 @@ export function AdminLayout() {
   return (
     <AdminLiveContext.Provider value={liveValue}>
       <div className={`admin-app${navOpen ? ' admin-app-nav-open' : ''}`}>
-        <a className="admin-skip" href="#admin-main">Skip to main content</a>
 
         <header className="admin-header">
           <div className="admin-header-left">
@@ -286,7 +285,7 @@ export function AdminLayout() {
 
           {navOpen && <button className="admin-scrim" type="button" tabIndex={-1} aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
 
-          <main id="admin-main" className="admin-main" tabIndex={-1}>
+          <main id="main" className="admin-main" tabIndex={-1}>
             <Outlet />
           </main>
         </div>

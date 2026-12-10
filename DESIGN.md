@@ -87,6 +87,16 @@ changes. The e2e layout suite covers 320, 360, 390, 768 and 1280 px.
 - Information is never conveyed by colour alone. Pair status colour with a label or icon.
 - Respect `prefers-reduced-motion`. Remove decorative motion when it is set.
 - Test with keyboard only, and with a screen-reader role check through axe-core in the e2e suite.
+- One skip link per page. `index.html` provides "Skip to content" targeting `#main`, and every layout's `<main>` uses `id="main"`. Do not add a layout-specific skip link: two overlapping links were a defect in the administrator layout.
+- Live status for GPS and connection sits in an `aria-live="polite"` region (`.telemetry`). Keep it when the panel is restyled.
+
+## Driver dashboard layout
+
+- Order on a phone: greeting, assigned bus (bus code, route, trip badge, and an "Open My Bus" link), facts (next stop, ETA,
+  today's trips, live status), trip controls, notifications, live map, stops, GPS and passengers, quick actions, announcements.
+- With no assignment, the page shows one explanatory panel and no trip controls. Do not render a disabled Start button as a placeholder.
+- The stop list shows word labels (passed, next, upcoming) only while a trip is running. Idle stops show no labels.
+- A message after ending a trip reads "Trip ended". A telemetry send still in flight must not replace it with a "server closed" message.
 
 ## Driver safety
 

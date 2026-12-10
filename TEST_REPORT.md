@@ -1,5 +1,30 @@
 # Test report
 
+## Driver dashboard redesign and responsive matrix (PR #21, in progress)
+
+Local runs in this sandbox, Chromium 158 through `CHROMIUM_PATH`. Playwright started its own servers. Firefox and WebKit could not be run locally, so they come from CI.
+
+- `zz-driver-release`, `zz-driver-notifications`, `zz-integrated-workflow` and `operations`: 15 passed in the last run.
+- `campusbus.spec.ts`: 9 passed.
+- `responsive-matrix.spec.ts` (rewritten, see below): 3 passed, one test per role across 9 widths.
+- `npm run lint`, client typecheck and root typecheck: passed.
+
+**Responsive matrix.** Each role signs in once and visits each route once, then resizes the same page through 320 to 1920 px. This replaces a full reload at every width, which sent about 1,500 requests as one account. At each width it asserts: no API response other than 2xx or 304 (so no unexpected 401, 429 or 5xx); a seeded, authenticated value on routes with a known marker (for example `Total buses` at least 1, `CB-01` on driver and bus pages); no error or authentication text; no page-level overflow; and no overlap between visible buttons, links and fields outside maps and dialogs.
+
+**Defects found by these checks and fixed:**
+- After a driver ended a trip, a telemetry send still in flight could replace "Trip ended. Location sharing has stopped." with "The server closed this trip." The end action now marks the trip as ended by the driver, and the server-close message is suppressed for it. Covered by the integrated workflow, step 12.
+- Two skip links overlapped at the top of every administrator page. The administrator layout's own link is removed, and its `<main>` now uses `id="main"`, the same target as the global link.
+- The redesign had dropped the link from the dashboard to My Bus and the `aria-live` region for GPS status. Both are restored.
+
+**Test assertions changed on purpose** to match the redesign. These are not weakened checks:
+- The greeting is text, not a heading.
+- The no-assignment copy reads "You have no bus assigned, so there is no trip to run."
+- With no assignment, the page shows no trip controls. A disabled Start button is no longer rendered as a placeholder.
+- ETA is a definition-list value, not a link.
+- The map selector is `.nb-ops-map`, the new name of the driver map section.
+
+**Not verified yet:** a single full Chromium run after these changes, Firefox and WebKit in CI, the backup and restore drill, and the Vercel preview.
+
 ## Intermittent 429 in the administrator revoke call (PR #21, checkpoint `2ef7116`)
 
 The failing CI step was `client/e2e/zz-driver-notifications.spec.ts` at the administrator's `PATCH /api/admin/assignments/:id`. It returned `429 RATE_LIMITED` in the Chromium and Firefox jobs at `49e9ed8`.

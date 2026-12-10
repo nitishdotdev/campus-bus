@@ -93,22 +93,6 @@
   font-size: 13px;
 }
 
-/* ---------- Skip link ---------- */
-.admin-skip {
-  position: absolute;
-  left: 12px;
-  top: -60px;
-  z-index: 100;
-  background: var(--a-yellow);
-  color: var(--a-on);
-  padding: 8px 14px;
-  border: var(--a-border);
-  border-radius: var(--a-radius);
-  font-weight: 700;
-}
-.admin-skip:focus {
-  top: 12px;
-}
 
 /* ---------- Header ---------- */
 .admin-header {
