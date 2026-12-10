@@ -935,3 +935,19 @@ Findings not fixed in this checkpoint (recorded so they are not lost):
 - Student cards show each detail as a stacked label and value on phones, which makes the page long. Not changed yet.
 - Accessibility scans, Firefox and WebKit projects, visual regression baselines, cross-college authorization tests,
   the three-role integrated workflow and the backup and restore drill are not run for this checkpoint.
+
+## Production and PR #21 endpoint probe (2026-12-10, GitHub Actions)
+
+Run from the `endpoint-probe` workflow because the build sandbox cannot reach these hosts. Status codes and non-secret headers only.
+
+| Origin | Path | Result |
+|---|---|---|
+| `ccampusbus.vercel.app` (production) | `/api/health`, `/api/ready`, `/api/config` | 200 |
+| `ccampusbus.vercel.app` (production) | `/api/auth/me` (no session) | 401 `UNAUTHENTICATED` |
+| `campus-bus-klef.onrender.com` (production) | `/api/health`, `/api/ready` | 200, `x-campusbus-revision: 49992b6046c4d9615f38b3d5204ca9a013251e74` |
+| `campus-bus-klef.onrender.com` (production) | `/api/config`, `/api/auth/me` (direct, no proxy key) | 503 `BACKEND_UNAVAILABLE`, as the proxy-key guard requires |
+| `campus-bus-pr21-staging.onrender.com` | `/api/health`, `/api/ready` | 200, `x-campusbus-revision: 67565ac7b0a4d560e73e093e3ae6f048128b787b` |
+| `campus-bus-pr21-staging.onrender.com` | `/api/config`, `/api/auth/me` (direct, no proxy key) | 503 `BACKEND_UNAVAILABLE`, as the guard requires |
+| Feature-branch Preview | any path | 302 to Vercel deployment protection, so the probe cannot reach it |
+
+Finding: production Vercel-to-Render proxying works at the time of the probe. The PR #21 staging backend and the feature-branch Preview used different `API_PROXY_SECRET` values, which is a likely source of the Preview `503 BACKEND_UNAVAILABLE`. Both were rotated to one new value on 2026-12-10. The Vercel Preview rebuild after rotation was not confirmed from this environment; verify it in a browser before treating the Preview as fixed.
