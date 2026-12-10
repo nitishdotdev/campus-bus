@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useBeforeUnload, useBlocker, useLocation, useSearchParams } from 'react-router-dom';
 import { LiveMap, type MapStop } from '../../components/LiveMap';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, errText, useFocusTarget } from '../../components/admin/adminShared';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, errText, useFocusTarget } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { ApiError, api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
@@ -108,6 +108,30 @@ export function RoutesPage() {
   const [timesDraft, setTimesDraft] = useState('');
   const [editorMsg, setEditorMsg] = useState<Msg | null>(null);
   const [pendingDisable, setPendingDisable] = useState<RouteRow | null>(null);
+  const [switchTo, setSwitchTo] = useState<RouteRow | null>(null);
+  const [saving, setSaving] = useState<'create' | 'name' | 'stops' | 'times' | 'status' | null>(null);
+  const savedTimes = route?.schedules.map((schedule) => schedule.departureTime) ?? [];
+  const editorDirty = route !== null && (
+    renameDraft !== route.name ||
+    JSON.stringify(drafts) !== JSON.stringify(toDrafts(route.stops)) ||
+    timesDraft !== savedTimes.join(', ') ||
+    route.schedules.some(({ departureTime, days, arrivalTime, direction }) => {
+      const draft = departureSettings[departureTime];
+      return draft && (draft.arrivalTime !== arrivalTime || draft.direction !== direction ||
+        [...draft.days].sort().join(',') !== [...days].sort().join(','));
+    })
+  );
+  const dirty = editorDirty || code !== '' || name !== '';
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    (dirty || saving !== null) && currentLocation.pathname !== nextLocation.pathname
+  );
+  useBeforeUnload(useCallback((event) => {
+    if (dirty || saving !== null) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  }, [dirty, saving]));
+
   const cancelDisable = useCallback(() => setPendingDisable(null), []);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -138,6 +162,8 @@ export function RoutesPage() {
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving || editorDirty) return;
+    setSaving('create');
     setMsg(null);
     try {
       const r = await api<{ route: RouteRow }>('POST', '/api/admin/routes', { code: code.trim(), name: name.trim() });
@@ -148,13 +174,16 @@ export function RoutesPage() {
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      setSaving(null);
     }
   };
 
   const rename = async (e: FormEvent) => {
     e.preventDefault();
-    if (!route) return;
+    if (!route || saving) return;
     setEditorMsg(null);
+    setSaving('name');
     try {
       const r = await api<{ route: RouteRow }>('PATCH', `/api/admin/routes/${route.id}`, { name: renameDraft.trim() });
       setRoute(r.route);
@@ -163,17 +192,20 @@ export function RoutesPage() {
       list.reload();
     } catch (err) {
       setEditorMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      setSaving(null);
     }
   };
 
   const saveStops = async () => {
-    if (!route) return;
+    if (!route || saving) return;
     setEditorMsg(null);
     const checked = checkStops(drafts);
     if (!checked.ok) {
       setEditorMsg({ tone: 'error', text: checked.message });
       return;
     }
+    setSaving('stops');
     try {
       const r = await api<{ route: RouteRow }>('PUT', `/api/admin/routes/${route.id}/stops`, { stops: checked.stops });
       setRoute(r.route);
@@ -182,11 +214,13 @@ export function RoutesPage() {
       list.reload();
     } catch (err) {
       setEditorMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      setSaving(null);
     }
   };
 
   const saveTimes = async () => {
-    if (!route) return;
+    if (!route || saving) return;
     setEditorMsg(null);
     const entries = timesDraft.split(',').map((t) => t.trim()).filter(Boolean);
     const bad = entries.find((t) => !CLOCK.test(t));
@@ -194,6 +228,16 @@ export function RoutesPage() {
       setEditorMsg({ tone: 'error', text: `"${bad}" is not a departure time. Use HH:MM on a 24-hour clock, such as 08:15.` });
       return;
     }
+    if (new Set(entries).size !== entries.length || entries.length > 50) {
+      setEditorMsg({ tone: 'error', text: 'Use up to 50 distinct departure times.' });
+      return;
+    }
+    const missingDays = entries.find((time) => departureSettings[time]?.days.length === 0);
+    if (missingDays) {
+      setEditorMsg({ tone: 'error', text: `Select at least one service day for ${missingDays}.` });
+      return;
+    }
+    setSaving('times');
     try {
       const r = await api<{ route: RouteRow }>('PUT', `/api/admin/routes/${route.id}/schedules`, {
         schedules: entries.map((departureTime) => ({
@@ -205,14 +249,19 @@ export function RoutesPage() {
       });
       setRoute(r.route);
       setTimesDraft(r.route.schedules.map((s) => s.departureTime).join(', '));
+      setDepartureSettings(Object.fromEntries(r.route.schedules.map((schedule) => [schedule.departureTime, schedule])));
       setEditorMsg({ tone: 'success', text: 'Departure times saved (Asia/Kolkata).' });
       list.reload();
     } catch (err) {
       setEditorMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      setSaving(null);
     }
   };
 
   const toggleRoute = async (r: RouteRow) => {
+    if (saving) return;
+    setSaving('status');
     setMsg(null);
     try {
       const res = await api<{ route: RouteRow }>('PATCH', `/api/admin/routes/${r.id}`, { status: r.status === 'active' ? 'disabled' : 'active' });
@@ -221,6 +270,8 @@ export function RoutesPage() {
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      setSaving(null);
     }
   };
 
@@ -242,7 +293,7 @@ export function RoutesPage() {
     <div className="admin-page">
       <PageHeader
         title="Routes and stops"
-        lead="Create routes, put their stops in order, and set departure times. Route geometry is drawn as straight legs between surveyed stops, not along roads."
+        lead="Create routes, put their stops in order, and set departure times."
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
@@ -251,13 +302,13 @@ export function RoutesPage() {
         <form id="new-route" className="admin-form admin-toolbar" aria-label="Create route" onSubmit={create}>
           <div className="admin-field">
             <label htmlFor="route-code">Route code</label>
-            <input id="route-code" required maxLength={30} value={code} onChange={(e) => setCode(e.target.value)} />
+            <input id="route-code" disabled={saving !== null} required maxLength={30} value={code} onChange={(e) => setCode(e.target.value)} />
           </div>
           <div className="admin-field">
             <label htmlFor="route-name">Name</label>
-            <input id="route-name" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+            <input id="route-name" disabled={saving !== null} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
           </div>
-          <button className="admin-btn admin-btn-primary" type="submit">Create route</button>
+          <button className="admin-btn admin-btn-primary" type="submit" disabled={saving !== null || editorDirty}>{saving === 'create' ? 'Creating…' : 'Create route'}</button>
         </form>
       </section>
 
@@ -270,7 +321,7 @@ export function RoutesPage() {
       </AsyncStatus>
 
       {list.data && list.data.routes.length > 0 && (
-        <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
+        <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Routes, scroll sideways for more columns">
           <table className="admin-table">
             <caption>Routes</caption>
             <thead>
@@ -290,15 +341,15 @@ export function RoutesPage() {
                   <td>{r.stops.length}</td>
                   <td><span className="admin-badge">{r.status === 'active' ? 'Active' : 'Disabled'}</span></td>
                   <td className="admin-row-actions">
-                    <button className="admin-btn" type="button" onClick={() => openEditor(r)}>
+                    <button className="admin-btn" type="button" disabled={saving !== null} onClick={() => routeId === r.id ? headingRef.current?.focus() : editorDirty ? setSwitchTo(r) : openEditor(r)}>
                       Edit<span className="sr-only"> {r.name}</span>
                     </button>
                     {r.status === 'active' ? (
-                      <button className="admin-btn admin-btn-danger" type="button" onClick={() => setPendingDisable(r)}>
+                      <button className="admin-btn admin-btn-danger" type="button" disabled={saving !== null} onClick={() => setPendingDisable(r)}>
                         Disable<span className="sr-only"> {r.name}</span>
                       </button>
                     ) : (
-                      <button className="admin-btn" type="button" onClick={() => void toggleRoute(r)}>
+                      <button className="admin-btn" type="button" disabled={saving !== null} onClick={() => void toggleRoute(r)}>
                         Enable<span className="sr-only"> {r.name}</span>
                       </button>
                     )}
@@ -315,14 +366,15 @@ export function RoutesPage() {
         <section className="admin-card" aria-labelledby="route-editor-heading">
           <h2 id="route-editor-heading" ref={headingRef} tabIndex={-1}>Edit {route.name}</h2>
           <p className="admin-muted">Route code {route.code} cannot be changed. Status: {route.status === 'active' ? 'Active' : 'Disabled'}.</p>
+          {editorDirty && <p className="admin-muted">Unsaved route changes. Save each section you edited.</p>}
           {editorMsg && <Notice tone={editorMsg.tone}>{editorMsg.text}</Notice>}
 
-          <form className="admin-form admin-toolbar" aria-label="Rename route" onSubmit={rename}>
+          <form className="admin-toolbar" aria-label="Rename route" onSubmit={rename}>
             <div className="admin-field">
               <label htmlFor="route-rename">Route name</label>
-              <input id="route-rename" required maxLength={120} value={renameDraft} onChange={(e) => setRenameDraft(e.target.value)} />
+              <input id="route-rename" disabled={saving !== null} required maxLength={120} value={renameDraft} onChange={(e) => setRenameDraft(e.target.value)} />
             </div>
-            <button className="admin-btn" type="submit">Save name</button>
+            <button className="admin-btn" type="submit" disabled={saving !== null}>{saving === 'name' ? 'Saving name…' : 'Save name'}</button>
           </form>
 
           <div className="admin-split">
@@ -332,45 +384,44 @@ export function RoutesPage() {
               <ol className="admin-stop-list">
                 {drafts.map((s, i) => (
                   <li key={i} className="admin-stop-row">
-                    <label className="sr-only" htmlFor={`stop-name-${i}`}>Stop {i + 1} name</label>
-                    <input id={`stop-name-${i}`} value={s.name} onChange={(e) => updateStop(i, 'name', e.target.value)} />
-                    <label className="sr-only" htmlFor={`stop-lat-${i}`}>Stop {i + 1} latitude</label>
-                    <input id={`stop-lat-${i}`} inputMode="decimal" value={s.lat} onChange={(e) => updateStop(i, 'lat', e.target.value)} />
-                    <label className="sr-only" htmlFor={`stop-lng-${i}`}>Stop {i + 1} longitude</label>
-                    <input id={`stop-lng-${i}`} inputMode="decimal" value={s.lng} onChange={(e) => updateStop(i, 'lng', e.target.value)} />
-                    <button className="admin-btn" type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move stop ${i + 1} up`}>
-                      <span aria-hidden="true">↑</span>
-                    </button>
-                    <button
-                      className="admin-btn"
-                      type="button"
-                      onClick={() => move(i, 1)}
-                      disabled={i === drafts.length - 1}
-                      aria-label={`Move stop ${i + 1} down`}
-                    >
-                      <span aria-hidden="true">↓</span>
-                    </button>
-                    <button className="admin-btn admin-btn-danger" type="button" onClick={() => removeStop(i)} aria-label={`Remove stop ${i + 1}`}>
-                      Remove
-                    </button>
+                    <fieldset disabled={saving !== null} className="admin-stop-fields">
+                      <legend>Stop {i + 1}</legend>
+                      <div className="admin-field admin-stop-name">
+                        <label htmlFor={`stop-name-${i}`}>Stop {i + 1} name</label>
+                        <input id={`stop-name-${i}`} maxLength={120} required value={s.name} onChange={(e) => updateStop(i, 'name', e.target.value)} />
+                      </div>
+                      <div className="admin-field">
+                        <label htmlFor={`stop-lat-${i}`}>Latitude</label>
+                        <input id={`stop-lat-${i}`} inputMode="decimal" required value={s.lat} onChange={(e) => updateStop(i, 'lat', e.target.value)} />
+                      </div>
+                      <div className="admin-field">
+                        <label htmlFor={`stop-lng-${i}`}>Longitude</label>
+                        <input id={`stop-lng-${i}`} inputMode="decimal" required value={s.lng} onChange={(e) => updateStop(i, 'lng', e.target.value)} />
+                      </div>
+                      <div className="admin-row-actions">
+                        <button className="admin-btn" type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move stop ${i + 1} up`}>↑</button>
+                        <button className="admin-btn" type="button" onClick={() => move(i, 1)} disabled={i === drafts.length - 1} aria-label={`Move stop ${i + 1} down`}>↓</button>
+                        <button className="admin-btn admin-btn-danger" type="button" onClick={() => removeStop(i)} aria-label={`Remove stop ${i + 1}`}>Remove</button>
+                      </div>
+                    </fieldset>
                   </li>
                 ))}
               </ol>
               {drafts.length === 0 && <p className="admin-empty">No stops yet. Add at least two, in travel order.</p>}
               <div className="admin-row-actions">
-                <button className="admin-btn" type="button" onClick={addStop}>Add stop</button>
-                <button className="admin-btn admin-btn-primary" type="button" onClick={() => void saveStops()}>Save stops</button>
+                <button className="admin-btn" type="button" disabled={saving !== null || drafts.length >= 200} onClick={addStop}>Add stop</button>
+                <button className="admin-btn admin-btn-primary" type="button" disabled={saving !== null} onClick={() => void saveStops()}>{saving === 'stops' ? 'Saving stops…' : 'Save stops'}</button>
               </div>
 
               <div className="admin-field">
                 <label htmlFor="route-times">Departure times (HH:MM, comma separated, Asia/Kolkata)</label>
-                <input id="route-times" value={timesDraft} onChange={(e) => setTimesDraft(e.target.value)} />
+                <input id="route-times" disabled={saving !== null} value={timesDraft} onChange={(e) => setTimesDraft(e.target.value)} />
               </div>
               {Array.from(new Set(timesDraft.split(',').map((time) => time.trim()).filter((time) => CLOCK.test(time)))).map((time) => {
                 const settings = departureSettings[time] ?? { days: MONDAY_TO_FRIDAY, arrivalTime: null, direction: null };
                 const update = (change: Partial<typeof settings>) => setDepartureSettings((before) =>
                   ({ ...before, [time]: { ...settings, ...change } }));
-                return <fieldset key={time} className="admin-field">
+                return <fieldset key={time} disabled={saving !== null} className="admin-field">
                   <legend>{time} departure settings</legend>
                   <div className="admin-row-actions">
                     {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, index) => (
@@ -383,27 +434,43 @@ export function RoutesPage() {
                   <label>Direction <input maxLength={60} value={settings.direction ?? ''} onChange={(event) => update({ direction: event.target.value || null })} /></label>
                 </fieldset>;
               })}
-              <button className="admin-btn admin-btn-primary" type="button" onClick={() => void saveTimes()}>Save departure times</button>
+              <button className="admin-btn admin-btn-primary" type="button" disabled={saving !== null} onClick={() => void saveTimes()}>{saving === 'times' ? 'Saving departure times…' : 'Save departure times'}</button>
 
               {route.schedules.length > 0 && <ServiceNoticeForm key={route.id} route={route} />}
-              <Unsupported title="Pick a stop on the map">
-                Stops are entered as typed coordinates from a survey. Clicking the map to place a stop is not available, because a guessed position would be stored as if it were surveyed.
-              </Unsupported>
-              <Unsupported title="Road-following route shape">
-                The road path between stops is not stored, so the map draws straight legs between stops and cannot show turns along streets.
-              </Unsupported>
-
             </div>
 
             <div>
               <h3>Route preview</h3>
               <LiveMap stops={previewStops} buses={[]} label="Route preview" />
-              <p className="admin-muted">Only stops with valid coordinates are drawn. Legs are straight lines between stops.</p>
+              <p className="admin-muted">Only stops with valid coordinates are shown.</p>
             </div>
           </div>
         </section>
       )}
 
+      {blocker.state === 'blocked' && (
+        <ConfirmDialog
+          title={saving ? 'Route save in progress' : 'Discard unsaved route changes?'}
+          message={saving ? 'Wait for the save to finish before leaving.' : 'Your unsaved changes will be lost if you leave.'}
+          confirmLabel={saving ? 'Stay on this page' : 'Discard and leave'}
+          danger={!saving}
+          onCancel={blocker.reset}
+          onConfirm={saving ? blocker.reset : blocker.proceed}
+        />
+      )}
+      {switchTo && (
+        <ConfirmDialog
+          title="Discard unsaved route changes?"
+          message={`Your unsaved changes will be lost if you open ${switchTo.name}.`}
+          confirmLabel="Discard and open route"
+          danger
+          onCancel={() => setSwitchTo(null)}
+          onConfirm={() => {
+            openEditor(switchTo);
+            setSwitchTo(null);
+          }}
+        />
+      )}
       {pendingDisable && (
         <ConfirmDialog
           title={`Disable route ${pendingDisable.code}?`}

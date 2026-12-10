@@ -113,6 +113,15 @@ changes. The e2e layout suite covers 320, 360, 390, 768 and 1280 px.
 - Only the bus's own next stop is highlighted, with a text tag. No highlight is shown when there is no active trip.
 - Save route is a toggle with `aria-pressed`. It uses the saved-routes endpoints. The card names the route, not the bus.
 
+## Route builder, assignments and schedules
+
+- Number stop editor panels in travel order. Keep coordinate labels visible and use a two-column input grid that fits narrow cards.
+- Keep saving feedback in the editor. Confirm navigation away and route switches when the administrator has unsaved work.
+- Distinguish assignment replacement from revocation. Replacement requires an idle assignment. The revocation confirmation explains when it also ends live tracking.
+- Keep a schedule's time, route and service notice visible when its disclosure is collapsed. At 1024 px, check both collapsed and expanded schedule content in Firefox.
+- Use the same saved-route state in all student pages. Match the highlighted next stop to its route position, including when two stops have the same name.
+- Keep the chat composer in normal document flow. Keep the newest message in view when the reader is at the end of the conversation.
+
 ## Driver dashboard layout
 
 - Order on a phone: greeting, assigned bus (bus code, route, trip badge, and an "Open My Bus" link), facts (next stop, ETA,

@@ -91,7 +91,7 @@ test.describe('administrator scenarios', () => {
       await page.locator(`#stop-lng-${i}`).fill(lng);
     }
     await page.getByRole('button', { name: 'Save stops' }).click();
-    await expect(page.locator('#stop-name-2')).toHaveValue('Gamma Lab');
+    await expect(page.getByText('Stops saved in order.')).toBeVisible();
 
     // Move the last stop up one place, so the order is Alpha, Gamma, Beta.
     await page.getByRole('button', { name: 'Move stop 3 up' }).click();
@@ -104,6 +104,21 @@ test.describe('administrator scenarios', () => {
     await expect(page.locator('#stop-name-0')).toHaveValue('Alpha Gate');
     await expect(page.locator('#stop-name-1')).toHaveValue('Gamma Lab');
     await expect(page.locator('#stop-name-2')).toHaveValue('Beta Hall');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('#stop-lat-0').fill('91');
+    await page.getByRole('button', { name: 'Save stops' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: /stop 1 needs a latitude/i })).toBeVisible();
+    await expect(page.locator('#stop-name-0')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+    await page.getByRole('row', { name: /R-1/ }).getByRole('button', { name: 'Edit' }).click();
+    const discard = page.getByRole('alertdialog', { name: 'Discard unsaved route changes?' });
+    await discard.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.locator('#stop-lat-0')).toHaveValue('91');
+    await page.getByRole('row', { name: /R-1/ }).getByRole('button', { name: 'Edit' }).click();
+    await discard.getByRole('button', { name: 'Discard and open route' }).click();
+    await expect(page.locator('#stop-name-0')).toHaveValue('Main Gate (placeholder)');
+
     await context.close();
   });
 

@@ -64,7 +64,7 @@ const schemas = {
       )
       .max(50)
   }),
-  assignmentCreate: z.strictObject({ driverId: idSchema, busId: idSchema, routeId: idSchema }),
+  assignmentCreate: z.strictObject({ driverId: idSchema, busId: idSchema, routeId: idSchema, replacesAssignmentId: idSchema.optional() }),
   assignmentPatch: z.strictObject({ active: z.literal(false) }),
   announcementCreate: z.strictObject({
     title: trimmed(1, 120),
@@ -145,8 +145,13 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   // numbers match the management pages. Active trips counts trips still open.
   router.get('/stats', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
-    const { rows } = await db.query<{ buses: number; routes: number; drivers: number; users: number; active_trips: number }>(
+    const { rows } = await db.query<{ buses: number; active_buses: number; routes: number; drivers: number; assigned_drivers: number; unassigned_drivers: number; users: number; active_trips: number; open_incidents: number }>(
       `SELECT (SELECT count(*)::int FROM buses)                          AS buses,
+              (SELECT count(*)::int FROM buses WHERE status = 'active') AS active_buses,
+              (SELECT count(*)::int FROM assignments WHERE active) AS assigned_drivers,
+              (SELECT count(*)::int FROM users u WHERE u.role = 'driver' AND u.status = 'active'
+                AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.driver_id = u.id AND a.active)) AS unassigned_drivers,
+              (SELECT count(*)::int FROM incidents WHERE status = 'open') AS open_incidents,
               (SELECT count(*)::int FROM routes)                         AS routes,
               (SELECT count(*)::int FROM users WHERE role = 'driver')    AS drivers,
               (SELECT count(*)::int FROM users)                          AS users,
@@ -155,6 +160,10 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const counts = rows[0]!;
     res.json({
       buses: counts.buses,
+      activeBuses: counts.active_buses,
+      assignedDrivers: counts.assigned_drivers,
+      unassignedDrivers: counts.unassigned_drivers,
+      openIncidents: counts.open_incidents,
       activeTrips: counts.active_trips,
       routes: counts.routes,
       drivers: counts.drivers,
@@ -354,11 +363,15 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     // Backslash is PostgreSQL's default LIKE escape character.
     const pattern = q ? `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
     const { rows } = await db.query(
-      `SELECT id, email, full_name AS "fullName", role, status, created_at AS "createdAt", count(*) OVER() AS total
-         FROM users
-        WHERE ($1::text IS NULL OR role = $1) AND ($2::text IS NULL OR status = $2)
-          AND ($3::text IS NULL OR full_name ILIKE $3 OR email ILIKE $3)
-        ORDER BY role, full_name, id LIMIT $4 OFFSET $5`,
+      `SELECT u.id, u.email, u.full_name AS "fullName", u.role, u.status, u.created_at AS "createdAt",
+              b.id AS "assignedBusId", b.code AS "assignedBusCode", r.code AS "assignedRouteCode", count(*) OVER() AS total
+         FROM users u
+         LEFT JOIN assignments a ON a.driver_id = u.id AND a.active
+         LEFT JOIN buses b ON b.id = a.bus_id
+         LEFT JOIN routes r ON r.id = a.route_id
+        WHERE ($1::text IS NULL OR u.role = $1) AND ($2::text IS NULL OR u.status = $2)
+          AND ($3::text IS NULL OR u.full_name ILIKE $3 OR u.email ILIKE $3)
+        ORDER BY u.role, u.full_name, u.id LIMIT $4 OFFSET $5`,
       [role, status, pattern, limit, offset]
     );
     res.json(page(rows, limit, offset));
@@ -711,9 +724,27 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       const bus = await c.query<{ status: string }>('SELECT status FROM buses WHERE id = $1', [body.busId]);
       if (!bus.rows[0]) throw fail(404, 'NOT_FOUND', 'Bus not found.');
       if (bus.rows[0].status !== 'active') throw fail(409, 'BUS_DISABLED', 'Selected bus is disabled.');
-      const route = await c.query<{ status: string }>('SELECT status FROM routes WHERE id = $1', [body.routeId]);
+      const route = await c.query<{ status: string }>('SELECT status FROM routes WHERE id = $1 FOR SHARE', [body.routeId]);
       if (!route.rows[0]) throw fail(404, 'NOT_FOUND', 'Route not found.');
       if (route.rows[0].status !== 'active') throw fail(409, 'ROUTE_DISABLED', 'Selected route is disabled.');
+      let replaced: { bus_id: number; driver_id: number; route_id: number; previousRouteId: number | null } | null = null;
+      if (body.replacesAssignmentId !== undefined) {
+        const old = await c.query<{ bus_id: number; driver_id: number; route_id: number }>(
+          'SELECT bus_id, driver_id, route_id FROM assignments WHERE id = $1 AND active FOR UPDATE',
+          [body.replacesAssignmentId]
+        );
+        const assignment = old.rows[0];
+        if (!assignment) throw fail(409, 'ASSIGNMENT_CHANGED', 'This assignment is no longer active. Refresh the list and try again.');
+        const running = await c.query("SELECT 1 FROM trips WHERE assignment_id = $1 AND status = 'active'", [body.replacesAssignmentId]);
+        if (running.rowCount) throw fail(409, 'TRIP_ACTIVE', 'End the current trip before replacing this assignment.');
+        if (assignment.bus_id === body.busId && assignment.driver_id === body.driverId && assignment.route_id === body.routeId) {
+          throw fail(409, 'ASSIGNMENT_UNCHANGED', 'Choose a different bus, driver, or route.');
+        }
+        await c.query('UPDATE assignments SET active = false, ended_at = now() WHERE id = $1', [body.replacesAssignmentId]);
+        await recordDriverNotification(c, { driverId: assignment.driver_id, assignmentId: body.replacesAssignmentId, kind: 'revoked' });
+        const [cleared] = await clearLiveAssignments(c, [assignment.bus_id]);
+        replaced = { ...assignment, previousRouteId: cleared?.previousRouteId ?? null };
+      }
       const busTrip = await c.query('SELECT 1 FROM trips WHERE bus_id = $1 AND status = \'active\'', [body.busId]);
       if (busTrip.rowCount) throw fail(409, 'BUS_TRIP_ACTIVE', 'This bus is on an active trip.');
       const inserted = await c.query<{ id: number }>(
@@ -722,7 +753,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       );
       await recordDriverNotification(c, { driverId: body.driverId, assignmentId: inserted.rows[0]!.id, kind: 'assigned' });
       const previous = await c.query<{ route_id: number | null }>('SELECT route_id FROM bus_live WHERE bus_id = $1 FOR UPDATE', [body.busId]);
-      const previousRouteId = previous.rows[0]?.route_id ?? null;
+      const previousRouteId = replaced?.bus_id === body.busId ? replaced.previousRouteId : previous.rows[0]?.route_id ?? null;
       await c.query(
         `UPDATE bus_live SET route_id = $2, trip_id = NULL, source = NULL,
                 lat = NULL, lng = NULL, accuracy_m = NULL, heading_deg = NULL, speed_mps = NULL,
@@ -731,10 +762,19 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
           WHERE bus_id = $1 AND NOT trip_active`,
         [body.busId, body.routeId]
       );
-      return { ...inserted.rows[0]!, previousRouteId };
+      return { ...inserted.rows[0]!, previousRouteId, replaced };
     });
     await audit(db, actor(req), 'assignment.created', 'assignment', created.id, body);
-    await publishBuses(req.user!.collegeId, [{ busId: body.busId, driverId: body.driverId, previousRouteId: created.previousRouteId }]);
+    const changes: { busId: number; driverId?: number; previousRouteId: number | null }[] = [
+      { busId: body.busId, driverId: body.driverId, previousRouteId: created.previousRouteId }
+    ];
+    if (created.replaced) {
+      const old = created.replaced;
+      await audit(db, actor(req), 'assignment.ended', 'assignment', body.replacesAssignmentId!, { replacedBy: created.id });
+      if (old.bus_id !== body.busId) changes.push({ busId: old.bus_id, previousRouteId: old.previousRouteId });
+      if (old.driver_id !== body.driverId || old.route_id !== body.routeId) hub.releaseDriverRoute(old.driver_id, old.route_id);
+    }
+    await publishBuses(req.user!.collegeId, changes);
     hub.notifyUser(body.driverId, 'assignment:assigned', { busId: body.busId, routeId: body.routeId });
     res.status(201).json({ assignmentId: created.id });
   });
@@ -748,15 +788,18 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
         'SELECT bus_id, driver_id, route_id, active FROM assignments WHERE id = $1 FOR UPDATE', [id]
       );
       if (!a.rows[0]) throw fail(404, 'NOT_FOUND', 'Assignment not found.');
+      if (!a.rows[0].active) return null;
       await c.query('UPDATE assignments SET active = false, ended_at = COALESCE(ended_at, now()) WHERE id = $1', [id]);
       await recordDriverNotification(c, { driverId: a.rows[0].driver_id, assignmentId: id, kind: 'revoked' });
       // Revocation ends any active trip on the bus (its record is kept), clears the live route and stops GPS acceptance.
       const [cleared] = await clearLiveAssignments(c, [a.rows[0].bus_id]);
       return { ...a.rows[0], previousRouteId: cleared?.previousRouteId ?? null };
     });
-    await audit(db, actor(req), 'assignment.ended', 'assignment', id, {});
-    await publishBuses(req.user!.collegeId, [{ busId: ended.bus_id, driverId: ended.driver_id, previousRouteId: ended.previousRouteId }]);
-    hub.releaseDriverRoute(ended.driver_id, ended.route_id);
+    if (ended) {
+      await audit(db, actor(req), 'assignment.ended', 'assignment', id, {});
+      await publishBuses(req.user!.collegeId, [{ busId: ended.bus_id, driverId: ended.driver_id, previousRouteId: ended.previousRouteId }]);
+      hub.releaseDriverRoute(ended.driver_id, ended.route_id);
+    }
     res.json({ ok: true });
   });
 

@@ -14,15 +14,9 @@ interface DriverRow {
   role: string;
   status: string;
   createdAt: string;
-}
-
-interface AssignmentRow {
-  id: number;
-  active: boolean;
-  driverId: number;
-  busId: number;
-  busCode: string;
-  routeCode: string;
+  assignedBusId: number | null;
+  assignedBusCode: string | null;
+  assignedRouteCode: string | null;
 }
 
 interface Msg {
@@ -51,8 +45,6 @@ export function DriversPage() {
 
   const [offset, setOffset] = useState(0);
   const drivers = useApiData<{ items: DriverRow[]; total: number }>(`/api/admin/users?role=driver&limit=${PAGE_SIZE}&offset=${offset}`);
-  // Active assignments sort first on the server, so the first 100 rows include every active one unless there are more than 100.
-  const assignments = useApiData<{ items: AssignmentRow[]; total: number }>('/api/admin/assignments?limit=100&offset=0');
 
   const [msg, setMsg] = useState<Msg | null>(null);
   const [fullName, setFullName] = useState('');
@@ -66,7 +58,6 @@ export function DriversPage() {
   const cancelDisable = useCallback(() => setPendingDisable(null), []);
   const cancelPassword = useCallback(() => setPendingPassword(null), []);
 
-  const activeByDriver = new Map((assignments.data?.items ?? []).filter((a) => a.active).map((a) => [a.driverId, a] as const));
   const liveById = new Map(live.buses.map((b) => [b.busId, b] as const));
 
   const create = async (e: FormEvent) => {
@@ -90,7 +81,6 @@ export function DriversPage() {
       await api('PATCH', `/api/admin/users/${d.id}`, { status: next });
       setMsg({ tone: 'success', text: next === 'active' ? `${d.fullName} is enabled.` : `${d.fullName} is disabled.` });
       drivers.reload();
-      assignments.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
     }
@@ -102,24 +92,19 @@ export function DriversPage() {
       const r = await api<{ temporaryPassword: string }>('POST', `/api/admin/users/${d.id}/temporary-password`, {});
       setIssued({ name: d.fullName, password: r.temporaryPassword });
       drivers.reload();
-      assignments.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
     }
   };
 
-  const assignmentCell = (d: DriverRow) => {
-    if (assignments.error) return 'Unavailable';
-    if (!assignments.data) return 'Loading…';
-    const a = activeByDriver.get(d.id);
-    return a ? `${a.busCode} · ${a.routeCode}` : 'Not assigned';
-  };
+  const assignmentCell = (d: DriverRow) => d.assignedBusId === null
+    ? 'Not assigned'
+    : `${d.assignedBusCode} · ${d.assignedRouteCode}`;
 
   const tripCell = (d: DriverRow) => {
-    const a = activeByDriver.get(d.id);
-    if (!a) return 'Not on trip';
+    if (d.assignedBusId === null) return 'Not on trip';
     if (!live.loaded) return 'Checking…';
-    const lb = liveById.get(a.busId);
+    const lb = liveById.get(d.assignedBusId);
     if (!lb) return 'Unknown';
     return lb.tripActive ? 'On trip' : 'Not on trip';
   };
@@ -171,7 +156,7 @@ export function DriversPage() {
       </AsyncStatus>
 
       {drivers.data && drivers.data.items.length > 0 && (
-        <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
+        <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Drivers, scroll sideways for more columns">
           <table className="admin-table">
             <caption>Drivers</caption>
             <thead>

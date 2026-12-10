@@ -14,6 +14,10 @@ import { actionLabel } from './Activity';
 
 interface DashboardCounts {
   buses: number;
+  activeBuses: number;
+  assignedDrivers: number;
+  unassignedDrivers: number;
+  openIncidents: number;
   activeTrips: number;
   routes: number;
   drivers: number;
@@ -65,6 +69,7 @@ function CampusTotals() {
     };
   }, []);
   return (
+    <>
     <dl className="stat-row admin-stats" aria-label="Campus totals" aria-busy={counts.state === 'loading'}>
       {CARDS.map((c) => (
         <div className={`card stat admin-stat ${c.tone}`} key={c.key}>
@@ -82,6 +87,15 @@ function CampusTotals() {
         </div>
       ))}
     </dl>
+    {counts.state === 'ready' && (
+      <dl className="admin-operations-summary" aria-label="Fleet readiness">
+        <div><dt>Active buses</dt><dd>{counts.value.activeBuses}</dd></div>
+        <div><dt>Assigned drivers</dt><dd>{counts.value.assignedDrivers}</dd></div>
+        <div><dt>Unassigned active drivers</dt><dd>{counts.value.unassignedDrivers}</dd></div>
+        <div><dt><Link to="/admin/alerts">Open incidents</Link></dt><dd>{counts.value.openIncidents}</dd></div>
+      </dl>
+    )}
+    </>
   );
 }
 
@@ -106,7 +120,8 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [fitToken, setFitToken] = useState(0);
   const placed = useMemo(() => live.buses.filter((b) => b.position), [live.buses]);
-  const liveLabel = live.connected ? 'Connected' : 'Paused';
+  const liveLabel = live.connected ? 'Connected' : live.loaded ? 'Disconnected' : 'Connecting…';
+  const tracked = live.buses.filter((bus) => ['LIVE', 'DEGRADED'].includes(live.statusOf(bus))).length;
   const campus = useApiData<{ campus: { name: string } }>('/api/campus');
   return (
     <section className="admin-panel admin-live" aria-labelledby="live-fleet-title">
@@ -133,6 +148,7 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
 
       <div className="admin-campus-chip" role="note">
         <span className="admin-campus-chip-name">{campus.data?.campus.name ?? 'Your college'}</span>
+        {live.loaded && <span>{tracked} of {live.buses.filter((bus) => bus.tripActive).length} trips reporting current GPS</span>}
       </div>
 
       {live.error && <p className="admin-notice admin-notice-warn" role="status">Live updates are unavailable ({live.error}). Positions refresh when the connection returns.</p>}
@@ -153,6 +169,7 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
         {!live.loaded && <p className="admin-loading" role="status">Loading positions…</p>}
         {live.loaded && placed.length === 0 && <EmptyState>No bus has an accepted GPS fix yet. Buses appear here once a driver's device reports a position.</EmptyState>}
         {placed.length > 0 && (
+          <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Buses on the map">
           <table className="admin-table">
             <caption className="sr-only">Buses with a reported position</caption>
             <thead>
@@ -183,6 +200,7 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </section>
@@ -193,8 +211,8 @@ const ACTIONS: { label: string; to: string; icon: AdminIconName; tone: string }[
   { label: 'Add Bus', to: '/admin/buses?new=1', icon: 'bus', tone: 'tone-yellow' },
   { label: 'Create Route', to: '/admin/routes?new=1', icon: 'route', tone: 'tone-blue' },
   { label: 'Add Driver', to: '/admin/drivers?new=1', icon: 'driver', tone: 'tone-green' },
-  { label: 'Assign Trip', to: '/admin/trips#assign', icon: 'trip', tone: 'tone-pink' },
-  { label: 'Post Announcement', to: '/admin/announcements?new=1', icon: 'megaphone', tone: 'tone-lavender' },
+  { label: 'Assign Driver', to: '/admin/trips#assign', icon: 'trip', tone: 'tone-pink' },
+  { label: 'Post Notice', to: '/admin/announcements?new=1', icon: 'megaphone', tone: 'tone-lavender' },
   { label: 'View Reports', to: '/admin/reports', icon: 'chart', tone: 'tone-yellow' }
 ];
 

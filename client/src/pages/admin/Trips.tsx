@@ -23,6 +23,9 @@ interface TripRow {
 interface AssignmentRow {
   id: number;
   active: boolean;
+  driverId: number;
+  busId: number;
+  routeId: number;
   driverName: string;
   busCode: string;
   routeCode: string;
@@ -73,6 +76,23 @@ export function TripsPage() {
   const [driverId, setDriverId] = useState('');
   const [busId, setBusId] = useState('');
   const [routeId, setRouteId] = useState('');
+  const [replacement, setReplacement] = useState<AssignmentRow | null>(null);
+  const [saving, setSaving] = useState<'assign' | 'end' | null>(null);
+
+  const resetAssignment = () => {
+    setReplacement(null);
+    setDriverId('');
+    setBusId('');
+    setRouteId('');
+  };
+  const editAssignment = (assignment: AssignmentRow) => {
+    setReplacement(assignment);
+    setDriverId(String(assignment.driverId));
+    setBusId(String(assignment.busId));
+    setRouteId(String(assignment.routeId));
+    setMsg(null);
+    document.getElementById('assign-bus')?.focus();
+  };
 
   const [assignOffset, setAssignOffset] = useState(0);
   const assignments = useApiData<{ items: AssignmentRow[]; total: number }>(`/api/admin/assignments?limit=${PAGE_SIZE}&offset=${assignOffset}`);
@@ -83,32 +103,42 @@ export function TripsPage() {
 
   const assign = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setMsg(null);
     if (!driverId || !busId || !routeId) {
       setMsg({ tone: 'error', text: 'Choose a driver, a bus and a route.' });
       return;
     }
+    setSaving('assign');
     try {
-      await api('POST', '/api/admin/assignments', { driverId: Number(driverId), busId: Number(busId), routeId: Number(routeId) });
-      setDriverId('');
-      setBusId('');
-      setRouteId('');
-      setMsg({ tone: 'success', text: 'Assignment created.' });
+      await api('POST', '/api/admin/assignments', {
+        driverId: Number(driverId), busId: Number(busId), routeId: Number(routeId),
+        replacesAssignmentId: replacement?.id
+      });
+      resetAssignment();
+      setMsg({ tone: 'success', text: replacement ? 'Assignment replaced. The driver has been notified.' : 'Assignment created.' });
       assignments.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      setSaving(null);
     }
   };
 
   const endAssignment = async (a: AssignmentRow) => {
+    if (saving) return;
+    setSaving('end');
     setMsg(null);
     try {
       await api('PATCH', `/api/admin/assignments/${a.id}`, { active: false });
+      if (replacement?.id === a.id) resetAssignment();
       setMsg({ tone: 'success', text: `Assignment of ${a.driverName} ended.` });
       assignments.reload();
       ongoing.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      setSaving(null);
     }
   };
 
@@ -130,14 +160,19 @@ export function TripsPage() {
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
       <section className="admin-card" aria-labelledby="assign-heading">
-        <h2 id="assign-heading">Assign a driver</h2>
+        <h2 id="assign-heading">{replacement ? 'Replace assignment' : 'Assign a driver'}</h2>
+        {replacement && (
+          <p className="admin-muted">
+            Replace {replacement.driverName}’s assignment for {replacement.busCode} on {replacement.routeCode}. End any running trip first.
+          </p>
+        )}
         {(drivers.error || buses.error || routes.error) && (
           <Notice tone="error">{drivers.error ?? buses.error ?? routes.error}</Notice>
         )}
-        <form id="assign" className="admin-form admin-toolbar" aria-label="Create assignment" onSubmit={assign}>
+        <form id="assign" className="admin-form admin-toolbar" aria-label={replacement ? 'Replace assignment' : 'Create assignment'} onSubmit={assign}>
           <div className="admin-field">
             <label htmlFor="assign-driver">Driver</label>
-            <select id="assign-driver" required value={driverId} onChange={(e) => setDriverId(e.target.value)}>
+            <select id="assign-driver" disabled={saving !== null || !drivers.data} required value={driverId} onChange={(e) => setDriverId(e.target.value)}>
               <option value="">{drivers.data ? 'Choose…' : 'Loading…'}</option>
               {drivers.data?.items.filter((d) => d.status === 'active').map((d) => (
                 <option key={d.id} value={d.id}>{d.fullName}</option>
@@ -146,7 +181,7 @@ export function TripsPage() {
           </div>
           <div className="admin-field">
             <label htmlFor="assign-bus">Bus</label>
-            <select id="assign-bus" required value={busId} onChange={(e) => setBusId(e.target.value)}>
+            <select id="assign-bus" disabled={saving !== null || !buses.data} required value={busId} onChange={(e) => setBusId(e.target.value)}>
               <option value="">{buses.data ? 'Choose…' : 'Loading…'}</option>
               {buses.data?.items.filter((b) => b.status === 'active').map((b) => (
                 <option key={b.id} value={b.id}>{b.code}</option>
@@ -155,14 +190,17 @@ export function TripsPage() {
           </div>
           <div className="admin-field">
             <label htmlFor="assign-route">Route</label>
-            <select id="assign-route" required value={routeId} onChange={(e) => setRouteId(e.target.value)}>
+            <select id="assign-route" disabled={saving !== null || !routes.data} required value={routeId} onChange={(e) => setRouteId(e.target.value)}>
               <option value="">{routes.data ? 'Choose…' : 'Loading…'}</option>
               {routes.data?.routes.filter((r) => r.status === 'active').map((r) => (
                 <option key={r.id} value={r.id}>{r.code}</option>
               ))}
             </select>
           </div>
-          <button className="admin-btn admin-btn-primary" type="submit">Assign</button>
+          <button className="admin-btn admin-btn-primary" type="submit" disabled={saving !== null || !drivers.data || !buses.data || !routes.data}>
+            {saving === 'assign' ? 'Saving…' : replacement ? 'Replace assignment' : 'Assign'}
+          </button>
+          {replacement && <button className="admin-btn" type="button" disabled={saving !== null} onClick={resetAssignment}>Cancel replacement</button>}
         </form>
       </section>
 
@@ -315,12 +353,15 @@ export function TripsPage() {
                     <td>{a.busCode}</td>
                     <td>{a.routeCode}</td>
                     <td><span className="admin-badge">{a.active ? 'Active' : 'Ended'}</span></td>
-                    <td>
-                      {a.active && (
-                        <button className="admin-btn admin-btn-danger" type="button" aria-label={`End assignment of ${a.driverName}`} onClick={() => setPendingEnd(a)}>
+                    <td className="admin-row-actions">
+                      {a.active && <>
+                        <button className="admin-btn" type="button" disabled={saving !== null} aria-label={`Replace assignment of ${a.driverName}`} onClick={() => editAssignment(a)}>
+                          Replace
+                        </button>
+                        <button className="admin-btn admin-btn-danger" type="button" disabled={saving !== null} aria-label={`End assignment of ${a.driverName}`} onClick={() => setPendingEnd(a)}>
                           End
                         </button>
-                      )}
+                      </>}
                     </td>
                   </tr>
                 ))}
@@ -334,17 +375,10 @@ export function TripsPage() {
       <Unsupported title="Schedule a future trip">
         Schedules are departure times only. A trip starts when a driver starts it on their device, so nothing can be booked in advance from this page.
       </Unsupported>
-      <Unsupported title="Cancel a running trip">
-        Trips are not cancelled from this page. A running trip ends when the driver ends it, or when the driver's account is disabled.
-      </Unsupported>
-      <Unsupported title="Admin-triggered trip end">
-        Administrators cannot end a trip directly. Ending an assignment is refused while its trip is running.
-      </Unsupported>
-
       {pendingEnd && (
         <ConfirmDialog
           title={`End the assignment of ${pendingEnd.driverName}?`}
-          message={`${pendingEnd.driverName} will no longer be assigned to bus ${pendingEnd.busCode} on route ${pendingEnd.routeCode}. Ending is refused while a trip is running for this assignment.`}
+          message={`${pendingEnd.driverName} will no longer be assigned to bus ${pendingEnd.busCode} on route ${pendingEnd.routeCode}. If a trip is running, ending the assignment also ends the trip and stops live tracking.`}
           confirmLabel="End assignment"
           danger
           onCancel={cancelEnd}

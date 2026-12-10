@@ -246,9 +246,9 @@ All admin routes require the admin role. Bodies are strict.
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/api/admin/assignments` | – | Up to 200, active assignments first. |
-| POST | `/api/admin/assignments` | `{ driverId, busId, routeId }` | Enforced by partial unique indexes: one active assignment per driver and per bus. Returns `DRIVER_ALREADY_ASSIGNED` or `BUS_ALREADY_ASSIGNED`. |
-| PATCH | `/api/admin/assignments/:id` | `{ "active": false }` | Ends an assignment. Assignments are not deleted, which keeps history. |
+| GET | `/api/admin/assignments` | – | Up to 100 rows per page, active assignments first. |
+| POST | `/api/admin/assignments` | `{ driverId, busId, routeId, replacesAssignmentId? }` | Creates an assignment or atomically replaces the named active assignment after its trip ends. Partial unique indexes enforce one active assignment per driver and bus. A failed replacement preserves the previous assignment. |
+| PATCH | `/api/admin/assignments/:id` | `{ "active": false }` | Revokes the assignment and ends its running trip, if any. Revoking an ended assignment is an idempotent success and leaves the current assignment intact. |
 
 ### Trips and incidents
 

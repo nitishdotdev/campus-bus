@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, Outlet, Route, RouterProvider } from 'react-router-dom';
 import { AuthProvider } from './lib/auth';
 import { RequireRole } from './components/RequireRole';
 import { Landing } from './pages/Landing';
@@ -43,65 +43,65 @@ const AdminSettingsPage = lazy(() => import('./pages/admin/Settings').then((m) =
 const AdminAlertsPage = lazy(() => import('./pages/admin/Alerts').then((m) => ({ default: m.AlertsPage })));
 const AdminActivityPage = lazy(() => import('./pages/admin/Activity').then((m) => ({ default: m.ActivityPage })));
 
+const router = createBrowserRouter(createRoutesFromElements(
+  <Route element={<>
+    <PublicMetadata />
+    <Suspense fallback={<p className="page-loading" role="status">Loading…</p>}>
+      <Outlet />
+    </Suspense>
+  </>}>
+    <Route element={<PublicLayout />}>
+      <Route path="/" element={<Landing />} />
+      <Route path="/how-it-works" element={<HowItWorks />} />
+      <Route path="/about" element={<About />} />
+      <Route path="/privacy" element={<Privacy />} />
+      <Route path="/terms" element={<Terms />} />
+      <Route path="/contact" element={<Contact />} />
+    </Route>
+    <Route path="/choose-role" element={<PublicAuth><ChooseRole /></PublicAuth>} />
+    <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />
+    <Route path="/signup" element={<PublicAuth><SignUp /></PublicAuth>} />
+    <Route path="/account/password" element={<ChangePassword />} />
+    <Route path="/student" element={<RequireRole role="student"><StudentRoot /></RequireRole>}>
+      <Route index element={<StudentDashboard />} />
+      <Route path="buses" element={<AvailableBusesPage />} />
+      <Route path="chat" element={<BusChat />} />
+      <Route path="routes" element={<StudentRoutesPage />} />
+      <Route path="routes/:id" element={<StudentRouteDetailPage />} />
+      <Route path="schedules" element={<SchedulesPage />} />
+      <Route path="announcements" element={<StudentAnnouncementsPage />} />
+      <Route path="settings" element={<StudentSettingsPage />} />
+    </Route>
+    <Route path="/driver" element={<RequireRole role="driver"><DriverRoot /></RequireRole>}>
+      <Route index element={<DriverDashboard />} />
+      <Route path="trips" element={<DriverTripsPage />} />
+      <Route path="bus" element={<DriverBusPage />} />
+      <Route path="live-location" element={<DriverLiveLocationPage />} />
+      <Route path="announcements" element={<DriverAnnouncementsPage />} />
+      <Route path="history" element={<DriverHistoryPage />} />
+      <Route path="settings" element={<DriverSettingsPage />} />
+    </Route>
+    <Route path="/admin" element={<RequireRole role="admin"><AdminLayout /></RequireRole>}>
+      <Route index element={<AdminOverview />} />
+      <Route path="buses" element={<AdminBusesPage />} />
+      <Route path="routes" element={<AdminRoutesPage />} />
+      <Route path="drivers" element={<AdminDriversPage />} />
+      <Route path="trips" element={<AdminTripsPage />} />
+      <Route path="assignments" element={<AdminTripsPage />} />
+      <Route path="announcements" element={<AdminAnnouncementsPage />} />
+      <Route path="users" element={<AdminUsersPage />} />
+      <Route path="students" element={<AdminUsersPage initialRole="student" />} />
+      <Route path="reports" element={<AdminReportsPage />} />
+      <Route path="settings" element={<AdminSettingsPage />} />
+      <Route path="alerts" element={<AdminAlertsPage />} />
+      <Route path="chat-reports" element={<ChatReports />} />
+      <Route path="activity" element={<AdminActivityPage />} />
+      <Route path="*" element={<section className="admin-page"><h1>Page not found</h1><p><a href="/admin">Return to the dashboard</a></p></section>} />
+    </Route>
+    <Route path="*" element={<main id="main" className="page"><h1>Page not found</h1><p><a href="/">Go to the start page</a></p></main>} />
+  </Route>
+));
+
 export function App() {
-  return (
-    <AuthProvider>
-      <BrowserRouter>
-        <PublicMetadata />
-        <Suspense fallback={<p className="page-loading" role="status">Loading…</p>}>
-          <Routes>
-            <Route element={<PublicLayout />}>
-              <Route path="/" element={<Landing />} />
-              <Route path="/how-it-works" element={<HowItWorks />} />
-              <Route path="/about" element={<About />} />
-              <Route path="/privacy" element={<Privacy />} />
-              <Route path="/terms" element={<Terms />} />
-              <Route path="/contact" element={<Contact />} />
-            </Route>
-            <Route path="/choose-role" element={<PublicAuth><ChooseRole /></PublicAuth>} />
-            <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />
-            <Route path="/signup" element={<PublicAuth><SignUp /></PublicAuth>} />
-            <Route path="/account/password" element={<ChangePassword />} />
-            <Route path="/student" element={<RequireRole role="student"><StudentRoot /></RequireRole>}>
-              <Route index element={<StudentDashboard />} />
-              <Route path="buses" element={<AvailableBusesPage />} />
-              <Route path="chat" element={<BusChat />} />
-              <Route path="routes" element={<StudentRoutesPage />} />
-              <Route path="routes/:id" element={<StudentRouteDetailPage />} />
-              <Route path="schedules" element={<SchedulesPage />} />
-              <Route path="announcements" element={<StudentAnnouncementsPage />} />
-              <Route path="settings" element={<StudentSettingsPage />} />
-            </Route>
-            <Route path="/driver" element={<RequireRole role="driver"><DriverRoot /></RequireRole>}>
-              <Route index element={<DriverDashboard />} />
-              <Route path="trips" element={<DriverTripsPage />} />
-              <Route path="bus" element={<DriverBusPage />} />
-              <Route path="live-location" element={<DriverLiveLocationPage />} />
-              <Route path="announcements" element={<DriverAnnouncementsPage />} />
-              <Route path="history" element={<DriverHistoryPage />} />
-              <Route path="settings" element={<DriverSettingsPage />} />
-            </Route>
-            <Route path="/admin" element={<RequireRole role="admin"><AdminLayout /></RequireRole>}>
-              <Route index element={<AdminOverview />} />
-              <Route path="buses" element={<AdminBusesPage />} />
-              <Route path="routes" element={<AdminRoutesPage />} />
-              <Route path="drivers" element={<AdminDriversPage />} />
-              <Route path="trips" element={<AdminTripsPage />} />
-              <Route path="assignments" element={<AdminTripsPage />} />
-              <Route path="announcements" element={<AdminAnnouncementsPage />} />
-              <Route path="users" element={<AdminUsersPage />} />
-              <Route path="students" element={<AdminUsersPage initialRole="student" />} />
-              <Route path="reports" element={<AdminReportsPage />} />
-              <Route path="settings" element={<AdminSettingsPage />} />
-              <Route path="alerts" element={<AdminAlertsPage />} />
-              <Route path="chat-reports" element={<ChatReports />} />
-              <Route path="activity" element={<AdminActivityPage />} />
-              <Route path="*" element={<section className="admin-page"><h1>Page not found</h1><p><a href="/admin">Return to the dashboard</a></p></section>} />
-            </Route>
-            <Route path="*" element={<main id="main" className="page"><h1>Page not found</h1><p><a href="/">Go to the start page</a></p></main>} />
-          </Routes>
-        </Suspense>
-      </BrowserRouter>
-    </AuthProvider>
-  );
+  return <AuthProvider><RouterProvider router={router} /></AuthProvider>;
 }

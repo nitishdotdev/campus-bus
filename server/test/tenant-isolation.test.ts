@@ -285,6 +285,10 @@ describe('admins cannot read or modify another college', () => {
     expect(r.body.buses).toBe(2);
     expect(r.body.routes).toBe(2);
     expect(r.body.activeTrips).toBe(1);
+    expect(r.body.activeBuses).toBe(2);
+    expect(r.body.assignedDrivers).toBe(1);
+    expect(r.body.unassignedDrivers).toBe(1);
+    expect(r.body.openIncidents).toBe(1);
   });
 
   it('cannot patch another college bus, route, user, incident, announcement or assignment', async () => {

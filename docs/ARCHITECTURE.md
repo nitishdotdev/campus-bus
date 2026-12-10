@@ -27,6 +27,12 @@ Short, dated records of the choices that shape the code, followed by the limitat
 
 `shared/` holds the pure domain rules (freshness, geofence progress, sample validation, time formatting). Client and server import the same functions, so the rules cannot drift.
 
+## Assignment replacement and student state
+
+Administrator assignment writes use the tenant query boundary and the existing database constraints. A replacement locks the current assignment, checks for a running trip, and ends the old assignment and creates the new one in the same transaction. Driver notifications and the live-state version advance with that transaction. After commit, the live hub publishes the bus state and invalidates the student fleet. Separately, explicit revocation ends a running trip when necessary. Retrying a revocation for an ended assignment leaves the bus and its current trip alone.
+
+The student layout owns the saved-route list for the signed-in session. A successful save or unsave updates that list for the dashboard, Available Buses, Saved Routes and Schedules. A reload restores the list from the existing API. The route builder uses the browser data router to protect its unsaved draft during in-app navigation, and a browser unload prompt protects refreshes.
+
 ## Decisions
 
 ### ADR-001 Monorepo with npm workspaces
