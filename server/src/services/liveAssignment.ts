@@ -26,12 +26,13 @@ export interface ClearedBus {
 export async function clearLiveAssignments(c: PoolClient, busIds: number[]): Promise<ClearedBus[]> {
   const ids = [...new Set(busIds)];
   if (ids.length === 0) return [];
-  const before = await c.query<{ bus_id: number; route_id: number | null }>(
-    'SELECT bus_id, route_id FROM bus_live WHERE bus_id = ANY($1::bigint[]) FOR UPDATE',
-    [ids]
-  );
+  // Match the trip-first lock order of telemetry and normal trip completion.
   await c.query(
     "UPDATE trips SET status = 'ended', ended_at = now() WHERE bus_id = ANY($1::bigint[]) AND status = 'active'",
+    [ids]
+  );
+  const before = await c.query<{ bus_id: number; route_id: number | null }>(
+    'SELECT bus_id, route_id FROM bus_live WHERE bus_id = ANY($1::bigint[]) FOR UPDATE',
     [ids]
   );
   await c.query(

@@ -245,6 +245,38 @@ describe('driver assignment revocation over live sockets', () => {
   lifecycle(() => 'south', () => south, () => north);
   lifecycle(() => 'north', () => north, () => south);
 
+  it('waits for an in-flight trip write without locking its live bus first', async () => {
+    const { admin, driver1: driver } = north;
+    const assigned = await call('POST', '/api/admin/assignments', {
+      body: { driverId: driver.id, busId: north.busId2, routeId: driver.routeId }, session: admin
+    });
+    expect(assigned.status).toBe(201);
+    const started = await call('POST', '/api/driver/trips', { body: {}, session: driver.session });
+    expect(started.status).toBe(201);
+
+    const writer = await db.connect();
+    let revocation: ReturnType<typeof call> | undefined;
+    try {
+      await writer.query('BEGIN');
+      const pid = (await writer.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
+      await writer.query('SELECT id FROM trips WHERE id = $1 FOR UPDATE', [started.body.trip.id]);
+      revocation = call('PATCH', `/api/admin/assignments/${assigned.body.assignmentId}`, {
+        body: { active: false }, session: admin
+      });
+      await expect.poll(async () => (await sql<{ waiting: boolean }>(
+        'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))) AS waiting', [pid]
+      ))[0]?.waiting, { timeout: 2000 }).toBe(true);
+      // An in-flight GPS write already owns the trip and must still be able to lock its bus.
+      await writer.query('SELECT bus_id FROM bus_live WHERE bus_id = $1 FOR UPDATE NOWAIT', [north.busId2]);
+    } finally {
+      await writer.query('ROLLBACK');
+      writer.release();
+      if (revocation) expect((await revocation).status).toBe(200);
+    }
+    const live = await sql<{ trip_active: boolean }>('SELECT trip_active FROM bus_live WHERE bus_id = $1', [north.busId2]);
+    expect(live[0]?.trip_active).toBe(false);
+  });
+
   it('replaces an idle assignment atomically and rejects changes during its trip', async () => {
     const { admin, driver1, driver2, otherRouteId } = south;
     const [current] = await sql<{ id: number }>('SELECT id FROM assignments WHERE driver_id = $1 AND active', [driver2.id]);

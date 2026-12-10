@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 const MAX_BODY = 16 * 1024;
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS']);
 const REQUEST_HEADERS = ['accept', 'content-type', 'cookie', 'origin', 'x-csrf-token'];
-const RESPONSE_HEADERS = ['content-type', 'retry-after', 'ratelimit', 'ratelimit-policy', 'x-content-type-options'];
+const RESPONSE_HEADERS = ['content-type', 'retry-after', 'ratelimit', 'ratelimit-policy', 'x-content-type-options', 'x-campusbus-revision'];
 
 function sendError(res, status, code, message) {
   res.statusCode = status;

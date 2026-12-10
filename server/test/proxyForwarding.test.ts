@@ -48,6 +48,8 @@ beforeAll(async () => {
   backend = createServer((req, res) => {
     received.push({ ...req.headers });
     res.setHeader('content-type', 'application/json');
+    res.setHeader('x-campusbus-revision', 'a'.repeat(40));
+    res.setHeader('x-internal-debug', 'private');
     res.end(JSON.stringify({ ok: true }));
   });
   await new Promise<void>((resolve) => backend.listen(0, '127.0.0.1', () => resolve()));
@@ -96,6 +98,13 @@ describe('Vercel proxy forwarding', () => {
     expect(upstream['x-internal-debug']).toBeUndefined();
     expect(upstream.authorization).toBeUndefined();
     expect(upstream['user-agent']).not.toBe('probe');
+  });
+
+  it('passes the readiness revision through without exposing internal response headers', async () => {
+    const result = await viaProxy('ready', {});
+    expect(result.status).toBe(200);
+    expect(result.headers['x-campusbus-revision']).toBe('a'.repeat(40));
+    expect(result.headers['x-internal-debug']).toBeUndefined();
   });
 
   it('rejects a path that tries to escape the API prefix', async () => {

@@ -1,5 +1,13 @@
 # Test report
 
+## Final deployment verification, PR #21
+
+[CI at `3621bc0`](https://github.com/nitishdotdev/campus-bus/actions/runs/48560045115) passed all three jobs. Chromium, Firefox and WebKit each passed 114 E2E tests, including the three-role lifecycle, accessibility and nine-width matrix. Shared and server suites passed 47 and 265 tests. Lint, typecheck, build and both dependency audits passed. The existing 26-table backup and restore drill remains the recovery baseline.
+
+Deployment review reproduced the unconfigured Preview's `503 BACKEND_UNAVAILABLE` and verified that the production Render API independently returned readiness and revision `49992b6046c4d9615f38b3d5204ca9a013251e74`. That API serves an older revision and is separate from the staging target. The protected Preview uses a standalone Render service and an empty Neon project provisioned for PR #21. The staging configuration and rollback procedure are in [Deployment](docs/DEPLOYMENT.md#pr-21-staging).
+
+The release audit identified a trip/live-bus lock-order inversion between concurrent revocation and telemetry. The cleanup transaction now acquires the trip row first, matching driver writes. The audit also found that the static frontend CSP allowed only the production socket host. The Preview alias now selects a staging-specific CSP, and the proxy forwards the public API revision header.
+
 ## Administrator and student workflows, PR #21
 
 Base checkpoint `de2b882`. Administrator checkpoint `a083af2` and student checkpoint `4367284` were pushed to draft PR #21.
