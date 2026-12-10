@@ -73,7 +73,30 @@ function installRecorder(): void {
         const r = m.getBoundingClientRect();
         return m.querySelector('.bus-marker') !== null && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
       })
-      .map((m) => ({ markerId: idOf(m), code: codeOf(m) }));
+      .map((m) => {
+        const r = m.getBoundingClientRect();
+        return { markerId: idOf(m), code: codeOf(m), rect: { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) } };
+      });
+  const geometry = (): Record<string, unknown> => {
+    const map = document.querySelector('.fleet-map');
+    const r = map ? map.getBoundingClientRect() : null;
+    return {
+      scrollX: Math.round(window.scrollX),
+      scrollY: Math.round(window.scrollY),
+      innerH: window.innerHeight,
+      mapTop: r ? Math.round(r.top) : null,
+      mapBottom: r ? Math.round(r.bottom) : null,
+      activeElement: describe(document.activeElement)
+    };
+  };
+  // Scroll and focus changes do not mutate the DOM, so they are recorded separately from the mutation observer.
+  document.addEventListener(
+    'scroll',
+    (e: Event) => rec('scroll', { target: e.target === document ? 'document' : describe(e.target), scrollY: Math.round(window.scrollY) }),
+    true
+  );
+  window.addEventListener('resize', () => rec('resize', { innerH: window.innerHeight }));
+  document.addEventListener('focusin', (e: Event) => rec('focusin', { target: describe(e.target) }), true);
 
   // Pointer and click ordering, in the capture phase so it sees events before any handler can stop them.
   for (const type of ['pointerdown', 'pointerup', 'click'] as const) {
@@ -89,7 +112,8 @@ function installRecorder(): void {
           elementFromPoint: describe(under),
           overlapping: overlapping(pe.clientX, pe.clientY),
           selectedBefore: selectedCodes(),
-          popupsOpen: document.querySelectorAll('.leaflet-popup').length
+          popupsOpen: document.querySelectorAll('.leaflet-popup').length,
+          geometry: geometry()
         });
       },
       true
