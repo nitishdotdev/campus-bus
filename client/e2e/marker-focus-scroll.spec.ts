@@ -90,13 +90,26 @@ test('pressing a bus marker selects it without the page scrolling under the poin
     expect(mapBottom).toBeGreaterThan(innerHeight);
 
     // A plain press and release at the marker, with no scrolling action between them.
+    const state = () =>
+      page.evaluate(() => {
+        const active = document.activeElement;
+        return {
+          scrollY: window.scrollY,
+          active: active ? `${active.tagName.toLowerCase()}.${(active.getAttribute('class') ?? '').split(' ')[0]}` : null
+        };
+      });
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
+    const duringPress = await state();
     await page.mouse.up();
+    const afterRelease = await state();
+    const trail = JSON.stringify({ scrollBefore, duringPress, afterRelease });
 
-    await expect(inner).toHaveClass(/is-selected/, { timeout: 15_000 });
+    // Scroll is asserted first, so a failure names the cause: a page scroll between press and release.
+    expect(duringPress.scrollY, `scroll during press: ${trail}`).toBe(scrollBefore);
+    expect(afterRelease.scrollY, `scroll after release: ${trail}`).toBe(scrollBefore);
+    await expect(inner, trail).toHaveClass(/is-selected/, { timeout: 15_000 });
     await expect(page.locator('.fleet-popup .leaflet-popup-content')).toContainText('CB-01', { timeout: 15_000 });
-    expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
   } finally {
     await context.close();
     await driver.context.close();
