@@ -807,3 +807,23 @@ Results (chromium, local PostgreSQL 16, Google Chrome 158):
 Not run in this pass: Firefox and WebKit projects, the full e2e matrix at 320/430/540/912/1024/1440/1920 px, the
 `verify:recovery` drill, the full `npm audit` (dev tree), and physical-device or external map-tile checks (tiles are
 blocked in this environment).
+
+## Checkpoint 2: student Available Buses toolbar and actions, responsive matrix
+
+Changes: the Available Buses filter panel uses one grid so fields align at every width. The "Saved routes only" checkbox
+is a labelled 44px control instead of an unlabelled box. Card action buttons keep their full label and take a row on
+narrow cards instead of wrapping onto three lines.
+
+Verification (chromium, local PostgreSQL 16, Chrome 158):
+- `npm run lint`, `npm run typecheck`, `npm run build`: exit 0.
+- Chromium e2e full suite: 107 passed (before the new spec was added), including the drawer regression spec.
+- New `client/e2e/responsive-matrix.spec.ts`: 9 widths (320 to 1920) x 18 student, 6 driver and 12 administrator
+  routes. No page-level horizontal overflow and no unclipped off-viewport element on any route at any width: 3 passed.
+- Before-and-after screenshots at 360 and 1440 px were inspected by eye for this screen.
+
+Findings not fixed in this checkpoint (recorded so they are not lost):
+- Driver Trips does not show the assigned bus, route, next stop or GPS status at the top of the screen, which the brief
+  asks for first. Planned departures use full-width rows on desktop.
+- Student cards show each detail as a stacked label and value on phones, which makes the page long. Not changed yet.
+- Accessibility scans, Firefox and WebKit projects, visual regression baselines, cross-college authorization tests,
+  the three-role integrated workflow and the backup and restore drill are not run for this checkpoint.
