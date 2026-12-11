@@ -416,6 +416,12 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const affectedBusIds: number[] = [];
     const previousByBus = new Map<number, number | null>();
     const updated = await withTransaction(db, async (c) => {
+      // A college administrator cannot disable a platform owner. Platform access is removed only by the
+      // platform administration CLI, which records the change in the platform audit trail.
+      if (body.status === 'disabled') {
+        const grant = await c.query('SELECT 1 FROM public.platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [id]);
+        if (grant.rowCount) throw fail(409, 'PLATFORM_ADMIN_PROTECTED', 'This account holds platform access and cannot be disabled from a college dashboard.');
+      }
       const u = await c.query<{ id: number; email: string; full_name: string; role: string; status: string }>(
         `UPDATE users SET status = $2, updated_at = now() WHERE id = $1
          RETURNING id, email, full_name, role, status`,

@@ -274,3 +274,21 @@ Latest verified implementation commit: `ae77569781cc3f9e8b052e024cb17be301e8b6ad
 Base: `c343d87fdd517c01f20a3858e8e0735d783e3805` (`main`).
 
 The Checkpoint 1 commit SHA is recorded in the draft PR description, because a file cannot contain its own commit SHA.
+
+## 15. Phase 1 status: platform authentication and MFA
+
+Implemented on `feat/super-admin-platform`:
+
+- Platform sign-in is two steps. `POST /api/super-admin/login` checks the password and returns a short-lived, single-use challenge, with no cookie. `POST /login/mfa` verifies a TOTP code (RFC 6238, SHA-1, 6 digits, 30 s, ±1 step) and only then issues a platform-scope session. `POST /login/recovery` accepts one of ten recovery codes and resets the authenticator.
+- Enrollment shows the secret once, requires a verified first code, and returns recovery codes once. Enrollment, recovery and reset all revoke the account's existing sessions.
+- Replay is blocked per factor (`last_used_step`). Challenges lock after five wrong codes and expire after five minutes.
+- Sensitive actions (`/reauth`, recovery-code regeneration, sign-out of all sessions) need a password and a current TOTP code within five minutes.
+- Secrets are sealed with AES-256-GCM under `PLATFORM_MFA_KEY`. Recovery codes are stored as HMAC-SHA256 hashes under the same key. The server refuses to start in production without the key.
+- A college administrator cannot disable an account that holds an active platform grant (`PLATFORM_ADMIN_PROTECTED`, 409).
+- Operator reset: `npm run platform-admin -w @campusbus/server -- mfa-reset --email <email> --confirm <email>`. It checks the password, revokes sessions and audits `platform_admin.mfa_reset`.
+
+Schema: migration `018_platform_mfa.sql` (additive: `platform_mfa_factors`, `platform_recovery_codes`, `platform_mfa_challenges`).
+
+Verification: shared 47/47, server 335/335 (including 25 platform integration tests and 11 TOTP/secret unit tests against the RFC 6238 vectors), typecheck and lint clean.
+
+Not yet done: college suspension and lifecycle (Phase 2), the platform dashboard and MFA screens (Phase 3), dashboard sections (Phase 4), the platform WebSocket and its revocation interval (Phase 5), CI and preview verification (Phase 6).

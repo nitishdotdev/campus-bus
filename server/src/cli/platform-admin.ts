@@ -4,6 +4,7 @@ import { createPool, withTransaction } from '../db.js';
 import { verifyPassword } from '../lib/passwords.js';
 import { auditPlatform } from '../lib/audit.js';
 import { revokeAllUserSessions } from '../lib/sessions.js';
+import { resetFactor } from '../lib/platformMfa.js';
 import { isEntrypoint } from '../lib/entry.js';
 
 /**
@@ -12,6 +13,7 @@ import { isEntrypoint } from '../lib/entry.js';
  *   grant   --email <address>            Grants platform access to an existing administrator.
  *   revoke  --email <address> --confirm <address>   Removes platform access. Refuses the last grant.
  *   list                                 Lists active grants (no secrets).
+ *   mfa-reset --email <address> --confirm <address>  Removes the authenticator and recovery codes after a password check.
  *
  * Granting asks for the account's own password at a hidden prompt. That proves control of the
  * account. The password hash is never read for writing, changed or printed. Both changes revoke the
@@ -133,7 +135,27 @@ export async function platformAdmin(
       });
     }
 
-    throw new Error('Usage: platform-admin <grant|revoke|list> [--email <address>] [--confirm <address>]');
+    if (command === 'mfa-reset') {
+      // Recovery for a lost authenticator. It removes the enrolled factor and recovery codes, signs out every
+      // session, and the next sign-in enrolls again. It needs the account's password and an explicit confirmation.
+      if (argValue(argv, 'confirm') !== email) {
+        throw new Error('Resetting the authenticator needs --confirm with the same email. Nothing was changed.');
+      }
+      const { rows: [target] } = await db.query<{ id: number; role: string; password_hash: string }>(
+        'SELECT id, role, password_hash FROM users WHERE email = $1',
+        [email]
+      );
+      if (!target || target.role !== 'admin') throw new Error('No college administrator account has this email. Nothing was changed.');
+      const password = await readPassword(`Current password for ${email}: `);
+      if (!(await verifyPassword(password, target.password_hash))) {
+        throw new Error('The password does not match this account. Nothing was changed.');
+      }
+      const revoked = await resetFactor(db, target.id);
+      await auditPlatform(db, null, 'platform_admin.mfa_reset', 'user', target.id, { operator: 'cli', revokedSessions: revoked });
+      return `Authenticator reset for ${email}. ${revoked} session(s) were signed out. The next sign-in enrolls a new authenticator.`;
+    }
+
+    throw new Error('Usage: platform-admin <grant|revoke|list|mfa-reset> [--email <address>] [--confirm <address>]');
   } finally {
     await db.end();
   }

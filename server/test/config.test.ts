@@ -11,7 +11,7 @@ const prod = (extra: Record<string, string> = {}) => ({
   DATABASE_URL: NEON_DB,
   DATABASE_SSL: 'require',
   COOKIE_SECURE: 'true',
-  API_PROXY_SECRET: 'p'.repeat(40),
+  API_PROXY_SECRET: 'p'.repeat(40), PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'), 
   APP_ORIGINS: 'https://campus-bus.example.com',
   ...extra
 });
@@ -64,7 +64,7 @@ describe('production configuration fails closed', () => {
       NODE_ENV: 'production',
       DATABASE_URL: LOCAL_DB,
       COOKIE_SECURE: 'true',
-      API_PROXY_SECRET: 'p'.repeat(40),
+      API_PROXY_SECRET: 'p'.repeat(40), PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'), 
       APP_ORIGINS: 'http://127.0.0.1:4000'
     });
     expect(c.databaseSsl).toBe(false);
@@ -105,7 +105,7 @@ describe('public SEO origin', () => {
     DATABASE_URL: 'postgres://u:p@127.0.0.1:5432/x',
     NODE_ENV: 'production',
     COOKIE_SECURE: 'true',
-    API_PROXY_SECRET: 'p'.repeat(40),
+    API_PROXY_SECRET: 'p'.repeat(40), PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'), 
     APP_ORIGINS: origin,
     PUBLIC_SITE_ORIGIN: origin
   };

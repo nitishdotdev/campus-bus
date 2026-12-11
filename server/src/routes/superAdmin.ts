@@ -2,7 +2,7 @@ import { Router, type Request } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import type { Config } from '../config.js';
-import type { Db } from '../db.js';
+import type { Db, Queryable } from '../db.js';
 import { fail, parseBody } from '../lib/http.js';
 import { withTransaction } from '../db.js';
 import { PASSWORD_MAX, burnPasswordTime, verifyPassword } from '../lib/passwords.js';
@@ -18,6 +18,14 @@ import {
 } from '../lib/sessions.js';
 import { requirePlatform, requireRecentAuth, requireSession } from '../middleware/auth.js';
 import { rateLimitAddress } from '../lib/rateLimitAddress.js';
+import {
+  beginChallenge,
+  completeWithCode,
+  completeWithRecoveryCode,
+  regenerateRecoveryCodes,
+  storeRecoveryCodes,
+  verifyStepUpCode
+} from '../lib/platformMfa.js';
 import type { LiveHub } from '../realtime/hub.js';
 import type { RateLimits } from '../app.js';
 
@@ -27,21 +35,23 @@ function loginAccountKey(req: Request): string {
   return loginEmail.safeParse(req.body?.email).data ?? '';
 }
 
-const superAdminLoginSchema = z.strictObject({
+const passwordStepSchema = z.strictObject({
   email: loginEmail,
   password: z.string().min(1).max(PASSWORD_MAX)
 });
 
-const passwordConfirmSchema = z.strictObject({
-  password: z.string().min(1).max(PASSWORD_MAX)
-});
+const challengeSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Invalid challenge');
+const totpSchema = z.strictObject({ challenge: challengeSchema, code: z.string().regex(/^\d{6}$/) });
+const recoverySchema = z.strictObject({ challenge: challengeSchema, code: z.string().min(8).max(32) });
+const stepUpSchema = z.strictObject({ password: z.string().min(1).max(PASSWORD_MAX), code: z.string().regex(/^\d{6}$/) });
 
 const INVALID = 'Email or password is incorrect.';
+const MFA_NOT_CONFIGURED = 'Platform sign-in is not configured on this server.';
 
 /**
- * Platform routes. Every route here is mounted under /api/super-admin and is refused unless the
- * session is platform-scoped and an active grant exists. The router never trusts a role, scope or
- * flag from the request body. Those are derived from the session on the server.
+ * Platform routes, mounted under /api/super-admin. A platform session is issued only after the password,
+ * an active platform grant and a verified authenticator (or a recovery code) have all succeeded.
+ * No route trusts a role, scope or flag from the request body.
  */
 export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; limits: RateLimits }): Router {
   const { db, config, hub, limits } = deps;
@@ -56,15 +66,7 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     skipSuccessfulRequests: true,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts from this network. Try again later.' } }
   });
-  const sessionIssuePerAccount = rateLimit({
-    windowMs: limits.windowMs,
-    limit: limits.sessionIssuePerAccount,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    keyGenerator: (req) => `platform-issue:${loginAccountKey(req)}`,
-    message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts for this account. Try again later.' } }
-  });
-  const loginPerAccount = rateLimit({
+  const passwordStepPerAccount = rateLimit({
     windowMs: limits.windowMs,
     limit: limits.loginFailuresPerAccount,
     standardHeaders: 'draft-7',
@@ -72,6 +74,23 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     skipSuccessfulRequests: true,
     keyGenerator: (req) => `platform-acct:${loginAccountKey(req)}`,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many failed sign-in attempts. Try again later.' } }
+  });
+  const passwordStepIssuePerAccount = rateLimit({
+    windowMs: limits.windowMs,
+    limit: limits.sessionIssuePerAccount,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => `platform-issue:${loginAccountKey(req)}`,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts for this account. Try again later.' } }
+  });
+  // Every second factor attempt counts against the challenge (five attempts) and against the network.
+  const secondFactorPerIp = rateLimit({
+    windowMs: limits.windowMs,
+    limit: limits.loginPerIp,
+    keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many attempts from this network. Try again later.' } }
   });
   const reauthPerAccount = rateLimit({
     windowMs: limits.windowMs,
@@ -83,10 +102,39 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     message: { error: { code: 'RATE_LIMITED', message: 'Too many failed attempts. Try again later.' } }
   });
 
-  // Sign-in for platform administration. It reuses the ordinary password check, then requires an
-  // active grant and a non-temporary password before a platform-scoped session is issued.
-  router.post('/login', loginPerIp, sessionIssuePerAccount, loginPerAccount, async (req, res) => {
-    const body = parseBody(superAdminLoginSchema, req.body);
+  function requireMfaKey(): Buffer {
+    if (!config.platformMfaKey) throw fail(503, 'PLATFORM_MFA_NOT_CONFIGURED', MFA_NOT_CONFIGURED);
+    return config.platformMfaKey;
+  }
+
+  /** Every second-factor failure is a 401 with a stable code. The attempts left is returned only for wrong codes. */
+  function mfaFailure(reason: string, attemptsLeft?: number): never {
+    const messages: Record<string, string> = {
+      CHALLENGE_INVALID: 'This sign-in has expired or was already used. Sign in again.',
+      CHALLENGE_EXHAUSTED: 'Too many incorrect attempts. Sign in again.',
+      INVALID_CODE: 'That code is not correct.',
+      CODE_REUSED: 'That code was already used. Wait for the next code.',
+      INVALID_RECOVERY_CODE: 'That recovery code is not valid or was already used.'
+    };
+    throw fail(401, reason, messages[reason] ?? 'Sign-in could not be completed.', attemptsLeft === undefined ? undefined : { attemptsLeft });
+  }
+
+  /** Confirms, inside a transaction, that the account still holds an active grant and is active. */
+  async function assertStillPlatform(client: Queryable, userId: number): Promise<{ id: number; email: string; full_name: string; role: string }> {
+    const { rows: [user] } = await client.query<{ id: number; email: string; full_name: string; role: string }>(
+      `SELECT u.id, u.email, u.full_name, u.role
+         FROM users u JOIN platform_admins pa ON pa.user_id = u.id AND pa.revoked_at IS NULL
+        WHERE u.id = $1 AND u.role = 'admin' AND u.status = 'active' FOR SHARE OF u`,
+      [userId]
+    );
+    if (!user) throw fail(401, 'INVALID_CREDENTIALS', INVALID);
+    return user;
+  }
+
+  // Step 1: the password. Success returns a challenge, never a session.
+  router.post('/login', loginPerIp, passwordStepIssuePerAccount, passwordStepPerAccount, async (req, res) => {
+    const key = requireMfaKey();
+    const body = parseBody(passwordStepSchema, req.body);
     const { rows } = await db.query<{
       id: number;
       email: string;
@@ -114,26 +162,66 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     if (found.must_change_password) {
       throw fail(403, 'PASSWORD_CHANGE_REQUIRED', 'Change your temporary password in the college dashboard first.');
     }
-    const now = new Date();
-    const session = await withTransaction(db, async (client) => {
-      // Lock the account and re-check the grant, so a revocation that lands during password hashing wins.
-      const { rows: [current] } = await client.query<{ status: string; granted: boolean }>(
-        `SELECT u.status, (pa.user_id IS NOT NULL) AS granted
-           FROM users u LEFT JOIN platform_admins pa ON pa.user_id = u.id AND pa.revoked_at IS NULL
-          WHERE u.id = $1 AND u.password_hash = $2 AND u.role = 'admin' FOR SHARE OF u`,
-        [found.id, found.password_hash]
-      );
-      if (!current || !current.granted) throw fail(401, 'INVALID_CREDENTIALS', INVALID);
-      if (current.status !== 'active') throw fail(403, 'ACCOUNT_DISABLED', 'This account is disabled.');
-      const created = await createSession(client, found.id, config.sessionTtlMs, 'platform', now);
-      await auditPlatform(client, found.id, 'platform.signed_in', 'user', found.id, {});
-      return created;
+    const challenge = await withTransaction(db, async (client) => {
+      await assertStillPlatform(client, found.id);
+      return beginChallenge(client, key, { id: found.id, email: found.email }, new Date());
     });
+    res.json({
+      mfa: {
+        purpose: challenge.purpose,
+        challenge: challenge.token,
+        expiresAt: challenge.expiresAt,
+        ...(challenge.enrollment ? { enrollment: challenge.enrollment } : {})
+      }
+    });
+  });
+
+  // Step 2: an authenticator code. Enrollment is completed here the first time.
+  router.post('/login/mfa', secondFactorPerIp, async (req, res) => {
+    const key = requireMfaKey();
+    const body = parseBody(totpSchema, req.body);
+    const outcome = await completeWithCode(db, key, body.challenge, body.code, new Date(), async (client, userId, purpose) => {
+      const user = await assertStillPlatform(client, userId);
+      let recoveryCodes: string[] | undefined;
+      if (purpose === 'enroll') {
+        // Enrollment replaces every other session for the account, then issues one fresh platform session.
+        await revokeAllUserSessions(client, userId);
+        recoveryCodes = await storeRecoveryCodes(client, key, userId);
+        await auditPlatform(client, userId, 'platform.mfa_enrolled', 'user', userId, { recoveryCodes: recoveryCodes.length });
+      } else {
+        await auditPlatform(client, userId, 'platform.mfa_verified', 'user', userId, {});
+      }
+      const session = await createSession(client, userId, config.sessionTtlMs, 'platform', new Date());
+      return { user, session, recoveryCodes };
+    });
+    if (!outcome.ok) mfaFailure(outcome.reason, outcome.attemptsLeft);
+    const { user, session, recoveryCodes } = outcome.value;
     setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
     res.json({
-      user: { id: found.id, email: found.email, fullName: found.full_name, role: found.role },
+      user: { id: user.id, email: user.email, fullName: user.full_name, role: user.role },
       scope: 'platform',
-      csrfToken: session.csrfToken
+      csrfToken: session.csrfToken,
+      ...(recoveryCodes ? { recoveryCodes } : {})
+    });
+  });
+
+  // Alternative second factor. A correct code is single-use and resets the authenticator.
+  router.post('/login/recovery', secondFactorPerIp, async (req, res) => {
+    const key = requireMfaKey();
+    const body = parseBody(recoverySchema, req.body);
+    const outcome = await completeWithRecoveryCode(db, key, body.challenge, body.code, async (client, userId) => {
+      const user = await assertStillPlatform(client, userId);
+      const session = await createSession(client, userId, config.sessionTtlMs, 'platform', new Date());
+      return { user, session };
+    });
+    if (!outcome.ok) mfaFailure(outcome.reason, outcome.attemptsLeft);
+    const { user, session } = outcome.value;
+    setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
+    res.json({
+      user: { id: user.id, email: user.email, fullName: user.full_name, role: user.role },
+      scope: 'platform',
+      csrfToken: session.csrfToken,
+      authenticatorReset: true
     });
   });
 
@@ -179,18 +267,26 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     });
   });
 
-  // Step-up: re-enter the password to refresh this session's recent-authentication window.
+  // Step-up: the password and a current authenticator code. Both are required.
   router.post('/reauth', requirePlatform(), reauthPerAccount, async (req, res) => {
-    const body = parseBody(passwordConfirmSchema, req.body);
+    const key = requireMfaKey();
+    const body = parseBody(stepUpSchema, req.body);
     const me = req.user!;
     const { rows } = await db.query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [me.id]);
     const current = rows[0];
-    if (!current || !(await verifyPassword(body.password, current.password_hash))) {
-      throw fail(401, 'INVALID_CREDENTIALS', 'The password is incorrect.');
-    }
+    const passwordOk = current ? await verifyPassword(body.password, current.password_hash) : false;
+    const codeOk = await verifyStepUpCode(db, key, me.id, body.code, new Date());
+    if (!passwordOk || !codeOk) throw fail(401, 'INVALID_CREDENTIALS', 'The password or authenticator code is incorrect.');
     await db.query('UPDATE sessions SET reauthenticated_at = now() WHERE token_hash = $1 AND revoked_at IS NULL', [me.sessionTokenHash]);
-    await auditPlatform(db, me.id, 'platform.reauthenticated', 'user', me.id, {});
+    await auditPlatform(db, me.id, 'platform.reauthenticated', 'user', me.id, { factors: 2 });
     res.status(204).end();
+  });
+
+  // Regenerates recovery codes. Requires recent step-up. Codes are returned once.
+  router.post('/mfa/recovery-codes', requirePlatform(), requireRecentAuth(), async (req, res) => {
+    const key = requireMfaKey();
+    const codes = await regenerateRecoveryCodes(db, key, req.user!.id);
+    res.json({ recoveryCodes: codes });
   });
 
   // Moves the same account from platform scope to college scope. The platform session is revoked
@@ -212,7 +308,7 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     });
   });
 
-  // Sensitive: signs out every session for this account, including other devices. Requires recent re-entry.
+  // Sensitive: signs out every session for this account, including other devices. Requires recent step-up.
   router.post('/sessions/revoke-all', requirePlatform(), requireRecentAuth(), async (req, res) => {
     const me = req.user!;
     const revoked = await withTransaction(db, async (client) => {

@@ -1,3 +1,4 @@
+import { parseMfaKey } from './lib/mfaSecrets.js';
 import { z } from 'zod';
 
 const bool = (d: 'true' | 'false') => z.enum(['true', 'false']).default(d).transform((v) => v === 'true');
@@ -37,7 +38,9 @@ const schema = z.object({
   ALLOW_SIMULATED_GPS: bool('false'),
   // Read only by the development seed. There is no default: an unset value makes the seed refuse to run.
   // An empty value (as in .env.example) means unset.
-  DEMO_PASSWORD: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(10).optional())
+  DEMO_PASSWORD: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(10).optional()),
+  // Runtime secret that encrypts platform TOTP secrets and keys recovery-code hashes. Never stored in the database.
+  PLATFORM_MFA_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional())
 });
 
 export interface Config {
@@ -61,6 +64,8 @@ export interface Config {
   loginWindowMs: number;
   simulatedGpsAllowed: boolean;
   demoPassword: string | undefined;
+  /** 32-byte key for platform MFA. Undefined means platform sign-in is refused with a configuration error. */
+  platformMfaKey: Buffer | undefined;
 }
 
 const CAMPUSBUS_PRODUCTION_ORIGIN = 'https://campus-bus-klef.onrender.com';
@@ -85,6 +90,7 @@ export function assertProductionSettings(e: z.infer<typeof schema>, databaseSsl:
   // student behind the proxy would share one rate-limit budget.
   if (!e.API_PROXY_SECRET) problems.push('API_PROXY_SECRET must be set (the backend cannot verify the Vercel proxy without it)');
   if (e.DEMO_PASSWORD !== undefined) problems.push('DEMO_PASSWORD must be unset in production (demo accounts are never created there)');
+  if (!e.PLATFORM_MFA_KEY) problems.push('PLATFORM_MFA_KEY must be set (platform administration cannot run without it)');
   if (e.ALLOW_SIMULATED_GPS) problems.push('ALLOW_SIMULATED_GPS must be false in production (simulated positions are not real tracking)');
   const dbHost = hostOf(e.DATABASE_URL);
   if (!databaseSsl && !(dbHost && LOOPBACK.has(dbHost))) {
@@ -151,6 +157,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     loginWindowMs: e.LOGIN_WINDOW_MINUTES * 60_000,
     // Simulated GPS is a development aid only; it is forced off in production.
     simulatedGpsAllowed: !production && e.ALLOW_SIMULATED_GPS,
-    demoPassword: e.DEMO_PASSWORD
+    demoPassword: e.DEMO_PASSWORD,
+    platformMfaKey: parseMfaKey(e.PLATFORM_MFA_KEY)
   };
 }
