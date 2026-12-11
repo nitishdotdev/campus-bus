@@ -10,7 +10,7 @@ const screenshots = process.env.CAMPUSBUS_DRIVER_SCREENSHOTS;
 const viewports: ReadonlyArray<readonly [number, number]> = [[320, 640], [360, 800], [390, 844], [430, 932], [768, 1024], [1024, 768],
   [1280, 720], [1366, 768], [1440, 900], [1536, 1024], [1920, 1080]];
 const routes = [
-  ['Dashboard', '/driver'], ['My Trips', '/driver/trips'], ['My Bus', '/driver/bus'],
+  ['Dashboard', '/driver'], ['My Bus', '/driver/bus'],
   ['Live Location', '/driver/live-location'], ['Announcements', '/driver/announcements'],
   ['Trip History', '/driver/history'], ['Settings', '/driver/settings']
 ] as const;
@@ -89,9 +89,7 @@ test('driver pages use assigned records, show unsupported options and work with 
     await expect(page).toHaveURL(new RegExp(url + '$'));
     await expect(page.getByRole('heading', { name: label, exact: true, level: 1 })).toBeVisible();
     await audit(page);
-    if (label === 'My Trips') {
-      await expect(page.getByText('08:00 · 17:00').first()).toBeVisible();
-    } else if (label === 'My Bus') {
+    if (label === 'My Bus') {
       await expect(page.getByText('CB-01', { exact: true }).first()).toBeVisible();
       await expect(page.getByText('Registration', { exact: true }).locator('..')).toContainText('Not available');
       await expect(page.getByText('Vehicle type', { exact: true }).locator('..')).toContainText('Not available');
@@ -225,7 +223,8 @@ test('active navigation keeps one watcher, rejects stale fixes and serializes GP
     const eta = page.locator('.nb-ops-facts > div').filter({ has: page.locator('dt', { hasText: 'ETA' }) });
     await expect(eta.locator('dd')).toHaveText('Unavailable');
     const nav = page.getByRole('navigation', { name: 'Primary' });
-    await nav.getByRole('link', { name: 'My Trips' }).click();
+    await nav.getByRole('link', { name: 'My Bus' }).click();
+    await page.getByRole('link', { name: 'View Assigned Trips' }).click();
     await expect(page.getByRole('region', { name: 'Active trip' })).toContainText('CB-01');
     await nav.getByRole('link', { name: 'Live Location' }).click();
     await position(page, 0);
