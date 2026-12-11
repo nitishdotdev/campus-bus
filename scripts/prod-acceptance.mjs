@@ -2,7 +2,7 @@
 // sign-in form, visits every dashboard route at three widths, and records what the browser sees.
 // It never submits a form or starts a trip, and it signs every session out at the end.
 // Usage (in CI): node scripts/prod-acceptance.mjs   (see .github/workflows/acceptance.yml)
-import { chromium } from 'playwright-core';
+import { chromium } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
