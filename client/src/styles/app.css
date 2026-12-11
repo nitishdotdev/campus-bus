@@ -290,3 +290,31 @@ textarea { min-height: 80px; resize: vertical; }
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-1);
 }
+.map-bus-picker h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.map-bus-options {
+  display: grid;
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.map-bus-options button {
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 2px solid #111;
+  border-radius: 4px;
+  background: #fffdf8;
+  color: #111;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.map-bus-options button:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: -4px;
+}

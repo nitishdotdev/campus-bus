@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { keepPressOffMap } from '../lib/markerPress';
+import { chooseBusMarker, enableBusMarkerKeys } from '../lib/mapMarkerSelection';
 import type { TrackingStatus } from '@campusbus/shared';
 import { ROUTE_COLORS, SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, stopsSignature, type GeoPoint } from '../lib/mapGeometry';
 
@@ -49,6 +50,7 @@ function restyleBusMarker(marker: L.Marker, label: string, status: TrackingStatu
   if (body.className !== className) body.className = className;
   if (text.textContent !== label) text.textContent = label;
   if (root.title !== title) root.title = title;
+  if (marker.options.keyboard && root.getAttribute('aria-label') !== title) root.setAttribute('aria-label', title);
 }
 
 export interface LiveMapOptions {
@@ -60,7 +62,7 @@ export interface LiveMapOptions {
   fitStopEdits?: boolean;
   /** Bus currently chosen by the viewer; drawn with a selection outline. */
   selectedId?: number | null;
-  /** Called with the bus id when a marker is clicked. Markers stay mouse-operated; keyboard users pick buses from lists. */
+  /** Called with the bus id selected through a marker or its overlap picker. */
   onSelect?: (id: number) => void;
   /** Adds a "Recenter on selected bus" control. */
   recenterControl?: boolean;
@@ -179,11 +181,24 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
           existing.signature = signature;
         }
       } else {
-        const marker = L.marker(latlng, { icon: busIcon(b.label, b.status, selected), keyboard: false, title: `${b.label}, ${b.status}` });
+        const title = `${b.label}, ${b.status}`;
+        const selectable = Boolean(onSelectRef.current);
+        const marker = L.marker(latlng, { icon: busIcon(b.label, b.status, selected), keyboard: selectable, autoPanOnFocus: false, title });
         // A press on a bus must not move focus to the map container (see keepPressOffMap).
         keepPressOffMap(marker);
-        marker.on('click', () => onSelectRef.current?.(b.id));
+        const select = () => {
+          if (!onSelectRef.current) return;
+          const choices = busesRef.current.flatMap((candidate) => {
+            const entry = markersRef.current.get(candidate.id);
+            return entry ? [{ id: candidate.id, label: candidate.label, marker: entry.marker }] : [];
+          });
+          chooseBusMarker(map, { id: b.id, label: b.label, marker }, choices, (id) => {
+            if (markersRef.current.has(id)) onSelectRef.current?.(id);
+          });
+        };
+        marker.on('click', select);
         marker.addTo(map);
+        if (selectable) enableBusMarkerKeys(marker, title, select);
         markersRef.current.set(b.id, { marker, signature });
       }
     }
