@@ -392,6 +392,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       // A college administrator cannot disable a platform owner. Platform access is removed only by the
       // platform administration CLI, which records the change in the platform audit trail.
       if (body.status === 'disabled') {
+        const target = await c.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [id]);
+        if (!target.rowCount) throw fail(404, 'NOT_FOUND', 'User not found.');
         const grant = await c.query('SELECT 1 FROM public.platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [id]);
         if (grant.rowCount) throw fail(409, 'PLATFORM_ADMIN_PROTECTED', 'This account holds platform access and cannot be disabled from a college dashboard.');
       }

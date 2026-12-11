@@ -83,6 +83,9 @@ test('Fleet keeps an untracked bus in the directory and off the map', async ({ p
   await page.setViewportSize({ width: 320, height: 780 });
   await mockDashboard(page);
   await page.goto('/super-admin/dashboard?view=fleet');
+  const mark = page.locator('.sa-brand > svg');
+  await expect(mark).toBeVisible();
+  await expect.poll(async () => (await mark.boundingBox())?.width ?? 0).toBeLessThanOrEqual(48);
   await expect(page.getByText('0 on map · 1 without a valid GPS position')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Platform fleet map' })).toBeVisible();
   await expect(page.locator('.fleet-marker-wrap')).toHaveCount(0);
@@ -102,4 +105,25 @@ test('Fleet keeps an untracked bus in the directory and off the map', async ({ p
 
   const result = await accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   expect(result.violations.map(({ id }) => id)).toEqual([]);
+});
+
+
+test('a second account email link opens its own form in the same tab', async ({ page }) => {
+  const first = 'a'.repeat(43);
+  const second = 'b'.repeat(43);
+  const calls: { token: string; purpose: string }[] = [];
+  await page.route('**/api/auth/account-link', async (route) => {
+    calls.push(route.request().postDataJSON());
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto(`/account/email-link#purpose=verify&token=${first}`);
+  await page.getByRole('button', { name: 'Verify email' }).click();
+  await expect(page.getByText('Your recovery email is verified.')).toBeVisible();
+  await page.goto(`/account/email-link#purpose=reset&token=${second}`);
+  await page.locator('#link-password').fill('isolated-test-password');
+  await page.locator('#link-confirm').fill('isolated-test-password');
+  await page.getByRole('button', { name: 'Save password' }).click();
+  await expect(page.getByText('Your password was saved.')).toBeVisible();
+  expect(calls).toMatchObject([{ token: first, purpose: 'verify' }, { token: second, purpose: 'reset' }]);
+  expect(new URL(page.url()).hash).toBe('');
 });

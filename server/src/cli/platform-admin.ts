@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline/promises';
 import { loadConfig } from '../config.js';
-import { createPool, withTransaction } from '../db.js';
+import { createPool, withTransaction, type Queryable } from '../db.js';
 import { verifyPassword } from '../lib/passwords.js';
 import { auditPlatform } from '../lib/audit.js';
 import { revokeAllUserSessions } from '../lib/sessions.js';
@@ -24,6 +24,18 @@ import { isEntrypoint } from '../lib/entry.js';
 
 /** Transaction-scoped lock that serializes every grant and revocation. */
 const GRANT_LOCK_KEY = 'campusbus.platform_admins';
+
+async function lockVerifiedAdministrator(client: Queryable, id: number, passwordHash: string) {
+  const { rowCount } = await client.query(
+    `SELECT id FROM users WHERE id = $1 AND password_hash = $2 AND role = 'admin'
+      AND status = 'active' AND NOT must_change_password FOR UPDATE`, [id, passwordHash]);
+  if (!rowCount) throw new Error('The account changed or cannot sign in. Nothing was changed.');
+}
+
+async function invalidatePendingEnrollment(client: Queryable, userId: number) {
+  await client.query('DELETE FROM platform_mfa_challenges WHERE user_id = $1 AND consumed_at IS NULL', [userId]);
+  await client.query('DELETE FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [userId]);
+}
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -92,14 +104,7 @@ export async function platformAdmin(
 
       return await withTransaction(db, async (client) => {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [GRANT_LOCK_KEY]);
-        // Re-read under the lock. A password change or disable since the check above wins.
-        const { rows: [current] } = await client.query<{ password_hash: string; status: string }>(
-          'SELECT password_hash, status FROM users WHERE id = $1 FOR UPDATE',
-          [target.id]
-        );
-        if (!current || current.password_hash !== target.password_hash || current.status !== 'active') {
-          throw new Error('The account changed during the grant. Nothing was changed. Run it again.');
-        }
+        await lockVerifiedAdministrator(client, target.id, target.password_hash);
         const granted = await client.query<{ user_id: number }>(
           `INSERT INTO platform_admins (user_id) VALUES ($1)
            ON CONFLICT (user_id) DO UPDATE SET revoked_at = NULL, granted_at = now()
@@ -108,6 +113,7 @@ export async function platformAdmin(
           [target.id]
         );
         if (granted.rowCount === 0) return `${email} already has active platform access. Nothing was changed.`;
+        await invalidatePendingEnrollment(client, target.id);
         const revoked = await revokeAllUserSessions(client, target.id);
         await auditPlatform(client, null, 'platform_admin.granted', 'user', target.id, { operator: 'cli', revokedSessions: revoked });
         return `Platform access granted to ${email}. ${revoked} existing session(s) were signed out.`;
@@ -120,16 +126,19 @@ export async function platformAdmin(
       }
       return await withTransaction(db, async (client) => {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [GRANT_LOCK_KEY]);
-        const { rows: [target] } = await client.query<{ id: number }>('SELECT id FROM users WHERE email = $1', [email]);
+        const { rows: [target] } = await client.query<{ id: number }>('SELECT id FROM users WHERE email = $1 FOR UPDATE', [email]);
         if (!target) throw new Error('No account with this email exists. Nothing was changed.');
-        const { rows: active } = await client.query<{ user_id: number }>(
-          'SELECT user_id FROM platform_admins WHERE revoked_at IS NULL FOR UPDATE'
-        );
-        if (!active.some((r) => r.user_id === target.id)) return `${email} has no active platform access. Nothing was changed.`;
-        if (active.length <= 1) {
+        const grant = await client.query('SELECT 1 FROM platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [target.id]);
+        if (!grant.rowCount) return `${email} has no active platform access. Nothing was changed.`;
+        const other = await client.query(
+          `SELECT 1 FROM platform_admins pa JOIN users u ON u.id = pa.user_id
+            WHERE pa.user_id <> $1 AND pa.revoked_at IS NULL AND u.role = 'admin'
+              AND u.status = 'active' AND NOT u.must_change_password LIMIT 1`, [target.id]);
+        if (!other.rowCount) {
           throw new Error('This is the last active platform administrator. Grant another one first. Nothing was changed.');
         }
         await client.query('UPDATE platform_admins SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [target.id]);
+        await invalidatePendingEnrollment(client, target.id);
         const revoked = await revokeAllUserSessions(client, target.id);
         await auditPlatform(client, null, 'platform_admin.revoked', 'user', target.id, { operator: 'cli', revokedSessions: revoked });
         return `Platform access revoked for ${email}. ${revoked} session(s) were signed out.`;
@@ -154,6 +163,7 @@ export async function platformAdmin(
       }
       return await withTransaction(db, async (client) => {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [GRANT_LOCK_KEY]);
+        await lockVerifiedAdministrator(client, target.id, target.password_hash);
         const { rows: active } = await client.query<{ user_id: number }>(
           'SELECT user_id FROM platform_admins WHERE user_id = $1 AND revoked_at IS NULL',
           [target.id]
@@ -194,9 +204,15 @@ export async function platformAdmin(
       if (!(await verifyPassword(password, target.password_hash))) {
         throw new Error('The password does not match this account. Nothing was changed.');
       }
-      const revoked = await resetFactor(db, target.id);
-      await auditPlatform(db, null, 'platform_admin.mfa_reset', 'user', target.id, { operator: 'cli', revokedSessions: revoked });
-      return `Authenticator reset for ${email}. ${revoked} session(s) were signed out. Run enroll-authorize before the next sign-in: enrollment needs a one-time code.`;
+      return await withTransaction(db, async (client) => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [GRANT_LOCK_KEY]);
+        await lockVerifiedAdministrator(client, target.id, target.password_hash);
+        const grant = await client.query('SELECT 1 FROM platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [target.id]);
+        if (!grant.rowCount) throw new Error('The account has no active platform access. Nothing was changed.');
+        const revoked = await resetFactor(client, target.id);
+        await auditPlatform(client, null, 'platform_admin.mfa_reset', 'user', target.id, { operator: 'cli', revokedSessions: revoked });
+        return `Authenticator reset for ${email}. ${revoked} session(s) were signed out. Run enroll-authorize before the next sign-in: enrollment needs a one-time code.`;
+      });
     }
 
     throw new Error('Usage: platform-admin <grant|revoke|list|enroll-authorize|mfa-reset> [--email <address>] [--confirm <address>]');

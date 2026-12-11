@@ -1930,6 +1930,48 @@ describe('platform administration (Option A)', () => {
     await sql('DELETE FROM sessions WHERE user_id = $1', [otherId]);
   });
 
+  it('invalidates an unfinished enrollment when the operator replaces its authorization', async () => {
+    await withProbeAdmin(async (email) => {
+      const first = await passwordStep(email, PASSWORD, await enrollmentCode(email));
+      expect(first.status).toBe(200);
+      const { challenge, enrollment } = first.body.mfa;
+      await enrollmentCode(email);
+      const rejected = await secondFactor(challenge, codeFor(secretFromEnrollment(enrollment.manualKey)));
+      expect(rejected.status).toBe(401);
+      expect(rejected.body.error.code).toBe('CHALLENGE_INVALID');
+      expect(rejected.cookie).toBeUndefined();
+    });
+  });
+
+  it('protects the last usable grant when another grant belongs to a disabled account', async () => {
+    await sql("UPDATE users SET status = 'disabled' WHERE id = $1", [otherId]);
+    try {
+      await expect(cli(['revoke', '--email', OWNER, '--confirm', OWNER])).rejects.toThrow(/last active platform administrator/);
+    } finally {
+      await sql("UPDATE users SET status = 'active' WHERE id = $1", [otherId]);
+    }
+  });
+
+  it('keeps platform access when the home college cannot accept a scope switch', async () => {
+    const session = await platformSession(OWNER);
+    const [account] = await sql<{ college_id: number }>('SELECT college_id FROM users WHERE id = $1', [ownerId]);
+    await sql("UPDATE colleges SET status = 'suspended' WHERE id = $1", [account!.college_id]);
+    try {
+      const refused = await call('POST', '/api/super-admin/switch-to-college', writeAs(session));
+      expect(refused.status).toBe(403);
+      expect((await call('GET', '/api/super-admin/overview', { cookie: session.cookie })).status).toBe(200);
+    } finally {
+      await sql("UPDATE colleges SET status = 'active' WHERE id = $1", [account!.college_id]);
+    }
+  });
+
+  it('rotates one platform session into at most one college session', async () => {
+    const session = await platformSession(OWNER);
+    const results = await Promise.all([1, 2].map(() => call('POST', '/api/super-admin/switch-to-college', writeAs(session))));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+    expect(results.filter((r) => r.cookie)).toHaveLength(1);
+  });
+
   it('refuses to remove the last active platform administrator, then revokes and signs out sessions', async () => {
     expect(await sql('SELECT count(*)::int AS n FROM platform_admins WHERE revoked_at IS NULL')).toEqual([{ n: 2 }]);
     await cli(['revoke', '--email', OTHER, '--confirm', OTHER]);

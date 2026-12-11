@@ -500,3 +500,9 @@ Account session counts now exclude platform sessions past idle or absolute expir
 ## 27. Audit request correlation
 
 Platform audit events include a sanitized outcome and a server-generated request ID for HTTP requests. The same ID is returned in the response header, carried through the Vercel proxy, logged by the API, and searchable from the audit list. Existing audit rows remain readable. The PostgreSQL suite verified that a platform incident resolution can be found by its actual response request ID and that its outcome survives the write.
+
+## 28. Independent release audit
+
+The security and browser audit, production checklist, exact release/rollback sequence, and owner provisioning procedure are in [the release audit](SUPER_ADMIN_RELEASE_AUDIT.md). The explicit production decision is **NO-GO**. The requested baseline passed all three browser engines. The follow-up hardens MFA enrollment replacement, credential and grant transitions, college scope switching, reused email-link tabs, and the dashboard header. The complete browser screenshot index is in [the verification directory](verification/super-admin-release/README.md).
+
+The production API currently serves the pre-platform release, with migration 016 the latest recorded version. Render is configured to deploy `main` after checks and migrate during startup. Evidence did not establish the required effective production mail and MFA configuration. The branch Preview returned `503 BACKEND_UNAVAILABLE`, with no PR #28-scoped backend bindings visible. The inspected production database returned no matching existing account for the requested owner email. No production resource was changed.

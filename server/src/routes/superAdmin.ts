@@ -14,6 +14,7 @@ import {
   PLATFORM_ABSOLUTE_MS,
   PLATFORM_IDLE_MS,
   touchPlatformSession,
+  announceRevocation,
   revokeAllUserSessions,
   revokeSessionByToken,
   setSessionCookie,
@@ -170,14 +171,15 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
   }
 
   /** Confirms, inside a transaction, that the account still holds an active grant and is active. */
-  async function assertStillPlatform(client: Queryable, userId: number): Promise<{ id: number; email: string; full_name: string; role: string }> {
-    const { rows: [user] } = await client.query<{ id: number; email: string; full_name: string; role: string }>(
-      `SELECT u.id, u.email, u.full_name, u.role
-         FROM users u JOIN platform_admins pa ON pa.user_id = u.id AND pa.revoked_at IS NULL
-        WHERE u.id = $1 AND u.role = 'admin' AND u.status = 'active' FOR SHARE OF u`,
+  async function assertStillPlatform(client: Queryable, userId: number, checkedHash?: string) {
+    const { rows: [user] } = await client.query<{ id: number; email: string; full_name: string; role: string; password_hash: string }>(
+      `SELECT id, email, full_name, role, password_hash FROM users
+        WHERE id = $1 AND role = 'admin' AND status = 'active' AND NOT must_change_password FOR UPDATE`,
       [userId]
     );
-    if (!user) throw fail(401, 'INVALID_CREDENTIALS', INVALID);
+    if (!user || (checkedHash !== undefined && user.password_hash !== checkedHash)) throw fail(401, 'INVALID_CREDENTIALS', INVALID);
+    const grant = await client.query('SELECT 1 FROM platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
+    if (!grant.rowCount) throw fail(401, 'INVALID_CREDENTIALS', INVALID);
     return user;
   }
 
@@ -213,8 +215,8 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
       throw fail(403, 'PASSWORD_CHANGE_REQUIRED', 'Change your temporary password in the college dashboard first.');
     }
     const challenge = await withTransaction(db, async (client) => {
-      await assertStillPlatform(client, found.id);
-      return beginChallenge(client, key, { id: found.id, email: found.email }, new Date(), body.enrollmentToken);
+      const user = await assertStillPlatform(client, found.id, found.password_hash);
+      return beginChallenge(client, key, user, new Date(), body.enrollmentToken);
     });
     if ('refused' in challenge) {
       await auditPlatform(db, found.id, 'platform.enrollment_refused', 'user', found.id, { reason: challenge.refused }, 'refused');
@@ -399,9 +401,19 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     const { rows } = await db.query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [me.id]);
     const current = rows[0];
     const passwordOk = current ? await verifyPassword(body.password, current.password_hash) : false;
-    const codeOk = await verifyStepUpCode(db, key, me.id, body.code, new Date());
+    const codeOk = passwordOk && await verifyStepUpCode(db, key, me.id, body.code, new Date());
     if (!passwordOk || !codeOk) throw fail(401, 'INVALID_CREDENTIALS', 'The password or authenticator code is incorrect.');
-    await db.query('UPDATE sessions SET reauthenticated_at = now() WHERE token_hash = $1 AND revoked_at IS NULL', [me.sessionTokenHash]);
+    const refreshed = await db.query(
+      `UPDATE sessions s SET reauthenticated_at = clock_timestamp()
+         FROM users u, platform_admins pa
+        WHERE s.token_hash = $1 AND s.scope = 'platform' AND s.revoked_at IS NULL
+          AND s.expires_at > clock_timestamp() AND s.absolute_expires_at > clock_timestamp()
+          AND s.last_active_at > clock_timestamp() - make_interval(secs => $3)
+          AND s.user_id = u.id AND u.password_hash = $2 AND u.role = 'admin'
+          AND u.status = 'active' AND NOT u.must_change_password AND pa.user_id = u.id AND pa.revoked_at IS NULL`,
+      [me.sessionTokenHash, current!.password_hash, PLATFORM_IDLE_MS / 1000]
+    );
+    if (!refreshed.rowCount) throw fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
     await auditPlatform(db, me.id, 'platform.reauthenticated', 'user', me.id, { factors: 2 });
     res.status(204).end();
   });
@@ -418,13 +430,24 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
   router.post('/switch-to-college', requirePlatform(), async (req, res) => {
     const me = req.user!;
     const session = await withTransaction(db, async (client) => {
-      await revokeSessionByToken(client, req.cookies?.[SESSION_COOKIE] as string);
+      const { rows: [college] } = await client.query<{ status: string }>('SELECT status FROM colleges WHERE id = $1 FOR SHARE', [me.collegeId]);
+      if (college?.status !== 'active') throw fail(403, 'COLLEGE_NOT_ACTIVE', 'This college is not accepting sign-ins.');
+      await assertStillPlatform(client, me.id);
+      const claimed = await client.query(
+        `UPDATE sessions SET revoked_at = clock_timestamp()
+           WHERE token_hash = $1 AND user_id = $2 AND scope = 'platform' AND revoked_at IS NULL
+             AND expires_at > clock_timestamp() AND absolute_expires_at > clock_timestamp()
+             AND last_active_at > clock_timestamp() - make_interval(secs => $3)`,
+        [me.sessionTokenHash, me.id, PLATFORM_IDLE_MS / 1000]
+      );
+      if (claimed.rowCount !== 1) throw fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+      await announceRevocation(client, { sessionHash: me.sessionTokenHash });
       const created = await createSession(client, me.id, config.sessionTtlMs, 'college');
       await auditPlatform(client, me.id, 'platform.switched_to_college', 'user', me.id, {});
       return created;
     });
     hub.disconnectSession(me.sessionTokenHash);
-    setSessionCookie(res, session.token, config.cookieSecure, PLATFORM_ABSOLUTE_MS);
+    setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
     res.json({
       user: { id: me.id, email: me.email, fullName: me.fullName, role: me.role },
       scope: 'college',

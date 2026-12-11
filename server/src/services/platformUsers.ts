@@ -220,15 +220,11 @@ interface LockedAccount {
 
 /** Locks the account row and reports whether it holds platform access. Every mutation starts here. */
 async function lockAccount(c: Queryable, userId: number): Promise<LockedAccount> {
-  const { rows: [row] } = await c.query<LockedAccount>(
-    `SELECT u.id, u.role, u.status, u.college_id, (pa.user_id IS NOT NULL) AS granted
-       FROM users u
-       LEFT JOIN platform_admins pa ON pa.user_id = u.id AND pa.revoked_at IS NULL
-      WHERE u.id = $1 FOR UPDATE OF u`,
-    [userId]
-  );
+  const { rows: [row] } = await c.query<Omit<LockedAccount, 'granted'>>(
+    'SELECT id, role, status, college_id FROM users WHERE id = $1 FOR UPDATE', [userId]);
   if (!row) throw fail(404, 'NOT_FOUND', 'Account not found.');
-  return row;
+  const grant = await c.query('SELECT 1 FROM platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
+  return { ...row, granted: Boolean(grant.rowCount) };
 }
 
 export interface AdministratorInput {

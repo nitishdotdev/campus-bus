@@ -252,17 +252,22 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
       throw fail(422, 'SAME_PASSWORD', 'Choose a password that is different from the current one.');
     }
     const passwordHash = await hashPassword(body.newPassword);
-    const revoked = await withTransaction(db, async (c) => {
-      await c.query(
-        'UPDATE users SET password_hash = $2, must_change_password = false, password_changed_at = now(), updated_at = now() WHERE id = $1',
-        [me.id, passwordHash]
+    const { revoked, session } = await withTransaction(db, async (c) => {
+      const changed = await c.query(
+        "UPDATE users SET password_hash = $2, must_change_password = false, password_changed_at = now(), updated_at = now() WHERE id = $1 AND password_hash = $3 AND status = 'active'",
+        [me.id, passwordHash, current.password_hash]
       );
-      return revokeAllUserSessions(c, me.id);
+      if (!changed.rowCount) throw fail(401, 'INVALID_CREDENTIALS', 'The current password is incorrect.');
+      const live = await c.query('SELECT 1 FROM sessions WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > clock_timestamp() FOR UPDATE', [me.sessionTokenHash]);
+      if (!live.rowCount) throw fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+      await c.query('DELETE FROM platform_mfa_challenges WHERE user_id = $1 AND consumed_at IS NULL', [me.id]);
+      await c.query('DELETE FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [me.id]);
+      const revoked = await revokeAllUserSessions(c, me.id);
+      return { revoked, session: await createSession(c, me.id, config.sessionTtlMs) };
     });
     hub.disconnectUser(me.id);
     // Audit rows take their college from the tenant scope. Write through it, never through the raw pool.
     await audit(collegeDb(db, me.collegeId), me.id, 'user.password_changed', 'user', me.id, { revokedSessions: revoked, selfService: true });
-    const session = await createSession(db, me.id, config.sessionTtlMs);
     setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
     res.json({
       user: { id: me.id, email: me.email, fullName: me.fullName, role: me.role },

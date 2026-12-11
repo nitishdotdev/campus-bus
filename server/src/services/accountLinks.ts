@@ -74,14 +74,17 @@ export async function consumeAccountLink(db: Db, token: string, purpose: Purpose
   const userId = probe.rows[0].user_id;
   const passwordHash = password === undefined ? null : await hashPassword(password);
   return withTransaction(db, async (c) => {
-    const { rows: [account] } = await c.query<{ college_id: number; granted: boolean; password_setup_pending: boolean; verified: boolean | null }>(
-      `SELECT u.college_id, u.password_setup_pending, u.recovery_email_verified_address = u.email AS verified,
-          EXISTS (SELECT 1 FROM platform_admins pa WHERE pa.user_id = u.id AND pa.revoked_at IS NULL) AS granted
+    const { rows: [account] } = await c.query<{ college_id: number; password_setup_pending: boolean; verified: boolean | null }>(
+      `SELECT u.college_id, u.password_setup_pending, u.recovery_email_verified_address = u.email AS verified
        FROM users u JOIN colleges col ON col.id = u.college_id
        WHERE u.id = $1 AND u.status = 'active' AND col.status = 'active' FOR SHARE OF col FOR UPDATE OF u`, [userId]);
-    if (!account || (purpose !== 'verify' && account.granted) ||
+    if (!account ||
         (purpose === 'setup' && !account.password_setup_pending) ||
         (purpose === 'reset' && !account.verified)) throw badLink();
+    if (purpose !== 'verify') {
+      const grant = await c.query('SELECT 1 FROM platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
+      if (grant.rowCount) throw badLink();
+    }
     const used = await c.query(
       `DELETE FROM account_password_links l USING users u
        WHERE l.token_hash = $1 AND l.purpose = $2 AND l.user_id = u.id

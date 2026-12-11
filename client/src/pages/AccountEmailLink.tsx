@@ -6,10 +6,27 @@ import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
 export function AccountEmailLink() {
-  const [link] = useState(() => {
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
-    return { token: fragment.get('token'), purpose: fragment.get('purpose') };
-  });
+  const [link, setLink] = useState(() => ({ fragment: window.location.hash, revision: 0 }));
+  useEffect(() => {
+    function removeFragment() {
+      history.replaceState(history.state, '', window.location.pathname + window.location.search);
+    }
+    function onHashChange() {
+      const fragment = window.location.hash;
+      if (!fragment) return;
+      setLink((current) => ({ fragment, revision: current.revision + 1 }));
+      removeFragment();
+    }
+    if (window.location.hash) removeFragment();
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  return <AccountLinkForm key={link.revision} fragment={link.fragment} />;
+}
+
+function AccountLinkForm({ fragment }: { fragment: string }) {
+  const params = new URLSearchParams(fragment.slice(1));
+  const link = { token: params.get('token'), purpose: params.get('purpose') };
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -19,10 +36,6 @@ export function AccountEmailLink() {
   const valid = /^[A-Za-z0-9_-]{43}$/.test(link.token ?? '') &&
     (link.purpose === 'setup' || link.purpose === 'reset' || link.purpose === 'verify');
   const verifying = link.purpose === 'verify';
-
-  useEffect(() => {
-    if (window.location.hash) history.replaceState(history.state, '', window.location.pathname + window.location.search);
-  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();

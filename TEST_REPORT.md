@@ -961,3 +961,9 @@ Local PostgreSQL 16 passed the account-link and fleet regression suite. The full
 The final local shared, PostgreSQL server and release-helper totals were 47, 388 and 5. Server cases exercised password link expiry and concurrent use, cross-college access, socket authorization and revocation, audit correlation, and realtime notification delivery across the four roles.
 
 The full Chromium suite passed 126 tests on a stable checkout. GitHub Actions passed 126 tests in Firefox and 126 in WebKit and completed its Chromium browser step at `8c0f6bc`. The later audit-correlation increment passed the two focused Chromium tests, all eight platform fleet viewport checks in that suite, lint, typecheck, build, the Vercel source-map and release metadata checks, and both dependency audits. [Cross-browser Actions run](https://github.com/nitishdotdev/campus-bus/actions/runs/48770059371)
+
+## Independent Super Admin release audit
+
+The exact requested baseline passed the full GitHub verify job and 126 browser tests in each of Chromium, Firefox and WebKit. An independent Chromium workflow exercised real HTTP, WebSockets and PostgreSQL 16, with a stub only for mail transport and synthetic campus records. All 12 platform sections were inspected at eight viewport widths and scanned at 390 px. [Baseline Actions](https://github.com/nitishdotdev/campus-bus/actions/runs/48772846676) · [Audit and screenshot index](docs/SUPER_ADMIN_RELEASE_AUDIT.md)
+
+The follow-up local suite passed 47 shared, 392 server, and 5 release-helper tests. The isolated backup and restore drill passed. Production and full dependency audits reported zero vulnerabilities. The PR checks track CI for the published follow-up head.

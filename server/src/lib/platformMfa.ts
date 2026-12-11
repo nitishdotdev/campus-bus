@@ -62,6 +62,7 @@ async function createChallenge(client: Queryable, userId: number, purpose: Chall
 export async function issueEnrollmentAuthorization(client: Queryable, userId: number, now: Date): Promise<{ token: string; expiresAt: Date }> {
   const token = randomToken();
   const expiresAt = new Date(now.getTime() + ENROLLMENT_AUTHORIZATION_TTL_MS);
+  await client.query("DELETE FROM platform_mfa_challenges WHERE user_id = $1 AND purpose = 'enroll' AND consumed_at IS NULL", [userId]);
   await client.query('DELETE FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [userId]);
   await client.query(
     'INSERT INTO platform_enrollment_authorizations (token_hash, user_id, expires_at) VALUES ($1, $2, $3)',
@@ -76,7 +77,7 @@ export async function issueEnrollmentAuthorization(client: Queryable, userId: nu
  */
 export async function consumeEnrollmentAuthorization(client: Queryable, userId: number): Promise<boolean> {
   const spent = await client.query(
-    'UPDATE platform_enrollment_authorizations SET consumed_at = now() WHERE user_id = $1 AND consumed_at IS NULL AND expires_at > now()',
+    'UPDATE platform_enrollment_authorizations SET consumed_at = now() WHERE user_id = $1 AND consumed_at IS NULL AND expires_at > clock_timestamp()',
     [userId]
   );
   return spent.rowCount === 1;
@@ -86,7 +87,7 @@ export async function consumeEnrollmentAuthorization(client: Queryable, userId: 
 async function enrollmentAuthorized(client: Queryable, userId: number, token: string | undefined): Promise<boolean> {
   if (!token) return false;
   const { rows } = await client.query(
-    'SELECT 1 FROM platform_enrollment_authorizations WHERE token_hash = $1 AND user_id = $2 AND consumed_at IS NULL AND expires_at > now()',
+    'SELECT 1 FROM platform_enrollment_authorizations WHERE token_hash = $1 AND user_id = $2 AND consumed_at IS NULL AND expires_at > clock_timestamp()',
     [sha256(token), userId]
   );
   return rows.length === 1;
@@ -146,8 +147,13 @@ interface LockedChallenge {
  * Failures return a value rather than throwing, so the attempt counter is committed.
  */
 async function lockChallenge(client: Queryable, tokenHash: string): Promise<{ challenge?: LockedChallenge; reason?: FailureReason; attemptsLeft?: number }> {
+  // Serialize against password changes, grant changes, enrollment replacement and authenticator reset.
+  const { rows: [candidate] } = await client.query<{ user_id: number }>(
+    'SELECT user_id FROM platform_mfa_challenges WHERE token_hash = $1', [tokenHash]);
+  if (!candidate) return { reason: 'CHALLENGE_INVALID' };
+  await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [candidate.user_id]);
   const { rows: [ch] } = await client.query<LockedChallenge & { now: Date }>(
-    `SELECT user_id, purpose, attempts, expires_at, consumed_at, now() AS now
+    `SELECT user_id, purpose, attempts, expires_at, consumed_at, clock_timestamp() AS now
        FROM platform_mfa_challenges WHERE token_hash = $1 FOR UPDATE`,
     [tokenHash]
   );
@@ -304,12 +310,10 @@ export async function verifyStepUpCode(db: Queryable, key: Buffer, userId: numbe
  * out every session. The account then has no factor, so the next sign-in needs a new operator-issued
  * enrollment code. Caller audits the operator action.
  */
-export async function resetFactor(db: Queryable, userId: number): Promise<number> {
-  return withTransaction(db, async (client) => {
-    await client.query('DELETE FROM platform_recovery_codes WHERE user_id = $1', [userId]);
-    await client.query('DELETE FROM platform_mfa_challenges WHERE user_id = $1', [userId]);
-    await client.query('DELETE FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [userId]);
-    await client.query('DELETE FROM platform_mfa_factors WHERE user_id = $1', [userId]);
-    return revokeAllUserSessions(client, userId);
-  });
+export async function resetFactor(client: Queryable, userId: number): Promise<number> {
+  await client.query('DELETE FROM platform_recovery_codes WHERE user_id = $1', [userId]);
+  await client.query('DELETE FROM platform_mfa_challenges WHERE user_id = $1', [userId]);
+  await client.query('DELETE FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [userId]);
+  await client.query('DELETE FROM platform_mfa_factors WHERE user_id = $1', [userId]);
+  return revokeAllUserSessions(client, userId);
 }
