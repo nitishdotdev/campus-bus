@@ -3,8 +3,6 @@ import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route,
 import { AuthProvider } from './lib/auth';
 import { PlatformAuthProvider } from './lib/platformAuth';
 import { SessionTimeoutDialog } from './components/platform/SessionTimeoutDialog';
-import { PlatformLogin } from './pages/platform/PlatformLogin';
-import { PlatformDashboard } from './pages/platform/PlatformDashboard';
 import { RequireRole } from './components/RequireRole';
 import { Landing } from './pages/Landing';
 import { PublicLayout } from './components/public/PublicLayout';
@@ -17,6 +15,8 @@ import { SignUp } from './pages/SignUp';
 import { AccountEmailLink, VerifyRecoveryEmail } from './pages/AccountEmailLink';
 import { ChangePassword } from './pages/ChangePassword';
 
+const PlatformLogin = lazy(() => import('./pages/platform/PlatformLogin').then((m) => ({ default: m.PlatformLogin })));
+const PlatformDashboard = lazy(() => import('./pages/platform/PlatformDashboard').then((m) => ({ default: m.PlatformDashboard })));
 const BusChat = lazy(() => import('./pages/student/BusChat').then((m) => ({ default: m.BusChat })));
 const ChatReports = lazy(() => import('./pages/admin/ChatReports').then((m) => ({ default: m.ChatReports })));
 const StudentRoot = lazy(() => import('./components/student/StudentLayout').then((m) => ({ default: m.StudentRoot })));
