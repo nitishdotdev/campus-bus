@@ -22,6 +22,7 @@ import {
   beginChallenge,
   completeWithCode,
   completeWithRecoveryCode,
+  consumeEnrollmentAuthorization,
   regenerateRecoveryCodes,
   storeRecoveryCodes,
   verifyStepUpCode
@@ -35,9 +36,13 @@ function loginAccountKey(req: Request): string {
   return loginEmail.safeParse(req.body?.email).data ?? '';
 }
 
+const opaqueToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
 const passwordStepSchema = z.strictObject({
   email: loginEmail,
-  password: z.string().min(1).max(PASSWORD_MAX)
+  password: z.string().min(1).max(PASSWORD_MAX),
+  /** Required only to start a first enrollment. Issued by the operator CLI and bound to this account. */
+  enrollmentToken: opaqueToken.optional()
 });
 
 const challengeSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Invalid challenge');
@@ -56,6 +61,13 @@ const MFA_NOT_CONFIGURED = 'Platform sign-in is not configured on this server.';
 export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; limits: RateLimits }): Router {
   const { db, config, hub, limits } = deps;
   const router = Router();
+
+  // Every platform response can carry a challenge, a session, an enrollment secret or recovery codes.
+  // None of them may be cached by a browser or an intermediary.
+  router.use((_req, res, next) => {
+    res.set({ 'Cache-Control': 'no-store, private', Pragma: 'no-cache' });
+    next();
+  });
 
   const loginPerIp = rateLimit({
     windowMs: limits.windowMs,
@@ -164,8 +176,12 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     }
     const challenge = await withTransaction(db, async (client) => {
       await assertStillPlatform(client, found.id);
-      return beginChallenge(client, key, { id: found.id, email: found.email }, new Date());
+      return beginChallenge(client, key, { id: found.id, email: found.email }, new Date(), body.enrollmentToken);
     });
+    if ('refused' in challenge) {
+      await auditPlatform(db, found.id, 'platform.enrollment_refused', 'user', found.id, { reason: challenge.refused });
+      throw fail(403, challenge.refused, 'Authenticator setup needs a one-time enrollment code from the platform operator.');
+    }
     res.json({
       mfa: {
         purpose: challenge.purpose,
@@ -184,6 +200,11 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
       const user = await assertStillPlatform(client, userId);
       let recoveryCodes: string[] | undefined;
       if (purpose === 'enroll') {
+        // The operator-issued code is spent here, in the same transaction as the verified factor. If it has
+        // expired in the meantime, nothing is committed.
+        if (!(await consumeEnrollmentAuthorization(client, userId))) {
+          throw fail(403, 'ENROLLMENT_AUTHORIZATION_REQUIRED', 'Authenticator setup needs a one-time enrollment code from the platform operator.');
+        }
         // Enrollment replaces every other session for the account, then issues one fresh platform session.
         await revokeAllUserSessions(client, userId);
         recoveryCodes = await storeRecoveryCodes(client, key, userId);
@@ -220,8 +241,7 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     res.json({
       user: { id: user.id, email: user.email, fullName: user.full_name, role: user.role },
       scope: 'platform',
-      csrfToken: session.csrfToken,
-      authenticatorReset: true
+      csrfToken: session.csrfToken
     });
   });
 

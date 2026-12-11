@@ -7,8 +7,15 @@ import { base32Encode, generateTotpSecret, matchTotp, otpauthUri } from './totp.
 
 export const CHALLENGE_TTL_MS = 5 * 60_000;
 export const CHALLENGE_MAX_ATTEMPTS = 5;
+/** An operator-issued enrollment code is valid for this long, and is spent when enrollment completes. */
+export const ENROLLMENT_AUTHORIZATION_TTL_MS = 15 * 60_000;
 
 export type ChallengePurpose = 'enroll' | 'verify';
+
+/** Returned instead of a challenge when a password alone would start enrollment. */
+export interface EnrollmentRefused {
+  refused: 'ENROLLMENT_AUTHORIZATION_REQUIRED';
+}
 
 export interface EnrollmentDetails {
   /** Shown once, so the administrator can type it into an authenticator app. Never logged or stored in clear. */
@@ -49,16 +56,54 @@ async function createChallenge(client: Queryable, userId: number, purpose: Chall
 }
 
 /**
+ * Operator action (CLI). Issues a single-use enrollment code bound to one account, replacing any open code.
+ * Returns the plain code once. Only its hash is stored.
+ */
+export async function issueEnrollmentAuthorization(client: Queryable, userId: number, now: Date): Promise<{ token: string; expiresAt: Date }> {
+  const token = randomToken();
+  const expiresAt = new Date(now.getTime() + ENROLLMENT_AUTHORIZATION_TTL_MS);
+  await client.query('DELETE FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [userId]);
+  await client.query(
+    'INSERT INTO platform_enrollment_authorizations (token_hash, user_id, expires_at) VALUES ($1, $2, $3)',
+    [sha256(token), userId, expiresAt]
+  );
+  return { token, expiresAt };
+}
+
+/**
+ * Spends the account's open enrollment code. Called inside the transaction that completes enrollment, so a
+ * failed enrollment does not spend it. Returns false when no live code exists, for example because it expired.
+ */
+export async function consumeEnrollmentAuthorization(client: Queryable, userId: number): Promise<boolean> {
+  const spent = await client.query(
+    'UPDATE platform_enrollment_authorizations SET consumed_at = now() WHERE user_id = $1 AND consumed_at IS NULL AND expires_at > now()',
+    [userId]
+  );
+  return spent.rowCount === 1;
+}
+
+/** Checks, without spending, that a code is live and bound to this account. */
+async function enrollmentAuthorized(client: Queryable, userId: number, token: string | undefined): Promise<boolean> {
+  if (!token) return false;
+  const { rows } = await client.query(
+    'SELECT 1 FROM platform_enrollment_authorizations WHERE token_hash = $1 AND user_id = $2 AND consumed_at IS NULL AND expires_at > now()',
+    [sha256(token), userId]
+  );
+  return rows.length === 1;
+}
+
+/**
  * Called after the password step has succeeded. Returns a challenge that is not a session.
- * If the account has no verified authenticator, it begins enrollment with a fresh secret.
- * A verified authenticator is never replaced here. Enrollment cannot overwrite verified MFA.
+ * A verified authenticator is never replaced here. Starting a new enrollment needs an operator-issued code
+ * bound to this account. A password alone cannot start one, so a stolen password is not enough.
  */
 export async function beginChallenge(
   client: Queryable,
   key: Buffer,
   user: { id: number; email: string },
-  now: Date
-): Promise<ChallengeStart> {
+  now: Date,
+  enrollmentToken?: string
+): Promise<ChallengeStart | EnrollmentRefused> {
   const { rows: [factor] } = await client.query<{ verified: boolean }>(
     'SELECT (verified_at IS NOT NULL) AS verified FROM platform_mfa_factors WHERE user_id = $1 FOR UPDATE',
     [user.id]
@@ -66,6 +111,9 @@ export async function beginChallenge(
   if (factor?.verified) {
     const challenge = await createChallenge(client, user.id, 'verify', now);
     return { ...challenge, purpose: 'verify' };
+  }
+  if (!(await enrollmentAuthorized(client, user.id, enrollmentToken))) {
+    return { refused: 'ENROLLMENT_AUTHORIZATION_REQUIRED' };
   }
   const secret = generateTotpSecret();
   await client.query(
@@ -165,8 +213,11 @@ export async function completeWithCode<T>(
 }
 
 /**
- * Uses one recovery code. A correct code is single-use, and it resets the authenticator so the next
- * sign-in enrolls a new one. All other sessions for the account are revoked.
+ * Uses one recovery code as the second factor for a sign-in. It is an alternative to a TOTP code, not a
+ * reset of the authenticator. It works only for an account whose authenticator is already verified, so a
+ * session is never issued while the factor is pending or missing. A correct code is single-use. All other
+ * sessions for the account are revoked, because a recovery code is a sign of a lost or shared device.
+ * To replace a lost authenticator, the operator resets it (CLI) and issues a new enrollment code.
  */
 export async function completeWithRecoveryCode<T>(
   db: Queryable,
@@ -182,6 +233,12 @@ export async function completeWithRecoveryCode<T>(
     const ch = locked.challenge;
     if (ch.purpose !== 'verify') return { ok: false as const, reason: 'CHALLENGE_INVALID' as const };
 
+    const { rows: [factor] } = await client.query<{ verified_at: Date | null }>(
+      'SELECT verified_at FROM platform_mfa_factors WHERE user_id = $1 FOR UPDATE',
+      [ch.user_id]
+    );
+    if (!factor || factor.verified_at === null) return { ok: false as const, reason: 'CHALLENGE_INVALID' as const };
+
     const used = await client.query(
       'UPDATE platform_recovery_codes SET used_at = now() WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL',
       [ch.user_id, hashRecoveryCode(key, code)]
@@ -189,10 +246,8 @@ export async function completeWithRecoveryCode<T>(
     if (used.rowCount !== 1) {
       return { ok: false as const, reason: 'INVALID_RECOVERY_CODE' as const, attemptsLeft: await recordFailure(client, tokenHash, ch.user_id, 'INVALID_RECOVERY_CODE') };
     }
-    await client.query('UPDATE platform_mfa_factors SET verified_at = NULL, last_used_step = NULL, updated_at = now() WHERE user_id = $1', [ch.user_id]);
-    await client.query('DELETE FROM platform_recovery_codes WHERE user_id = $1 AND used_at IS NULL', [ch.user_id]);
     const revoked = await revokeAllUserSessions(client, ch.user_id);
-    await auditPlatform(client, ch.user_id, 'platform.recovery_code_used', 'user', ch.user_id, { revokedSessions: revoked, factorReset: true });
+    await auditPlatform(client, ch.user_id, 'platform.recovery_code_used', 'user', ch.user_id, { revokedSessions: revoked, factorReset: false });
     const consumed = await client.query('UPDATE platform_mfa_challenges SET consumed_at = now() WHERE token_hash = $1 AND consumed_at IS NULL', [tokenHash]);
     if (consumed.rowCount !== 1) return { ok: false as const, reason: 'CHALLENGE_INVALID' as const };
     const value = await onSuccess(client, ch.user_id);
@@ -244,11 +299,16 @@ export async function verifyStepUpCode(db: Queryable, key: Buffer, userId: numbe
   });
 }
 
-/** Operator recovery: removes the authenticator and codes, and signs out every session. Caller audits the operator action. */
+/**
+ * Operator recovery: removes the authenticator, codes, open challenges and open enrollment codes, and signs
+ * out every session. The account then has no factor, so the next sign-in needs a new operator-issued
+ * enrollment code. Caller audits the operator action.
+ */
 export async function resetFactor(db: Queryable, userId: number): Promise<number> {
   return withTransaction(db, async (client) => {
     await client.query('DELETE FROM platform_recovery_codes WHERE user_id = $1', [userId]);
     await client.query('DELETE FROM platform_mfa_challenges WHERE user_id = $1', [userId]);
+    await client.query('DELETE FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [userId]);
     await client.query('DELETE FROM platform_mfa_factors WHERE user_id = $1', [userId]);
     return revokeAllUserSessions(client, userId);
   });

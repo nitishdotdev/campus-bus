@@ -36,6 +36,7 @@ interface Res {
   status: number;
   body: any;
   cookie?: string;
+  headers?: Record<string, string>;
 }
 
 async function call(method: string, path: string, opts: { body?: unknown; cookie?: string; csrf?: string; origin?: string } = {}): Promise<Res> {
@@ -47,7 +48,7 @@ async function call(method: string, path: string, opts: { body?: unknown; cookie
   const text = await r.text();
   const setCookie = r.headers.get('set-cookie');
   const cookie = setCookie ? setCookie.split(';')[0] : undefined;
-  return { status: r.status, body: text ? safeJson(text) : null, cookie };
+  return { status: r.status, body: text ? safeJson(text) : null, cookie, headers: Object.fromEntries(r.headers.entries()) };
 }
 function safeJson(t: string) {
   try {
@@ -1535,7 +1536,27 @@ describe('platform administration (Option A)', () => {
   const STUDENT = 'owner-student@t.test';
   const cliEnv = () => ({ NODE_ENV: 'test', DATABASE_URL: TEST_DB, APP_ORIGINS: ORIGIN, API_PROXY_SECRET: proxyKey });
   const cli = (argv: string[], password = PASSWORD) => platformAdmin(argv, cliEnv(), { readPassword: async () => password });
-  const passwordStep = (email: string, password = PASSWORD) => call('POST', '/api/super-admin/login', { body: { email, password } });
+  const passwordStep = (email: string, password = PASSWORD, enrollmentToken?: string) =>
+    call('POST', '/api/super-admin/login', { body: { email, password, ...(enrollmentToken ? { enrollmentToken } : {}) } });
+  /** Operator step: the CLI issues a one-time enrollment code, and the test reads it from the CLI output. */
+  const enrollmentCode = async (email: string) => (await cli(['enroll-authorize', '--email', email, '--confirm', email])).split('\n')[1]!.trim();
+  /**
+   * Runs a negative-path check against a temporary administrator with no authenticator, so that refusals do
+   * not spend the owner's per-account sign-in budget. The grant is revoked afterwards.
+   */
+  async function withProbeAdmin(fn: (email: string) => Promise<void>): Promise<void> {
+    const PROBE = 'probe@t.test';
+    await sql(
+      "INSERT INTO users (email, full_name, role, password_hash, college_id) SELECT $1, 'Probe admin', 'admin', password_hash, college_id FROM users WHERE id = $2 ON CONFLICT (email) DO NOTHING",
+      [PROBE, otherId]
+    );
+    await cli(['grant', '--email', PROBE]);
+    try {
+      await fn(PROBE);
+    } finally {
+      await cli(['revoke', '--email', PROBE, '--confirm', PROBE]);
+    }
+  }
   const secondFactor = (challenge: string, code: string) => call('POST', '/api/super-admin/login/mfa', { body: { challenge, code } });
   const tokenOf = (cookie: string | undefined) => decodeURIComponent((cookie ?? '').split('=')[1] ?? '');
   const userIdOf = async (email: string) => (await sql<{ id: number }>('SELECT id FROM users WHERE email = $1', [email]))[0]!.id;
@@ -1621,10 +1642,32 @@ describe('platform administration (Option A)', () => {
     expect((await login(OWNER, 'admin')).cookie).toBeTruthy();
   });
 
-  it('a correct password issues a challenge and no session until the authenticator is enrolled', async () => {
-    const wrong = await passwordStep(OWNER, 'wrong-password-123');
+  it('refuses to start enrollment from a password alone, and creates no challenge, factor or session', async () => {
+    await withProbeAdmin(async (probe) => {
+      const probeId = await userIdOf(probe);
+      const r = await passwordStep(probe);
+      expect(r.status).toBe(403);
+      expect(r.body.error.code).toBe('ENROLLMENT_AUTHORIZATION_REQUIRED');
+      expect(r.body.mfa).toBeUndefined();
+      expect(r.cookie).toBeUndefined();
+      expect(await sql('SELECT count(*)::int AS n FROM platform_mfa_factors WHERE user_id = $1', [probeId])).toEqual([{ n: 0 }]);
+      expect(await sql('SELECT count(*)::int AS n FROM platform_mfa_challenges WHERE user_id = $1', [probeId])).toEqual([{ n: 0 }]);
+      expect(await sql("SELECT count(*)::int AS n FROM audit_events WHERE action = 'platform.enrollment_refused' AND entity_id = $1", [String(probeId)])).toEqual([{ n: 1 }]);
+    });
+  });
+
+  it('refuses a made-up or malformed enrollment code, even with the right password', async () => {
+    await withProbeAdmin(async (probe) => {
+      expect((await passwordStep(probe, PASSWORD, 'A'.repeat(43))).body.error.code).toBe('ENROLLMENT_AUTHORIZATION_REQUIRED');
+      expect((await passwordStep(probe, PASSWORD, 'too-short')).status).toBe(400);
+      expect(await sql('SELECT count(*)::int AS n FROM platform_mfa_factors WHERE user_id = $1', [await userIdOf(probe)])).toEqual([{ n: 0 }]);
+    });
+  });
+
+  it('a correct password and an operator-issued code start enrollment, with no session until the authenticator is verified', async () => {
+    const wrong = await passwordStep(OWNER, 'wrong-password-123', await enrollmentCode(OWNER));
     expect(wrong.status).toBe(401);
-    const r = await passwordStep(OWNER);
+    const r = await passwordStep(OWNER, PASSWORD, await enrollmentCode(OWNER));
     expect(r.status).toBe(200);
     expect(r.cookie).toBeUndefined();
     expect(r.body.scope).toBeUndefined();
@@ -1664,6 +1707,9 @@ describe('platform administration (Option A)', () => {
     // Enrollment revoked the account's older sessions, including the college session above.
     expect((await call('GET', '/api/auth/me', { cookie: (await login(OWNER, 'admin')).cookie })).status).toBe(200);
     expect(await sql("SELECT count(*)::int AS n FROM audit_events WHERE action = 'platform.mfa_enrolled'")).toEqual([{ n: 1 }]);
+    // The operator code was spent by this enrollment, in the same transaction as the verified factor.
+    expect(await sql('SELECT count(*)::int AS n FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [ownerId])).toEqual([{ n: 0 }]);
+    expect(await sql('SELECT count(*)::int AS n FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NOT NULL', [ownerId])).toEqual([{ n: 1 }]);
     const me = await call('GET', '/api/super-admin/overview', { cookie: ok.cookie });
     expect(me.status).toBe(200);
   });
@@ -1791,7 +1837,7 @@ describe('platform administration (Option A)', () => {
     (globalThis as { __codes?: string[] }).__codes = regen.body.recoveryCodes;
   });
 
-  it('signs in with one recovery code, revokes other sessions, resets the authenticator, and refuses the code again', async () => {
+  it('signs in with one recovery code as the second factor, keeps the authenticator, revokes other sessions, and refuses the code again', async () => {
     const codes = (globalThis as { __codes?: string[] }).__codes!;
     const other = await platformSession(OWNER);
     const r = await passwordStep(OWNER);
@@ -1799,24 +1845,38 @@ describe('platform administration (Option A)', () => {
     const ok = await call('POST', '/api/super-admin/login/recovery', { body: { challenge: r.body.mfa.challenge, code: codes[0] } });
     expect(ok.status).toBe(200);
     expect(ok.body.scope).toBe('platform');
-    expect(ok.body.authenticatorReset).toBe(true);
+    expect(ok.body.authenticatorReset).toBeUndefined();
     expect((await call('GET', '/api/super-admin/overview', { cookie: other.cookie })).status).toBe(401);
-    expect(await sql('SELECT verified_at FROM platform_mfa_factors WHERE user_id = $1', [ownerId])).toEqual([{ verified_at: null }]);
 
-    // The used code cannot sign in again, and the account must now enroll a new authenticator.
+    // A recovery code is a second factor, not a reset. The authenticator stays verified, and the other nine codes remain.
+    expect(await sql('SELECT verified_at IS NOT NULL AS verified FROM platform_mfa_factors WHERE user_id = $1', [ownerId])).toEqual([{ verified: true }]);
+    expect(await sql('SELECT count(*)::int AS n FROM platform_recovery_codes WHERE user_id = $1 AND used_at IS NULL', [ownerId])).toEqual([{ n: 9 }]);
+
+    // The used code cannot sign in again. The account is still a verify challenge, never an enrollment.
     const again = await passwordStep(OWNER);
-    expect(again.body.mfa.purpose).toBe('enroll');
+    expect(again.body.mfa.purpose).toBe('verify');
     const reuse = await call('POST', '/api/super-admin/login/recovery', { body: { challenge: again.body.mfa.challenge, code: codes[0] } });
     expect(reuse.status).toBe(401);
+    expect(reuse.body.error.code).toBe('INVALID_RECOVERY_CODE');
     expect(reuse.cookie).toBeUndefined();
     expect(await sql("SELECT count(*)::int AS n FROM audit_events WHERE action = 'platform.recovery_code_used'")).toEqual([{ n: 1 }]);
+    expect(await sql("SELECT meta->>'factorReset' AS reset FROM audit_events WHERE action = 'platform.recovery_code_used'")).toEqual([{ reset: 'false' }]);
 
-    const enroll = await passwordStep(OWNER);
-    expect(enroll.body.mfa.purpose).toBe('enroll');
-    ownerSecret = secretFromEnrollment(enroll.body.mfa.enrollment.manualKey);
-    const done = await secondFactor(enroll.body.mfa.challenge, codeFor(ownerSecret));
-    expect(done.status).toBe(200);
-    expect(done.body.recoveryCodes).toHaveLength(10);
+    // The authenticator still works after a recovery sign-in. The replay guard is cleared so this checks the factor itself.
+    await freshStep(ownerId);
+    const totp = await secondFactor(again.body.mfa.challenge, codeFor(ownerSecret));
+    expect(totp.status).toBe(200);
+    expect(totp.body.scope).toBe('platform');
+  });
+
+  it('refuses a wrong recovery code, counts the attempt against the challenge, and leaves the codes unchanged', async () => {
+    const r = await passwordStep(OWNER);
+    const bad = await call('POST', '/api/super-admin/login/recovery', { body: { challenge: r.body.mfa.challenge, code: 'AAAAA-BBBBB' } });
+    expect(bad.status).toBe(401);
+    expect(bad.body.error.code).toBe('INVALID_RECOVERY_CODE');
+    expect(bad.body.error.details.attemptsLeft).toBe(4);
+    expect(bad.cookie).toBeUndefined();
+    expect(await sql('SELECT count(*)::int AS n FROM platform_recovery_codes WHERE user_id = $1 AND used_at IS NULL', [ownerId])).toEqual([{ n: 9 }]);
   });
 
   it('a password change does not create a platform session, and the next sign-in still requires the second factor', async () => {
@@ -1837,6 +1897,24 @@ describe('platform administration (Option A)', () => {
     // Restore the known password for the remaining tests.
     await sql('UPDATE users SET password_hash = $2 WHERE id = $1', [ownerId, ownerHashBefore]);
     expect((await passwordStep(OWNER)).status).toBe(200);
+  });
+
+  it('lets exactly one of two concurrent requests consume the same challenge and code', async () => {
+    await freshStep(ownerId);
+    const r = await passwordStep(OWNER);
+    const code = codeFor(ownerSecret);
+    const platformSessions = async () =>
+      (await sql<{ n: number }>("SELECT count(*)::int AS n FROM sessions WHERE user_id = $1 AND scope = 'platform' AND revoked_at IS NULL", [ownerId]))[0]!.n;
+    const before = await platformSessions();
+    const [a, b] = await Promise.all([
+      secondFactor(r.body.mfa.challenge, code),
+      secondFactor(r.body.mfa.challenge, code)
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 401]);
+    const loser = a.status === 200 ? b : a;
+    expect(['CHALLENGE_INVALID', 'CODE_REUSED']).toContain(loser.body.error.code);
+    // Only the winner issued a session.
+    expect((await platformSessions()) - before).toBe(1);
   });
 
   it('blocks a platform session whose grant is revoked directly in the database, on the next request', async () => {
@@ -1875,18 +1953,59 @@ describe('platform administration (Option A)', () => {
     expect((await call('GET', '/api/super-admin/overview', { cookie: s.cookie })).status).toBe(401);
     expect((await passwordStep(OTHER)).body.error.code).toBe('ACCOUNT_DISABLED');
     await sql("UPDATE users SET status = 'active' WHERE id = $1", [otherId]);
-    expect((await passwordStep(OTHER)).status).toBe(200);
+    // Re-enabled, the account signs in again once it presents a live operator enrollment code.
+    expect((await passwordStep(OTHER, PASSWORD, await enrollmentCode(OTHER))).status).toBe(200);
   });
 
-  it('operator reset removes the authenticator and signs out every session, and the next sign-in enrolls again', async () => {
+  it('binds an enrollment code to one account: another administrator with no authenticator cannot use it', async () => {
+    const THIRD = 'third@t.test';
+    await sql(
+      "INSERT INTO users (email, full_name, role, password_hash, college_id) SELECT $1, 'Third admin', 'admin', password_hash, college_id FROM users WHERE id = $2",
+      [THIRD, otherId]
+    );
+    await cli(['grant', '--email', THIRD]);
+    const code = await enrollmentCode(OTHER);
+    const crossed = await passwordStep(THIRD, PASSWORD, code);
+    expect(crossed.status).toBe(403);
+    expect(crossed.body.error.code).toBe('ENROLLMENT_AUTHORIZATION_REQUIRED');
+    expect(crossed.body.mfa).toBeUndefined();
+    // The code still belongs to its own account and is still open.
+    expect(await sql('SELECT count(*)::int AS n FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [otherId])).toEqual([{ n: 1 }]);
+    expect(await sql('SELECT count(*)::int AS n FROM platform_mfa_factors WHERE user_id = (SELECT id FROM users WHERE email = $1)', [THIRD])).toEqual([{ n: 0 }]);
+    await cli(['revoke', '--email', THIRD, '--confirm', THIRD]);
+  });
+
+  it('operator reset removes the authenticator and signs out every session, and a password alone cannot enroll again', async () => {
     const s = await platformSession(OTHER);
     await expect(platformAdmin(['mfa-reset', '--email', OTHER, '--confirm', OTHER], cliEnv(), { readPassword: async () => 'wrong-password-123' })).rejects.toThrow(/does not match/);
     await expect(platformAdmin(['mfa-reset', '--email', OTHER], cliEnv(), { readPassword: async () => PASSWORD })).rejects.toThrow(/--confirm/);
     expect(await platformAdmin(['mfa-reset', '--email', OTHER, '--confirm', OTHER], cliEnv(), { readPassword: async () => PASSWORD })).toMatch(/Authenticator reset/);
     expect((await call('GET', '/api/super-admin/overview', { cookie: s.cookie })).status).toBe(401);
-    const next = await passwordStep(OTHER);
-    expect(next.body.mfa.purpose).toBe('enroll');
+    const alone = await passwordStep(OTHER);
+    expect(alone.status).toBe(403);
+    expect(alone.body.error.code).toBe('ENROLLMENT_AUTHORIZATION_REQUIRED');
     expect(await sql("SELECT count(*)::int AS n FROM audit_events WHERE action = 'platform_admin.mfa_reset'")).toEqual([{ n: 1 }]);
+  });
+
+  it('an operator code that expires before the first authenticator code is checked spends nothing and signs nobody in', async () => {
+    const r = await passwordStep(OTHER, PASSWORD, await enrollmentCode(OTHER));
+    expect(r.body.mfa.purpose).toBe('enroll');
+    // Age the code past its expiry (created_at moves back too, to keep expires_at after created_at).
+    await sql("UPDATE platform_enrollment_authorizations SET created_at = now() - interval '20 minutes', expires_at = now() - interval '1 minute' WHERE user_id = $1 AND consumed_at IS NULL", [otherId]);
+    const late = await secondFactor(r.body.mfa.challenge, codeFor(secretFromEnrollment(r.body.mfa.enrollment.manualKey)));
+    expect(late.status).toBe(403);
+    expect(late.body.error.code).toBe('ENROLLMENT_AUTHORIZATION_REQUIRED');
+    expect(late.cookie).toBeUndefined();
+    expect(await sql('SELECT verified_at FROM platform_mfa_factors WHERE user_id = $1', [otherId])).toEqual([{ verified_at: null }]);
+    expect(await sql('SELECT count(*)::int AS n FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NOT NULL', [otherId])).toEqual([{ n: 0 }]);
+    expect(await sql("SELECT count(*)::int AS n FROM sessions WHERE user_id = $1 AND scope = 'platform' AND revoked_at IS NULL", [otherId])).toEqual([{ n: 0 }]);
+  });
+
+  it('answers sensitive platform responses with no-store, so they are never cached', async () => {
+    const r = await call('POST', '/api/super-admin/login', { body: { email: OTHER, password: 'wrong-password-123' } });
+    expect(r.headers?.['cache-control']).toMatch(/no-store/);
+    const ov = await call('GET', '/api/super-admin/overview');
+    expect(ov.headers?.['cache-control']).toMatch(/no-store/);
   });
 
   it('signs out every session of the account on request, after recent step-up', async () => {

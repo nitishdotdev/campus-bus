@@ -4,7 +4,7 @@ import { createPool, withTransaction } from '../db.js';
 import { verifyPassword } from '../lib/passwords.js';
 import { auditPlatform } from '../lib/audit.js';
 import { revokeAllUserSessions } from '../lib/sessions.js';
-import { resetFactor } from '../lib/platformMfa.js';
+import { issueEnrollmentAuthorization, resetFactor } from '../lib/platformMfa.js';
 import { isEntrypoint } from '../lib/entry.js';
 
 /**
@@ -13,6 +13,7 @@ import { isEntrypoint } from '../lib/entry.js';
  *   grant   --email <address>            Grants platform access to an existing administrator.
  *   revoke  --email <address> --confirm <address>   Removes platform access. Refuses the last grant.
  *   list                                 Lists active grants (no secrets).
+ *   enroll-authorize --email <address> --confirm <address>  Issues a one-time, 15-minute enrollment code after a password check.
  *   mfa-reset --email <address> --confirm <address>  Removes the authenticator and recovery codes after a password check.
  *
  * Granting asks for the account's own password at a hidden prompt. That proves control of the
@@ -135,6 +136,49 @@ export async function platformAdmin(
       });
     }
 
+    if (command === 'enroll-authorize') {
+      // Issues the one-time code that the account needs to start authenticator enrollment. Without it, a
+      // password alone cannot start enrollment. The code is bound to this account, lasts 15 minutes, is
+      // spent when enrollment completes, and is shown only once here. Only the hash is stored.
+      if (argValue(argv, 'confirm') !== email) {
+        throw new Error('Issuing an enrollment code needs --confirm with the same email. Nothing was changed.');
+      }
+      const { rows: [target] } = await db.query<{ id: number; role: string; password_hash: string }>(
+        'SELECT id, role, password_hash FROM users WHERE email = $1',
+        [email]
+      );
+      if (!target || target.role !== 'admin') throw new Error('No college administrator account has this email. Nothing was changed.');
+      const password = await readPassword(`Current password for ${email}: `);
+      if (!(await verifyPassword(password, target.password_hash))) {
+        throw new Error('The password does not match this account. Nothing was changed.');
+      }
+      return await withTransaction(db, async (client) => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [GRANT_LOCK_KEY]);
+        const { rows: active } = await client.query<{ user_id: number }>(
+          'SELECT user_id FROM platform_admins WHERE user_id = $1 AND revoked_at IS NULL',
+          [target.id]
+        );
+        if (active.length === 0) throw new Error(`${email} has no active platform access. Grant access first. Nothing was changed.`);
+        const { rows: [factor] } = await client.query<{ verified: boolean }>(
+          'SELECT (verified_at IS NOT NULL) AS verified FROM platform_mfa_factors WHERE user_id = $1 FOR UPDATE',
+          [target.id]
+        );
+        if (factor?.verified) {
+          throw new Error(`${email} already has a verified authenticator. Reset it with mfa-reset first. Nothing was changed.`);
+        }
+        const issued = await issueEnrollmentAuthorization(client, target.id, new Date());
+        await auditPlatform(client, null, 'platform_admin.enrollment_authorized', 'user', target.id, {
+          operator: 'cli',
+          expiresAt: issued.expiresAt.toISOString()
+        });
+        return [
+          `Enrollment code for ${email} (shown once, valid until ${issued.expiresAt.toISOString()}):`,
+          issued.token,
+          'Enter it on the first sign-in, in the enrollment code field, together with the password.'
+        ].join('\n');
+      });
+    }
+
     if (command === 'mfa-reset') {
       // Recovery for a lost authenticator. It removes the enrolled factor and recovery codes, signs out every
       // session, and the next sign-in enrolls again. It needs the account's password and an explicit confirmation.
@@ -152,10 +196,10 @@ export async function platformAdmin(
       }
       const revoked = await resetFactor(db, target.id);
       await auditPlatform(db, null, 'platform_admin.mfa_reset', 'user', target.id, { operator: 'cli', revokedSessions: revoked });
-      return `Authenticator reset for ${email}. ${revoked} session(s) were signed out. The next sign-in enrolls a new authenticator.`;
+      return `Authenticator reset for ${email}. ${revoked} session(s) were signed out. Run enroll-authorize before the next sign-in: enrollment needs a one-time code.`;
     }
 
-    throw new Error('Usage: platform-admin <grant|revoke|list|mfa-reset> [--email <address>] [--confirm <address>]');
+    throw new Error('Usage: platform-admin <grant|revoke|list|enroll-authorize|mfa-reset> [--email <address>] [--confirm <address>]');
   } finally {
     await db.end();
   }
