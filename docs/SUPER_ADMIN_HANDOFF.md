@@ -252,6 +252,7 @@ Verified behaviour (each has a test):
 
 1. Deploy the merged migration 017 with the normal release procedure. It is additive.
 2. From an operator shell with production `DATABASE_URL`, run `npm run platform-admin -- grant --email nitishkumarsingh.cs@gmail.com`. Enter the account's existing password at the hidden prompt.
+   Then run `npm run platform-admin -- enroll-authorize --email nitishkumarsingh.cs@gmail.com --confirm nitishkumarsingh.cs@gmail.com` and enter the password. The printed code is valid for 15 minutes and is needed once, on the first platform sign-in, in the enrollment code field.
 3. Run `npm run platform-admin -- list` to confirm the grant.
 4. Sign in at `/super-admin/login` once the frontend exists. Until then, `POST /api/super-admin/login` is the endpoint.
 
@@ -267,7 +268,7 @@ Do not run this against production without explicit release approval.
 
 ## 13. Latest verified commit
 
-Latest verified implementation commit: `ae77569781cc3f9e8b052e024cb17be301e8b6ad`. This section is updated with each verified implementation commit. The handoff commit itself is not recorded here.
+Latest verified implementation commit: `b7cf9aab480903b651bb641ce510c31cd8f1a6cc` (Priority 1, MFA enrollment hardening). Earlier: `ae77569781cc3f9e8b052e024cb17be301e8b6ad`. This section is updated with each verified implementation commit. The handoff commit itself is not recorded here.
 
 ## 14. Earlier verified commit
 
@@ -292,3 +293,32 @@ Schema: migration `018_platform_mfa.sql` (additive: `platform_mfa_factors`, `pla
 Verification: shared 47/47, server 335/335 (including 25 platform integration tests and 11 TOTP/secret unit tests against the RFC 6238 vectors), typecheck and lint clean.
 
 Not yet done: college suspension and lifecycle (Phase 2), the platform dashboard and MFA screens (Phase 3), dashboard sections (Phase 4), the platform WebSocket and its revocation interval (Phase 5), CI and preview verification (Phase 6).
+
+## 16. Priority 1: MFA enrollment and recovery hardening
+
+Implementation commit `b7cf9aab480903b651bb641ce510c31cd8f1a6cc`, pushed to `feat/super-admin-platform`.
+
+Changes:
+- Migration `019_platform_enrollment_authorizations.sql` (additive). Operator-issued enrollment codes: single-use, bound to one account, 15-minute lifetime, stored as SHA-256 hashes only, at most one open code per account.
+- Enrollment needs a live code bound to the account. With no verified authenticator and no matching code, the password step returns 403 `ENROLLMENT_AUTHORIZATION_REQUIRED`. It creates no challenge, factor or session, and writes `platform.enrollment_refused`.
+- The code is spent in the same transaction that verifies the factor. An expired code rolls enrollment back.
+- CLI: `platform-admin enroll-authorize --email <e> --confirm <e>`. It checks the password, requires an active grant, and refuses when a verified authenticator exists. The code prints once. Audit `platform_admin.enrollment_authorized` never contains the code. `mfa-reset` also clears open codes and tells the operator to run `enroll-authorize` next.
+- Decision, recovery codes: a recovery code is now an alternative second factor. It works only for an account whose authenticator is verified, and it issues a session only then. It no longer resets the authenticator. Previously it left the factor unverified and still issued a session, and the reset let the next password sign-in enroll. Replacing a lost authenticator now needs the operator path: `mfa-reset`, then `enroll-authorize`. Residual risk: a stolen password plus one unused recovery code signs in without TOTP, which is how recovery codes are meant to work. Owner to confirm this decision.
+- Every `/api/super-admin` response is `Cache-Control: no-store, private` with `Pragma: no-cache`.
+- Logger redacts `challenge`, `code`, `enrollmentToken`, `manualKey`, `otpauthUri` and `recoveryCodes`.
+
+Migration numbering: 019 is now used by enrollment codes. College lifecycle moves to `020_college_lifecycle.sql`.
+
+Verification (run in this session, local PostgreSQL 16):
+- Lint: pass. Typecheck: pass.
+- `npm test`: shared 47/47, server 341/341, 32 files passed.
+- Platform block (`-t "platform administration"`): 32/32. New regression cases cover password-only refusal, malformed and foreign codes, code spent on enrollment, expiry rollback, recovery keeping the factor, wrong recovery codes, concurrent consumption of one challenge (one winner, one session), and no-store headers.
+- Test-only fixes: migration list and count updated for 019. The platform suite uses a probe administration account for refusal paths so they do not exhaust the owner's per-account sign-in budget (5 failures per 15 minutes).
+
+Not done in Priority 1 (carry forward):
+- Controlled-clock replay and step-up tests. Current tests still move expiry in the database and clear the replay guard with `freshStep`.
+- End-to-end sign-in through the browser, which needs the frontend (Priority 3).
+- Rate-limit state is in memory (ADR-005). It is not shared across instances.
+
+Next: Priority 2, college lifecycle (`020_college_lifecycle.sql`).
+
