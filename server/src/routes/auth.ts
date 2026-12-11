@@ -9,7 +9,7 @@ import { collegeDb, withTransaction } from '../db.js';
 import { PASSWORD_MAX, PASSWORD_MIN, burnPasswordTime, hashPassword, verifyPassword } from '../lib/passwords.js';
 import { audit } from '../lib/audit.js';
 import { clearSessionCookie, createSession, revokeAllUserSessions, revokeSessionByToken, setSessionCookie, sha256, SESSION_COOKIE } from '../lib/sessions.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireSession } from '../middleware/auth.js';
 import { issueSocketTicket } from '../lib/socketTickets.js';
 import { rateLimitAddress } from '../lib/rateLimitAddress.js';
 import type { LiveHub } from '../realtime/hub.js';
@@ -186,19 +186,21 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     });
   });
 
-  router.get('/me', requireAuth(), (req, res) => {
+  router.get('/me', requireSession(), (req, res) => {
     const u = req.user!;
     res.json({
       user: { id: u.id, email: u.email, fullName: u.fullName, role: u.role },
       mustChangePassword: u.mustChangePassword,
-      csrfToken: req.csrfToken
+      csrfToken: req.csrfToken,
+      scope: u.scope,
+      platformAccess: u.scope === 'platform' && u.platformGranted
     });
   });
 
   // Required after an administrator issues a temporary password, and available to any
   // signed-in user. Every session for the account is revoked, then a fresh session is
   // issued to the caller, so a stolen session cannot survive the change.
-  router.post('/change-password', requireAuth(), changePasswordFailures, async (req, res) => {
+  router.post('/change-password', requireSession(), changePasswordFailures, async (req, res) => {
     const body = parseBody(changePasswordSchema, req.body);
     const me = req.user!;
     const { rows } = await db.query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [me.id]);
@@ -230,7 +232,7 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     });
   });
 
-  router.post('/logout', requireAuth(), async (req, res) => {
+  router.post('/logout', requireSession(), async (req, res) => {
     const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
     if (token) await revokeSessionByToken(db, token);
     hub.disconnectSession(req.user!.sessionTokenHash);

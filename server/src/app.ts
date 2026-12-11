@@ -13,6 +13,7 @@ import { logger } from './lib/logger.js';
 import { csrfGuard, loadSession, passwordChangeGate } from './middleware/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
+import { superAdminRouter } from './routes/superAdmin.js';
 import { driverRouter } from './routes/driver.js';
 import { chatRouter } from './routes/chat.js';
 import { serviceNoticesRouter } from './routes/serviceNotices.js';
@@ -230,6 +231,7 @@ export function createApp(opts: AppOptions): express.Express {
   app.use('/api', chatRouter({ db, config, hub }));
   app.use('/api/notifications', notificationsRouter(db, config));
   app.use('/api/auth', authRouter({ db, config, hub, limits }));
+  app.use('/api/super-admin', superAdminRouter({ db, config, hub, limits }));
   app.use('/api/driver', driverRouter({ db, config, hub, limits }));
   app.use('/api/admin', adminRouter({ db, config, hub }));
 

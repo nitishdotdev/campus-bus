@@ -12,6 +12,8 @@ export function randomToken(): string {
   return randomBytes(32).toString('base64url');
 }
 
+export type SessionScope = 'college' | 'platform';
+
 export interface SessionRecord {
   userId: number;
   collegeId: number;
@@ -20,6 +22,10 @@ export interface SessionRecord {
   fullName: string;
   userStatus: 'active' | 'disabled';
   mustChangePassword: boolean;
+  scope: SessionScope;
+  /** True only while an explicit, unrevoked platform grant exists for an active administrator. Read on every request. */
+  platformGranted: boolean;
+  reauthenticatedAt: Date | null;
   tokenHash: string;
   csrfToken: string;
 }
@@ -27,14 +33,16 @@ export interface SessionRecord {
 export async function createSession(
   db: Queryable,
   userId: number,
-  ttlMs: number
+  ttlMs: number,
+  scope: SessionScope = 'college',
+  reauthenticatedAt: Date | null = null
 ): Promise<{ token: string; csrfToken: string; expiresAt: Date }> {
   const token = randomToken();
   const csrfToken = randomToken();
   const expiresAt = new Date(Date.now() + ttlMs);
   await db.query(
-    'INSERT INTO sessions (token_hash, csrf_token, user_id, expires_at) VALUES ($1, $2, $3, $4)',
-    [sha256(token), csrfToken, userId, expiresAt]
+    'INSERT INTO sessions (token_hash, csrf_token, user_id, expires_at, scope, reauthenticated_at) VALUES ($1, $2, $3, $4, $5, $6)',
+    [sha256(token), csrfToken, userId, expiresAt, scope, reauthenticatedAt]
   );
   return { token, csrfToken, expiresAt };
 }
@@ -48,11 +56,18 @@ export async function findSession(db: Queryable, token: string): Promise<Session
     full_name: string;
     user_status: SessionRecord['userStatus'];
     must_change_password: boolean;
+    scope: SessionScope;
+    platform_granted: boolean;
+    reauthenticated_at: Date | null;
     token_hash: string;
     csrf_token: string;
   }>(
-    `SELECT s.user_id, u.college_id, u.role, u.email, u.full_name, u.status AS user_status, u.must_change_password, s.token_hash, s.csrf_token
-       FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT s.user_id, u.college_id, u.role, u.email, u.full_name, u.status AS user_status, u.must_change_password,
+            s.scope, s.reauthenticated_at, s.token_hash, s.csrf_token,
+            (pa.user_id IS NOT NULL AND u.role = 'admin') AS platform_granted
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       LEFT JOIN platform_admins pa ON pa.user_id = u.id AND pa.revoked_at IS NULL
       WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()`,
     [sha256(token)]
   );
@@ -66,6 +81,9 @@ export async function findSession(db: Queryable, token: string): Promise<Session
     fullName: r.full_name,
     userStatus: r.user_status,
     mustChangePassword: r.must_change_password,
+    scope: r.scope,
+    platformGranted: r.platform_granted,
+    reauthenticatedAt: r.reauthenticated_at,
     tokenHash: r.token_hash,
     csrfToken: r.csrf_token
   };

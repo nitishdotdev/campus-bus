@@ -1,5 +1,24 @@
 import type { Queryable } from '../db.js';
 
+/**
+ * Records a platform-level action. It has no college, so college_id is an explicit NULL. The
+ * college default (which falls back to the existing campus) is deliberately not used.
+ * Callers must never pass secrets, tokens or raw telemetry.
+ */
+export async function auditPlatform(
+  db: Queryable,
+  actorId: number | null,
+  action: string,
+  entity: string,
+  entityId: string | number | null,
+  meta: Record<string, string | number | boolean | null> = {}
+): Promise<void> {
+  await db.query(
+    'INSERT INTO audit_events (actor_id, action, entity, entity_id, meta, college_id) VALUES ($1, $2, $3, $4, $5, NULL)',
+    [actorId, action, entity, entityId === null ? null : String(entityId), JSON.stringify(meta)]
+  );
+}
+
 /** Records an administrative action. Callers must never pass secrets or raw telemetry. */
 export async function audit(
   db: Queryable,
