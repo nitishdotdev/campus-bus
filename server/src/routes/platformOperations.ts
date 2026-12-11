@@ -61,7 +61,7 @@ const queries = {
      FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id
      LEFT JOIN colleges c ON c.id = COALESCE(e.college_id,
        CASE WHEN jsonb_typeof(e.meta->'collegeId') = 'number' AND (e.meta->>'collegeId') ~ '^[0-9]{1,16}$' THEN (e.meta->>'collegeId')::bigint END)
-     WHERE ($1::bigint IS NULL OR c.id = $1) AND (e.action ILIKE $2 OR e.entity ILIKE $2)
+     WHERE ($1::bigint IS NULL OR c.id = $1) AND (e.action ILIKE $2 OR e.entity ILIKE $2 OR e.meta->>'requestId' ILIKE $2)
      ORDER BY e.created_at DESC, e.id DESC`
 };
 

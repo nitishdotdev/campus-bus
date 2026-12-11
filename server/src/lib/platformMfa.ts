@@ -165,7 +165,7 @@ async function recordFailure(client: Queryable, tokenHash: string, userId: numbe
     [tokenHash]
   );
   const attempts = row?.attempts ?? CHALLENGE_MAX_ATTEMPTS;
-  await auditPlatform(client, userId, 'platform.mfa_failed', 'user', userId, { reason, attemptsLeft: Math.max(0, CHALLENGE_MAX_ATTEMPTS - attempts) });
+  await auditPlatform(client, userId, 'platform.mfa_failed', 'user', userId, { reason, attemptsLeft: Math.max(0, CHALLENGE_MAX_ATTEMPTS - attempts) }, 'refused');
   return Math.max(0, CHALLENGE_MAX_ATTEMPTS - attempts);
 }
 
@@ -291,7 +291,7 @@ export async function verifyStepUpCode(db: Queryable, key: Buffer, userId: numbe
     if (!factor || factor.verified_at === null) return false;
     const step = matchTotp(openSecret(key, factor.secret_sealed), code, now.getTime());
     if (step === null || (factor.last_used_step !== null && step <= factor.last_used_step)) {
-      await auditPlatform(client, userId, 'platform.step_up_failed', 'user', userId, {});
+      await auditPlatform(client, userId, 'platform.step_up_failed', 'user', userId, {}, 'refused');
       return false;
     }
     await client.query('UPDATE platform_mfa_factors SET last_used_step = $2, updated_at = now() WHERE user_id = $1', [userId, step]);

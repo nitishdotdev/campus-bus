@@ -496,3 +496,7 @@ The PostgreSQL regressions cover assignment creation and release, attempted cros
 Production readiness depends on the usual deployment gates and configuration of the account email delivery environment. Verification in this session uses isolated PostgreSQL and a mocked delivery provider. No production migration, deployment, secrets change, or provisioning was performed.
 
 Account session counts now exclude platform sessions past idle or absolute expiration. The focused PostgreSQL platform suite passed 27 tests including that count, four-role notification delivery and cross-college isolation.
+
+## 27. Audit request correlation
+
+Platform audit events include a sanitized outcome and a server-generated request ID for HTTP requests. The same ID is returned in the response header, carried through the Vercel proxy, logged by the API, and searchable from the audit list. Existing audit rows remain readable. The PostgreSQL suite verified that a platform incident resolution can be found by its actual response request ID and that its outcome survives the write.

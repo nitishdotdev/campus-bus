@@ -748,7 +748,9 @@ describe('platform transport operations', () => {
       "INSERT INTO incidents (type, bus_id, reported_by, trip_id) VALUES ('DELAY', $1, $2, $3) RETURNING id",
       [fixture!.bus_id, fixture!.driver_id, fixture!.id]
     );
-    expect((await call('POST', platformPath + `/incidents/${incident!.id}/resolve`, { ...owner, body: { reason: 'Confirmed clear' } })).status).toBe(204);
+    const resolution = await call('POST', platformPath + `/incidents/${incident!.id}/resolve`, { ...owner, body: { reason: 'Confirmed clear' } });
+    expect(resolution.status).toBe(204);
+    expect(resolution.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
     const incidentRow = (await sql('SELECT status, platform_resolved_by FROM incidents WHERE id = $1', [incident!.id]))[0];
     expect(incidentRow).toEqual({ status: 'resolved', platform_resolved_by: await userIdOf(OWNER) });
 
@@ -759,8 +761,8 @@ describe('platform transport operations', () => {
     expect((await call('GET', '/api/announcements', north)).body.items).toEqual(expect.arrayContaining([expect.objectContaining({ title })]));
     expect((await call('GET', '/api/announcements', ordinary)).body.items).not.toEqual(expect.arrayContaining([expect.objectContaining({ title })]));
 
-    expect((await call('GET', platformPath + '/audit?filter=platform.incident_resolved', owner)).body.items)
-      .toEqual([expect.objectContaining({ entity: 'incident', meta: expect.objectContaining({ reason: 'Confirmed clear' }) })]);
+    expect((await call('GET', platformPath + '/audit?filter=' + resolution.headers['x-request-id'], owner)).body.items)
+      .toEqual([expect.objectContaining({ entity: 'incident', meta: expect.objectContaining({ reason: 'Confirmed clear', outcome: 'succeeded', requestId: resolution.headers['x-request-id'] }) })]);
     await expect(sql("UPDATE audit_events SET action = action WHERE action = 'platform.incident_resolved'"))
       .rejects.toThrow('Audit events are append-only');
     expect((await call('GET', platformPath + '/system-health', owner)).body)

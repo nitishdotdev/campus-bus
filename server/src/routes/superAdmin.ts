@@ -217,7 +217,7 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
       return beginChallenge(client, key, { id: found.id, email: found.email }, new Date(), body.enrollmentToken);
     });
     if ('refused' in challenge) {
-      await auditPlatform(db, found.id, 'platform.enrollment_refused', 'user', found.id, { reason: challenge.refused });
+      await auditPlatform(db, found.id, 'platform.enrollment_refused', 'user', found.id, { reason: challenge.refused }, 'refused');
       throw fail(403, challenge.refused, 'Authenticator setup needs a one-time enrollment code from the platform operator.');
     }
     res.json({

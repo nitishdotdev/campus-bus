@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { auditRequest } from './lib/audit.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { migrationsDir } from './cli/migrate.js';
 import path from 'node:path';
@@ -117,13 +119,17 @@ export function createApp(opts: AppOptions): express.Express {
   app.use(cookieParser());
 
   app.use((req: Request, res: Response, next: NextFunction) => {
+    const requestPath = req.path.toLowerCase();
+    const isApi = requestPath === '/api' || requestPath.startsWith('/api/');
+    res.setHeader('Cache-Control', isApi ? 'no-store' : 'no-cache');
+    if (!isApi) return next();
     const started = Date.now();
+    const requestId = randomUUID();
+    res.setHeader('X-Request-Id', requestId);
     res.on('finish', () => {
-      if (!req.path.startsWith('/api')) return;
-      logger.info({ method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - started }, 'request');
+      logger.info({ method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - started, requestId }, 'request');
     });
-    res.setHeader('Cache-Control', req.path.startsWith('/api') ? 'no-store' : 'no-cache');
-    next();
+    auditRequest.run(requestId, next);
   });
 
   const allowedOrigins = new Set(config.appOrigins);

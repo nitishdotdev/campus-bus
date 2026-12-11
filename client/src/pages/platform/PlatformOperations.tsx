@@ -15,7 +15,7 @@ const dictionaries = {
   assignments: { label: 'Assignments', filter: 'Assignment status', title: 'bus', fields: [['route', 'Route'], ['driver', 'Driver'], ['active', 'Active']] },
   incidents: { label: 'Incidents and emergency alerts', filter: 'Incident status', title: 'type', fields: [['status', 'Status'], ['bus', 'Bus'], ['reporter', 'Reported by'], ['createdAt', 'Reported'], ['note', 'Details'], ['resolver', 'Resolved by'], ['resolvedAt', 'Resolved']] },
   announcements: { label: 'Announcements', filter: 'Announcement title', title: 'title', fields: [['body', 'Message'], ['severity', 'Severity'], ['published', 'Published'], ['createdAt', 'Created'], ['expiresAt', 'Expires']] },
-  audit: { label: 'Audit log', filter: 'Action or entity', title: 'action', fields: [['actor', 'Actor'], ['entity', 'Entity'], ['entityId', 'Entity ID'], ['createdAt', 'Time']] }
+  audit: { label: 'Audit log', filter: 'Action, entity or request ID', title: 'action', fields: [['actor', 'Actor'], ['entity', 'Entity'], ['entityId', 'Entity ID'], ['createdAt', 'Time']] }
 } as const;
 
 export type OperationsView = keyof typeof dictionaries;
