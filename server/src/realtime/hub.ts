@@ -12,7 +12,7 @@ import { driverRouteSnapshot, routeSnapshot, studentRouteSnapshot, fleetRows, pl
 export type OperationChange = 'announcements' | 'incidents' | 'transport';
 
 export interface LiveHub {
-  publishOperation(collegeId: number, change: OperationChange): void;
+  publishOperation(collegeId: number | number[], change: OperationChange): void;
   /**
    * Publishes a bus's state to the fleet and to its current route. When the bus was previously live on
    * another route, that route's subscribers receive a scoped removal (no data about the new route).
@@ -330,8 +330,10 @@ export function attachRealtime(
     /** Tells a user's open sockets about an assignment change addressed to them. */
     notifyUser,
     publishOperation(collegeId, change) {
-      const room = change === 'incidents' ? `college:${collegeId}:operators` : `college-all:${collegeId}`;
-      io.to(room).emit('operations:changed', change);
+      const ids = Array.isArray(collegeId) ? collegeId : [collegeId];
+      if (!ids.length) return;
+      const rooms = ids.map((id) => change === 'incidents' ? `college:${id}:operators` : `college-all:${id}`);
+      io.to(rooms).emit('operations:changed', change);
       publishPlatform(PLATFORM_OPERATIONS, 'operations:changed', change);
     },
     /**

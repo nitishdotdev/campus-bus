@@ -109,6 +109,9 @@ export function formatEtaMinutes(etaS: number | null, uncertaintyS: number | nul
 /** Refresh the signed-in student’s route catalog alongside live bus data. */
 export function useRoutes() {
   const [state, setState] = useState<{ routes: RouteDto[] | null; error: string | null }>({ routes: null, error: null });
+  const [update, setUpdate] = useState(0);
+  const refresh = useCallback(() => setUpdate((n) => n + 1), []);
+  useOperationUpdates('transport', refresh);
   useEffect(() => {
     let cancelled = false;
     const load = () => api<{ routes: RouteDto[] }>('GET', '/api/routes')
@@ -120,7 +123,7 @@ export function useRoutes() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [update]);
   return state;
 }
 

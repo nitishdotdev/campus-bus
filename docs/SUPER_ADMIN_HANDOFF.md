@@ -486,3 +486,11 @@ Verification and subsequent work are recorded in later entries.
 - Platform operations: routes with ordered stops and schedules, trip and assignment directories with administrative end/release, incident resolution, college-targeted announcement publishing/unpublishing, audit history, database health checks, and MFA recovery code/session controls.
 - Platform and college dashboards receive scoped invalidation messages. Student and Driver announcements refresh upon publication or removal, College Admin incident and announcement lists respond to changes, and the platform operational lists subscribe explicitly. Workflow details remain behind the corresponding API authorization.
 - Migrations 023–025 were exercised on isolated PostgreSQL 16. The 384-test server suite included platform socket expiration and revocation, and the setup/reset suite used a captured fake mail transport. Chromium passed both focused Accounts and Fleet browser tests. The 320 px fleet scenario ran a WCAG axe scan. Full verification after the realtime and route controls is tracked in the next checkpoint.
+
+## 26. Transport management and release verification
+
+The platform routes and schedules view can create routes, edit route metadata and status, replace and reorder stops, and replace schedules. Assignment creation selects a college and uses its eligible drivers, buses and routes. The validated assignment and route-detail writes share service functions with the existing College Admin paths. Platform route disable checks for active trips and assignments. The operator can end a trip or release an assignment before disabling a route.
+
+The PostgreSQL regressions cover assignment creation and release, attempted cross-college assignment, route write and schedule isolation, append-only audit history, college-targeted announcements, incident attribution, and an announcement update reaching the four authorized roles while a second college receives no update.
+
+Production readiness depends on the usual deployment gates and configuration of the account email delivery environment. Verification in this session uses isolated PostgreSQL and a mocked delivery provider. No production migration, deployment, secrets change, or provisioning was performed.

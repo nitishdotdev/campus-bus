@@ -14,7 +14,7 @@ export async function auditPlatform(
   meta: Record<string, string | number | boolean | null> = {}
 ): Promise<void> {
   await db.query(
-    'INSERT INTO audit_events (actor_id, action, entity, entity_id, meta, college_id) VALUES ($1, $2, $3, $4, $5, NULL)',
+    'INSERT INTO public.audit_events (actor_id, action, entity, entity_id, meta, college_id) VALUES ($1, $2, $3, $4, $5, NULL)',
     [actorId, action, entity, entityId === null ? null : String(entityId), JSON.stringify(meta)]
   );
 }

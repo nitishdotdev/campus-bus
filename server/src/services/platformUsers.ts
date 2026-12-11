@@ -25,7 +25,7 @@ export interface AccountQuery {
 
 /** Audit meta keys that may be shown to operators. Anything else is dropped, so secrets cannot leak through history. */
 const SAFE_META_KEYS = new Set([
-  'reason', 'role', 'from', 'to', 'collegeId', 'revokedSessions', 'endedTrips', 'releasedAssignments', 'status'
+  'reason', 'role', 'from', 'to', 'collegeId', 'revokedSessions', 'endedTrips', 'releasedAssignments', 'status', 'purpose', 'severity', 'published', 'count', 'code', 'driverId', 'busId', 'routeId', 'replacedBy'
 ]);
 
 type MetaValue = string | number | boolean | null;

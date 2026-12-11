@@ -951,3 +951,9 @@ Run from the `endpoint-probe` workflow because the build sandbox cannot reach th
 | Feature-branch Preview | any path | 302 to Vercel deployment protection, so the probe cannot reach it |
 
 Finding: production Vercel-to-Render proxying works at the time of the probe. The PR #21 staging backend and the feature-branch Preview used different `API_PROXY_SECRET` values, which is a likely source of the Preview `503 BACKEND_UNAVAILABLE`. Both were rotated to one new value on 2026-12-10. The Vercel Preview rebuild after rotation was not confirmed from this environment; verify it in a browser before treating the Preview as fixed.
+
+## Super Admin, draft PR #28
+
+The starting checkpoint was `27b87ac290a777f4c6410be2c99ab9244ac7e3a5`. Its Actions run recorded successful lint, typecheck, build, integration and restore steps before it was superseded. [Checkpoint Actions run](https://github.com/nitishdotdev/campus-bus/actions/runs/48765004332)
+
+Local PostgreSQL 16 passed the account-link and fleet regression suite. The full suite at the account/operations increment passed 47 shared, 384 server and 5 release helper tests. The Chromium Accounts and Fleet tests passed, including the 320 px viewport and WCAG axe scan. Fresh, staged-data, and repeated backup/restore checks passed locally. Production and full dependency audits both reported zero vulnerabilities. Firefox and WebKit verification uses GitHub Actions because the local Firefox profile initialization and WebKit system dependencies blocked those launches.

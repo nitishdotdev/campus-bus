@@ -5,6 +5,7 @@ import { platformApi, type CollegeItem } from '../../lib/platform';
 import { useOperationUpdates } from '../../lib/live';
 import { usePlatformAuth } from '../../lib/platformAuth';
 import { useGuard, type Pending } from '../../lib/platformGuard';
+import { NewTransportRecord, EditPlatformRoute, type PlatformRoute } from './PlatformTransportForms';
 import { Modal } from '../../components/platform/Modal';
 import { ReauthDialog } from '../../components/platform/ReauthDialog';
 
@@ -18,7 +19,8 @@ const dictionaries = {
 } as const;
 
 export type OperationsView = keyof typeof dictionaries;
-type Row = { id: number; college?: string } & Record<string, string | boolean | number | null | undefined>;
+type Cell = string | boolean | number | null | undefined;
+type Row = { id: number; college?: string; meta?: Record<string, Cell> } & Record<string, Cell | Record<string, Cell>>;
 type Page = { items: Row[]; hasMore: boolean; limit: number };
 type Operation = { label: string; path: string; method: 'POST' | 'PATCH'; published?: boolean };
 
@@ -119,6 +121,9 @@ export function OperationsSection({ view }: { view: OperationsView }) {
       <div className="sa-actions">
         <button className="btn" onClick={reload}>Refresh</button>
         {view === 'announcements' && <button className="btn btn-primary" onClick={() => setCreating(true)}>New announcement</button>}
+        {(view === 'routes' || view === 'assignments') && <button className="btn btn-primary" onClick={() => setCreating(true)}>
+          {view === 'routes' ? 'Create route' : 'Create assignment'}
+        </button>}
       </div>
     </div>
     <div className="sa-toolbar">
@@ -145,6 +150,10 @@ export function OperationsSection({ view }: { view: OperationsView }) {
           <dl className="sa-record">
             {display.fields.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{valueText(key, row[key])}</dd></div>)}
           </dl>
+          {view === 'audit' && row.meta && typeof row.meta === 'object' && Object.keys(row.meta).length > 0 &&
+            <details><summary>Audit details</summary><dl className="sa-record">
+              {Object.entries(row.meta).map(([key, value]) => <div key={key}><dt>{key.replace(/([a-z])([A-Z])/g, '$1 $2')}</dt><dd>{valueText(key, value)}</dd></div>)}
+            </dl></details>}
           {view === 'routes' && <button className="btn" onClick={() => setRouteId(row.id)}>View stops and schedule</button>}
           {action && <button className="btn" onClick={() => { setReason(''); setOperation(action); }}>{action.label}</button>}
         </li>;
@@ -155,7 +164,7 @@ export function OperationsSection({ view }: { view: OperationsView }) {
       <span>Page {Math.floor(offset / page.limit) + 1}</span>
       <button className="btn" disabled={!page.hasMore} onClick={() => setOffset(offset + page.limit)}>Next</button>
     </nav>}
-    {routeId !== null && <RouteDetails routeId={routeId} onClose={() => setRouteId(null)} />}
+    {routeId !== null && <RouteDetails routeId={routeId} guard={guard} onSave={reload} onClose={() => setRouteId(null)} />}
     {operation && <Modal title={operation.label} onClose={() => setOperation(null)}>
       <form className="sa-lifecycle" onSubmit={execute}>
         {operation.method === 'POST' && <label className="field">Reason<input minLength={3} maxLength={280} required value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
@@ -163,7 +172,9 @@ export function OperationsSection({ view }: { view: OperationsView }) {
         <button className="btn btn-primary">Confirm {operation.label.toLowerCase()}</button>
       </form>
     </Modal>}
-    {creating && <CreateAnnouncement colleges={colleges.filter((college) => college.status === 'active')}
+    {creating && (view === 'routes' || view === 'assignments') && <NewTransportRecord kind={view} colleges={colleges.filter((college) => college.status === 'active')}
+      guard={guard} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); reload(); }} />}
+    {creating && view === 'announcements' && <CreateAnnouncement colleges={colleges.filter((college) => college.status === 'active')}
       guard={guard} onClose={() => setCreating(false)} onSave={() => { setCreating(false); reload(); }} />}
     {pending && <ReauthDialog onCancel={() => setPending(null)} onConfirmed={async () => {
       setPending(null);
@@ -172,15 +183,14 @@ export function OperationsSection({ view }: { view: OperationsView }) {
   </section>;
 }
 
-interface RouteDetailsResponse {
-  route: { name: string; stops: { id: number; name: string }[]; schedules: {
-    id: number; departureTime: string; arrivalTime: string | null; direction: string | null; days: number[];
-  }[] };
-}
+interface RouteDetailsResponse { route: PlatformRoute }
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-function RouteDetails({ routeId, onClose }: { routeId: number; onClose: () => void }) {
+function RouteDetails({ routeId, guard, onSave, onClose }: {
+  routeId: number; guard: ReturnType<typeof useGuard>; onSave: () => void; onClose: () => void;
+}) {
   const [data, setData] = useState<RouteDetailsResponse | null>(null);
+  const [edit, setEdit] = useState<'route' | 'stops' | 'schedules' | null>(null);
   const [error, setError] = useState('');
   const { reportError } = usePlatformAuth();
   useEffect(() => {
@@ -190,10 +200,16 @@ function RouteDetails({ routeId, onClose }: { routeId: number; onClose: () => vo
       .catch((err: unknown) => { if (active && !reportError(err)) setError('Route details could not be loaded.'); });
     return () => { active = false; };
   }, [routeId, reportError]);
-  return <Modal title={data?.route.name ?? 'Route details'} onClose={onClose}>
+  return <>
+  <Modal title={data?.route.name ?? 'Route details'} onClose={onClose}>
     {error && <p role="alert">{error}</p>}
     {!error && !data && <p role="status">Loading route details…</p>}
     {data && <>
+      <div className="sa-actions">
+        <button className="btn" onClick={() => setEdit('route')}>Edit route</button>
+        <button className="btn" onClick={() => setEdit('stops')}>Edit stops</button>
+        <button className="btn" onClick={() => setEdit('schedules')}>Edit schedule</button>
+      </div>
       <h3>Stops</h3>
       {data.route.stops.length > 0 ? <ol>{data.route.stops.map((stop) => <li key={stop.id}>{stop.name}</li>)}</ol> : <p>No stops recorded.</p>}
       <h3>Schedule (Asia/Kolkata)</h3>
@@ -202,7 +218,10 @@ function RouteDetails({ routeId, onClose }: { routeId: number; onClose: () => vo
         {schedule.direction && ` · ${schedule.direction}`} · {schedule.days.map((day) => weekdays[day - 1]).join(', ')}
       </li>)}</ul> : <p>No scheduled departures recorded.</p>}
     </>}
-  </Modal>;
+  </Modal>
+  {edit && data && <EditPlatformRoute route={data.route} edit={edit} guard={guard} onClose={() => setEdit(null)}
+    onSaved={(route) => { setData({ route }); setEdit(null); onSave(); }} />}
+  </>;
 }
 
 function CreateAnnouncement({ colleges, guard, onClose, onSave }: {

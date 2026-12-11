@@ -13,6 +13,8 @@ interface Health {
   migrationsExpected: number;
   uptimeSeconds: number;
   checkedAt: string;
+  activeTrackedTrips: number;
+  latestAcceptedGps: string | null;
 }
 
 interface Settings {
@@ -52,6 +54,8 @@ export function SystemHealthSection() {
         <div><dt>Database</dt><dd>{data.database}</dd></div>
         <div><dt>Database check time</dt><dd>{data.databaseLatencyMs} ms</dd></div>
         <div><dt>Migrations</dt><dd>{data.migrationsApplied} of {data.migrationsExpected} applied</dd></div>
+        <div><dt>Tracked trips</dt><dd>{data.activeTrackedTrips}</dd></div>
+        <div><dt>Latest accepted GPS</dt><dd>{data.latestAcceptedGps ? formatKolkataDateTime(data.latestAcceptedGps) : 'No accepted fix'}</dd></div>
         <div><dt>API process uptime</dt><dd>{data.uptimeSeconds} s</dd></div>
         <div><dt>Last checked</dt><dd>{formatKolkataDateTime(data.checkedAt)}</dd></div>
       </dl>

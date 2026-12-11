@@ -611,6 +611,46 @@ describe('platform fleet authorization and realtime', () => {
     }
   });
 
+  it('invalidates announcements across the four authorized roles and keeps another college out', async () => {
+    const password = (await sql<{ password_hash: string }>('SELECT password_hash FROM users WHERE email = $1', [NORTH_STUDENT]))[0]!.password_hash;
+    await sql("INSERT INTO users (email, full_name, role, password_hash, college_id) VALUES ('rt-driver@platform.test', 'Realtime Driver', 'driver', $1, $2)",
+      [password, collegeIds.existing]);
+    const owner = await platformSession(OWNER);
+    const targets = [
+      await collegeLogin(STUDENT, 'student', passwordAfterLink),
+      await collegeLogin('rt-driver@platform.test', 'driver'),
+      await collegeLogin(NEW_ADMIN, 'admin', passwordAfterLink)
+    ];
+    const outsider = await collegeLogin(NORTH_STUDENT, 'student');
+    const sockets: Socket[] = [];
+    async function connect(session: Session, platform = false) {
+      const response = await call('POST', (platform ? path : '/api/auth') + '/socket-ticket', session);
+      expect(response.status).toBe(201);
+      const socket = await openSocket(response.body.ticket);
+      sockets.push(socket);
+      return socket;
+    }
+    try {
+      const platform = await connect(owner, true);
+      const collegeSockets = await Promise.all(targets.map((session) => connect(session)));
+      const other = await connect(outsider);
+      await expect(platform.timeout(2000).emitWithAck('platform:operations:subscribe', {})).resolves.toEqual({ ok: true });
+      await expect(other.timeout(2000).emitWithAck('platform:operations:subscribe', {})).resolves.toEqual({ ok: false });
+      const received = [platform, ...collegeSockets].map((socket) =>
+        new Promise((resolve) => socket.once('operations:changed', resolve)));
+      const outsideEvents: unknown[] = [];
+      other.on('operations:changed', (change) => outsideEvents.push(change));
+      const response = await call('POST', path + '/announcements', { ...owner, body: {
+        collegeIds: [collegeIds.existing], title: 'Live invalidation test', body: 'Departure changed.', severity: 'info'
+      } });
+      expect(response.status).toBe(201);
+      await expect(Promise.all(received)).resolves.toEqual(Array(4).fill('announcements'));
+      expect(outsideEvents).toEqual([]);
+    } finally {
+      for (const socket of sockets) socket.close();
+    }
+  });
+
   it.each(['idle', 'absolute', 'revoked grant', 'disabled account'])('disconnects an existing platform socket after %s', async (reason) => {
     const owner = await platformSession(OWNER);
     const hash = sessionHash(owner);
@@ -636,5 +676,80 @@ describe('platform fleet authorization and realtime', () => {
       await sql('UPDATE platform_admins SET revoked_at = NULL WHERE user_id = $1', [ownerId]);
       await sql("UPDATE users SET status = 'active' WHERE id = $1", [ownerId]);
     }
+  });
+});
+
+describe('platform transport operations', () => {
+  it('creates and edits scoped routes and rejects a cross-college assignment', async () => {
+    const owner = await platformSession(OWNER);
+    const request = (method: string, path: string, body?: unknown) =>
+      call(method, '/api/super-admin' + path, { ...owner, body });
+    const created = await request('POST', '/routes', { collegeId: collegeIds.north, code: 'PR-01', name: 'North shuttle' });
+    expect(created.body).toMatchObject({ route: { code: 'PR-01' } });
+    expect(created.status).toBe(201);
+    const routeId = created.body.route.id;
+    const stops = await request('PUT', `/routes/${routeId}/stops`, {
+      stops: [
+        { position: 0, name: 'North gate', lat: 12, lng: 77 },
+        { position: 1, name: 'North library', lat: 12.01, lng: 77.01 }
+      ]
+    });
+    expect(stops.status).toBe(200);
+    expect(stops.body.route.stops.map((s: { name: string }) => s.name)).toEqual(['North gate', 'North library']);
+    const scheduled = await request('PUT', `/routes/${routeId}/schedules`, {
+      schedules: [{ departureTime: '09:15', arrivalTime: '09:45', days: [1, 3] }]
+    });
+    expect(scheduled.status).toBe(200);
+    expect(scheduled.body.route.schedules).toEqual([expect.objectContaining({ departureTime: '09:15', days: [1, 3] })]);
+
+    const [{ id: driverId }] = await sql<{ id: number }>(
+      `INSERT INTO users (email, full_name, role, password_hash, college_id)
+       SELECT 'second-north-driver@platform.test', 'North Driver', 'driver', password_hash, $1
+       FROM users WHERE email = $2 RETURNING id`, [collegeIds.north, DRIVER]
+    );
+    const [{ id: busId }] = await sql<{ id: number }>("INSERT INTO buses (code, capacity, college_id) VALUES ('PR-BUS', 25, $1) RETURNING id", [collegeIds.north]);
+    await sql('INSERT INTO bus_live (bus_id, college_id) VALUES ($1, $2)', [busId, collegeIds.north]);
+    const crossCollege = await request('POST', '/assignments', {
+      collegeId: collegeIds.existing, driverId, busId, routeId
+    });
+    expect(crossCollege.status).toBe(422);
+    const assignment = await request('POST', '/assignments', { collegeId: collegeIds.north, driverId, busId, routeId });
+    expect(assignment.status).toBe(201);
+    await expect(request('PATCH', `/routes/${routeId}`, { name: 'North shuttle', status: 'disabled' }))
+      .resolves.toMatchObject({ status: 409 });
+    await expect(request('POST', `/assignments/${assignment.body.assignmentId}/release`, { reason: 'Test release' }))
+      .resolves.toMatchObject({ status: 204 });
+    expect((await sql('SELECT active FROM assignments WHERE id = $1', [assignment.body.assignmentId]))[0]).toEqual({ active: false });
+    expect((await sql('SELECT route_id FROM bus_live WHERE bus_id = $1', [busId]))[0]).toEqual({ route_id: null });
+  });
+
+  it('publishes announcements only to the selected college, resolves incidents, and keeps audit immutable', async () => {
+    const owner = await platformSession(OWNER);
+    const ordinary = await collegeLogin(NEW_ADMIN, 'admin', passwordAfterLink);
+    const north = await collegeLogin(NORTH_STUDENT, 'student');
+    const platformPath = '/api/super-admin';
+    expect((await call('GET', platformPath + '/audit', ordinary)).status).toBe(403);
+    const [fixture] = await sql<{ id: number; driver_id: number; bus_id: number }>("SELECT id, driver_id, bus_id FROM trips ORDER BY id LIMIT 1");
+    const [incident] = await sql<{ id: number }>(
+      "INSERT INTO incidents (type, bus_id, reported_by, trip_id) VALUES ('DELAY', $1, $2, $3) RETURNING id",
+      [fixture!.bus_id, fixture!.driver_id, fixture!.id]
+    );
+    expect((await call('POST', platformPath + `/incidents/${incident!.id}/resolve`, { ...owner, body: { reason: 'Confirmed clear' } })).status).toBe(204);
+    const incidentRow = (await sql('SELECT status, platform_resolved_by FROM incidents WHERE id = $1', [incident!.id]))[0];
+    expect(incidentRow).toEqual({ status: 'resolved', platform_resolved_by: await userIdOf(OWNER) });
+
+    const title = 'North shuttle advisory';
+    expect((await call('POST', platformPath + '/announcements', { ...owner, body: {
+      collegeIds: [collegeIds.north], title, body: 'Follow the posted departure schedule.', severity: 'alert'
+    } })).status).toBe(201);
+    expect((await call('GET', '/api/announcements', north)).body.items).toEqual(expect.arrayContaining([expect.objectContaining({ title })]));
+    expect((await call('GET', '/api/announcements', ordinary)).body.items).not.toEqual(expect.arrayContaining([expect.objectContaining({ title })]));
+
+    expect((await call('GET', platformPath + '/audit?filter=platform.incident_resolved', owner)).body.items)
+      .toEqual([expect.objectContaining({ entity: 'incident', meta: expect.objectContaining({ reason: 'Confirmed clear' }) })]);
+    await expect(sql("UPDATE audit_events SET action = action WHERE action = 'platform.incident_resolved'"))
+      .rejects.toThrow('Audit events are append-only');
+    expect((await call('GET', platformPath + '/system-health', owner)).body)
+      .toMatchObject({ database: 'reachable', migrationsApplied: 25 });
   });
 });

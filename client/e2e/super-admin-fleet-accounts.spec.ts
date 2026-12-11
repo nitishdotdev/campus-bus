@@ -79,7 +79,7 @@ test('Accounts applies filters and retries session revocation after step-up', as
 });
 
 test('Fleet keeps an untracked bus in the directory and off the map', async ({ page }) => {
-  test.setTimeout(25_000);
+  test.setTimeout(40_000);
   await page.setViewportSize({ width: 320, height: 780 });
   await mockDashboard(page);
   await page.goto('/super-admin/dashboard?view=fleet');
@@ -94,7 +94,11 @@ test('Fleet keeps an untracked bus in the directory and off the map', async ({ p
   await page.keyboard.press('Escape');
   await page.getByLabel('Search fleet').fill('unmatched');
   await expect(page.getByText('No registered buses match these filters.')).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  for (const width of [320, 375, 390, 768, 1024, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 780 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize({ width: 320, height: 780 });
 
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   expect(result.violations.map(({ id }) => id)).toEqual([]);
