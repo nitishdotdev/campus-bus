@@ -2,9 +2,10 @@ import type { Db, Queryable } from '../db.js';
 import { collegeDb, withTransaction } from '../db.js';
 import { fail, page } from '../lib/http.js';
 import { auditPlatform } from '../lib/audit.js';
-import { generateTemporaryPassword, hashPassword } from '../lib/passwords.js';
-import { revokeAllUserSessions } from '../lib/sessions.js';
+import { hashPassword } from '../lib/passwords.js';
+import { randomToken, revokeAllUserSessions } from '../lib/sessions.js';
 import type { LiveHub } from '../realtime/hub.js';
+import { newAccountLink } from './accountLinks.js';
 import { getBusLive } from './live.js';
 import { recordDriverNotification } from './driverNotifications.js';
 import { clearLiveAssignments } from './liveAssignment.js';
@@ -229,14 +230,10 @@ export interface AdministratorInput {
   fullName: string;
 }
 
-/**
- * Creates a college administrator in an active college with a one-time temporary password. The account must
- * change the password at first sign-in. It never receives platform access here, which requires the operator CLI.
- */
+/** Creates a college administrator whose first password must be selected through the setup link. */
 export async function createAdministrator(db: Db, input: AdministratorInput, actorId: number) {
   // Hashing is deliberately outside the transaction so the row lock is held for as short a time as possible.
-  const temporaryPassword = generateTemporaryPassword();
-  const passwordHash = await hashPassword(temporaryPassword);
+  const passwordHash = await hashPassword(randomToken());
   const created = await withTransaction(db, async (c) => {
     const { rows: [college] } = await c.query<{ id: number; slug: string; name: string; status: string }>(
       'SELECT id, slug, name, status FROM colleges WHERE id = $1 FOR SHARE',
@@ -249,8 +246,8 @@ export async function createAdministrator(db: Db, input: AdministratorInput, act
     let user: { id: number; email: string; fullName: string; role: string; status: string };
     try {
       const { rows: [row] } = await c.query<typeof user>(
-        `INSERT INTO users (email, full_name, role, password_hash, college_id, must_change_password)
-         VALUES ($1, $2, 'admin', $3, $4, true)
+        `INSERT INTO users (email, full_name, role, password_hash, college_id, must_change_password, password_setup_pending)
+         VALUES ($1, $2, 'admin', $3, $4, true, true)
          RETURNING id, email, full_name AS "fullName", role, status`,
         [input.email, input.fullName, passwordHash, college.id]
       );
@@ -260,11 +257,11 @@ export async function createAdministrator(db: Db, input: AdministratorInput, act
       throw err;
     }
     await auditPlatform(c, actorId, 'platform.admin_created', 'user', user.id, { collegeId: college.id, role: 'admin' });
-    return { user, college };
+    return { user, college, link: await newAccountLink(c, user.id, 'setup') };
   });
   return {
     user: { ...created.user, collegeId: created.college.id, collegeSlug: created.college.slug, collegeName: created.college.name },
-    temporaryPassword
+    link: created.link
   };
 }
 
@@ -380,39 +377,27 @@ export async function setAccountStatus(db: Db, hub: LiveHub, input: StatusInput)
   return { endedTrips: result.endedTrips, releasedAssignments: result.releasedAssignments, revokedSessions: result.revokedSessions };
 }
 
-export interface ResetResult {
-  temporaryPassword: string;
-  revokedSessions: number;
-}
-
-/**
- * Issues a one-time temporary password, forces a change at the next sign-in and revokes every session. The
- * password is returned once to the operator and is never written to the database, the audit log or the logs.
- */
-export async function resetAccountPassword(db: Db, hub: LiveHub, input: { userId: number; actorId: number; reason: string }): Promise<ResetResult> {
-  if (input.userId === input.actorId) {
-    throw fail(422, 'CANNOT_RESET_SELF', 'Use Settings to change your own password.');
-  }
-  const temporaryPassword = generateTemporaryPassword();
-  const passwordHash = await hashPassword(temporaryPassword);
-  const result = await withTransaction(db, async (c) => {
+/** Issues a link for the verified recovery address. A pending administrator setup can be resent. */
+export async function resetAccountPassword(db: Db, input: { userId: number; actorId: number; reason: string }) {
+  if (input.userId === input.actorId) throw fail(422, 'CANNOT_RESET_SELF', 'Use Settings to change your own password.');
+  return withTransaction(db, async (c) => {
     const account = await lockAccount(c, input.userId);
     if (account.granted) throw fail(409, 'PLATFORM_ADMIN_PROTECTED', OWNER_PROTECTED);
-    await c.query(
-      'UPDATE users SET password_hash = $2, must_change_password = true, password_changed_at = NULL, updated_at = now() WHERE id = $1',
-      [input.userId, passwordHash]
-    );
-    const revoked = await revokeAllUserSessions(c, input.userId);
-    await auditPlatform(c, input.actorId, 'platform.password_reset', 'user', input.userId, {
-      collegeId: account.college_id,
-      role: account.role,
-      reason: input.reason,
-      revokedSessions: revoked
+    const { rows: [recovery] } = await c.query<{ verified: boolean | null; pending: boolean; college_status: string }>(
+      `SELECT u.recovery_email_verified_address = u.email AS verified, u.password_setup_pending AS pending, col.status AS college_status
+       FROM users u JOIN colleges col ON col.id = u.college_id WHERE u.id = $1`, [input.userId]);
+    if (account.status !== 'active' || recovery!.college_status !== 'active') {
+      throw fail(409, 'ACCOUNT_NOT_ACTIVE', 'The account and its college must be active.');
+    }
+    if (!recovery!.pending && !recovery!.verified) {
+      throw fail(409, 'RECOVERY_EMAIL_NOT_VERIFIED', 'The account owner must verify their recovery email before a reset link can be sent.');
+    }
+    const purpose = recovery!.pending ? 'setup' : 'reset';
+    await auditPlatform(c, input.actorId, 'platform.password_link_requested', 'user', input.userId, {
+      collegeId: account.college_id, role: account.role, reason: input.reason, purpose
     });
-    return { revoked, collegeId: account.college_id };
+    return newAccountLink(c, input.userId, purpose);
   });
-  hub.disconnectUser(input.userId);
-  return { temporaryPassword, revokedSessions: result.revoked };
 }
 
 /** Signs out every session for another account. Self-revocation is refused here; Settings handles it. */

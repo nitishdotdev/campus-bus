@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import type { Config } from '../config.js';
+import { deliverAccountLink, requireAccountMail } from '../services/accountLinks.js';
 import type { Db } from '../db.js';
 import { idParam, pagination, parseBody } from '../lib/http.js';
 import { requirePlatform, requireRecentAuth } from '../middleware/auth.js';
@@ -46,8 +48,8 @@ const revokeSchema = z.strictObject({ reason: reasonSchema.optional() });
  * re-authentication (password and authenticator code, within five minutes). No route accepts a role, college
  * change or platform flag from the request body.
  */
-export function platformUsersRouter(deps: { db: Db; hub: LiveHub }): Router {
-  const { db, hub } = deps;
+export function platformUsersRouter(deps: { db: Db; hub: LiveHub; config: Config }): Router {
+  const { db, hub, config } = deps;
   const router = Router();
 
   router.get('/users', requirePlatform(), async (req, res) => {
@@ -62,12 +64,10 @@ export function platformUsersRouter(deps: { db: Db; hub: LiveHub }): Router {
 
   router.post('/users/admins', requirePlatform(), requireRecentAuth(), async (req, res) => {
     const body = parseBody(createAdminSchema, req.body);
+    const mail = requireAccountMail(config);
     const created = await createAdministrator(db, body, req.user!.id);
-    res.status(201).json({
-      user: created.user,
-      temporaryPassword: created.temporaryPassword,
-      mustChangePassword: true
-    });
+    await deliverAccountLink(db, mail, created.link);
+    res.status(201).json({ user: created.user, emailSent: true });
   });
 
   router.post('/users/:id/status', requirePlatform(), requireRecentAuth(), async (req, res) => {
@@ -86,13 +86,10 @@ export function platformUsersRouter(deps: { db: Db; hub: LiveHub }): Router {
   router.post('/users/:id/password-reset', requirePlatform(), requireRecentAuth(), async (req, res) => {
     const id = idParam(req.params.id);
     const body = parseBody(resetSchema, req.body);
-    const result = await resetAccountPassword(db, hub, { userId: id, actorId: req.user!.id, reason: body.reason });
-    res.json({
-      ...(await accountDetail(db, id)),
-      temporaryPassword: result.temporaryPassword,
-      revokedSessions: result.revokedSessions,
-      mustChangePassword: true
-    });
+    const mail = requireAccountMail(config);
+    const link = await resetAccountPassword(db, { userId: id, actorId: req.user!.id, reason: body.reason });
+    await deliverAccountLink(db, mail, link);
+    res.json({ emailSent: true });
   });
 
   router.post('/users/:id/sessions/revoke', requirePlatform(), requireRecentAuth(), async (req, res) => {

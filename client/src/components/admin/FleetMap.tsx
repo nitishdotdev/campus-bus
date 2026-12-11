@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { keepPressOffMap } from '../../lib/markerPress';
 import 'leaflet/dist/leaflet.css';
+import '../../styles/admin.css';
 import { formatKolkataDateTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { etaText } from './adminShared';
 import { SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, routeColorMap, stopsSignature } from '../../lib/mapGeometry';

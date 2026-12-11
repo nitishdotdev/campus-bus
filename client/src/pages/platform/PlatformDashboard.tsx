@@ -7,14 +7,24 @@ import { Wordmark } from '../../components/landing/Wordmark';
 import { BusMark } from '../../components/landing/Artwork';
 import { CollegesSection } from './PlatformColleges';
 import { FleetSection } from './PlatformFleet';
+import { OperationsSection, type OperationsView } from './PlatformOperations';
+import { PlatformSettingsSection, SystemHealthSection } from './PlatformSystem';
 import { AccountsSection } from './PlatformAccounts';
 
-type View = 'overview' | 'colleges' | 'accounts' | 'fleet';
+type View = 'overview' | 'colleges' | 'accounts' | 'fleet' | 'system-health' | 'settings' | OperationsView;
 const VIEWS: { id: View; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'colleges', label: 'Colleges' },
   { id: 'accounts', label: 'Accounts' },
-  { id: 'fleet', label: 'Fleet' }
+  { id: 'fleet', label: 'Fleet' },
+  { id: 'routes', label: 'Routes and schedules' },
+  { id: 'trips', label: 'Trips' },
+  { id: 'assignments', label: 'Assignments' },
+  { id: 'incidents', label: 'Incidents' },
+  { id: 'announcements', label: 'Announcements' },
+  { id: 'audit', label: 'Audit log' },
+  { id: 'system-health', label: 'System health' },
+  { id: 'settings', label: 'Settings' }
 ];
 
 export function PlatformDashboard() {
@@ -76,10 +86,22 @@ export function PlatformDashboard() {
       </nav>
 
       <main className="sa-main" id="main">
-        {view === 'overview' ? <OverviewSection /> : view === 'colleges' ? <CollegesSection /> : view === 'accounts' ? <AccountsSection /> : <FleetSection />}
+        <DashboardSection view={view} />
       </main>
     </div>
   );
+}
+
+function DashboardSection({ view }: { view: View }) {
+  switch (view) {
+    case 'overview': return <OverviewSection />;
+    case 'colleges': return <CollegesSection />;
+    case 'accounts': return <AccountsSection />;
+    case 'fleet': return <FleetSection />;
+    case 'system-health': return <SystemHealthSection />;
+    case 'settings': return <PlatformSettingsSection />;
+    default: return <OperationsSection key={view} view={view} />;
+  }
 }
 
 function OverviewSection() {

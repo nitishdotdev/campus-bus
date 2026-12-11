@@ -25,7 +25,10 @@ const RETRY_MAX_MS = 20_000;
 const RELEASE_GRACE_MS = 250;
 
 /** One consumer of the shared connection: a mounted hook instance. */
+type OperationChange = 'announcements' | 'incidents' | 'transport';
+
 interface Subscriber {
+  onOperation?: (change: OperationChange) => void;
   subscribe: () => void;
   onUpdate: (bus: BusLive) => void;
   /** The bus left a route this subscriber watches; version orders it against other updates. */
@@ -106,6 +109,10 @@ class LiveConnection {
     const assignmentChanged = () => window.dispatchEvent(new Event(ASSIGNMENT_CHANGED_EVENT));
     socket.on('assignment:released', assignmentChanged);
     socket.on('assignment:assigned', assignmentChanged);
+    socket.on('trip:ended', assignmentChanged);
+    socket.on('operations:changed', (change: OperationChange) => {
+      for (const subscriber of this.subscribers) subscriber.onOperation?.(change);
+    });
     socket.on('chat:changed', (tripId: number) => {
       for (const subscriber of this.subscribers) subscriber.onChatChange?.(tripId);
     });
@@ -248,7 +255,10 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
         const checkpoint = view.checkpoint();
         connection.emit(event, payload, (ack) => {
           if (!active) return;
-          if (ack.ok && ack.buses && ack.serverTime) applySnapshot(ack.buses, ack.serverTime, checkpoint);
+          if (ack.ok && ack.buses && ack.serverTime) {
+            if (scope.kind === 'platformFleet') setConnected(connection.isConnected());
+            applySnapshot(ack.buses, ack.serverTime, checkpoint);
+          }
           else if (ack.error) setError(ack.error.message);
         });
       },
@@ -259,7 +269,7 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
         show(view.remove(busId, version));
       },
       onConnection: (isConnected) => {
-        if (active) setConnected(isConnected);
+        if (active && (scope.kind !== 'platformFleet' || !isConnected)) setConnected(isConnected);
       },
       onAuthError: (message) => {
         if (!active) return;
@@ -370,4 +380,23 @@ export function useChatUpdates(tripId: number, reload: () => void) {
     };
   }, [tripId, reload]);
   return connected;
+}
+
+/** Observes invalidations over the existing scoped connection. This carries no records. */
+export function useOperationUpdates(change: OperationChange | 'all', reload: () => void, platform = false) {
+  useEffect(() => {
+    const connection = platform ? platformConnection : liveConnection;
+    const subscriber: Subscriber = {
+      subscribe() {
+        if (platform) connection.emit('platform:operations:subscribe', {}, (ack) => { if (ack.ok) reload(); });
+        else reload();
+      },
+      onOperation(kind) { if (change === 'all' || change === kind) reload(); },
+      onUpdate: () => undefined,
+      onConnection: () => undefined,
+      onAuthError: () => undefined
+    };
+    connection.add(subscriber);
+    return () => connection.remove(subscriber);
+  }, [change, reload, platform]);
 }

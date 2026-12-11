@@ -242,6 +242,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
        RETURNING id, type, status, note, created_at AS "createdAt"`,
       [body.type, asg.bus_id, trip.rows[0]?.id ?? null, req.user!.id, body.note || null]
     );
+    hub.publishOperation(req.user!.collegeId, 'incidents');
     res.status(201).json({ incident: inserted.rows[0] });
   });
 

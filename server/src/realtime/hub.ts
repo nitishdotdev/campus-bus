@@ -9,7 +9,10 @@ import { REVOCATION_CHANNEL, type SessionScope } from '../lib/sessions.js';
 import { consumeSocketTicket, validPlatformSockets, validSocketTicket } from '../lib/socketTickets.js';
 import { driverRouteSnapshot, routeSnapshot, studentRouteSnapshot, fleetRows, platformFleetSnapshot, toBusLive } from '../services/live.js';
 
+export type OperationChange = 'announcements' | 'incidents' | 'transport';
+
 export interface LiveHub {
+  publishOperation(collegeId: number, change: OperationChange): void;
   /**
    * Publishes a bus's state to the fleet and to its current route. When the bus was previously live on
    * another route, that route's subscribers receive a scoped removal (no data about the new route).
@@ -35,6 +38,7 @@ interface SocketData {
 }
 
 const PLATFORM_FLEET = 'platform:fleet';
+const PLATFORM_OPERATIONS = 'platform:operations';
 const chatRoom = (collegeId: number, tripId: number) => `college:${collegeId}:chat:${tripId}`;
 const chatSchema = z.strictObject({ tripId: z.number().int().positive() });
 const routeIdSchema = z.strictObject({ routeId: z.number().int().positive() });
@@ -101,6 +105,12 @@ export function attachRealtime(
       const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, me.expiresAt - Date.now()));
       expiry.unref();
       socket.once('disconnect', () => clearTimeout(expiry));
+      socket.on('platform:operations:subscribe', async (_payload: unknown, ack?: (result: { ok: boolean }) => void) => {
+        if (typeof ack !== 'function') return;
+        if (!(await authorizedPlatform([socket])).length) return;
+        await socket.join(PLATFORM_OPERATIONS);
+        ack({ ok: true });
+      });
       socket.on('platform:fleet:subscribe', async (_payload: unknown, ack?: Ack) => {
         if (typeof ack !== 'function') return;
         try {
@@ -116,12 +126,16 @@ export function attachRealtime(
       return;
     }
 
+    socket.on('platform:operations:subscribe', (_payload: unknown, ack?: (result: { ok: boolean }) => void) => {
+      if (typeof ack === 'function') ack({ ok: false });
+    });
     socket.on('platform:fleet:subscribe', (_payload: unknown, ack?: Ack) => {
       if (typeof ack === 'function') ack({ ok: false, error: { code: 'FORBIDDEN', message: 'Platform access is required.' } });
     });
     const db = collegeDb(deps.db, me.collegeId);
     socket.join([`user:${me.userId}`, `session:${me.sessionHash}`, `college-all:${me.collegeId}`]);
     // Students receive invalidation signals for the whole college fleet; see invalidateStudentFleet.
+    if (me.role === 'admin') void socket.join(`college:${me.collegeId}:operators`);
     if (me.role === 'student') socket.join(`college:${me.collegeId}:students`);
     const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, me.expiresAt - Date.now()));
     expiry.unref();
@@ -216,8 +230,8 @@ export function attachRealtime(
     }
   }
 
-  function publishPlatform(event: 'bus:update' | 'fleet:invalidated', payload: unknown): void {
-    void authorizedPlatform(platformRoomSockets(PLATFORM_FLEET)).then((sockets) => {
+  function publishPlatform(room: string, event: 'bus:update' | 'fleet:invalidated' | 'operations:changed', payload: unknown): void {
+    void authorizedPlatform(platformRoomSockets(room)).then((sockets) => {
       for (const socket of sockets) socket.emit(event, payload);
     });
   }
@@ -265,7 +279,7 @@ export function attachRealtime(
     // A college suspension or archival closes every socket for that college, on every instance.
     if (typeof parsed.collegeId === 'number') {
       io.in(`college-all:${parsed.collegeId}`).disconnectSockets(true);
-      publishPlatform('fleet:invalidated', {});
+      publishPlatform(PLATFORM_FLEET, 'fleet:invalidated', {});
     }
     if (typeof parsed.userId === 'number') io.in([`user:${parsed.userId}`, `platform:user:${parsed.userId}`]).disconnectSockets(true);
     if (typeof parsed.sessionHash === 'string') io.in(`session:${parsed.sessionHash}`).disconnectSockets(true);
@@ -315,6 +329,11 @@ export function attachRealtime(
   return {
     /** Tells a user's open sockets about an assignment change addressed to them. */
     notifyUser,
+    publishOperation(collegeId, change) {
+      const room = change === 'incidents' ? `college:${collegeId}:operators` : `college-all:${collegeId}`;
+      io.to(room).emit('operations:changed', change);
+      publishPlatform(PLATFORM_OPERATIONS, 'operations:changed', change);
+    },
     /**
      * Ends a driver's route subscription after their assignment is released: the driver is
      * told first (so the client can refetch and stop tracking), then the socket leaves the
@@ -331,7 +350,7 @@ export function attachRealtime(
         if (driverId !== undefined) rooms.push(driverRoom(driverId, bus.routeId));
       }
       io.to(rooms).emit('bus:update', bus);
-      publishPlatform('bus:update', bus);
+      publishPlatform(PLATFORM_FLEET, 'bus:update', bus);
       // The previous route's subscribers only learn that the bus is no longer theirs. The new route's
       // data is not sent to them.
       if (previousRouteId !== undefined && previousRouteId !== null && previousRouteId !== bus.routeId) {
@@ -342,7 +361,7 @@ export function attachRealtime(
     },
     invalidateStudentFleet(collegeId: number): void {
       io.to(`college:${collegeId}:students`).emit('fleet:invalidated', {});
-      publishPlatform('fleet:invalidated', {});
+      publishPlatform(PLATFORM_FLEET, 'fleet:invalidated', {});
     },
     publishChat(collegeId: number, tripId: number): void {
       io.to(chatRoom(collegeId, tripId)).emit('chat:changed', tripId);

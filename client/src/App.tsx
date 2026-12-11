@@ -14,6 +14,7 @@ import { ChooseRole } from './pages/ChooseRole';
 import { PublicAuth } from './components/auth/AuthLayout';
 import { SignIn } from './pages/SignIn';
 import { SignUp } from './pages/SignUp';
+import { AccountEmailLink, VerifyRecoveryEmail } from './pages/AccountEmailLink';
 import { ChangePassword } from './pages/ChangePassword';
 
 const BusChat = lazy(() => import('./pages/student/BusChat').then((m) => ({ default: m.BusChat })));
@@ -66,6 +67,8 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />
     <Route path="/signup" element={<PublicAuth><SignUp /></PublicAuth>} />
     <Route path="/account/password" element={<ChangePassword />} />
+    <Route path="/account/email-link" element={<AccountEmailLink />} />
+    <Route path="/account/recovery-email" element={<VerifyRecoveryEmail />} />
     <Route path="/super-admin" element={<PlatformAuthProvider><SessionTimeoutDialog /><Outlet /></PlatformAuthProvider>}>
       <Route index element={<Navigate to="/super-admin/dashboard" replace />} />
       <Route path="login" element={<PlatformLogin />} />

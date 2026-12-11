@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -89,8 +89,16 @@ async function platformSession(email: string, reauthAt: Date | null = new Date()
   return { cookie: `${SESSION_COOKIE}=${s.token}`, csrf: s.csrfToken };
 }
 
-/** Plain-text temporary passwords issued during the run. None may appear in the database history. */
-const issuedTemporaryPasswords: string[] = [];
+const emailLinks = new Map<string, URL>();
+const passwordAfterLink = 'chosen-after-link-123';
+const mailKey = randomBytes(32).toString('base64');
+
+function claimFor(email: string) {
+  const link = emailLinks.get(email)!;
+  expect(link.origin).toBe(ORIGIN);
+  const fragment = new URLSearchParams(link.hash.slice(1));
+  return { token: fragment.get('token')!, purpose: fragment.get('purpose')! };
+}
 
 beforeAll(async () => {
   const admin = new pg.Client({ connectionString: TEST_DB });
@@ -99,13 +107,24 @@ beforeAll(async () => {
   await admin.end();
   await migrate(TEST_DB, false, () => undefined);
 
+  const actualFetch = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (input !== 'https://api.resend.com/emails') return actualFetch(input, init);
+    const email = JSON.parse(String(init?.body));
+    emailLinks.set(email.to[0], new URL(email.text.match(/https?:[^\s]+/)[0]));
+    return new Response(null, { status: 202 });
+  });
+
   config = loadConfig({
     NODE_ENV: 'test',
     DATABASE_URL: TEST_DB,
     APP_ORIGINS: ORIGIN,
     API_PROXY_SECRET: proxyKey,
     ALLOW_SIMULATED_GPS: 'true',
-    PLATFORM_MFA_KEY: PLATFORM_MFA_KEY_B64
+    PLATFORM_MFA_KEY: PLATFORM_MFA_KEY_B64,
+    ACCOUNT_MAIL_API_KEY: mailKey,
+    ACCOUNT_MAIL_FROM: 'accounts@campusbus.test',
+    ACCOUNT_MAIL_ORIGIN: ORIGIN
   });
   db = createPool(config);
   const httpServer = createServer();
@@ -168,6 +187,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  vi.unstubAllGlobals();
   await hub.close();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await db.end();
@@ -253,7 +273,7 @@ describe('platform account administration: administrator creation and college as
     expect(await sql('SELECT 1 FROM users WHERE email = $1', [NEW_ADMIN])).toHaveLength(0);
   });
 
-  it('creates a college administrator with a one-time temporary password and no platform access', async () => {
+  it('creates a college administrator with a private setup link and no platform access', async () => {
     const s = await platformSession(OWNER);
     const r = await call('POST', '/api/super-admin/users/admins', {
       cookie: s.cookie,
@@ -262,20 +282,16 @@ describe('platform account administration: administrator creation and college as
     });
     expect(r.status).toBe(201);
     expect(r.headers['cache-control']).toMatch(/no-store/);
-    const temporary: string = r.body.temporaryPassword;
-    expect(temporary.length).toBeGreaterThanOrEqual(12);
-    issuedTemporaryPasswords.push(temporary);
-    expect(r.body.user).toMatchObject({ email: NEW_ADMIN, role: 'admin', collegeId: collegeIds.existing });
-    expect(r.body.mustChangePassword).toBe(true);
-
-    const [row] = await sql<{ must_change_password: boolean; college_id: number; password_hash: string }>(
-      'SELECT must_change_password, college_id, password_hash FROM users WHERE email = $1',
-      [NEW_ADMIN]
-    );
-    expect(row!.must_change_password).toBe(true);
-    expect(row!.college_id).toBe(collegeIds.existing);
-    expect(row!.password_hash).not.toContain(temporary);
-    expect(await sql('SELECT 1 FROM platform_admins pa JOIN users u ON u.id = pa.user_id WHERE u.email = $1', [NEW_ADMIN])).toHaveLength(0);
+    const claim = claimFor(NEW_ADMIN);
+    expect(claim.purpose).toBe('setup');
+    expect(claim.token).toHaveLength(43);
+    expect(r.body).toEqual({ user: expect.objectContaining({ email: NEW_ADMIN, role: 'admin', collegeId: collegeIds.existing }), emailSent: true });
+    const newId = await userIdOf(NEW_ADMIN);
+    expect((await sql('SELECT password_setup_pending, password_hash FROM users WHERE id = $1', [newId]))[0])
+      .toMatchObject({ password_setup_pending: true, password_hash: expect.not.stringContaining(claim.token) });
+    expect((await sql('SELECT token_hash FROM account_password_links WHERE user_id = $1', [newId]))[0])
+      .toEqual({ token_hash: sha256(claim.token) });
+    expect(await sql('SELECT 1 FROM platform_admins WHERE user_id = $1', [newId])).toHaveLength(0);
 
     const [audit] = await sql<{ college_id: number | null; meta: { collegeId: number } }>(
       "SELECT college_id, meta FROM audit_events WHERE action = 'platform.admin_created' ORDER BY id DESC LIMIT 1"
@@ -284,13 +300,15 @@ describe('platform account administration: administrator creation and college as
     expect(audit!.meta.collegeId).toBe(collegeIds.existing);
   });
 
-  it('forces the new administrator to change the temporary password before using the dashboard', async () => {
-    const temporary = issuedTemporaryPasswords[0]!;
-    const s = await collegeLogin(NEW_ADMIN, 'admin', temporary);
-    expect(JSON.stringify((await call('GET', '/api/auth/me', { cookie: s.cookie })).body)).toMatch(/"mustChangePassword":true/);
-    const blocked = await call('GET', '/api/admin/stats', { cookie: s.cookie });
-    expect(blocked.status).toBe(403);
-    expect(blocked.body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+  it('lets only one concurrent request spend the setup link and enables sign-in', async () => {
+    const claim = claimFor(NEW_ADMIN);
+    const attempt = () => call('POST', '/api/auth/account-link', { body: { ...claim, newPassword: passwordAfterLink } });
+    const results = await Promise.all([attempt(), attempt()]);
+    expect(results.map((r) => r.status).sort()).toEqual([204, 400]);
+    const s = await collegeLogin(NEW_ADMIN, 'admin', passwordAfterLink);
+    expect((await call('GET', '/api/admin/stats', s)).status).toBe(200);
+    expect((await sql('SELECT recovery_email_verified_address FROM users WHERE email = $1', [NEW_ADMIN]))[0])
+      .toEqual({ recovery_email_verified_address: NEW_ADMIN });
   });
 
   it('refuses unknown fields, duplicate emails, unknown colleges and colleges that are not active', async () => {
@@ -423,33 +441,41 @@ describe('platform account administration: suspension, reactivation and owner pr
 });
 
 describe('platform account administration: password reset and session revocation', () => {
-  it('a reset issues a one-time password, revokes sessions, forces a change and keeps the password out of history', async () => {
+  it('requires a verified email, rejects expired links, and revokes sessions only when the link is consumed', async () => {
     const studentId = await userIdOf(STUDENT);
     const before = await collegeLogin(STUDENT, 'student');
     const owner = await platformSession(OWNER);
+    const path = `/api/super-admin/users/${studentId}/password-reset`;
+    const request = () => call('POST', path, { ...owner, body: { reason: 'Locked out at the front desk' } });
+    expect((await call('POST', path, { ...owner, body: {} })).status).toBe(400);
+    expect((await request()).body.error.code).toBe('RECOVERY_EMAIL_NOT_VERIFIED');
 
-    expect((await call('POST', `/api/super-admin/users/${studentId}/password-reset`, { cookie: owner.cookie, csrf: owner.csrf, body: {} })).status).toBe(400);
-    const r = await call('POST', `/api/super-admin/users/${studentId}/password-reset`, {
-      cookie: owner.cookie,
-      csrf: owner.csrf,
-      body: { reason: 'Locked out at the front desk' }
+    const verification = await call('POST', '/api/auth/recovery-email', { ...before, body: { currentPassword: PASSWORD } });
+    expect(verification.body).toEqual({ alreadyVerified: false });
+    expect((await call('POST', '/api/auth/account-link', { body: claimFor(STUDENT) })).status).toBe(204);
+    const issued = await request();
+    expect(issued.status).toBe(200);
+    expect(issued.headers['cache-control']).toMatch(/no-store/);
+    expect(issued.body).toEqual({ emailSent: true });
+    const expired = claimFor(STUDENT);
+    await sql("UPDATE account_password_links SET expires_at = now() - interval '1 second' WHERE token_hash = $1", [sha256(expired.token)]);
+    const redeem = (claim: ReturnType<typeof claimFor>) => call('POST', '/api/auth/account-link', {
+      body: { ...claim, newPassword: passwordAfterLink }
     });
-    expect(r.status).toBe(200);
-    expect(r.headers['cache-control']).toMatch(/no-store/);
-    const temporary: string = r.body.temporaryPassword;
-    issuedTemporaryPasswords.push(temporary);
-    expect(r.body.revokedSessions).toBeGreaterThanOrEqual(1);
-    expect(r.body.mustChangePassword).toBe(true);
+    expect((await redeem(expired)).body.error.code).toBe('INVALID_ACCOUNT_LINK');
+    expect((await call('GET', '/api/auth/me', before)).status).toBe(200);
 
-    expect((await call('GET', '/api/auth/me', { cookie: before.cookie })).status).toBe(401);
-    const old = await call('POST', '/api/auth/login', { body: { email: STUDENT, password: PASSWORD, role: 'student' } });
-    expect(old.status).toBe(401);
-    const fresh = await collegeLogin(STUDENT, 'student', temporary);
-    expect(JSON.stringify((await call('GET', '/api/auth/me', { cookie: fresh.cookie })).body)).toMatch(/"mustChangePassword":true/);
+    expect((await request()).status).toBe(200);
+    const claim = claimFor(STUDENT);
+    expect((await redeem(claim)).status).toBe(204);
+    expect((await redeem(claim)).status).toBe(400);
+    expect((await call('GET', '/api/auth/me', before)).status).toBe(401);
+    await collegeLogin(STUDENT, 'student', passwordAfterLink);
 
-    const rows = await sql<{ meta: Record<string, unknown> }>("SELECT meta FROM audit_events WHERE action = 'platform.password_reset' AND entity_id = $1", [String(studentId)]);
+    const rows = await sql<{ meta: Record<string, unknown> }>(
+      "SELECT meta FROM audit_events WHERE action = 'platform.password_link_requested' AND entity_id = $1", [String(studentId)]);
     expect(rows[0]!.meta).toMatchObject({ reason: 'Locked out at the front desk', collegeId: collegeIds.existing });
-    expect(JSON.stringify(rows)).not.toContain(temporary);
+    expect(JSON.stringify(rows)).not.toContain(claim.token);
   });
 
   it('revokes every session of another account in one step and reports the count', async () => {
@@ -500,16 +526,16 @@ describe('platform account administration: recent authentication and isolation',
     const owner = await platformSession(OWNER);
     const detail = await call('GET', `/api/super-admin/users/${id}`, { cookie: owner.cookie });
     const actions = detail.body.activity.map((a: { action: string }) => a.action);
-    expect(actions).toEqual(expect.arrayContaining(['platform.user_suspended', 'platform.user_reactivated', 'platform.password_reset']));
+    expect(actions).toEqual(expect.arrayContaining(['platform.user_suspended', 'platform.user_reactivated', 'platform.password_link_requested']));
 
     const platformRows = await sql<{ college_id: number | null; meta: unknown; action: string }>(
-      "SELECT college_id, meta, action FROM audit_events WHERE action LIKE 'platform.%' AND action IN ('platform.admin_created', 'platform.user_suspended', 'platform.user_reactivated', 'platform.password_reset', 'platform.user_sessions_revoked')"
+      "SELECT college_id, meta, action FROM audit_events WHERE action LIKE 'platform.%' AND action IN ('platform.admin_created', 'platform.user_suspended', 'platform.user_reactivated', 'platform.password_link_requested', 'platform.user_sessions_revoked')"
     );
     expect(platformRows.length).toBeGreaterThanOrEqual(5);
     expect(platformRows.every((r) => r.college_id === null)).toBe(true);
 
     const everything = JSON.stringify(await sql('SELECT meta::text AS m FROM audit_events'));
-    for (const temporary of issuedTemporaryPasswords) expect(everything).not.toContain(temporary);
+    for (const [, link] of emailLinks) expect(everything).not.toContain(new URLSearchParams(link.hash.slice(1)).get('token')!);
     expect(everything).not.toMatch(/password_hash|enrollment|recovery_code/i);
   });
 });

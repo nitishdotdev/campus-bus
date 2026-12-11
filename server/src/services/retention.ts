@@ -17,5 +17,6 @@ export async function purgeExpired(db: Db, retentionDays: number): Promise<{ tel
   );
   await db.query('DELETE FROM student_invitations WHERE expires_at <= now()');
   await db.query('DELETE FROM socket_tickets WHERE expires_at <= now()');
+  await db.query('DELETE FROM account_password_links WHERE expires_at <= now()');
   return { telemetry: telemetry.rowCount ?? 0, sessions: sessions.rowCount ?? 0 };
 }

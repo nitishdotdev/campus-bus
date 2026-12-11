@@ -13,6 +13,7 @@ import { requireAuth, requireSession } from '../middleware/auth.js';
 import { issueSocketTicket } from '../lib/socketTickets.js';
 import { rateLimitAddress } from '../lib/rateLimitAddress.js';
 import type { LiveHub } from '../realtime/hub.js';
+import { beginEmailVerification, consumeAccountLink, deliverAccountLink, requireAccountMail } from '../services/accountLinks.js';
 import type { RateLimits } from '../app.js';
 
 const loginEmail = z.string().trim().toLowerCase().max(254);
@@ -115,6 +116,34 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     const ticket = await issueSocketTicket(db, req.user!.sessionTokenHash, origin);
     if (!ticket) throw fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
     res.status(201).json({ ticket });
+  });
+
+  const accountLinkLimits = rateLimit({
+    windowMs: 60_000,
+    limit: 10,
+    keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret)
+  });
+  const verifyEmailSchema = z.strictObject({ currentPassword: z.string().min(1).max(PASSWORD_MAX) });
+  const linkToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+  const consumeLinkSchema = z.discriminatedUnion('purpose', [
+    z.strictObject({ token: linkToken, purpose: z.literal('verify') }),
+    z.strictObject({ token: linkToken, purpose: z.enum(['setup', 'reset']), newPassword: z.string().min(PASSWORD_MIN).max(PASSWORD_MAX) })
+  ]);
+  router.post('/recovery-email', requireAuth(), accountLinkLimits, changePasswordFailures, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const body = parseBody(verifyEmailSchema, req.body);
+    const mail = requireAccountMail(config);
+    const link = await beginEmailVerification(db, req.user!.id, body.currentPassword);
+    if (link) await deliverAccountLink(db, mail, link);
+    res.json({ alreadyVerified: link === null });
+  });
+
+  router.post('/account-link', accountLinkLimits, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const body = parseBody(consumeLinkSchema, req.body);
+    const userId = await consumeAccountLink(db, body.token, body.purpose, body.purpose === 'verify' ? undefined : body.newPassword);
+    if (userId !== null) hub.disconnectUser(userId);
+    res.status(204).end();
   });
 
   router.post('/signup', signupPerIp, async (req, res) => {

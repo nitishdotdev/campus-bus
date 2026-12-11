@@ -280,3 +280,12 @@ textarea { min-height: 80px; resize: vertical; }
 .sa-platform-fleet { display: grid; gap: var(--space-4); min-width: 0; }
 .sa-platform-fleet > .card { min-width: 0; }
 .sa-platform-fleet .sa-pager { flex-wrap: wrap; margin-top: var(--space-4); }
+.sa-record { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); }
+.sa-record dt { font-weight: 700; }
+.sa-record dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sa-platform-fleet .fleet-map {
+  isolation: isolate;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-1);
+}

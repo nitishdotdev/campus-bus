@@ -22,7 +22,10 @@ const ACTION_LABEL: Record<string, string> = {
   'platform.admin_created': 'Administrator created',
   'platform.user_suspended': 'Suspended',
   'platform.user_reactivated': 'Reactivated',
-  'platform.password_reset': 'Temporary password issued',
+  'platform.password_link_requested': 'Password link requested',
+  'account.password_reset': 'Password reset',
+  'account.password_setup': 'Password set up',
+  'account.recovery_email_verified': 'Recovery email verified',
   'platform.user_sessions_revoked': 'Sessions revoked',
   'user.disabled': 'Suspended by a college administrator',
   'user.active': 'Reactivated by a college administrator',
@@ -257,11 +260,9 @@ function CreateAdministratorForm({
       <div className="card sa-create" role="status">
         <h3 className="card-title">Administrator created</h3>
         <p>
-          {issued.user.fullName} ({issued.user.email}) can now sign in to {issued.user.collegeName}. They must choose a new
-          password at first sign-in.
+          A setup link was sent to {issued.user.email}. {issued.user.fullName} can sign in to {issued.user.collegeName}
+          after choosing a password.
         </p>
-        <p><strong>Temporary password:</strong> <code className="sa-secret">{issued.temporaryPassword}</code></p>
-        <p className="muted">Share it privately now. It is shown only once and is not stored anywhere in CampusBus.</p>
         <button type="button" className="btn btn-primary" onClick={() => { setIssued(null); onClose(); }}>Done</button>
       </div>
     );
@@ -306,7 +307,6 @@ function AccountDialog({
   const [detail, setDetail] = useState<AccountDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [issuedPassword, setIssuedPassword] = useState<string | null>(null);
   const [form, setForm] = useState<'suspend' | 'reactivate' | 'reset' | 'revoke' | null>(null);
   const [reason, setReason] = useState('');
   const [activeTrips, setActiveTrips] = useState(0);
@@ -383,12 +383,6 @@ function AccountDialog({
     <Modal title={detail ? `Account: ${detail.account.fullName}` : 'Account'} onClose={onClose}>
       {error && <p className="alert alert-error" role="alert">{error}</p>}
       {notice && <p className="alert" role="status">{notice}</p>}
-      {issuedPassword && (
-        <div className="card" role="status">
-          <p><strong>Temporary password:</strong> <code className="sa-secret">{issuedPassword}</code></p>
-          <p className="muted">Share it privately now. It is shown only once and is not stored anywhere in CampusBus.</p>
-        </div>
-      )}
       {!detail && !error && <p className="page-loading" role="status">Loading…</p>}
 
       {detail && (
@@ -412,7 +406,7 @@ function AccountDialog({
           </dl>
           <p className="muted">
             Created {new Date(detail.account.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}.
-            {detail.account.mustChangePassword ? ' Must change the temporary password at next sign-in.' : ''}
+            {detail.account.mustChangePassword ? ' Password setup or a password change is required.' : ''}
           </p>
 
           {!locked && (
@@ -464,18 +458,17 @@ function AccountDialog({
               onSubmit={(e) => {
                 e.preventDefault();
                 void run(async () => {
-                  const r = await platformApi.resetAccountPassword(accountId, { reason: reason.trim() });
-                  setIssuedPassword(r.temporaryPassword);
-                  return `Temporary password issued. Revoked sessions: ${r.revokedSessions}. The account must change it at next sign-in.`;
+                  await platformApi.resetAccountPassword(accountId, { reason: reason.trim() });
+                  return 'A single-use password link was sent to the account owner.';
                 });
               }}
             >
-              <p className="muted">Every open session for this account ends. The new temporary password is shown once.</p>
+              <p className="muted">The link expires after 30 minutes. Current sessions end when the owner changes the password.</p>
               <div className="field">
                 <label htmlFor="sa-acc-reason">Reason (3 to 280 characters)</label>
                 <input id="sa-acc-reason" required minLength={3} maxLength={280} value={reason} onChange={(e) => setReason(e.target.value)} />
               </div>
-              <button className="btn btn-primary" type="submit" disabled={busy || reason.trim().length < 3}>{busy ? 'Working…' : 'Issue temporary password'}</button>
+              <button className="btn btn-primary" type="submit" disabled={busy || reason.trim().length < 3}>{busy ? 'Working…' : 'Send password link'}</button>
             </form>
           )}
 

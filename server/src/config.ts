@@ -40,6 +40,9 @@ const schema = z.object({
   // An empty value (as in .env.example) means unset.
   DEMO_PASSWORD: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(10).optional()),
   // Runtime secret that encrypts platform TOTP secrets and keys recovery-code hashes. Never stored in the database.
+  ACCOUNT_MAIL_API_KEY: z.preprocess((v) => v === '' ? undefined : v, z.string().min(1).optional()),
+  ACCOUNT_MAIL_FROM: z.preprocess((v) => v === '' ? undefined : v, z.email().optional()),
+  ACCOUNT_MAIL_ORIGIN: z.preprocess((v) => v === '' ? undefined : v, z.url().optional()),
   PLATFORM_MFA_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional())
 });
 
@@ -66,6 +69,7 @@ export interface Config {
   demoPassword: string | undefined;
   /** 32-byte key for platform MFA. Undefined means platform sign-in is refused with a configuration error. */
   platformMfaKey: Buffer | undefined;
+  accountMail?: { apiKey: string; from: string; origin: string };
 }
 
 const CAMPUSBUS_PRODUCTION_ORIGIN = 'https://campus-bus-klef.onrender.com';
@@ -126,6 +130,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (e.PUBLIC_SITE_ORIGIN && !appOrigins.includes(e.PUBLIC_SITE_ORIGIN)) {
     throw new Error('Invalid configuration: PUBLIC_SITE_ORIGIN must also be listed in APP_ORIGINS');
   }
+  const mailValues = [e.ACCOUNT_MAIL_API_KEY, e.ACCOUNT_MAIL_FROM, e.ACCOUNT_MAIL_ORIGIN];
+  if (mailValues.some(Boolean) && !mailValues.every(Boolean)) {
+    throw new Error('Invalid configuration: ACCOUNT_MAIL_API_KEY, ACCOUNT_MAIL_FROM and ACCOUNT_MAIL_ORIGIN must be configured together');
+  }
+  if (e.ACCOUNT_MAIL_ORIGIN && (!appOrigins.includes(e.ACCOUNT_MAIL_ORIGIN) ||
+      (e.NODE_ENV === 'production' && !e.ACCOUNT_MAIL_ORIGIN.startsWith('https://')))) {
+    throw new Error('Invalid configuration: ACCOUNT_MAIL_ORIGIN must be an allowed browser origin and use HTTPS in production');
+  }
   const production = e.NODE_ENV === 'production';
   const publicSiteOrigin = e.PUBLIC_SITE_ORIGIN ??
     appOrigins.find((origin) => origin === CAMPUSBUS_PRODUCTION_ORIGIN);
@@ -158,6 +170,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // Simulated GPS is a development aid only; it is forced off in production.
     simulatedGpsAllowed: !production && e.ALLOW_SIMULATED_GPS,
     demoPassword: e.DEMO_PASSWORD,
-    platformMfaKey: parseMfaKey(e.PLATFORM_MFA_KEY)
+    platformMfaKey: parseMfaKey(e.PLATFORM_MFA_KEY),
+    accountMail: e.ACCOUNT_MAIL_API_KEY && e.ACCOUNT_MAIL_FROM && e.ACCOUNT_MAIL_ORIGIN
+      ? { apiKey: e.ACCOUNT_MAIL_API_KEY, from: e.ACCOUNT_MAIL_FROM, origin: e.ACCOUNT_MAIL_ORIGIN }
+      : undefined
   };
 }

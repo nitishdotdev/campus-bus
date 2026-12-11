@@ -198,8 +198,7 @@ export interface AccountEffects {
 
 export interface CreatedAdministrator {
   user: { id: number; email: string; fullName: string; role: AccountRole; collegeId: number; collegeSlug: string; collegeName: string };
-  temporaryPassword: string;
-  mustChangePassword: true;
+  emailSent: true;
 }
 
 export const platformApi = {
@@ -250,7 +249,7 @@ export const platformApi = {
   setAccountStatus: (id: number, body: { status: AccountStatus; reason?: string; endActiveTrips?: boolean }) =>
     api<AccountDetail & { effects: AccountEffects }>('POST', `/api/super-admin/users/${id}/status`, body),
   resetAccountPassword: (id: number, body: { reason: string }) =>
-    api<AccountDetail & { temporaryPassword: string; revokedSessions: number; mustChangePassword: true }>(
+    api<{ emailSent: true }>(
       'POST',
       `/api/super-admin/users/${id}/password-reset`,
       body

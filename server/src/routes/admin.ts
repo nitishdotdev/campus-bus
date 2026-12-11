@@ -844,12 +844,13 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const id = idParam(req.params.id);
     parseBody(schemas.incidentPatch, req.body);
     const { rows } = await db.query(
-      `UPDATE incidents SET status = 'resolved', resolved_at = COALESCE(resolved_at, now()), resolved_by = COALESCE(resolved_by, $2)
+      `UPDATE incidents SET status = 'resolved', resolved_at = COALESCE(resolved_at, now()), resolved_by = CASE WHEN status = 'open' THEN $2 ELSE resolved_by END
         WHERE id = $1 RETURNING id, status, resolved_at AS "resolvedAt"`,
       [id, actor(req)]
     );
     if (!rows[0]) throw fail(404, 'NOT_FOUND', 'Incident not found.');
     await audit(db, actor(req), 'incident.resolved', 'incident', id, {});
+    hub.publishOperation(req.user!.collegeId, 'incidents');
     res.json({ incident: rows[0] });
   });
 
@@ -875,6 +876,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       [body.title, body.body, body.severity, body.expiresAt ?? null, actor(req)]
     );
     await audit(db, actor(req), 'announcement.created', 'announcement', rows[0]!.id, { severity: body.severity });
+    hub.publishOperation(req.user!.collegeId, 'announcements');
     res.status(201).json({ announcement: rows[0] });
   });
 
@@ -885,6 +887,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const { rows } = await db.query('UPDATE announcements SET published = $2 WHERE id = $1 RETURNING id, published', [id, body.published]);
     if (!rows[0]) throw fail(404, 'NOT_FOUND', 'Announcement not found.');
     await audit(db, actor(req), 'announcement.updated', 'announcement', id, { published: body.published });
+    hub.publishOperation(req.user!.collegeId, 'announcements');
     res.json({ announcement: rows[0] });
   });
 
