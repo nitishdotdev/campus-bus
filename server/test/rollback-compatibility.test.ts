@@ -133,7 +133,9 @@ describe('rollback compatibility for migration 015', () => {
       '022_platform_session_timeouts.sql',
       '023_audit_entity_history.sql',
       '024_platform_operation_attribution.sql',
-      '025_account_password_links.sql'
+      '025_account_password_links.sql',
+      // 026 is additive: nullable archive columns (archived_at, archived_by) and recreated tenant views.
+      '026_admin_archival.sql'
     ]);
     // 016 is additive: the table exists and the previous backend, which never names it, is unaffected.
     const table = await pool.query("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'driver_notifications' AND table_type = 'BASE TABLE'");
