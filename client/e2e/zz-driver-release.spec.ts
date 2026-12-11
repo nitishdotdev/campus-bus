@@ -93,6 +93,11 @@ test('driver pages use assigned records, show unsupported options and work with 
       await expect(page.getByText('CB-01', { exact: true }).first()).toBeVisible();
       await expect(page.getByText('Registration', { exact: true }).locator('..')).toContainText('Not available');
       await expect(page.getByText('Vehicle type', { exact: true }).locator('..')).toContainText('Not available');
+      await page.getByRole('link', { name: 'View Assigned Trips' }).click();
+      await expect(page).toHaveURL(/\/driver\/trips$/);
+      await expect(page.getByRole('heading', { name: 'My Trips', exact: true, level: 1 })).toBeVisible();
+      await expect(page.getByText('08:00 · 17:00').first()).toBeVisible();
+      await audit(page);
     } else if (label === 'Live Location') {
       await expect(page.getByRole('heading', { name: 'Private live-location link' })).toBeVisible();
     } else if (label === 'Announcements') {

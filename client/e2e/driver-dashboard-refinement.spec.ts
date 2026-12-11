@@ -17,9 +17,13 @@ test('the driver top navigation no longer lists My Trips and keeps its other ite
   await signInDriver(page);
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await expect(nav.getByRole('link', { name: 'My Trips' })).toHaveCount(0);
-  for (const label of ['Dashboard', 'My Bus', 'Live Location', 'Announcements', 'Trip History', 'Settings']) {
+  for (const label of ['Dashboard', 'My Bus', 'Live Location', 'Trip History', 'Settings']) {
     await expect(nav.getByRole('link', { name: label, exact: true })).toBeVisible();
   }
+  // The unread badge contributes to the accessible name when announcements are unread.
+  const announcements = nav.getByRole('link', { name: /^Announcements(?:,? [1-9]\d* unread)?$/ });
+  await expect(announcements).toBeVisible();
+  await expect(announcements).toHaveAttribute('href', '/driver/announcements');
 });
 
 test('trip management stays reachable from the My Bus page', async ({ page }) => {
@@ -32,12 +36,11 @@ test('trip management stays reachable from the My Bus page', async ({ page }) =>
 
 test('the driver welcome banner uses the shared banner styles and the driver illustration', async ({ page }) => {
   await signInDriver(page);
-  const banner = page.locator('section.nb-welcome-driver');
+  const banner = page.locator('section.nb-welcome.nb-welcome-driver');
   await expect(banner).toBeVisible();
   await expect(banner.getByRole('heading', { name: /Welcome back, / })).toBeVisible();
   await expect(banner.locator('svg.nb-banner-art')).toBeAttached();
   await expect(page.locator('.nb-ops-greeting')).toHaveCount(0);
-  const background = await banner.evaluate((el) => getComputedStyle(el).backgroundColor);
   const studentBanner = await page.evaluate(() => {
     const probe = document.createElement('section');
     probe.className = 'nb nb-welcome';
@@ -46,7 +49,8 @@ test('the driver welcome banner uses the shared banner styles and the driver ill
     probe.remove();
     return color;
   });
-  expect(background).toBe(studentBanner);
+  expect(studentBanner).not.toBe('');
+  await expect(banner).toHaveCSS('background-color', studentBanner);
 });
 
 test('the driver welcome banner does not overflow on phones', async ({ page }) => {
