@@ -5,7 +5,7 @@ import { RequireRole } from './components/RequireRole';
 import { Landing } from './pages/Landing';
 import { PublicLayout } from './components/public/PublicLayout';
 import { PublicMetadata } from './components/public/PublicMetadata';
-import { About, Contact, HowItWorks, Privacy, Terms } from './pages/PublicPages';
+import { About, CodeOfConduct, Contact, FrequentlyAskedQuestions, HowItWorks, Privacy, Terms } from './pages/PublicPages';
 import { ChooseRole } from './pages/ChooseRole';
 import { PublicAuth } from './components/auth/AuthLayout';
 import { SignIn } from './pages/SignIn';
@@ -57,6 +57,8 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="/privacy" element={<Privacy />} />
       <Route path="/terms" element={<Terms />} />
       <Route path="/contact" element={<Contact />} />
+      <Route path="/faq" element={<FrequentlyAskedQuestions />} />
+      <Route path="/code-of-conduct" element={<CodeOfConduct />} />
     </Route>
     <Route path="/choose-role" element={<PublicAuth><ChooseRole /></PublicAuth>} />
     <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />

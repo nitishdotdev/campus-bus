@@ -244,7 +244,7 @@ export function createApp(opts: AppOptions): express.Express {
     const privateShell = path.join(dir, 'app.html');
     const generatedSitemap = path.join(dir, 'sitemap.xml');
     const publicHtml = new Map([['/', indexFile]]);
-    for (const page of ['how-it-works', 'about', 'privacy', 'terms', 'contact']) {
+    for (const page of ['how-it-works', 'about', 'privacy', 'terms', 'contact', 'faq', 'code-of-conduct']) {
       const file = path.join(dir, `${page}.html`);
       if (existsSync(file)) publicHtml.set(`/${page}`, file);
     }

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { BusMark, Icon, RolePortrait } from '../components/landing/Artwork';
 import { AccountLink } from '../components/public/PublicLayout';
+import { FaqAnswers } from '../components/public/FaqAnswers';
 import { campusRoles, externalRel, socialLinks, supportEmail } from '../lib/publicSite';
 
 function PageHeader({ title, intro }: { title: string; intro: string }) {
@@ -134,6 +135,43 @@ function PolicySection({ title, children }: { title: string; children: ReactNode
   return <section className="lp-policy-section"><h2>{title}</h2>{children}</section>;
 }
 
+export function FrequentlyAskedQuestions() {
+  return (
+    <div className="lp-info-page">
+      <PageHeader title="Frequently Asked Questions" intro="Answers about tracking a bus, reading transport updates and getting your college on CampusBus." />
+      <section className="lp-faq lp-faq-page" aria-label="CampusBus questions and answers">
+        <div className="lp-faq-list">
+          <FaqAnswers />
+          <p>Need more help? <Link className="lp-text-link" to="/contact">Contact CampusBus</Link>.</p>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function CodeOfConduct() {
+  return (
+    <div className="lp-info-page">
+      <PageHeader title="Code of Conduct" intro="How to use CampusBus respectfully and keep campus transport information safe." />
+      <div className="lp-policy">
+        <PolicySection title="Keep trip chat useful and respectful">
+          <p>Use trip chat for relevant transport questions and updates. Do not harass, threaten, impersonate or discriminate against others. Do not post spam, false alerts or anyone’s private contact or location details.</p>
+        </PolicySection>
+        <PolicySection title="Use bus locations responsibly">
+          <p>Use authorized bus locations to plan campus travel, not to follow or identify individuals. Do not collect or republish location data, share access credentials, or try to access another college’s transport records.</p>
+        </PolicySection>
+        <PolicySection title="Put safety first">
+          <p>Drivers should set up or adjust location sharing only when safely parked. Do not use CampusBus while driving. For an emergency, contact the appropriate local emergency services or campus services directly rather than relying on this app or trip chat.</p>
+        </PolicySection>
+        <PolicySection title="Report problems">
+          <p>Use the Report control on an eligible chat message, or <Link to="/contact">contact CampusBus</Link> about other misuse. Include only what is needed to identify the issue, and never share credentials or precise private locations.</p>
+          <p>Authorized college administrators can review reported messages and hide them. Authorized administrators may restrict access to protect users or the service. For questions about an account restriction, contact your college transport office or use the support page.</p>
+        </PolicySection>
+      </div>
+    </div>
+  );
+}
+
 export function Privacy() {
   return (
     <div className="lp-info-page">
@@ -184,7 +222,7 @@ export function Terms() {
           <p>CampusBus branding and content remain subject to the rights of their owners. Third-party material, including map tiles, is subject to its own terms and attribution. The campus transport provider is responsible for operating its transport service. These terms do not limit rights or responsibilities that applicable law makes non-waivable.</p>
         </PolicySection>
         <PolicySection title="Changes and contact">
-          <p>See this page for the current terms. For questions about these terms, <Link to="/contact">contact CampusBus</Link>. See the <Link to="/privacy">privacy policy</Link> for information about data handling.</p>
+          <p>See this page for the current terms. For questions about these terms, <Link to="/contact">contact CampusBus</Link>. See the <Link to="/privacy">privacy policy</Link> for information about data handling and the <Link to="/code-of-conduct">Code of Conduct</Link> for behavior and reporting rules.</p>
         </PolicySection>
       </div>
     </div>
