@@ -82,7 +82,7 @@ The platform-wide socket room `platform:fleet` is joined only after `requirePlat
 | Checkpoint | Scope | Status |
 |---|---|---|
 | 1 | Repository inspection, decisions, branch, draft PR, handoff | Done in this commit (documentation only) |
-| 2 | Migrations, provisioning CLI, authentication, authorization | Pending |
+| 2 | Migrations, provisioning CLI, authentication, authorization | Blocked on a design decision (section 10.4). Baseline verified (section 10.2). No code changed. |
 | 3 | Dashboard shell, navigation, neubrutalist components | Pending |
 | 4 | Platform overview, college and user management | Pending |
 | 5 | Fleet monitoring, routes, trips, synchronization | Pending |
@@ -143,7 +143,52 @@ Checkpoint 1 is documentation only, so no tests were run. Baseline on `main` at 
 8. Run `npm run lint`, `npm run typecheck`, `npm test`. Record real counts in this file.
 9. Commit, push to `feat/super-admin-platform`, update the PR description, and update section 3.
 
-## 10. Latest verified commit
+## 10. Checkpoint 2 findings (verified in this session)
+
+### 10.1 Existing branches and PRs (reviewed, nothing modified)
+
+- `ops/recover-existing-admin` (`1c5597a`) and `ops/review-admin-recovery` (`0f9c22c`) are already merged into `main` through PRs #5 and #6. Their diff against `main` is empty, so there is no unmerged conflict.
+- The recovery workflow is a gated, manual, production-only action. It is restricted to the repository owner on `main` via `workflow_dispatch`, targets user ID 1 (an administrator who must be disabled), and requires a preflight fingerprint before any password change. It is not part of this work. It must not be run or reused for the Super Admin account.
+- PR #26 (`feat/fleet-setup-visibility`, not draft) changes `server/src/routes/admin.ts`, `server/src/services/live.ts`, `Overview.tsx`, and adds `docs/FLEET_SETUP.md` and a test. It does not add migrations.
+- PR #17 (`fix/dashboard-release-audit`, draft) changes client live-connection code and Chromium tests. It does not add migrations.
+- Migration numbering: `main` ends at `016_driver_notifications.sql`. No open PR adds a migration, so `017` is free.
+
+### 10.2 Verified baseline on this branch
+
+Environment: Node 22.23.5, npm 10.9.9, local PostgreSQL 16 (`campusbus_test` and `campusbus_e2e` databases). Dependencies installed with `npm ci`.
+
+| Gate | Result |
+|---|---|
+| `npm run lint` | Pass |
+| `npm run typecheck` | Pass |
+| `npm test` (shared) | 47 / 47 |
+| `npm test` (server, including PostgreSQL integration) | 299 / 299 |
+
+This baseline is for the branch as it is, which is `main` plus the handoff document only.
+
+### 10.3 Schema findings that change the plan
+
+1. **`users.college_id` is `NOT NULL`** (migration 004). It must be relaxed before any platform user can exist.
+2. **Composite foreign keys reference `users(college_id, id)`.** These include `announcements(college_id, created_by)` and the assignment, trip and incident keys. Verified in a rolled-back transaction on the test database:
+   - With `NOT NULL` in place, `UPDATE users SET college_id = NULL` fails with a not-null violation.
+   - With `NOT NULL` dropped, the same update fails with `announcements_college_id_created_by_fkey`, because the key `(1, 2)` is still referenced.
+   - **Consequence:** converting an existing administrator who has created any announcement, incident, assignment or trip into a null-college `super_admin` cannot be done without rewriting historical references. That changes the audit meaning of past records.
+3. **`audit_events.college_id` is `NOT NULL` with a default of `campus_tenant.write_college_id()`** (migration 005). That default falls back to `existing-campus`. A platform-level audit row must set `college_id` to NULL explicitly, or it will be attributed to the existing college. `audit()` in `server/src/lib/audit.ts` does not pass a college, so it cannot be used for platform actions without a change.
+4. **`campus_tenant.write_college_id()` also falls back to `existing-campus`** for `users` inserts. Platform user rows must be inserted with an explicit NULL.
+5. **Bare `requireAuth()` routes read `user.collegeId`** without a role list. These are `public.ts` (7 routes), `serviceNotices.ts`, `auth.ts` (`/socket-ticket`), and `clientEvents.ts` (does not read college). A null-college user reaching them would fail inside `collegeDb`. This is a fail-closed error, but it must be replaced with explicit college-role lists, not left to fail.
+6. **Login accepts a client-declared `role`.** `POST /api/auth/login` takes `role` from the body and checks it against the stored role. `loginSchema` uses `z.enum(ROLES)`, so adding `super_admin` to `ROLES` would let a Super Admin sign in through the ordinary login. The schema must be narrowed to college roles, and Super Admin login needs its own route.
+
+### 10.4 Decision needed before Checkpoint 2 can continue
+
+The provisioning design depends on how the owner's existing account is represented. Options:
+
+- **A (recommended): platform capability on the existing account.** Keep the account's college membership and all its history unchanged. Add a `platform_admins` table with `user_id` as primary key and a foreign key to `users(id)`. Platform authority is derived from that row, not from the college. The owner signs in with the same password hash and gets platform routes in addition to College Admin access. This is additive, rewrites no history, and matches "does not require membership in a specific college to exercise platform-level authority". Tradeoff: `super_admin` is a capability rather than an exclusive role value, which departs from the four-role table in the spec.
+- **B: convert the existing account in place.** Requires rewriting `created_by`, `resolved_by`, `reported_by`, and assignment references to a placeholder or another account, then nulling `college_id`. Changes who appears as the author of past records. Not recommended.
+- **C: separate dedicated Super Admin account.** Clean role model, but it gets a new password. This contradicts the requirement to use the existing credentials.
+
+Checkpoint 2 implementation (migration 017, role CHECK, nullable college, provisioning CLI, `/super-admin/login`) is on hold until A, B or C is chosen. Work that does not depend on this choice is listed in section 9.
+
+## 11. Latest verified commit
 
 Base: `c343d87fdd517c01f20a3858e8e0735d783e3805` (`main`).
 
