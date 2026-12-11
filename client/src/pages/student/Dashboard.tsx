@@ -40,8 +40,12 @@ export function StudentDashboard() {
   const urlBusId = Number(params.get('bus')) || null;
   const remembered = user && urlBusId === null && !requestedRoute ? readTrackedBus(user.id) : null;
   const rememberedRoute = remembered ? routeList.find((r) => r.id === remembered.routeId) ?? null : null;
+  // A newly created route has no bus until the college assigns one. Do not make an
+  // unserved, lower-sorting route the default in place of an available service.
+  const servedRoutes = new Set(fleet.buses.filter((b) => b.busStatus !== 'disabled').map((b) => b.routeId));
+  const servedRoute = routeList.find((r) => servedRoutes.has(r.id));
   const activeRoute = requestedRoute ? routeList.find((r) => r.id === requestedRoute) ?? null
-    : rememberedRoute ?? preferredRoute ?? routeList[0] ?? null;
+    : rememberedRoute ?? preferredRoute ?? servedRoute ?? routeList[0] ?? null;
   const initialBusId = urlBusId ?? (remembered && activeRoute && remembered.routeId === activeRoute.id ? remembered.busId : null);
 
   const savedRouteList = routeList.filter((route) => savedRoutes?.includes(route.id));
