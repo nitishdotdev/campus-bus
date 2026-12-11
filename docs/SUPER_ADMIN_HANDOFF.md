@@ -451,3 +451,19 @@ Local test environment (not part of the repository): PostgreSQL 16 started from 
 - [GitHub Actions CI on the recovered implementation](https://github.com/nitishdotdev/campus-bus/actions/runs/48758619417) passed: 47 shared tests, 361 server tests, 5 release helper tests, and 124 browser tests each in Chromium, Firefox and WebKit. Lint, type checking, production build, the isolated database restore drill, and dependency audits passed. Three additional Chromium sign-in runs passed 5/5 each. The earlier local counts remain historical evidence in §21.
 - Recovery preserved the original patch, including one extra trailing blank line flagged by `git diff --check`; no other whitespace issues were flagged.
 - This handoff entry is documentation-only. PR #28 remains open as a draft; no merge, production deployment, production migration or production account provisioning was performed. CI used an isolated test database, not production.
+
+## 23. Section 2: college administrator and user management
+
+Local commits on top of `2afde8b` (not yet on the remote; the integration token had no write access during this session):
+
+- `1362d56` backend: `services/platformUsers.ts`, `routes/platformUsers.ts`, mounted in `app.ts` after `superAdminRouter`, and `test/platformUsers.test.ts` (17 cases). Full server suite 378/378. Lint and typecheck clean.
+- `9a5ff68` frontend: `pages/platform/PlatformAccounts.tsx`, a new Accounts tab, and the shared `ReauthDialog` and `platformGuard` modules. Client typecheck, lint and production build pass. Browser tests are not written yet.
+
+Decisions:
+- Accounts keep their college. There is no reassignment of an existing account, because historical rows are bound to `(college_id, user_id)`. Administrators can be created in an active college.
+- Every mutation needs recent step-up (5 minutes, password and TOTP).
+- Platform-granted accounts cannot be suspended or password-reset from this interface. No operator can act on their own account there.
+- Platform audit rows have a NULL college, and the target college is stored in `meta.collegeId`.
+- A temporary password issued to a college administrator gives the operator access to that college's data. Each reset is audited.
+
+Not done: no migration, so no index on `audit_events(entity, entity_id)`. Browser tests for the Accounts view. Sections 3 to 11.
