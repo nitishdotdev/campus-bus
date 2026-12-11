@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../../lib/api';
 import {
   platformApi,
@@ -10,6 +10,8 @@ import {
 } from '../../lib/platform';
 import { usePlatformAuth } from '../../lib/platformAuth';
 import { Modal } from '../../components/platform/Modal';
+import { ReauthDialog } from '../../components/platform/ReauthDialog';
+import { useGuard, type Pending } from '../../lib/platformGuard';
 
 const PAGE_SIZE = 20;
 const STATUS_LABEL: Record<CollegeStatus, string> = { active: 'Active', suspended: 'Suspended', archived: 'Archived' };
@@ -24,41 +26,6 @@ const ACTIONS_BY_STATUS: Record<CollegeStatus, LifecycleAction[]> = {
   suspended: ['reactivate', 'archive'],
   archived: ['unarchive']
 };
-
-interface Pending {
-  run: () => Promise<void>;
-  onError: (message: string) => void;
-}
-
-/**
- * Runs a high-impact action. A session that expired ends the platform session. A REAUTH_REQUIRED answer
- * opens the step-up dialog, and the same action runs again once the operator has confirmed.
- */
-function useGuard(setPending: (p: Pending | null) => void) {
-  const { reportError } = usePlatformAuth();
-  // Only one sensitive action may be in flight. A second call while one is running is ignored, so a double click
-  // or a repeated confirmation cannot execute the same administrative mutation twice.
-  const inFlight = useRef(false);
-  return useCallback(
-    async (run: () => Promise<void>, onError: (message: string) => void) => {
-      if (inFlight.current) return;
-      inFlight.current = true;
-      try {
-        await run();
-      } catch (err) {
-        if (reportError(err)) return;
-        if (err instanceof ApiError && err.code === 'REAUTH_REQUIRED') {
-          setPending({ run, onError });
-          return;
-        }
-        onError(err instanceof ApiError ? err.message : 'That did not work. Try again.');
-      } finally {
-        inFlight.current = false;
-      }
-    },
-    [reportError, setPending]
-  );
-}
 
 export function CollegesSection() {
   const { reportError } = usePlatformAuth();
@@ -384,56 +351,6 @@ function CollegeDialog({
           )}
         </>
       )}
-    </Modal>
-  );
-}
-
-function ReauthDialog({ onConfirmed, onCancel }: { onConfirmed: () => Promise<void>; onCancel: () => void }) {
-  const { reportError } = usePlatformAuth();
-  const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  // A second submit while one confirmation is in flight is ignored, so the pending operation runs once.
-  const inFlight = useRef(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      await platformApi.reauth(password, code.trim());
-      setPassword('');
-      setCode('');
-      await onConfirmed();
-    } catch (err) {
-      if (reportError(err)) return;
-      setCode('');
-      setError(err instanceof ApiError ? err.message : 'Confirmation failed. Try again.');
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal title="Confirm it is you" onClose={onCancel}>
-      <p>This change needs your password and a current code from your authenticator app.</p>
-      {error && <p className="alert alert-error" role="alert">{error}</p>}
-      <form onSubmit={submit} noValidate aria-label="Confirm identity">
-        <div className="field">
-          <label htmlFor="sa-reauth-password">Password</label>
-          <input id="sa-reauth-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="sa-reauth-code">Authenticator code</label>
-          <input id="sa-reauth-code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value)} />
-        </div>
-        <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Confirming…' : 'Confirm'}</button>
-      </form>
     </Modal>
   );
 }
