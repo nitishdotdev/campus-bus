@@ -443,3 +443,11 @@ Known limitations:
 - Activity is client-reported from real input. The server cannot tell a human from a script that sends `/activity`, but it can only extend a session its holder already has.
 
 Local test environment (not part of the repository): PostgreSQL 16 started from the `embedded-postgres` package under a non-root user, on port 5432. Chromium run with the installed headless shell via `CHROMIUM_PATH`.
+
+## 22. Patch recovery to draft PR #28 (2026-12-11)
+
+- Branch: `feat/super-admin-platform`; [draft PR #28](https://github.com/nitishdotdev/campus-bus/pull/28).
+- Recovered implementation: [`2afde8bae1f638db42c56b2bda976fc38f885d50`](https://github.com/nitishdotdev/campus-bus/commit/2afde8bae1f638db42c56b2bda976fc38f885d50), a single commit on base `d3467b4df792cedf1ec0b870646c0cb9aed5b18a`. Original local commit: `2f189c06af7fc8134a5e7343e8f7c9736e6dcad7`. The published patch is exact: 15 files, 797 additions, 59 deletions. The configured Git author was verified.
+- [GitHub Actions CI on the recovered implementation](https://github.com/nitishdotdev/campus-bus/actions/runs/48758619417) passed: 47 shared tests, 361 server tests, 5 release helper tests, and 124 browser tests each in Chromium, Firefox and WebKit. Lint, type checking, production build, the isolated database restore drill, and dependency audits passed. Three additional Chromium sign-in runs passed 5/5 each. The earlier local counts remain historical evidence in §21.
+- Recovery preserved the original patch, including one extra trailing blank line flagged by `git diff --check`; no other whitespace issues were flagged.
+- This handoff entry is documentation-only. PR #28 remains open as a draft; no merge, production deployment, production migration or production account provisioning was performed. CI used an isolated test database, not production.
