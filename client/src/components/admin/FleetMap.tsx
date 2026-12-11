@@ -187,7 +187,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         .addTo(layer);
       stops.forEach((s, i) => {
         L.circleMarker([s.lat, s.lng], { radius: 7, color, weight: 3, fillColor: '#fffdf8', fillOpacity: 1 })
-          .bindTooltip(`${route.routeCode} ${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
+          .bindTooltip(`${escapeHtml(route.routeCode)} ${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
           .addTo(layer);
       });
     }
