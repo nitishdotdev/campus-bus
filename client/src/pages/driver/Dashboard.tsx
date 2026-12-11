@@ -54,7 +54,12 @@ export function DriverDashboard() {
         Welcome back, {firstName}. <span className="nb-muted">Your trip, your bus, your location.</span>
       </p>
 
-      {d.loadError && <p className="nb-alert nb-alert-error" role="alert">Your assignment could not load: {d.loadError}</p>}
+      {d.loadError && (
+        <div className="nb-alert nb-alert-error" role="alert">
+          <p>Your assignment could not load: {d.loadError}</p>
+          <button type="button" className="nb-btn" onClick={d.reload}>Try again</button>
+        </div>
+      )}
       {!dataReady && !d.loadError && <p className="nb-loading-line" role="status">Loading your assignment…</p>}
 
       {dataReady && !a && (

@@ -1,5 +1,7 @@
 // Thin fetch wrapper. Same-origin requests carry the HttpOnly session cookie;
 // state-changing requests echo the CSRF token that the server issued at sign-in.
+import { isReadTimeout, readSignal } from './requestTimeout';
+
 let csrfToken: string | null = null;
 
 export function setCsrfToken(token: string | null): void {
@@ -34,11 +36,14 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
     res = await fetch(`${BASE}${path}`, {
       method,
       credentials: 'same-origin',
-      signal,
+      signal: method === 'GET' ? readSignal(signal) : signal,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body)
     });
-  } catch {
+  } catch (err) {
+    if (isReadTimeout(err, signal)) {
+      throw new ApiError(0, 'TIMEOUT', 'The request took too long. Check your connection and try again.');
+    }
     throw new ApiError(0, 'NETWORK', 'You appear to be offline. Check your connection.');
   }
   const text = await res.text();
