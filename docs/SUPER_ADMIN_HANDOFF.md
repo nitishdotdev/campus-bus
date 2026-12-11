@@ -378,3 +378,22 @@ Regression coverage added: suspended-college telemetry is refused in the service
 Verification (local PostgreSQL 16): lint and typecheck pass. `npm test` passes: shared 47/47, server 354/354. Lifecycle block: 12/12.
 
 Not yet started: the Super Admin frontend (Priority 3), and the Priority 4 to 6 items.
+
+## 19. Priority 3, increment 1: Super Admin sign-in, MFA, overview and college management (frontend)
+
+Routes (`client/src/App.tsx`): `/super-admin` redirects to `/super-admin/dashboard`. `/super-admin/login` is the sign-in page. `/super-admin/dashboard` is guarded and shows the overview and colleges, selected with `?view=`. The platform session provider (`client/src/lib/platformAuth.tsx`) wraps only these routes. It accepts a session only when the server reports platform scope with access.
+
+Built:
+- Sign-in: password, then the authenticator code. First enrollment shows the operator-issued enrollment code field, the setup key, and then the one-time recovery codes behind an acknowledgement. Recovery-code sign-in is an alternative to the code, offered only when a verified authenticator exists. Setup keys and codes are kept in component state only, never in storage or logs.
+- Session: the state is re-checked every 60 seconds. An expired session returns to sign-in with the notice "Your session ended. Sign in again." Sign-out ends the session on the server.
+- Switch to College Admin: calls `switch-to-college`, then does a full load of `/admin`, so the College Admin app re-reads its own college-scope session.
+- Overview: real counts from `GET /api/super-admin/overview`. Administratively ended trips are shown separately from completed trips. The server split this count in this increment.
+- Colleges: list with status filter, search and pagination. Create college. Manage: detail with counts and history, and suspend, reactivate, archive and unarchive. Suspension and archival show the running-trip count and the unresolved-incident count, with the matching confirmation checkboxes. The operator must give a reason.
+- Re-authentication: a REAUTH_REQUIRED answer opens a dialog for the password and an authenticator code. The action then runs again.
+- Modal: focus moves in on open, Tab stays inside, Escape closes, focus returns to the opener, and page scroll is held.
+
+Verification in this increment:
+- Lint: pass. Typecheck: pass (`npm run typecheck` includes the client). Production build: pass. `npm test`: shared 47/47, server 354/354.
+- Not yet verified in a browser. The E2E suite for the Super Admin pages is not written. Chromium, Firefox and WebKit runs, the responsive matrix and the accessibility scan are still outstanding, and they are Priority 6 items.
+
+Not yet built (Priority 3 remainder and Priority 4): the sections for college administrators, users, global fleet, live tracking, routes and schedules, trips and assignments, incidents, announcements, audit logs, system health, and settings. The dashboard has no navigation to them, so there are no dead links. Idle-timeout expiry (beyond the 60-second session check) is not implemented.

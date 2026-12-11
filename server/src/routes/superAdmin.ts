@@ -247,7 +247,7 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     });
   });
 
-  // Alternative second factor. A correct code is single-use and resets the authenticator.
+  // Alternative second factor. A correct code is single-use. It works only for an account whose authenticator is verified, and it never resets that authenticator.
   router.post('/login/recovery', secondFactorPerIp, async (req, res) => {
     const key = requireMfaKey();
     const body = parseBody(recoverySchema, req.body);
@@ -326,6 +326,7 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
         buses_active: number;
         trips_live: number;
         trips_completed: number;
+        trips_ended_administratively: number;
         incidents_open: number;
       }>(
         `SELECT
@@ -335,7 +336,8 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
            (SELECT count(*)::int FROM buses) AS buses_total,
            (SELECT count(*)::int FROM buses WHERE status = 'active') AS buses_active,
            (SELECT count(*)::int FROM trips WHERE status = 'active') AS trips_live,
-           (SELECT count(*)::int FROM trips WHERE status = 'ended') AS trips_completed,
+           (SELECT count(*)::int FROM trips WHERE status = 'ended' AND (end_reason IS NULL OR end_reason = 'completed')) AS trips_completed,
+           (SELECT count(*)::int FROM trips WHERE status = 'ended' AND end_reason = 'administrative') AS trips_ended_administratively,
            (SELECT count(*)::int FROM incidents WHERE status = 'open') AS incidents_open`
       ),
       db.query<{ id: number; slug: string; name: string; created_at: Date }>(
