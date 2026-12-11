@@ -119,8 +119,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   router.get('/stats', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const { rows } = await db.query<{ buses: number; active_buses: number; routes: number; drivers: number; assigned_drivers: number; unassigned_drivers: number; users: number; active_trips: number; open_incidents: number }>(
-      `SELECT (SELECT count(*)::int FROM buses)                          AS buses,
-              (SELECT count(*)::int FROM buses WHERE status = 'active') AS active_buses,
+      `SELECT (SELECT count(*)::int FROM buses WHERE archived_at IS NULL)                          AS buses,
+              (SELECT count(*)::int FROM buses WHERE status = 'active' AND archived_at IS NULL) AS active_buses,
               (SELECT count(*)::int FROM assignments WHERE active) AS assigned_drivers,
               (SELECT count(*)::int FROM users u WHERE u.role = 'driver' AND u.status = 'active'
                 AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.driver_id = u.id AND a.active)) AS unassigned_drivers,
@@ -189,7 +189,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
                 count(*) FILTER (WHERE l.trip_active)::int AS "busesOnTripNow",
                 round((100.0 * count(*) FILTER (WHERE b.status = 'active' AND l.received_at >= now() - ($2::float8 * interval '1 second')))
                       / NULLIF(count(*) FILTER (WHERE b.status = 'active'), 0), 1)::float8 AS "gpsAvailabilityPct"
-           FROM buses b LEFT JOIN bus_live l ON l.bus_id = b.id`,
+           FROM (SELECT * FROM buses WHERE archived_at IS NULL) b LEFT JOIN bus_live l ON l.bus_id = b.id`,
         [since, config.thresholds.staleAfterS]
       ),
       db.query<{
@@ -477,13 +477,14 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   router.get('/buses', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const { limit, offset } = pagination(req.query, 100);
+    const archived = req.query.archived === '1';
     const { rows } = await db.query(
       `SELECT b.id, b.code, b.capacity, b.status, b.registration_number AS "registrationNumber",
               (SELECT u.full_name FROM assignments a JOIN users u ON u.id = a.driver_id WHERE a.bus_id = b.id AND a.active) AS "driverName",
               (SELECT r.code FROM assignments a JOIN routes r ON r.id = a.route_id WHERE a.bus_id = b.id AND a.active) AS "routeCode",
               count(*) OVER() AS total
-         FROM buses b ORDER BY b.code, b.id LIMIT $1 OFFSET $2`,
-      [limit, offset]
+         FROM buses b WHERE (b.archived_at IS NOT NULL) = $3 ORDER BY b.code, b.id LIMIT $1 OFFSET $2`,
+      [limit, offset, archived]
     );
     res.json(page(rows, limit, offset));
   });
@@ -549,6 +550,43 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     await publishBuses(req.user!.collegeId, [{ busId: id, driverId: released[0]?.driverId ?? null, previousRouteId }]);
     for (const r of released) hub.releaseDriverRoute(r.driverId, r.routeId);
     res.json({ bus });
+  });
+
+  // Reversible soft deletion. Trips, telemetry and audit history stay in place. Operational lists exclude archived buses.
+  router.delete('/buses/:id', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
+    const id = idParam(req.params.id);
+    await withTransaction(db, async (c) => {
+      const current = await c.query<{ archived: boolean }>('SELECT archived_at IS NOT NULL AS archived FROM buses WHERE id = $1 FOR UPDATE', [id]);
+      if (!current.rows[0]) throw fail(404, 'NOT_FOUND', 'Bus not found.');
+      if (current.rows[0].archived) throw fail(409, 'ALREADY_ARCHIVED', 'This bus is already deleted.');
+      const live = await c.query("SELECT 1 FROM trips WHERE bus_id = $1 AND status = 'active'", [id]);
+      if (live.rowCount) throw fail(409, 'TRIP_ACTIVE', 'End the active trip before deleting this bus.');
+      const assigned = await c.query('SELECT 1 FROM assignments WHERE bus_id = $1 AND active', [id]);
+      if (assigned.rowCount) throw fail(409, 'BUS_ASSIGNED', 'Unassign this bus from its driver and route before deleting it.');
+      await c.query('UPDATE buses SET archived_at = now(), archived_by = $2, updated_at = now() WHERE id = $1', [id, actor(req)]);
+      await c.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE bus_id = $1', [id]);
+    });
+    await audit(db, actor(req), 'bus.archived', 'bus', id, {});
+    hub.publishOperation(req.user!.collegeId, 'transport');
+    hub.invalidateStudentFleet(req.user!.collegeId);
+    res.json({ bus: { id, archived: true } });
+  });
+
+  router.post('/buses/:id/restore', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
+    const id = idParam(req.params.id);
+    await withTransaction(db, async (c) => {
+      const current = await c.query<{ archived: boolean }>('SELECT archived_at IS NOT NULL AS archived FROM buses WHERE id = $1 FOR UPDATE', [id]);
+      if (!current.rows[0]) throw fail(404, 'NOT_FOUND', 'Bus not found.');
+      if (!current.rows[0].archived) throw fail(409, 'NOT_ARCHIVED', 'This bus is not deleted.');
+      await c.query('UPDATE buses SET archived_at = NULL, archived_by = NULL, updated_at = now() WHERE id = $1', [id]);
+      await c.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE bus_id = $1', [id]);
+    });
+    await audit(db, actor(req), 'bus.restored', 'bus', id, {});
+    hub.publishOperation(req.user!.collegeId, 'transport');
+    hub.invalidateStudentFleet(req.user!.collegeId);
+    res.json({ bus: { id, archived: false } });
   });
 
   // ---- Routes, stops and schedules ------------------------------------
@@ -757,11 +795,13 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   router.get('/announcements', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const { limit, offset } = pagination(req.query, 100);
+    const archived = req.query.archived === '1';
     const { rows } = await db.query(
       `SELECT id, title, body, severity, published, expires_at AS "expiresAt", created_at AS "createdAt",
-              count(*) OVER() AS total
-         FROM announcements ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2`,
-      [limit, offset]
+              (platform_created_by IS NOT NULL) AS "platformIssued", count(*) OVER() AS total
+         FROM announcements WHERE (archived_at IS NOT NULL) = $3
+        ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2`,
+      [limit, offset, archived]
     );
     res.json(page(rows, limit, offset));
   });
@@ -779,15 +819,59 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     res.status(201).json({ announcement: rows[0] });
   });
 
+  // Platform-issued announcements (platform_created_by set) belong to the platform team. College administrators
+  // may read them but cannot hide, archive or restore them.
+  type AnnouncementQueryable = Pick<ReturnType<typeof collegeDb>, 'query'>;
+  async function lockAnnouncement(c: AnnouncementQueryable, id: number): Promise<{ platform: boolean; archived: boolean }> {
+    const { rows } = await c.query<{ platform: boolean; archived: boolean }>(
+      'SELECT platform_created_by IS NOT NULL AS platform, archived_at IS NOT NULL AS archived FROM announcements WHERE id = $1 FOR UPDATE',
+      [id]
+    );
+    if (!rows[0]) throw fail(404, 'NOT_FOUND', 'Announcement not found.');
+    if (rows[0].platform) throw fail(403, 'PLATFORM_ANNOUNCEMENT', 'Platform announcements are managed by the platform team.');
+    return rows[0];
+  }
+
   router.patch('/announcements/:id', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     const body = parseBody(schemas.announcementPatch, req.body);
-    const { rows } = await db.query('UPDATE announcements SET published = $2 WHERE id = $1 RETURNING id, published', [id, body.published]);
-    if (!rows[0]) throw fail(404, 'NOT_FOUND', 'Announcement not found.');
+    const row = await withTransaction(db, async (c) => {
+      const state = await lockAnnouncement(c, id);
+      if (state.archived) throw fail(409, 'ARCHIVED', 'Restore this announcement before changing it.');
+      const { rows } = await c.query('UPDATE announcements SET published = $2 WHERE id = $1 RETURNING id, published', [id, body.published]);
+      return rows[0];
+    });
     await audit(db, actor(req), 'announcement.updated', 'announcement', id, { published: body.published });
     hub.publishOperation(req.user!.collegeId, 'announcements');
-    res.json({ announcement: rows[0] });
+    res.json({ announcement: row });
+  });
+
+  // Reversible archival. The announcement stays in the database and the audit trail, but leaves every operational list.
+  router.delete('/announcements/:id', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
+    const id = idParam(req.params.id);
+    await withTransaction(db, async (c) => {
+      const state = await lockAnnouncement(c, id);
+      if (state.archived) throw fail(409, 'ALREADY_ARCHIVED', 'This announcement is already archived.');
+      await c.query('UPDATE announcements SET archived_at = now(), archived_by = $2 WHERE id = $1', [id, actor(req)]);
+    });
+    await audit(db, actor(req), 'announcement.archived', 'announcement', id, {});
+    hub.publishOperation(req.user!.collegeId, 'announcements');
+    res.json({ announcement: { id, archived: true } });
+  });
+
+  router.post('/announcements/:id/restore', async (req, res) => {
+    const db = collegeDb(pool, req.user!.collegeId);
+    const id = idParam(req.params.id);
+    await withTransaction(db, async (c) => {
+      const state = await lockAnnouncement(c, id);
+      if (!state.archived) throw fail(409, 'NOT_ARCHIVED', 'This announcement is not archived.');
+      await c.query('UPDATE announcements SET archived_at = NULL, archived_by = NULL WHERE id = $1', [id]);
+    });
+    await audit(db, actor(req), 'announcement.restored', 'announcement', id, {});
+    hub.publishOperation(req.user!.collegeId, 'announcements');
+    res.json({ announcement: { id, archived: false } });
   });
 
   // ---- Audit ---------------------------------------------------------------

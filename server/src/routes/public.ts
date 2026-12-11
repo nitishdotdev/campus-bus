@@ -157,7 +157,7 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
     const { rows } = await db.query(
       `SELECT id, title, body, severity, created_at AS "createdAt"
          FROM announcements
-        WHERE published AND (expires_at IS NULL OR expires_at > now())
+        WHERE published AND archived_at IS NULL AND (expires_at IS NULL OR expires_at > now())
         ORDER BY created_at DESC LIMIT 50`
     );
     res.json({ items: rows });

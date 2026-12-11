@@ -171,7 +171,7 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
     const c = collegeDb(db, idParam(req.params.collegeId));
     const [drivers, buses, routes] = await Promise.all([
       c.query("SELECT id, full_name AS label FROM users WHERE role = 'driver' AND status = 'active' ORDER BY full_name, id"),
-      c.query("SELECT id, code AS label FROM buses WHERE status = 'active' ORDER BY code, id"),
+      c.query("SELECT id, code AS label FROM buses WHERE status = 'active' AND archived_at IS NULL ORDER BY code, id"),
       c.query("SELECT id, code || ' · ' || name AS label FROM routes WHERE status = 'active' ORDER BY code, id")
     ]);
     res.json({ drivers: drivers.rows, buses: buses.rows, routes: routes.rows });
