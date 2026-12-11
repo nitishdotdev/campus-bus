@@ -82,7 +82,7 @@ The platform-wide socket room `platform:fleet` is joined only after `requirePlat
 | Checkpoint | Scope | Status |
 |---|---|---|
 | 1 | Repository inspection, decisions, branch, draft PR, handoff | Done in this commit (documentation only) |
-| 2 | Migrations, provisioning CLI, authentication, authorization | Blocked on a design decision (section 10.4). Baseline verified (section 10.2). No code changed. |
+| 2 | Migrations, provisioning CLI, authentication, authorization | Server side done (section 12). Frontend sign-in and MFA pending. |
 | 3 | Dashboard shell, navigation, neubrutalist components | Pending |
 | 4 | Platform overview, college and user management | Pending |
 | 5 | Fleet monitoring, routes, trips, synchronization | Pending |
@@ -204,7 +204,72 @@ Approved by the owner. Recorded before implementation.
 - **Audit.** `audit_events.college_id` is made nullable so platform-level records can be stored with an explicit NULL. Tenant views already exclude rows whose college does not match, so college administrators cannot see platform records. Platform audit rows never fall back to `existing-campus`.
 - **Pending, not yet implemented:** college suspension (the `colleges` table has no status column yet), MFA, the dashboard, and E2E tests.
 
-## 12. Latest verified commit
+## 12. Current state (supersedes sections 3, 4, 8 and 9 where they differ)
+
+### 12.1 Implemented and verified (commit `ae77569781cc3f9e8b052e024cb17be301e8b6ad`)
+
+Server-side Checkpoint 2 under Option A.
+
+| Area | Implementation | Files |
+|---|---|---|
+| Schema (additive) | `platform_admins` (user ID primary key, `revoked_at`, check that revocation is not before the grant). `sessions.scope` (`college` default, or `platform`). `sessions.reauthenticated_at`. `audit_events.college_id` made nullable. | `server/migrations/017_platform_admins.sql` |
+| Session scope | Every session has a scope. Lookups join the active grant, and the grant requires role `admin`. The grant is read on every request. | `server/src/lib/sessions.ts` |
+| Middleware | `requireAuth()` accepts college scope only. `requireSession()` serves account routes for either scope. `requirePlatform()` requires platform scope and an active grant. `requireRecentAuth()` enforces 5-minute step-up. | `server/src/middleware/auth.ts` |
+| Account routes | `/me`, `/change-password` and `/logout` use `requireSession()`. `/me` reports `scope` and `platformAccess`. | `server/src/routes/auth.ts` |
+| Platform routes | `POST /api/super-admin/login`, `GET /overview`, `POST /reauth`, `POST /switch-to-college`, `POST /sessions/revoke-all` (step-up), `POST /logout`. Rate limited on IP and account. | `server/src/routes/superAdmin.ts`, mounted in `server/src/app.ts` |
+| Audit | `auditPlatform()` writes an explicit NULL college. The existing `audit()` is not used for platform actions because its default falls back to `existing-campus`. | `server/src/lib/audit.ts` |
+| Operator CLI | `npm run platform-admin -- grant|revoke|list`. Grant needs the account's own password at a hidden prompt and never changes the hash. Revoke needs `--confirm` and refuses the last grant, using an advisory lock. Both revoke sessions and audit. | `server/src/cli/platform-admin.ts`, `package.json` scripts |
+
+Checks performed in this checkpoint:
+- Lint: pass. Typecheck: pass.
+- Shared: 47/47. Server (including PostgreSQL integration): 316/316. The baseline was 299. The 17 new cases are in `server/test/integration.test.ts`, under "platform administration (Option A)".
+- Existing tests that hardcoded the migration list (`migrations.test.ts`) were updated to include 017. The rollback-compatibility test models the previous backend with its own pre-017 session insert, and now expects 017 to apply. Its previous-backend cases still pass after 017, which is evidence that 017 is backward compatible.
+
+Verified behaviour (each has a test):
+- Ordinary College Admin sign-in is unchanged. Its session is college-scoped and gets no platform access, even with a grant.
+- Platform sign-in refuses before a grant. Wrong passwords, unknown emails and missing grants all return the same response.
+- A manipulated sign-in body (`role`, `scope`, `isSuperAdmin`) is refused with 400. The ordinary sign-in refuses `super_admin`.
+- A platform session cannot reach college endpoints, the college route list, or socket ticket issuance.
+- Students, drivers and unauthenticated callers cannot reach platform routes.
+- A grant revoked directly in the database blocks the next request, with `PLATFORM_ACCESS_REVOKED`, even if the session was never revoked.
+- Disabling the account blocks platform sessions and sign-in, and re-enabling restores them.
+- Step-up is required for sign-out of all sessions. A stale or missing re-entry returns `REAUTH_REQUIRED`.
+- Granting revokes the account's existing sessions. The password hash is unchanged. Grant and revoke are idempotent. The audit rows have a NULL college and contain no secrets.
+- The last active platform administrator cannot be revoked.
+- Historical records, composite foreign keys and college membership are unchanged. No user has a NULL college.
+
+### 12.2 Known gaps and decisions still open
+
+- **MFA (TOTP) is not implemented.** The spec requires "MFA support for platform access". The step-up mechanism exists, but a second factor does not. This is the next server task. Secrets must be encrypted at rest with a runtime key, and recovery codes stored as hashes.
+- **College suspension is not implemented.** The `colleges` table has no status column. When it is added, suspension must not disable the platform owner's platform access, and must still block college sessions. This needs a decision on the status column and its migration.
+- **Frontend pages are not implemented.** `/super-admin/login` and `/super-admin/dashboard` do not exist yet. The `/api/super-admin/*` endpoints exist. The client must also read `scope` from `/api/auth/me`.
+- **Dashboard sections 3 to 6 of the spec (college, user, fleet, routes, trips, incidents, announcements, audit, system health, settings) are not implemented.** The overview endpoint returns only counts, the five most recent colleges and ten recent audit rows.
+- **Platform-scoped WebSocket subscription is not implemented.** Socket tickets remain college-only, which is safe, but the global fleet room does not exist yet.
+- **Not run yet:** Chromium, Firefox and WebKit E2E; accessibility and responsive checks; production build; `npm audit`; migration tests on a populated copy of the test database beyond the existing migration suite; CI; preview deployment.
+- **Local environment note:** the sandbox PostgreSQL stopped once during the session and was restarted with `pg_ctlcluster 16 main start`. Its test password was set locally. Nothing about this affects the repository.
+
+### 12.3 Production provisioning (not run, requires release approval)
+
+1. Deploy the merged migration 017 with the normal release procedure. It is additive.
+2. From an operator shell with production `DATABASE_URL`, run `npm run platform-admin -- grant --email nitishkumarsingh.cs@gmail.com`. Enter the account's existing password at the hidden prompt.
+3. Run `npm run platform-admin -- list` to confirm the grant.
+4. Sign in at `/super-admin/login` once the frontend exists. Until then, `POST /api/super-admin/login` is the endpoint.
+
+Do not run this against production without explicit release approval.
+
+### 12.4 Exact next steps
+
+1. Implement TOTP for platform sessions (SA-ADR-008). Add the encrypted secret and hashed recovery codes to a migration `018`, and enforce MFA at `/api/super-admin/login`. Add tests.
+2. Add `colleges.status` in a new migration, implement college suspension with the rules in 12.2, and test that the owner's platform access survives it.
+3. Build the client: `/super-admin/login`, `/super-admin/dashboard` with the sidebar from spec section 5, and a switch to the College Admin dashboard. Reuse `app.css` tokens and the existing shell patterns.
+4. Implement the remaining dashboard sections, each with real backend data and tests, and record each one here.
+5. Run the full gates: lint, typecheck, unit and integration, the production build, `npm audit`, Chromium, Firefox and WebKit E2E, accessibility and responsive checks at the spec widths. Record real counts. Do not claim a result that was not run.
+
+## 13. Latest verified commit
+
+Latest verified implementation commit: `ae77569781cc3f9e8b052e024cb17be301e8b6ad`. This section is updated with each verified implementation commit. The handoff commit itself is not recorded here.
+
+## 14. Earlier verified commit
 
 Base: `c343d87fdd517c01f20a3858e8e0735d783e3805` (`main`).
 
