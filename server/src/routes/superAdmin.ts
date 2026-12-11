@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import type { Config } from '../config.js';
 import type { Db, Queryable } from '../db.js';
-import { fail, parseBody } from '../lib/http.js';
+import { fail, idParam, pagination, parseBody } from '../lib/http.js';
 import { withTransaction } from '../db.js';
 import { PASSWORD_MAX, burnPasswordTime, verifyPassword } from '../lib/passwords.js';
 import { auditPlatform } from '../lib/audit.js';
@@ -27,6 +27,14 @@ import {
   storeRecoveryCodes,
   verifyStepUpCode
 } from '../lib/platformMfa.js';
+import {
+  collegeDetail,
+  createCollege,
+  listColleges,
+  transitionCollege,
+  type CollegeStatus,
+  type LifecycleAction
+} from '../services/collegeLifecycle.js';
 import type { LiveHub } from '../realtime/hub.js';
 import type { RateLimits } from '../app.js';
 
@@ -49,6 +57,18 @@ const challengeSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Invalid challen
 const totpSchema = z.strictObject({ challenge: challengeSchema, code: z.string().regex(/^\d{6}$/) });
 const recoverySchema = z.strictObject({ challenge: challengeSchema, code: z.string().min(8).max(32) });
 const stepUpSchema = z.strictObject({ password: z.string().min(1).max(PASSWORD_MAX), code: z.string().regex(/^\d{6}$/) });
+
+const collegeSlug = z.string().trim().min(3).max(60).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Use lowercase letters, digits and hyphens.');
+const collegeCreateSchema = z.strictObject({
+  slug: collegeSlug,
+  name: z.string().trim().min(1).max(120)
+});
+const lifecycleSchema = z.strictObject({
+  action: z.enum(['suspend', 'reactivate', 'archive', 'unarchive']),
+  reason: z.string().trim().min(3).max(280).optional(),
+  endActiveTrips: z.boolean().optional()
+});
+const collegeStatusFilter = z.enum(['active', 'suspended', 'archived']);
 
 const INVALID = 'Email or password is incorrect.';
 const MFA_NOT_CONFIGURED = 'Platform sign-in is not configured on this server.';
@@ -242,6 +262,53 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
       user: { id: user.id, email: user.email, fullName: user.full_name, role: user.role },
       scope: 'platform',
       csrfToken: session.csrfToken
+    });
+  });
+
+  // ---- College lifecycle ------------------------------------------------------------------------------
+
+  router.get('/colleges', requirePlatform(), async (req, res) => {
+    const parsedStatus = req.query.status === undefined || req.query.status === '' ? undefined : collegeStatusFilter.safeParse(req.query.status);
+    if (parsedStatus && !parsedStatus.success) throw fail(400, 'VALIDATION_FAILED', 'Status must be active, suspended or archived.');
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : undefined;
+    const { limit, offset } = pagination(req.query as Record<string, unknown>);
+    const result = await listColleges(db, {
+      status: parsedStatus?.data as CollegeStatus | undefined,
+      q: q || undefined,
+      limit,
+      offset
+    });
+    res.json({ ...result, limit, offset });
+  });
+
+  router.post('/colleges', requirePlatform(), requireRecentAuth(), async (req, res) => {
+    const body = parseBody(collegeCreateSchema, req.body);
+    const college = await createCollege(db, body, req.user!.id);
+    res.status(201).json({ college: { id: college.id, slug: college.slug, name: college.name, status: college.status, createdAt: college.created_at } });
+  });
+
+  router.get('/colleges/:id', requirePlatform(), async (req, res) => {
+    res.json(await collegeDetail(db, idParam(req.params.id)));
+  });
+
+  // One endpoint for every transition, so the rules live in one place (services/collegeLifecycle.ts).
+  router.post('/colleges/:id/lifecycle', requirePlatform(), requireRecentAuth(), async (req, res) => {
+    const id = idParam(req.params.id);
+    const body = parseBody(lifecycleSchema, req.body);
+    const closes = body.action === 'suspend' || body.action === 'archive';
+    if (closes && !body.reason) throw fail(422, 'REASON_REQUIRED', 'Give a reason for suspending or archiving a college.');
+    const effects = await transitionCollege(db, id, body.action as LifecycleAction, req.user!.id, {
+      reason: body.reason,
+      endActiveTrips: body.endActiveTrips
+    });
+    const detail = await collegeDetail(db, id);
+    res.json({
+      ...detail,
+      effects: {
+        endedTrips: effects.endedTrips,
+        releasedAssignments: effects.releasedAssignments,
+        revokedSessions: effects.revokedSessions
+      }
     });
   });
 

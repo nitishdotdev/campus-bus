@@ -322,3 +322,40 @@ Not done in Priority 1 (carry forward):
 
 Next: Priority 2, college lifecycle (`020_college_lifecycle.sql`).
 
+
+## 17. Priority 2: college lifecycle
+
+Migration `020_college_lifecycle.sql` (additive). Adds `colleges.status` (`active`, `suspended`, `archived`; default `active`, so existing colleges are unchanged), `status_reason`, `status_changed_at`, `suspended_at` and `archived_at`. It also recreates `campus_tenant.colleges` with the same definition. Migration 014 defined that view with `SELECT *`, so Postgres had frozen its column list before the new columns existed.
+
+Transitions (`server/src/services/collegeLifecycle.ts`): suspend (active to suspended), reactivate (suspended to active), archive (active or suspended to archived), unarchive (archived to suspended). Each runs in one transaction that locks the college row with `FOR UPDATE`. An invalid transition returns 409 `INVALID_TRANSITION`. Creation returns 409 `SLUG_TAKEN` on a duplicate slug.
+
+Decisions:
+- Suspension and archival end running trips only when the operator passes `endActiveTrips`. Without it the request returns 409 `ACTIVE_TRIPS` with the count, so an emergency trip is never ended silently. Owner to confirm this rule.
+- Suspension and archival release the college's assignments and notify each driver with kind `revoked`. They also clear the live assignment on `bus_live`.
+- Suspension and archival revoke only college-scope sessions of that college's users. Platform-scope sessions are not revoked, so platform administrators keep platform access while their college is suspended.
+- Sockets of the college are disconnected through the `college-all:<collegeId>` room, which each socket joins on connect. The revocation announcement carries `collegeId`.
+- Reactivation does not restore ended trips, released assignments or revoked sessions. Users sign in again and drivers are reassigned.
+- Archival is reversible: unarchive moves the college to suspended, and reactivate then returns it to active.
+- Every lifecycle audit row uses entity `college`, `college_id` NULL and a past-tense action (`college.created`, `college.suspended`, `college.reactivated`, `college.archived`, `college.unarchived`). Suspend and archive require a reason of 3 to 280 characters.
+
+Enforcement while a college is not active:
+- Login returns 403 `COLLEGE_SUSPENDED` or `COLLEGE_ARCHIVED` after the password is verified. The message carries no operational detail.
+- `requireAuth` refuses the college's sessions with the same codes. Platform sessions are unaffected.
+- Socket tickets are issued only for active colleges (`consumeSocketTicket` checks `c.status = 'active'`).
+- `startTrip` and `recordTelemetry` call `assertUserCollegeActive` as the first statement in their transaction. That check takes a shared lock on the college row, so a concurrent suspension cannot commit in between.
+
+Bugs found and fixed while testing:
+- `recordDriverNotification` inserted without `college_id`, so the write took the tenant default. Outside a college-scoped connection, that default was `existing-campus`, and the composite foreign key refused the insert. The insert now takes the college from the assignment.
+- The stale `campus_tenant.colleges` view described above. Trip start failed with `column c.status does not exist`.
+- Audit names were built from the verb (`college.suspend`). They are now past tense, through a mapping in the transition table.
+
+Verification (local PostgreSQL 16 in this session, not CI):
+- Lint: pass. Typecheck: pass.
+- `npm test`: shared 47/47, server 353/353, 32 files passed.
+- Lifecycle block (`-t "college lifecycle"`): 11/11. It covers the suspend and reason rules, active-trip refusal and confirmed ending, the active-trip and driver effects, blocked login and socket refusal, the history sequence, and that historical rows and foreign keys survive.
+- Migration list and count updated to 20 in `migrations.test.ts` and `rollback-compatibility.test.ts`.
+
+Not done in Priority 2 (carry forward):
+- Telemetry rejection for a suspended college is covered by the code path but has no dedicated test yet.
+- Background jobs were reviewed. Retention is global and needs no per-college gate.
+- No browser-level test of the suspension flow yet (Priority 3 and 6).

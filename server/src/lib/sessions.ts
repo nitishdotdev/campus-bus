@@ -21,6 +21,8 @@ export interface SessionRecord {
   email: string;
   fullName: string;
   userStatus: 'active' | 'disabled';
+  /** The account's college status, read on every request. Only 'active' lets college sessions reach tenant routes. */
+  collegeStatus: 'active' | 'suspended' | 'archived';
   mustChangePassword: boolean;
   scope: SessionScope;
   /** True only while an explicit, unrevoked platform grant exists for an active administrator. Read on every request. */
@@ -61,12 +63,14 @@ export async function findSession(db: Queryable, token: string): Promise<Session
     reauthenticated_at: Date | null;
     token_hash: string;
     csrf_token: string;
+    college_status: SessionRecord['collegeStatus'];
   }>(
     `SELECT s.user_id, u.college_id, u.role, u.email, u.full_name, u.status AS user_status, u.must_change_password,
-            s.scope, s.reauthenticated_at, s.token_hash, s.csrf_token,
+            s.scope, s.reauthenticated_at, s.token_hash, s.csrf_token, c.status AS college_status,
             (pa.user_id IS NOT NULL AND u.role = 'admin') AS platform_granted
        FROM sessions s
        JOIN users u ON u.id = s.user_id
+       JOIN colleges c ON c.id = u.college_id
        LEFT JOIN platform_admins pa ON pa.user_id = u.id AND pa.revoked_at IS NULL
       WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()`,
     [sha256(token)]
@@ -83,6 +87,7 @@ export async function findSession(db: Queryable, token: string): Promise<Session
     mustChangePassword: r.must_change_password,
     scope: r.scope,
     platformGranted: r.platform_granted,
+    collegeStatus: r.college_status,
     reauthenticatedAt: r.reauthenticated_at,
     tokenHash: r.token_hash,
     csrfToken: r.csrf_token
@@ -96,7 +101,7 @@ export const REVOCATION_CHANNEL = 'campusbus_revocations';
  * Announces a revocation. NOTIFY is delivered only when the surrounding transaction commits, so a
  * rolled-back revocation closes nothing. Running it on the caller's connection keeps it in that transaction.
  */
-export async function announceRevocation(db: Queryable, payload: { userId?: number; sessionHash?: string }): Promise<void> {
+export async function announceRevocation(db: Queryable, payload: { userId?: number; sessionHash?: string; collegeId?: number }): Promise<void> {
   await db.query('SELECT pg_notify($1, $2)', [REVOCATION_CHANNEL, JSON.stringify(payload)]);
 }
 

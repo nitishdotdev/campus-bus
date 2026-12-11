@@ -167,13 +167,22 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     }
     // Serialize issuance with account updates, without holding the lock during password hashing.
     const { session, mustChangePassword } = await withTransaction(db, async (client) => {
-      const { rows: [current] } = await client.query<{ status: string; must_change_password: boolean }>(
-        'SELECT status, must_change_password FROM users WHERE id = $1 AND role = $2 AND password_hash = $3 FOR SHARE',
+      const { rows: [current] } = await client.query<{ status: string; must_change_password: boolean; college_status: string }>(
+        `SELECT u.status, u.must_change_password, c.status AS college_status
+           FROM users u JOIN colleges c ON c.id = u.college_id
+          WHERE u.id = $1 AND u.role = $2 AND u.password_hash = $3 FOR SHARE OF u`,
         [found.id, body.role, found.password_hash]
       );
       if (!current) throw fail(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect for this sign-in role.');
       if (current.status !== 'active') {
         throw fail(403, 'ACCOUNT_DISABLED', 'This account is disabled. Contact the transport office.');
+      }
+      // Checked after the password, so the answer does not reveal anything to someone without it.
+      if (current.college_status !== 'active') {
+        const blocked = current.college_status === 'archived'
+          ? { code: 'COLLEGE_ARCHIVED', message: 'This college has been archived. Its CampusBus access is closed.' }
+          : { code: 'COLLEGE_SUSPENDED', message: 'CampusBus access for this college is suspended. Contact the platform operator.' };
+        throw fail(403, blocked.code, blocked.message);
       }
       const session = await createSession(client, found.id, config.sessionTtlMs);
       return { session, mustChangePassword: current.must_change_password };
@@ -192,6 +201,7 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
       user: { id: u.id, email: u.email, fullName: u.fullName, role: u.role },
       mustChangePassword: u.mustChangePassword,
       csrfToken: req.csrfToken,
+      collegeStatus: u.collegeStatus,
       scope: u.scope,
       platformAccess: u.scope === 'platform' && u.platformGranted
     });

@@ -30,11 +30,12 @@ export async function consumeSocketTicket(db: Queryable, ticket: string, origin:
   // Concurrent consumers compete for the same row. Only its successful deletion can authenticate.
   const result = await db.query<TicketSession>(
     `DELETE FROM socket_tickets t
-     USING sessions s, users u
+     USING sessions s, users u, colleges c
      WHERE t.ticket_hash = $1 AND t.origin = $2 AND t.expires_at > now()
        AND t.session_token_hash = s.token_hash AND s.revoked_at IS NULL AND s.expires_at > now()
        AND s.user_id = u.id AND u.status = 'active' AND NOT u.must_change_password
        AND t.college_id = u.college_id
+       AND c.id = u.college_id AND c.status = 'active'
      RETURNING s.token_hash, s.user_id, u.college_id, u.role, s.expires_at`,
     [sha256(ticket), origin]
   );

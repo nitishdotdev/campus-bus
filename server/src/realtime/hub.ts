@@ -95,7 +95,7 @@ export function attachRealtime(
   io.on('connection', (socket: Socket) => {
     const me = socket.data as unknown as SocketData;
     const db = collegeDb(deps.db, me.collegeId);
-    socket.join([`user:${me.userId}`, `session:${me.sessionHash}`]);
+    socket.join([`user:${me.userId}`, `session:${me.sessionHash}`, `college-all:${me.collegeId}`]);
     // Students receive invalidation signals for the whole college fleet; see invalidateStudentFleet.
     if (me.role === 'student') socket.join(`college:${me.collegeId}:students`);
     const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, me.expiresAt - Date.now()));
@@ -200,12 +200,14 @@ export function attachRealtime(
   let closed = false;
   const onRevocation = (message: { channel: string; payload?: string }) => {
     if (message.channel !== REVOCATION_CHANNEL || !message.payload) return;
-    let parsed: { userId?: unknown; sessionHash?: unknown };
+    let parsed: { userId?: unknown; sessionHash?: unknown; collegeId?: unknown };
     try {
       parsed = JSON.parse(message.payload);
     } catch {
       return;
     }
+    // A college suspension or archival closes every socket for that college, on every instance.
+    if (typeof parsed.collegeId === 'number') io.in(`college-all:${parsed.collegeId}`).disconnectSockets(true);
     if (typeof parsed.userId === 'number') io.in(`user:${parsed.userId}`).disconnectSockets(true);
     if (typeof parsed.sessionHash === 'string') io.in(`session:${parsed.sessionHash}`).disconnectSockets(true);
   };

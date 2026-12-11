@@ -16,6 +16,8 @@ export interface AuthUser {
   scope: SessionScope;
   /** Derived per request from platform_admins. Never taken from the client. */
   platformGranted: boolean;
+  /** The college's lifecycle status, read per request. Platform sessions do not depend on it. */
+  collegeStatus: 'active' | 'suspended' | 'archived';
   reauthenticatedAt: Date | null;
 }
 
@@ -45,6 +47,7 @@ export function loadSession(db: Db) {
         sessionTokenHash: s.tokenHash,
         scope: s.scope,
         platformGranted: s.platformGranted,
+        collegeStatus: s.collegeStatus,
         reauthenticatedAt: s.reauthenticatedAt
       };
       req.csrfToken = s.csrfToken;
@@ -90,6 +93,13 @@ export function requireAuth(...roles: Role[]) {
     if (!req.user) return next(fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'));
     if (req.user.scope !== 'college') {
       return next(fail(403, 'FORBIDDEN_SCOPE', 'Use the college dashboard for this action.'));
+    }
+    // A suspended or archived college closes its college sessions. Platform sessions are unaffected.
+    if (req.user.collegeStatus !== 'active') {
+      const blocked = req.user.collegeStatus === 'archived'
+        ? { code: 'COLLEGE_ARCHIVED', message: 'This college has been archived. Its CampusBus access is closed.' }
+        : { code: 'COLLEGE_SUSPENDED', message: 'CampusBus access for this college is suspended. Contact the platform operator.' };
+      return next(fail(403, blocked.code, blocked.message));
     }
     if (roles.length > 0 && !roles.includes(req.user.role)) {
       return next(fail(403, 'FORBIDDEN', 'You do not have access to this resource.'));
