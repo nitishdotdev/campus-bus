@@ -565,6 +565,20 @@ describe('platform fleet authorization and realtime', () => {
     return socket.timeout(2000).emitWithAck('platform:fleet:subscribe', {});
   }
 
+  it('excludes idle platform sessions from the account directory and detail counts', async () => {
+    const owner = await platformSession(OWNER);
+    const idle = await platformSession(OPERATOR);
+    const operatorId = await userIdOf(OPERATOR);
+    const pathForOperator = `/api/super-admin/users/${operatorId}`;
+    const before = await call('GET', pathForOperator, owner);
+    expect(before.status).toBe(200);
+    await sql("UPDATE sessions SET last_active_at = now() - interval '16 minutes' WHERE token_hash = $1", [sessionHash(idle)]);
+    const after = await call('GET', pathForOperator, owner);
+    expect(after.body.sessions.platformSessions).toBe(before.body.sessions.platformSessions - 1);
+    const directory = await call('GET', `/api/super-admin/users?q=${OPERATOR}`, owner);
+    expect(directory.body.items[0].openSessions).toBe(after.body.sessions.platformSessions + after.body.sessions.collegeSessions);
+  });
+
   it('includes registered buses without a live row and rejects college access to the platform room', async () => {
     const owner = await platformSession(OWNER);
     const ordinary = await collegeLogin(OWNER, 'admin');

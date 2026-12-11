@@ -494,3 +494,5 @@ The platform routes and schedules view can create routes, edit route metadata an
 The PostgreSQL regressions cover assignment creation and release, attempted cross-college assignment, route write and schedule isolation, append-only audit history, college-targeted announcements, incident attribution, and an announcement update reaching the four authorized roles while a second college receives no update.
 
 Production readiness depends on the usual deployment gates and configuration of the account email delivery environment. Verification in this session uses isolated PostgreSQL and a mocked delivery provider. No production migration, deployment, secrets change, or provisioning was performed.
+
+Account session counts now exclude platform sessions past idle or absolute expiration. The focused PostgreSQL platform suite passed 27 tests including that count, four-role notification delivery and cross-college isolation.

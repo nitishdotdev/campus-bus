@@ -3,7 +3,7 @@ import { collegeDb, withTransaction } from '../db.js';
 import { fail, page } from '../lib/http.js';
 import { auditPlatform } from '../lib/audit.js';
 import { hashPassword } from '../lib/passwords.js';
-import { randomToken, revokeAllUserSessions } from '../lib/sessions.js';
+import { PLATFORM_IDLE_MS, randomToken, revokeAllUserSessions } from '../lib/sessions.js';
 import type { LiveHub } from '../realtime/hub.js';
 import { newAccountLink } from './accountLinks.js';
 import { getBusLive } from './live.js';
@@ -24,6 +24,7 @@ export interface AccountQuery {
 }
 
 /** Audit meta keys that may be shown to operators. Anything else is dropped, so secrets cannot leak through history. */
+const PLATFORM_IDLE_SQL = `interval '${PLATFORM_IDLE_MS} milliseconds'`;
 const SAFE_META_KEYS = new Set([
   'reason', 'role', 'from', 'to', 'collegeId', 'revokedSessions', 'endedTrips', 'releasedAssignments', 'status', 'purpose', 'severity', 'published', 'count', 'code', 'driverId', 'busId', 'routeId', 'replacedBy'
 ]);
@@ -94,7 +95,11 @@ export async function listAccounts(db: Queryable, query: AccountQuery) {
             u.must_change_password AS "mustChangePassword", u.created_at AS "createdAt",
             c.id AS "collegeId", c.slug AS "collegeSlug", c.name AS "collegeName", c.status AS "collegeStatus",
             (pa.user_id IS NOT NULL) AS "platformAccess",
-            (SELECT count(*)::int FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > now()) AS "openSessions",
+            (SELECT count(*)::int FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > now()
+              AND u.status = 'active'
+              AND ((s.scope = 'college' AND c.status = 'active')
+                   OR (s.scope = 'platform' AND pa.user_id IS NOT NULL AND NOT u.must_change_password
+                       AND s.absolute_expires_at > now() AND s.last_active_at > now() - ${PLATFORM_IDLE_SQL}))) AS "openSessions",
             (SELECT max(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS "lastSessionAt",
             count(*) OVER() AS total
        FROM users u
@@ -158,10 +163,12 @@ export async function accountDetail(db: Queryable, userId: number) {
 
   const [sessions, factor, activity] = await Promise.all([
     db.query<{ collegeSessions: number; platformSessions: number }>(
-      `SELECT count(*) FILTER (WHERE scope = 'college' AND revoked_at IS NULL AND expires_at > now())::int AS "collegeSessions",
-              count(*) FILTER (WHERE scope = 'platform' AND revoked_at IS NULL AND expires_at > now() AND absolute_expires_at > now())::int AS "platformSessions"
-         FROM sessions WHERE user_id = $1`,
-      [userId]
+      `SELECT count(*) FILTER (WHERE scope = 'college' AND $2)::int AS "collegeSessions",
+              count(*) FILTER (WHERE scope = 'platform' AND $3 AND absolute_expires_at > now()
+                               AND last_active_at > now() - ${PLATFORM_IDLE_SQL})::int AS "platformSessions"
+         FROM sessions WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()`,
+      [userId, account.status === 'active' && account.collegeStatus === 'active',
+        account.status === 'active' && account.platformGrantedAt !== null && !account.mustChangePassword]
     ),
     db.query<{ verified_at: Date | null }>('SELECT verified_at FROM platform_mfa_factors WHERE user_id = $1', [userId]),
     db.query<{ action: string; at: Date; actorId: number | null; actorName: string | null; meta: Record<string, unknown> }>(
