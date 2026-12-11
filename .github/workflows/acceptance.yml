@@ -11,7 +11,29 @@ permissions:
   contents: read
 
 jobs:
+  # Free-tier Render sleeps when idle. Wait out the idle window, then time the first requests a user would see.
+  cold-start:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Wait for the backend to go idle, then time cold requests
+        env:
+          FRONTEND_ORIGIN: https://ccampusbus.vercel.app
+          RENDER_ORIGIN: https://campus-bus-klef.onrender.com
+        run: |
+          sleep 1260
+          measure() {
+            local label="$1" url="$2"
+            local out
+            out="$(curl -sS -m 60 -o /tmp/body.txt -w '%{http_code} total=%{time_total}s' -H 'Cache-Control: no-cache' "$url" 2>&1 || echo "CURL_ERROR $?")"
+            echo "[$(date -u +%H:%M:%S)Z] $label $url -> $out body=$(head -c 120 /tmp/body.txt 2>/dev/null)"
+          }
+          for i in 1 2 3; do measure "frontend-proxy-health attempt $i" "$FRONTEND_ORIGIN/api/health"; sleep 5; done
+          measure "direct-render-ready" "$RENDER_ORIGIN/api/ready"
+          measure "frontend-proxy-ready-after-warm" "$FRONTEND_ORIGIN/api/ready"
+
   acceptance:
+    needs: cold-start
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 45
@@ -28,8 +50,8 @@ jobs:
         env:
           FRONTEND_ORIGIN: https://ccampusbus.vercel.app
           RENDER_ORIGIN: https://campus-bus-klef.onrender.com
-          # The production release under test (release workflow 48613003852 deployed this commit).
-          RELEASE_SHA: 25fedb9612de069c5edefcb18a0a041e7bc4e65e
+          # The production release under test (release workflow 48699794029 deployed this commit).
+          RELEASE_SHA: 33b11042c676811b94a7600ea7a49ddb762b4ef7
           ACCEPTANCE_OUT: acceptance-out
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
