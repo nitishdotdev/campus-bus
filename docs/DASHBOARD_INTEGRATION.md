@@ -7,10 +7,10 @@ This draft is an integration-only build and test checkpoint. Do not merge or dep
 | --- | --- | --- |
 | [#28 Super Admin](https://github.com/nitishdotdev/campus-bus/pull/28) | `110cf5f33a06cd25b1e7435c4af80f898bd39b08` | Inherited |
 | [#31 archive controls](https://github.com/nitishdotdev/campus-bus/pull/31) | `5853cf1c7e9ae06965bc82c0086f1c261bfd0a7d` | Inherited |
-| [#32 route builder](https://github.com/nitishdotdev/campus-bus/pull/32) | `260435297eb84ed297207251dc8e00bbdc1d49ba` | Inherited |
-| [#34 student enrollment](https://github.com/nitishdotdev/campus-bus/pull/34) | `7c962941305deb735ac3bc65fa3e0e6a5ab7a439` | Inherited |
-| [#35 reconnect and acknowledgements](https://github.com/nitishdotdev/campus-bus/pull/35) | `e6d731f5910fa64f55b87b407dbe50f21788a57f` | Integration base |
-| [#33 college administrator settings](https://github.com/nitishdotdev/campus-bus/pull/33) | `26cd9aaad02a6948805aaabb25bcc1786e262e3f` | Applied as an independent source increment |
+| [#32 route builder](https://github.com/nitishdotdev/campus-bus/pull/32) | `7da121b8b46f6f9979dfdd04a5da849f415fa97a` | Inherited |
+| [#34 student enrollment](https://github.com/nitishdotdev/campus-bus/pull/34) | `bb7c3b6aae75c969f46569a400b22f1a211548f2` | Inherited |
+| [#35 reconnect and acknowledgements](https://github.com/nitishdotdev/campus-bus/pull/35) | `220b23b1ab27eab0ed3183bd2ab68d88216eccc9` | Integration base |
+| [#33 college administrator settings](https://github.com/nitishdotdev/campus-bus/pull/33) | `bab348157e44bda47a122250b14e610de35b23e8` | Applied as an independent source increment |
 | [#30 student mobile navigation](https://github.com/nitishdotdev/campus-bus/pull/30) | `7b498b76e860c34d9f54869a98ac3b960ede0164` | Applied as an independent source increment |
 | [#29 driver dashboard](https://github.com/nitishdotdev/campus-bus/pull/29) | `5a5789b0f84cc88070358c1cda5dda94054e9eba` | Applied as an independent source increment |
 
@@ -39,3 +39,7 @@ The two Firefox failures were not treated as flakes. The [original artifact](htt
 - **#28:** actual Super Admin ancestor. Preserve independent release audit and scoped MFA, provisioning, lifecycle and account behavior. Production infrastructure and a protected same-stack live preview remain separately gated.
 
 With owner approval and exact-head checks green, the safest eventual order is the independent dashboard drafts **#30 and #29**, then **#28 → #31 → #32 → #34 → #35**. **#33** only requires #32; integrate it after #32, or after #35 if keeping the dependency chain easy to review. After each parent lands, verify descendant ancestry, retarget or reconcile only if needed, and rerun exact checks. A squash merge changes ancestor SHAs, so do not assume the next draft is ready after a base name change. Keep #36 as a non-merge integration test record. Release and database migration need separate authorization; do not trigger main’s production workflow from this task.
+
+## Overlapping bus positions
+
+The Chromium and WebKit traces showed one bus marker intercepting clicks intended for another bus at the same map position. The fleet table remains available, and the map now opens a keyboard-accessible bus picker when marker hit areas overlap. Browser regressions exercise pointer and keyboard selection on the administrator and student maps. The platform picker identifies colleges when bus numbers can repeat. The implementation and tests are owned by #32 and inherited by Phases 5–7.
