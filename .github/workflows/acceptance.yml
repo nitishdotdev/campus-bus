@@ -1,0 +1,46 @@
+# Read-only production acceptance pass. Runs on the acceptance branch and on manual dispatch.
+# It signs in with the SMOKE accounts, navigates dashboards and records the browser's view.
+name: Production acceptance
+
+on:
+  push:
+    branches: [acceptance/production-final]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Chromium
+        run: npx playwright-core install --with-deps chromium
+      - name: Run acceptance pass
+        env:
+          FRONTEND_ORIGIN: https://ccampusbus.vercel.app
+          RENDER_ORIGIN: https://campus-bus-klef.onrender.com
+          RELEASE_SHA: ${{ github.sha }}
+          ACCEPTANCE_OUT: acceptance-out
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          SMOKE_STUDENT_EMAIL: ${{ secrets.SMOKE_STUDENT_EMAIL }}
+          SMOKE_STUDENT_PASSWORD: ${{ secrets.SMOKE_STUDENT_PASSWORD }}
+          SMOKE_DRIVER_EMAIL: ${{ secrets.SMOKE_DRIVER_EMAIL }}
+          SMOKE_DRIVER_PASSWORD: ${{ secrets.SMOKE_DRIVER_PASSWORD }}
+        run: node scripts/prod-acceptance.mjs
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-acceptance
+          path: acceptance-out
+          retention-days: 14
