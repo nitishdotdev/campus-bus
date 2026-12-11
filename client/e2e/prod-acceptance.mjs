@@ -52,7 +52,19 @@ async function verifyRevisions() {
   record('frontend.revision', frontendRevision === RELEASE_SHA ? 'PASS' : 'FAIL',
     `served ${frontendRevision || 'none'}, expected ${RELEASE_SHA}`);
 
-  for (const path of ['/api/health', '/api/ready', '/api/config']) {
+  // /api/health can answer 503 BACKEND_UNAVAILABLE while the free Render instance wakes. Record the first
+  // answer, then retry a bounded number of times so a cold start is visible instead of hidden.
+  const health = [];
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const r = await getText(`${FRONTEND}/api/health`);
+    health.push(r.status);
+    if (r.status === 200) break;
+    await new Promise((resolve) => setTimeout(resolve, 15_000));
+  }
+  const healthOk = health.at(-1) === 200;
+  record('frontend.proxy/api/health', health[0] === 200 ? 'PASS' : healthOk ? 'FAIL' : 'FAIL',
+    `attempts ${health.join(' -> ')}${healthOk && health[0] !== 200 ? ' (cold start: recovered after retry)' : ''}`);
+  for (const path of ['/api/ready', '/api/config']) {
     const r = await getText(`${FRONTEND}${path}`);
     record(`frontend.proxy${path}`, r.status === 200 ? 'PASS' : 'FAIL', `HTTP ${r.status} ${r.body.slice(0, 120)}`);
   }
@@ -133,16 +145,16 @@ async function visit(context, role, viewportName, route) {
 async function signIn(browser, role) {
   const context = await browser.newContext({ viewport: viewports.desktop, locale: 'en-IN', timezoneId: 'Asia/Kolkata' });
   const page = await context.newPage();
-  let csrfToken = '';
-  page.on('response', async (res) => {
-    if (res.url().endsWith('/api/auth/login') && res.ok()) {
-      try { csrfToken = (await res.json()).csrfToken ?? ''; } catch { /* checked below */ }
-    }
-  });
   await page.goto(`${FRONTEND}/signin?role=${role}`, { waitUntil: 'domcontentloaded' });
   await page.fill('#email', accounts[role].email);
   await page.fill('#password', accounts[role].password);
+  const loginResponse = page.waitForResponse((r) => r.url().endsWith('/api/auth/login') && r.request().method() === 'POST', { timeout: 30_000 }).catch(() => null);
   await page.click('button[type="submit"]');
+  const login = await loginResponse;
+  let csrfToken = '';
+  if (login && login.ok()) {
+    csrfToken = (await login.json().catch(() => ({})))?.csrfToken ?? '';
+  }
   await page.waitForURL((url) => !url.pathname.startsWith('/signin'), { timeout: 30_000 }).catch(() => {});
   const landed = new URL(page.url()).pathname;
   const ok = landed.startsWith(`/${role}`);
@@ -209,7 +221,7 @@ async function main() {
   const summaryPath = join(OUT, 'report.json');
   writeFileSync(summaryPath, JSON.stringify({ ...summary, finishedAt: new Date().toISOString(), checks, pages }, null, 2));
   const failedChecks = checks.filter((c) => c.status === 'FAIL').length;
-  const pageIssues = pages.filter((p) => p.httpStatus !== 200 || p.pageErrors.length || p.apiFailures.length || p.stillLoading || p.alerts.length || p.overflowX).length;
+  const pageIssues = pages.filter((p) => p.httpStatus !== 200 || p.pageErrors.length || p.apiFailures.length || p.failedRequests.length || p.consoleErrors.length || p.stillLoading || p.alerts.length || p.overflowX).length;
   console.log(`\nchecks: ${checks.length} (FAIL ${failedChecks}); pages visited: ${pages.length}; pages with issues: ${pageIssues}`);
   if (failedChecks > 0) process.exitCode = 1;
 }

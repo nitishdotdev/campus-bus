@@ -28,7 +28,8 @@ jobs:
         env:
           FRONTEND_ORIGIN: https://ccampusbus.vercel.app
           RENDER_ORIGIN: https://campus-bus-klef.onrender.com
-          RELEASE_SHA: ${{ github.sha }}
+          # The production release under test (release workflow 48613003852 deployed this commit).
+          RELEASE_SHA: 25fedb9612de069c5edefcb18a0a041e7bc4e65e
           ACCEPTANCE_OUT: acceptance-out
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
