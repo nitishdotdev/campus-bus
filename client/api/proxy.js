@@ -4,6 +4,19 @@ const MAX_BODY = 16 * 1024;
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS']);
 const REQUEST_HEADERS = ['accept', 'content-type', 'cookie', 'origin', 'x-csrf-token'];
 const RESPONSE_HEADERS = ['content-type', 'retry-after', 'ratelimit', 'ratelimit-policy', 'x-content-type-options', 'x-campusbus-revision'];
+
+// Render's free instances sleep when idle and take longer than 25 seconds to wake, so a 25-second wait
+// returned 503 to users in that window. The wait now covers a cold start and stays inside the
+// function's maxDuration (vercel.json, 60 seconds) with room for the response to be written.
+export const DEFAULT_UPSTREAM_TIMEOUT_MS = 50_000;
+const MIN_UPSTREAM_TIMEOUT_MS = 1_000;
+const MAX_UPSTREAM_TIMEOUT_MS = 55_000;
+
+export function upstreamTimeoutMs(env = process.env) {
+  const configured = Number(env.CAMPUSBUS_UPSTREAM_TIMEOUT_MS);
+  if (!Number.isFinite(configured) || configured <= 0) return DEFAULT_UPSTREAM_TIMEOUT_MS;
+  return Math.min(MAX_UPSTREAM_TIMEOUT_MS, Math.max(MIN_UPSTREAM_TIMEOUT_MS, Math.round(configured)));
+}
 const IDEMPOTENT = new Set(['GET', 'HEAD', 'OPTIONS']);
 // Connection-level failures that happen before the backend has processed anything.
 const FAST_FAILURE_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN']);
@@ -114,7 +127,7 @@ export default async function proxy(req, res) {
 
     const init = {
       method, headers, body: body?.length ? body : undefined,
-      redirect: 'manual', signal: AbortSignal.timeout(25_000)
+      redirect: 'manual', signal: AbortSignal.timeout(upstreamTimeoutMs())
     };
     // Only idempotent requests are retried, and only for fast connection failures.
     const maxAttempts = IDEMPOTENT.has(method) ? 2 : 1;
