@@ -359,3 +359,22 @@ Not done in Priority 2 (carry forward):
 - Telemetry rejection for a suspended college is covered by the code path but has no dedicated test yet.
 - Background jobs were reviewed. Retention is global and needs no per-college gate.
 - No browser-level test of the suspension flow yet (Priority 3 and 6).
+
+## 18. Approved college suspension rules (owner decision, recorded)
+
+The owner approved these rules for suspension and archival. They supersede the earlier "confirmed ending" wording where they differ.
+
+- Suspension or archival is refused while trips are active, unless the operator explicitly confirms controlled trip termination (`endActiveTrips`). The refusal reports the affected trip count (409 `ACTIVE_TRIPS`).
+- Suspension or archival is refused while emergency incidents are unresolved, unless the operator acknowledges them (`acknowledgeOpenIncidents`). The refusal reports the count (409 `OPEN_INCIDENTS`). Open incidents stay on record under the same college and remain visible to platform operators.
+- High-impact changes need recent authentication (`requireRecentAuth`), an explicit reason of 3 to 280 characters, and confirmation. The reason and recent authentication are enforced by the API. The confirmation step is in the Priority 3 interface.
+- Affected drivers are notified with kind `revoked` when their assignment is released.
+- Administratively ended trips are recorded with `trips.end_reason = 'administrative'` (migration `021_trip_end_reason.sql`). Driver-ended trips are `completed`. Administrative endings are never reported as normal completions, so they must not be shown as successful arrivals.
+- Trip, assignment and incident history is preserved. Reactivation does not restart trips or restore assignments or revoked sessions.
+
+Migration `021_trip_end_reason.sql` (additive) adds `trips.end_reason` and recreates the `campus_tenant.trips` view. Migration 006 defined that view with `SELECT *`, so its column list was frozen. The same trap was fixed for `colleges` in migration 020.
+
+Regression coverage added: suspended-college telemetry is refused in the service layer and writes no sample. Suspension is also refused until open incidents are acknowledged, and the administrative end reason is asserted.
+
+Verification (local PostgreSQL 16): lint and typecheck pass. `npm test` passes: shared 47/47, server 354/354. Lifecycle block: 12/12.
+
+Not yet started: the Super Admin frontend (Priority 3), and the Priority 4 to 6 items.

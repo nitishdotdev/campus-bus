@@ -76,6 +76,7 @@ export interface LifecycleResult {
   endedTrips: number;
   releasedAssignments: number;
   revokedSessions: number;
+  openIncidents: number;
 }
 
 /**
@@ -99,7 +100,7 @@ export async function transitionCollege(
   collegeId: number,
   action: LifecycleAction,
   actorId: number,
-  options: { reason?: string; endActiveTrips?: boolean }
+  options: { reason?: string; endActiveTrips?: boolean; acknowledgeOpenIncidents?: boolean }
 ): Promise<LifecycleResult> {
   const rule = TRANSITIONS[action];
   return withTransaction(db, async (c: PoolClient) => {
@@ -112,6 +113,7 @@ export async function transitionCollege(
     let endedTrips = 0;
     let releasedAssignments = 0;
     let revokedSessions = 0;
+    let openIncidents = 0;
 
     if (rule.closes) {
       const { rows: active } = await c.query<{ n: number }>(
@@ -123,9 +125,20 @@ export async function transitionCollege(
         throw fail(409, 'ACTIVE_TRIPS', `${activeTrips} trip(s) are running. Confirm that they should end before continuing.`, { activeTrips });
       }
 
+      // Unresolved emergency incidents stay on record and remain visible to platform operators. The operator
+      // must acknowledge them before a college with open incidents is suspended or archived.
+      const { rows: incidents } = await c.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM incidents WHERE college_id = $1 AND status = 'open'",
+        [collegeId]
+      );
+      openIncidents = incidents[0]?.n ?? 0;
+      if (openIncidents > 0 && !options.acknowledgeOpenIncidents) {
+        throw fail(409, 'OPEN_INCIDENTS', `${openIncidents} emergency incident(s) are unresolved. Acknowledge them before continuing.`, { openIncidents });
+      }
+
       // Trips first, then assignments, matching the lock order used by telemetry and trip completion.
       const trips = await c.query<{ id: number; bus_id: number }>(
-        "UPDATE trips SET status = 'ended', ended_at = now() WHERE college_id = $1 AND status = 'active' RETURNING id, bus_id",
+        "UPDATE trips SET status = 'ended', ended_at = now(), end_reason = 'administrative' WHERE college_id = $1 AND status = 'active' RETURNING id, bus_id",
         [collegeId]
       );
       endedTrips = trips.rows.length;
@@ -179,7 +192,7 @@ export async function transitionCollege(
       releasedAssignments,
       revokedSessions
     });
-    return { college: updated!, endedTrips, releasedAssignments, revokedSessions };
+    return { college: updated!, endedTrips, releasedAssignments, revokedSessions, openIncidents };
   });
 }
 

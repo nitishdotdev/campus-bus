@@ -432,7 +432,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
         await revokeUserSessions(c, id);
         // Safely wind down operations: end any active trip and assignment for this user.
         const trips = await c.query<{ id: number; bus_id: number }>(
-          "UPDATE trips SET status = 'ended', ended_at = now() WHERE driver_id = $1 AND status = 'active' RETURNING id, bus_id",
+          "UPDATE trips SET status = 'ended', ended_at = now(), end_reason = 'administrative' WHERE driver_id = $1 AND status = 'active' RETURNING id, bus_id",
           [id]
         );
         for (const t of trips.rows) {

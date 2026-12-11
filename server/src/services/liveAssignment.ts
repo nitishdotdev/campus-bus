@@ -28,7 +28,7 @@ export async function clearLiveAssignments(c: PoolClient, busIds: number[]): Pro
   if (ids.length === 0) return [];
   // Match the trip-first lock order of telemetry and normal trip completion.
   await c.query(
-    "UPDATE trips SET status = 'ended', ended_at = now() WHERE bus_id = ANY($1::bigint[]) AND status = 'active'",
+    "UPDATE trips SET status = 'ended', ended_at = now(), end_reason = 'administrative' WHERE bus_id = ANY($1::bigint[]) AND status = 'active'",
     [ids]
   );
   const before = await c.query<{ bus_id: number; route_id: number | null }>(

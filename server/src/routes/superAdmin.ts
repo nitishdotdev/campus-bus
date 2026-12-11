@@ -66,7 +66,8 @@ const collegeCreateSchema = z.strictObject({
 const lifecycleSchema = z.strictObject({
   action: z.enum(['suspend', 'reactivate', 'archive', 'unarchive']),
   reason: z.string().trim().min(3).max(280).optional(),
-  endActiveTrips: z.boolean().optional()
+  endActiveTrips: z.boolean().optional(),
+  acknowledgeOpenIncidents: z.boolean().optional()
 });
 const collegeStatusFilter = z.enum(['active', 'suspended', 'archived']);
 
@@ -299,7 +300,8 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     if (closes && !body.reason) throw fail(422, 'REASON_REQUIRED', 'Give a reason for suspending or archiving a college.');
     const effects = await transitionCollege(db, id, body.action as LifecycleAction, req.user!.id, {
       reason: body.reason,
-      endActiveTrips: body.endActiveTrips
+      endActiveTrips: body.endActiveTrips,
+      acknowledgeOpenIncidents: body.acknowledgeOpenIncidents
     });
     const detail = await collegeDetail(db, id);
     res.json({
@@ -307,7 +309,8 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
       effects: {
         endedTrips: effects.endedTrips,
         releasedAssignments: effects.releasedAssignments,
-        revokedSessions: effects.revokedSessions
+        revokedSessions: effects.revokedSessions,
+        openIncidents: effects.openIncidents
       }
     });
   });

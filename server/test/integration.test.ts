@@ -15,7 +15,7 @@ import { hashPassword } from '../src/lib/passwords.js';
 import proxy from '../../client/api/proxy.js';
 import { purgeExpired } from '../src/services/retention.js';
 import { platformAdmin } from '../src/cli/platform-admin.js';
-import { startTrip } from '../src/services/trips.js';
+import { recordTelemetry, startTrip } from '../src/services/trips.js';
 import { base32Decode, base32Encode, stepAt, totpAt } from '../src/lib/totp.js';
 
 const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_test';
@@ -2070,6 +2070,7 @@ describe('college lifecycle (Priority 2)', () => {
   let platformSessionCsrf = '';
   let xaPlatformCookie = '';
   let tripsBefore = 0;
+  let incidentId = 0;
 
   /** A platform session with a fresh step-up, for sensitive lifecycle actions. The password and TOTP flow is tested above. */
   async function freshPlatform(userId: number): Promise<{ cookie: string; csrf: string }> {
@@ -2158,12 +2159,32 @@ describe('college lifecycle (Priority 2)', () => {
 
   it('suspends: ends running trips, releases assignments, revokes college sessions, keeps platform sessions, and audits', async () => {
     const socketClosed = new Promise<string>((resolve) => (globalThis as { __lcSocket?: Socket }).__lcSocket!.once('disconnect', resolve));
-    const r = await call('POST', `/api/super-admin/colleges/${collegeId}/lifecycle`, {
+    // An unresolved emergency incident must be acknowledged before the college is suspended.
+    const busForIncident = (await sql<{ id: number }>("SELECT id FROM buses WHERE code = 'LC-B1' AND college_id = $1", [collegeId]))[0]!.id;
+    const tripForIncident = (await sql<{ id: number }>('SELECT id FROM trips WHERE college_id = $1 AND status = $2', [collegeId, 'active']))[0]!.id;
+    incidentId = (await sql<{ id: number }>(
+      "INSERT INTO incidents (type, bus_id, trip_id, reported_by, note, college_id) VALUES ('BREAKDOWN', $1, $2, $3, 'Tyre burst', $4) RETURNING id",
+      [busForIncident, tripForIncident, xdId, collegeId]
+    ))[0]!.id;
+    const warned = await call('POST', `/api/super-admin/colleges/${collegeId}/lifecycle`, {
       body: { action: 'suspend', reason: 'Fee dispute', endActiveTrips: true },
       cookie: platformSessionCookie,
       csrf: platformSessionCsrf
     });
+    expect(warned.status).toBe(409);
+    expect(warned.body.error.code).toBe('OPEN_INCIDENTS');
+    expect(warned.body.error.details.openIncidents).toBe(1);
+    expect(await sql('SELECT status FROM trips WHERE college_id = $1 AND id = $2', [collegeId, tripForIncident])).toEqual([{ status: 'active' }]);
+
+    const r = await call('POST', `/api/super-admin/colleges/${collegeId}/lifecycle`, {
+      body: { action: 'suspend', reason: 'Fee dispute', endActiveTrips: true, acknowledgeOpenIncidents: true },
+      cookie: platformSessionCookie,
+      csrf: platformSessionCsrf
+    });
     expect(r.status).toBe(200);
+    expect(r.body.effects.openIncidents).toBe(1);
+    // Ended by the administration, not by the driver: the trip must not read as a completed journey.
+    expect(await sql('SELECT end_reason FROM trips WHERE college_id = $1 AND id = $2', [collegeId, tripForIncident])).toEqual([{ end_reason: 'administrative' }]);
     expect(r.body.college.status).toBe('suspended');
     expect(r.body.college.statusReason).toBe('Fee dispute');
     expect(r.body.effects.endedTrips).toBe(1);
@@ -2213,12 +2234,21 @@ describe('college lifecycle (Priority 2)', () => {
     expect(await sql("SELECT count(*)::int AS n FROM trips WHERE college_id = $1 AND status = 'active'", [collegeId])).toEqual([{ n: 0 }]);
   });
 
+  it('refuses telemetry from a suspended college in the service layer, and writes no sample', async () => {
+    const sample = { seq: 1, lat: 12.9716, lng: 77.5946, accuracyM: 5, recordedAt: new Date().toISOString(), source: 'live' as const };
+    const tripId = (await sql<{ id: number }>('SELECT id FROM trips WHERE college_id = $1 ORDER BY id DESC LIMIT 1', [collegeId]))[0]!.id;
+    const countSamples = async () => (await sql<{ n: number }>('SELECT count(*)::int AS n FROM telemetry_samples WHERE trip_id = $1', [tripId]))[0]!.n;
+    const before = await countSamples();
+    await expect(recordTelemetry({ db, config, publish: () => undefined } as never, xdId, tripId, sample)).rejects.toMatchObject({ code: 'COLLEGE_SUSPENDED' });
+    expect(await countSamples()).toBe(before);
+  });
+
   it('reactivates the status without restoring trips, assignments or old sessions, and users sign in again', async () => {
     const r = await call('POST', `/api/super-admin/colleges/${collegeId}/lifecycle`, { body: { action: 'reactivate' }, cookie: platformSessionCookie, csrf: platformSessionCsrf });
     expect(r.status).toBe(200);
     expect(r.body.college.status).toBe('active');
     expect(r.body.college.statusReason).toBeNull();
-    expect(r.body.effects).toEqual({ endedTrips: 0, releasedAssignments: 0, revokedSessions: 0 });
+    expect(r.body.effects).toEqual({ endedTrips: 0, releasedAssignments: 0, revokedSessions: 0, openIncidents: 0 });
     expect((await call('GET', '/api/admin/stats', { cookie: xaSession.cookie })).status).toBe(401);
     expect(await sql("SELECT count(*)::int AS n FROM trips WHERE college_id = $1 AND status = 'active'", [collegeId])).toEqual([{ n: 0 }]);
     expect(await sql('SELECT count(*)::int AS n FROM assignments WHERE college_id = $1 AND active', [collegeId])).toEqual([{ n: 0 }]);
@@ -2227,7 +2257,7 @@ describe('college lifecycle (Priority 2)', () => {
   });
 
   it('archives, closes access with the archived reason, refuses direct reactivation, and unarchives to suspended first', async () => {
-    const archived = await call('POST', `/api/super-admin/colleges/${collegeId}/lifecycle`, { body: { action: 'archive', reason: 'Campus closed' }, cookie: platformSessionCookie, csrf: platformSessionCsrf });
+    const archived = await call('POST', `/api/super-admin/colleges/${collegeId}/lifecycle`, { body: { action: 'archive', reason: 'Campus closed', acknowledgeOpenIncidents: true }, cookie: platformSessionCookie, csrf: platformSessionCsrf });
     expect(archived.body.college.status).toBe('archived');
     const blocked = await call('POST', '/api/auth/login', { body: { email: XA, password: PASSWORD, role: 'admin' } });
     expect(blocked.body.error.code).toBe('COLLEGE_ARCHIVED');
@@ -2246,6 +2276,8 @@ describe('college lifecycle (Priority 2)', () => {
 
   it('keeps every historical record and foreign key, and records each transition in the college history', async () => {
     expect(await sql('SELECT count(*)::int AS n FROM trips WHERE college_id = $1', [collegeId])).toEqual([{ n: tripsBefore }]);
+    // The unresolved incident stays open, under the same college, for platform operators.
+    expect(await sql('SELECT status, college_id FROM incidents WHERE id = $1', [incidentId])).toEqual([{ status: 'open', college_id: collegeId }]);
     const trip = await sql<{ bus_id: number; driver_id: number; ended_at: Date | null }>('SELECT bus_id, driver_id, ended_at FROM trips WHERE college_id = $1', [collegeId]);
     expect(trip[0]!.driver_id).toBe(xdId);
     expect(trip[0]!.ended_at).not.toBeNull();
