@@ -454,19 +454,22 @@ Local test environment (not part of the repository): PostgreSQL 16 started from 
 
 ## 23. Section 2: college administrator and user management
 
-Local commits on top of `2afde8b` (not yet on the remote; the integration token had no write access during this session):
+The supplied patch series was recovered in order on `feat/super-admin-platform` and is included in [draft PR #28](https://github.com/nitishdotdev/campus-bus/pull/28):
 
-- `1362d56` backend: `services/platformUsers.ts`, `routes/platformUsers.ts`, mounted in `app.ts` after `superAdminRouter`, and `test/platformUsers.test.ts` (17 cases). Full server suite 378/378. Lint and typecheck clean.
-- `9a5ff68` frontend: `pages/platform/PlatformAccounts.tsx`, a new Accounts tab, and the shared `ReauthDialog` and `platformGuard` modules. Client typecheck, lint and production build pass. Browser tests are not written yet.
+- Backend: [`628ef07529d3e46061b2a480c08ca78a727466bf`](https://github.com/nitishdotdev/campus-bus/commit/628ef07529d3e46061b2a480c08ca78a727466bf) (original `1362d56`): account administration service/routes and 17 integration cases, 4 files, +1,058.
+- Accounts dashboard: [`491daad56c84440cc6dcfaeac996a3710468e881`](https://github.com/nitishdotdev/campus-bus/commit/491daad56c84440cc6dcfaeac996a3710468e881) (original `9a5ff68`): Accounts view and shared step-up UI, 6 files, +727/−90.
+- Handoff recovery: [`27b87ac290a777f4c6410be2c99ab9244ac7e3a5`](https://github.com/nitishdotdev/campus-bus/commit/27b87ac290a777f4c6410be2c99ab9244ac7e3a5) (original `182ba11`), 1 file, +16. This section was renumbered to retain the earlier verification record.
 
-Decisions:
+The original author reported 378/378 server tests, lint, typecheck and a client build locally. The exact recovered patch-series [CI run](https://github.com/nitishdotdev/campus-bus/actions/runs/48765004332) was cancelled when later feature commits superseded it. The integrated audited head [`c1618aeb66d92c63491c035540fbb0c96cf93d4c`](https://github.com/nitishdotdev/campus-bus/commit/c1618aeb66d92c63491c035540fbb0c96cf93d4c) passed [GitHub Actions](https://github.com/nitishdotdev/campus-bus/actions/runs/48777053528): 47 shared, 392 server and five release-helper tests; 128 browser tests each in Chromium, Firefox and WebKit. The Accounts filter and step-up session revocation scenario passed on all three engines. Lint, typecheck, build, backup/restore and dependency audit gates also passed.
+
+Decisions at the original recovery checkpoint:
 - Accounts keep their college. There is no reassignment of an existing account, because historical rows are bound to `(college_id, user_id)`. Administrators can be created in an active college.
 - Every mutation needs recent step-up (5 minutes, password and TOTP).
 - Platform-granted accounts cannot be suspended or password-reset from this interface. No operator can act on their own account there.
 - Platform audit rows have a NULL college, and the target college is stored in `meta.collegeId`.
-- A temporary password issued to a college administrator gives the operator access to that college's data. Each reset is audited.
+- The original temporary-password flow was replaced by account setup/reset links in later commits; see §25. The missing audit history index and Accounts browser coverage at the original checkpoint were also addressed by the subsequent work.
 
-Not done: no migration, so no index on `audit_events(entity, entity_id)`. Browser tests for the Accounts view. Sections 3 to 11.
+This is draft-branch verification only. No merge, production deployment, migration or account provisioning was performed for this recovery.
 
 ## 24. Section 3 — platform fleet
 
