@@ -2,7 +2,7 @@ import { expect, test } from './support/test';
 import {
   ROUTE_A,
   apiCall,
-    busMarker,
+  busMarker,
   confirmEndTrip,
   densify,
   drawnRoutes,
@@ -106,22 +106,31 @@ test.describe('integrated three-role workflow', () => {
         await expect.poll(() => trackedBadge(student.page), { timeout: 30_000 }).toBe('Live');
         await expect(busMarker(admin.page, busCode)).toHaveCount(1, { timeout: 20_000 });
         await expect(busMarker(driver.page, busCode)).toHaveCount(1, { timeout: 20_000 });
-        const adminRoute = admin.page.locator('.leaflet-overlay-pane path.fleet-route').first();
+        // Fit the current fleet as a user would and verify this assignment's route, not an unrelated layer.
+        await admin.page.getByRole('button', { name: 'Fit fleet' }).click();
+        const adminRoute = admin.page.locator(`.leaflet-overlay-pane path.fleet-route[data-route-id="${routeId}"]`);
         await expect(adminRoute).toBeVisible({ timeout: 15_000 });
-        expect(await adminRoute.getAttribute('stroke')).toMatch(/^#[0-9a-fA-F]{3,8}$/);
+        await expect(adminRoute).toHaveAttribute('d', /M[^L]*L/);
+        await expect(adminRoute).toHaveAttribute('stroke', /^#[0-9a-fA-F]{3,8}$/);
         await expect(admin.page.locator('.fleet-legend')).toContainText(`Route ${routeCode}`);
 
         // 9. Stop progression, first stop: holding at Main Gate confirms it and the next stop becomes Hostel Block.
         await holdAtStop(driver, ROUTE_A[0]!, 14_000);
         await expect(trackedNextStop(student.page)).toHaveText('Hostel Block (placeholder)', { timeout: 30_000 });
         await expect(driver.page.locator('.nb-ops-facts')).toContainText('Hostel Block (placeholder)', { timeout: 30_000 });
-        await admin.page.locator('.leaflet-marker-icon', { has: admin.page.locator('.bus-marker', { hasText: busCode }) }).click();
+        // The accessible fleet selector opens the same map popup, even when two reported positions overlap.
+        const fleetSelector = admin.page.getByRole('button', { name: `Select bus ${busCode}`, exact: true });
+        await fleetSelector.press('Enter');
+        await expect(fleetSelector).toHaveAttribute('aria-pressed', 'true');
         await expect(admin.page.locator('.fleet-popup .leaflet-popup-content')).toContainText('Hostel Block (placeholder)', { timeout: 20_000 });
 
         // 10. GPS movement: walking toward Hostel Block moves the marker on all three dashboards.
         const driverBefore = await markerTransform(driver.page, busCode);
         const studentBefore = await markerTransform(student.page, busCode);
         const adminBefore = await markerTransform(admin.page, busCode);
+        // Playwright shares one browser across the three sessions. The active driver device must
+        // keep receiving GPS after opening the admin popup; a background tab can stall the watch.
+        await driver.page.bringToFront();
         await walkTo(driver, ROUTE_A[0]!, ROUTE_A[1]!);
         await expect.poll(() => markerTransform(driver.page, busCode), { timeout: 20_000 }).not.toBe(driverBefore);
         await expect.poll(() => markerTransform(student.page, busCode), { timeout: 20_000 }).not.toBe(studentBefore);
