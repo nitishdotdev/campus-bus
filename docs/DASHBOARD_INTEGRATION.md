@@ -7,10 +7,10 @@ This draft is an integration-only build and test checkpoint. Do not merge or dep
 | --- | --- | --- |
 | [#28 Super Admin](https://github.com/nitishdotdev/campus-bus/pull/28) | `110cf5f33a06cd25b1e7435c4af80f898bd39b08` | Inherited |
 | [#31 archive controls](https://github.com/nitishdotdev/campus-bus/pull/31) | `5853cf1c7e9ae06965bc82c0086f1c261bfd0a7d` | Inherited |
-| [#32 route builder](https://github.com/nitishdotdev/campus-bus/pull/32) | `7da121b8b46f6f9979dfdd04a5da849f415fa97a` | Inherited |
-| [#34 student enrollment](https://github.com/nitishdotdev/campus-bus/pull/34) | `bb7c3b6aae75c969f46569a400b22f1a211548f2` | Inherited |
-| [#35 reconnect and acknowledgements](https://github.com/nitishdotdev/campus-bus/pull/35) | `220b23b1ab27eab0ed3183bd2ab68d88216eccc9` | Integration base |
-| [#33 college administrator settings](https://github.com/nitishdotdev/campus-bus/pull/33) | `bab348157e44bda47a122250b14e610de35b23e8` | Applied as an independent source increment |
+| [#32 route builder](https://github.com/nitishdotdev/campus-bus/pull/32) | `b4a26339d1e504637c3019e10c650e572c459c7c` | Inherited |
+| [#34 student enrollment](https://github.com/nitishdotdev/campus-bus/pull/34) | `04b1e0c8c10944d53c9bece5a300737ebdd8ab9a` | Inherited |
+| [#35 reconnect and acknowledgements](https://github.com/nitishdotdev/campus-bus/pull/35) | `7aba4e92887e9d7f2562cb6ab59ec496663d2c83` | Integration base |
+| [#33 college administrator settings](https://github.com/nitishdotdev/campus-bus/pull/33) | `861595000c2527409aebc48c68298d0e25664693` | Applied as an independent source increment |
 | [#30 student mobile navigation](https://github.com/nitishdotdev/campus-bus/pull/30) | `7b498b76e860c34d9f54869a98ac3b960ede0164` | Applied as an independent source increment |
 | [#29 driver dashboard](https://github.com/nitishdotdev/campus-bus/pull/29) | `5a5789b0f84cc88070358c1cda5dda94054e9eba` | Applied as an independent source increment |
 
