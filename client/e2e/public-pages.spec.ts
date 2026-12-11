@@ -110,3 +110,48 @@ test('conduct rules can be reached from the terms and lead to the supported repo
   await main.getByRole('link', { name: 'contact CampusBus' }).click();
   await expect(page).toHaveURL(/\/contact$/);
 });
+
+test('public browsing loads no optional analytics or tracking cookies', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('The public privacy test requires the isolated web origin.');
+  const requests = new Set<string>();
+  const expectedOrigin = new URL(baseURL).origin;
+  context.on('request', (request) => requests.add(request.url()));
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Footer navigation' }).getByRole('link', { name: 'Privacy' }).click();
+  await expect(page.getByRole('heading', { name: 'Cookies and browser storage' })).toBeVisible();
+  await expect(page.getByText('CampusBus does not use optional analytics or advertising trackers in this release.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Operational diagnostics' })).toBeVisible();
+  const urls = [...requests].map((url) => new URL(url));
+  expect(urls.filter((url) => url.origin !== expectedOrigin).map((url) => url.host)).toEqual([]);
+  expect(urls.filter((url) => url.pathname.startsWith('/_vercel/')).map((url) => url.pathname)).toEqual([]);
+  expect(await context.cookies()).toEqual([]);
+});
+
+test('signed-in client diagnostics send only the route area and keep the required session cookie', async ({ page, context }) => {
+  await page.goto('/signin?role=student');
+  await page.getByLabel('Email').fill('student@campusbus.test');
+  await page.getByLabel('Password').fill('demo-password-change-me');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/student$/);
+  const cookies = await context.cookies();
+  expect(cookies.map(({ name, httpOnly, sameSite }) => ({ name, httpOnly, sameSite })))
+    .toEqual([{ name: 'cb_session', httpOnly: true, sameSite: 'Strict' }]);
+
+  await page.goto('/student/routes/1?synthetic-search=redacted');
+  await expect(page.locator('#route-title')).toBeVisible();
+  const diagnostic = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === '/api/client-events' && response.request().method() === 'POST'
+  );
+  await page.evaluate(() => {
+    window.dispatchEvent(new ErrorEvent('error', { error: new TypeError('synthetic diagnostic message') }));
+  });
+  const response = await diagnostic;
+  expect(response.status()).toBe(204);
+  expect(response.request().postDataJSON()).toEqual({
+    kind: 'client_error',
+    route: '/student',
+    errorName: 'TypeError',
+    revision: 'unknown'
+  });
+});

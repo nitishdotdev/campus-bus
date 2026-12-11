@@ -184,8 +184,13 @@ export function Privacy() {
           <p>When a driver enables location sharing for an active trip, CampusBus receives coordinates, time and accuracy. The device may also supply speed and heading. Those updates help position the bus on the map, track route progress, and estimate arrival times when enough data is available. Student tracking uses bus positions and does not request student GPS.</p>
           <p>Authorized students can see the latest available bus positions for enabled routes at their college. Authorized administrators can monitor their college’s fleet. The public landing page uses fictional demo data.</p>
         </PolicySection>
-        <PolicySection title="Sessions, browser storage and diagnostics">
-          <p>CampusBus uses a session cookie to keep you signed in. Your browser can store your theme and browser alert settings. CampusBus stores your saved routes, boarding preference, notification settings and announcement read status against your account. The service logs API request paths, methods, statuses and response times for diagnostics. It uses network information to limit requests and prevent abuse.</p>
+        <PolicySection title="Cookies and browser storage">
+          <p>CampusBus sets the necessary <code>cb_session</code> cookie when you sign in. It keeps your browser connected to your authorized account. Sign out to end your session.</p>
+          <p>Your browser can remember your theme, tracked bus selection and browser alert preference. It can also cache the public offline help page. You can switch browser alerts off in your dashboard or browser and clear this site’s data to remove local preferences and cached pages. Clearing local data does not delete information saved against your account, such as saved routes, boarding preferences, notification settings or which announcements you’ve read.</p>
+          <p>CampusBus does not use optional analytics or advertising trackers in this release.</p>
+        </PolicySection>
+        <PolicySection title="Operational diagnostics">
+          <p>CampusBus logs API request paths, methods, statuses and response times to diagnose failures, and uses network information to prevent abuse. For signed-in accounts, unexpected browser errors can report the dashboard area, a short error category and the release revision. These diagnostic reports do not include the error message or the record identifier from the browser URL.</p>
         </PolicySection>
         <PolicySection title="Trip chat">
           <p>Students who join an eligible trip can see messages and sender names in that trip’s chat. The assigned driver can read the archive after the trip ends. College administrators can review reported messages and hide them. A scheduled cleanup removes messages and associated reports according to your college’s configured chat retention.</p>
