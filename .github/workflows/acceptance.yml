@@ -1,0 +1,72 @@
+# Read-only production acceptance pass. Manual dispatch only.
+#
+# How to run: Actions -> "Production acceptance" -> Run workflow, and enter the release SHA that production is
+# expected to serve (the commit the release workflow deployed). The run fails if the frontend or backend revision
+# does not match that SHA, so a stale deployment cannot pass silently.
+#
+# What it does: signs in with the SMOKE accounts (one session per role), visits the dashboards at three viewports,
+# and writes a report. It uses the production environment's secrets, which only this manually started job can read.
+# It does not create, edit or delete any business records. Sign-in creates a session that sign-out ends.
+#
+# Cold starts are measured by hand, not in CI: an idle-wait job costs minutes on every run without adding evidence.
+name: Production acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: 'Full commit SHA that production should serve (frontend and backend)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-acceptance
+  cancel-in-progress: false
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 45
+    steps:
+      - name: Validate the release SHA input
+        env:
+          RELEASE_SHA_INPUT: ${{ inputs.release_sha }}
+        run: |
+          if ! printf '%s' "$RELEASE_SHA_INPUT" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "release_sha must be a full 40-character lowercase commit SHA" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Chromium
+        run: npm exec -w client -- playwright install --with-deps chromium
+      - name: Run acceptance pass
+        env:
+          FRONTEND_ORIGIN: https://ccampusbus.vercel.app
+          RENDER_ORIGIN: https://campus-bus-klef.onrender.com
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          ACCEPTANCE_OUT: acceptance-out
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          SMOKE_STUDENT_EMAIL: ${{ secrets.SMOKE_STUDENT_EMAIL }}
+          SMOKE_STUDENT_PASSWORD: ${{ secrets.SMOKE_STUDENT_PASSWORD }}
+          SMOKE_DRIVER_EMAIL: ${{ secrets.SMOKE_DRIVER_EMAIL }}
+          SMOKE_DRIVER_PASSWORD: ${{ secrets.SMOKE_DRIVER_PASSWORD }}
+        run: node client/e2e/prod-acceptance.mjs
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-acceptance
+          path: acceptance-out
+          retention-days: 14
