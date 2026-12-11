@@ -135,8 +135,11 @@ describe('rollback compatibility for migration 015', () => {
       '024_platform_operation_attribution.sql',
       '025_account_password_links.sql',
       // 026 is additive: nullable archive columns (archived_at, archived_by) and recreated tenant views.
-      '026_admin_archival.sql'
+      '026_admin_archival.sql', '027_public_student_enrollment.sql'
     ]);
+    // Legacy inserts and pre-027 users/colleges do not gain public enrollment or invented verification data.
+    expect((await pool.query('SELECT DISTINCT public_student_enrollment FROM colleges')).rows).toEqual([{ public_student_enrollment:false }]);
+    expect((await pool.query('SELECT DISTINCT student_enrollment_method FROM users')).rows).toEqual([{ student_enrollment_method:null }]);
     // 016 is additive: the table exists and the previous backend, which never names it, is unaffected.
     const table = await pool.query("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'driver_notifications' AND table_type = 'BASE TABLE'");
     expect(table.rowCount).toBe(1);

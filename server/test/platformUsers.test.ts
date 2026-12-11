@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { signupCollege } from '../src/services/studentEnrollment.js';
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -838,6 +839,102 @@ describe('platform transport operations', () => {
     await expect(sql("UPDATE audit_events SET action = action WHERE action = 'platform.incident_resolved'"))
       .rejects.toThrow('Audit events are append-only');
     expect((await call('GET', platformPath + '/system-health', owner)).body)
-      .toMatchObject({ database: 'reachable', migrationsApplied: 26 });
+      .toMatchObject({ database: 'reachable', migrationsApplied: 27 });
+  });
+});
+
+describe('Phase 5 public student enrollment (synthetic colleges)', () => {
+  const slug = 'directory-approved';
+  const enroll = (fields: object = {}, email = 'public-signup@example.test') => call('POST', '/api/auth/signup', { body: { email, fullName:'Fixture student', password:PASSWORD, ...fields } });
+  const directory = (q: string, after = '') => call('GET', '/api/auth/student-colleges?q=' + encodeURIComponent(q) + (after ? '&after=' + after : ''));
+  let id: number, owner: Session, actor: number;
+  const control = (enabled: boolean, session: Partial<Session> = {}, collegeId = id) =>
+    call('PUT', '/api/super-admin/colleges/'+collegeId+'/public-enrollment', {...session,body:{enabled}});
+
+  beforeAll(async () => {
+    actor = await userIdOf(OWNER);
+    id = (await createCollege(db, {slug,name:'Directory Fixture College'},actor)).id;
+    owner = await platformSession(OWNER);
+  });
+
+  it('keeps the migration and new colleges private by default, enforces platform scope/CSRF/step-up, and audits a single opt-in', async () => {
+    expect((await directory('Directory Fixture')).body).toEqual({items:[],next:null});
+    expect((await control(true)).status).toBe(401);
+    expect((await control(true,await collegeLogin(OWNER,'admin'))).status).toBe(403);
+    expect((await control(true,{cookie:owner.cookie})).status).toBe(403);
+    expect((await control(true,await platformSession(OWNER,null))).body.error.code).toBe('REAUTH_REQUIRED');
+    expect((await control(true,owner)).body.college.publicStudentEnrollment).toBe(true);
+    expect((await control(true,owner)).status).toBe(200);
+    expect(await sql("SELECT actor_id FROM audit_events WHERE action='college.public_enrollment_enabled' AND entity_id=$1",[String(id)])).toEqual([{actor_id:actor}]);
+  });
+
+  it('only returns active opted-in names and slugs, bounds results, and treats wildcards literally', async () => {
+    const r = await directory('DIRECTORY Fixture');
+    expect(r.headers['cache-control']).toContain('no-store');
+    expect(r.body).toEqual({items:[{slug,name:'Directory Fixture College'}],next:null});
+    for (const q of ['Paused Campus','Closed Campus','%','_']) expect((await directory(q)).body.items).toEqual([]);
+    expect((await directory('x'.repeat(81))).status).toBe(400);
+    await sql("INSERT INTO colleges(slug,name,public_student_enrollment) SELECT 'page-'||n,'Paged directory '||n,true FROM generate_series(1,28) n");
+    const a=await directory('Paged directory'), b=await directory('Paged directory',a.body.next);
+    expect(a.body.items).toHaveLength(25); expect(b.body.items).toHaveLength(3); expect(b.body.next).toBeNull();
+    expect(new Set([...a.body.items,...b.body.items].map((x:{slug:string})=>x.slug)).size).toBe(28);
+  });
+
+  it('binds the account and issued session to the selected college without claiming verified affiliation or email', async () => {
+    const result=await enroll({collegeSlug:slug});
+    expect(result.status).toBe(201); expect(result.body.user.role).toBe('student');
+    expect(await sql('SELECT college_id,role,student_enrollment_method,recovery_email_verified_address FROM users WHERE id=$1',[result.body.user.id]))
+      .toEqual([{college_id:id,role:'student',student_enrollment_method:'self_declared',recovery_email_verified_address:null}]);
+    expect((await call('GET','/api/campus',{cookie:result.cookie})).body.campus.name).toBe('Directory Fixture College');
+    expect((await enroll({collegeSlug:slug})).status).toBe(409);
+  });
+
+  it('rejects private, suspended, archived or missing choices uniformly and requires an explicit production enrollment path', async () => {
+    for (const collegeSlug of ['existing-campus','paused-campus','closed-campus','not-a-college']) {
+      const r=await enroll({collegeSlug},'not-joined@example.test');
+      expect([r.status,r.body.error.code]).toEqual([400,'COLLEGE_UNAVAILABLE']);
+    }
+    await expect(signupCollege(db,{email:'unselected@example.test'},true)).rejects.toMatchObject({code:'INVITATION_REQUIRED'});
+    expect(await sql("SELECT id FROM users WHERE email='not-joined@example.test'")).toHaveLength(0);
+  });
+
+  it('preserves email-bound, single-use invitations to private colleges without combining the two enrollment paths', async () => {
+    const email='private-invited@example.test', token=randomBytes(32).toString('base64url');
+    await sql('INSERT INTO student_invitations(email,token_hash,college_id,created_by) VALUES ($1,$2,$3,$4)',[email,sha256(token),collegeIds.existing,actor]);
+    expect((await enroll({collegeSlug:slug,invitation:token},email)).status).toBe(400);
+    expect((await enroll({invitation:token},'wrong-inbox@example.test')).body.error.code).toBe('INVALID_INVITATION');
+    expect((await enroll({invitation:token},email)).status).toBe(201);
+    expect((await enroll({invitation:token},email)).body.error.code).toBe('INVALID_INVITATION');
+    expect(await sql('SELECT college_id,student_enrollment_method FROM users WHERE email=$1',[email])).toEqual([{college_id:collegeIds.existing,student_enrollment_method:'invitation'}]);
+  });
+
+  it('rechecks opt-out when enrollment waits on a concurrent transaction; no account or session is created', async () => {
+    const a=await db.connect(), b=await db.connect();
+    try {
+      await a.query('BEGIN');
+      await a.query('UPDATE colleges SET public_student_enrollment=false WHERE id=$1',[id]);
+      await b.query('BEGIN');
+      const pid = (await b.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
+      const check = signupCollege(b,{email:'waiting@example.test',collegeSlug:slug},true).then(() => null, (err: unknown) => err);
+      let waited = false;
+      const deadline = Date.now() + 3_000;
+      while (!waited && Date.now() < deadline) {
+        waited = (await a.query<{ waiting: boolean }>('SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting', [pid])).rows[0]!.waiting;
+        if (!waited) await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      await a.query('COMMIT');
+      expect(await check).toMatchObject({code:'COLLEGE_UNAVAILABLE'});
+      expect(waited).toBe(true);
+    } finally { await a.query('ROLLBACK'); await b.query('ROLLBACK'); a.release(); b.release(); }
+    expect(await sql("SELECT status FROM users WHERE email='public-signup@example.test'")).toEqual([{status:'active'}]);
+  });
+
+  it('suspension closes public enrollment and reactivation does not silently opt a college back in', async () => {
+    await control(true,owner);
+    await transitionCollege(db,id,'suspend',actor,{reason:'Test closure'});
+    expect((await control(true,owner)).status).toBe(409);
+    await transitionCollege(db,id,'reactivate',actor,{});
+    expect((await directory(slug)).body.items).toEqual([]);
+    expect(await sql("SELECT action FROM audit_events WHERE entity_id=$1 AND action='college.public_enrollment_disabled'",[String(id)])).toHaveLength(1);
   });
 });

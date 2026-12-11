@@ -10,6 +10,7 @@ const COLLEGE = {
   name: 'Demo College',
   status: 'active',
   statusReason: null,
+  publicStudentEnrollment: false,
   statusChangedAt: '2026-12-01T00:00:00.000Z',
   suspendedAt: null,
   archivedAt: null,
@@ -98,6 +99,29 @@ async function mockPlatform(page: Page, options: MockOptions = {}): Promise<Mock
   });
   return mock;
 }
+
+test('platform operator must explicitly confirm public enrollment and can close it without altering existing accounts', async ({page}) => {
+  await mockPlatform(page);
+  const changes:boolean[] = [];
+  await page.route('**/api/super-admin/colleges/7/public-enrollment', async route => {
+    const enabled = route.request().postDataJSON().enabled as boolean;
+    changes.push(enabled);
+    return json(route,200,{ ...DETAIL, college:{ ...COLLEGE, publicStudentEnrollment: enabled } });
+  });
+  await page.goto('/super-admin/dashboard?view=colleges');
+  await page.getByRole('button', { name:'Manage Demo College' }).click();
+  const modal = page.getByRole('dialog',{name:'Manage Demo College'});
+  await modal.getByRole('button',{name:'Open public enrollment'}).click();
+  await expect(modal.getByText(/will not verify their affiliation/)).toBeVisible();
+  await modal.getByRole('button',{name:'Keep invitation only'}).click();
+  expect(changes).toEqual([]);
+  await modal.getByRole('button',{name:'Open public enrollment'}).click();
+  await modal.getByRole('button',{name:'Confirm public enrollment'}).click();
+  await expect(modal.getByText('Public sign-ups are open.')).toBeVisible();
+  await modal.getByRole('button',{name:'Close public enrollment'}).click();
+  await expect(modal.getByText(/Existing accounts are unchanged/)).toBeVisible();
+  expect(changes).toEqual([true,false]);
+});
 
 const REAUTH_REQUIRED = { status: 403, body: { error: { code: 'REAUTH_REQUIRED', message: 'Confirm your password to continue.' } } };
 

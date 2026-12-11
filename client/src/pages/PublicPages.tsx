@@ -172,7 +172,7 @@ export function Terms() {
       <PageHeader title="Terms of Service" intro="The terms for accessing CampusBus and using its account, tracking, and communication features." />
       <div className="lp-policy">
         <PolicySection title="Acceptance and access">
-          <p>These terms apply to your use of CampusBus. Use the account and features authorized for you. Students register using an invitation from their college administrator. Drivers and administrators sign in with an account created by authorized staff.</p>
+          <p>These terms apply to your use of CampusBus. Use the account and features authorized for you. Students select a college that accepts public sign-ups, or use a private invitation from their college. Selecting a college is a self-declaration, not verification of institutional affiliation. Drivers and administrators sign in with an account created by authorized staff.</p>
         </PolicySection>
         <PolicySection title="Account responsibilities and acceptable use">
           <p>Provide accurate information, keep credentials private, and report suspected unauthorized use. Access only the routes, accounts and data you are permitted to use. Do not impersonate others, misuse location data, submit false reports, interfere with the service, or bypass access controls. Authorized administrators can disable accounts to protect security or prevent misuse.</p>

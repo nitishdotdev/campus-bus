@@ -174,7 +174,8 @@
 .cb-form-content form + p, .cb-form-content form + details { margin-top: 16px; }
 .cb-form-content .field label, .cb-form-content summary { font-weight: 800; }
 .cb-form-content summary { cursor: pointer; padding: 8px 0; }
-.cb-form-content input { border: var(--cb-stroke); }
+.cb-form-content :is(input, select) { border: var(--cb-stroke); }
+.cb-form-content select { width: 100%; max-width: 100%; min-height: 44px; }
 .cb-form-content .cb-auth-action { margin-top: 14px; }
 .cb-password-row { display: flex; gap: 6px; }
 .cb-password-row input { flex: 1; width: 0; }

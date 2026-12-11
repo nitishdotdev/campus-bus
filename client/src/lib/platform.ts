@@ -44,6 +44,7 @@ export interface CollegeItem {
   name: string;
   status: CollegeStatus;
   statusReason: string | null;
+  publicStudentEnrollment: boolean;
   statusChangedAt: string;
   suspendedAt: string | null;
   archivedAt: string | null;
@@ -226,6 +227,7 @@ export const platformApi = {
     search.set('offset', String(params.offset ?? 0));
     return api<CollegeList>('GET', `/api/super-admin/colleges?${search.toString()}`);
   },
+  setPublicEnrollment: (id: number, enabled: boolean) => api<CollegeDetail>('PUT', `/api/super-admin/colleges/${id}/public-enrollment`, { enabled }),
   college: (id: number) => api<CollegeDetail>('GET', `/api/super-admin/colleges/${id}`),
   createCollege: (body: { slug: string; name: string }) =>
     api<{ college: CollegeItem }>('POST', '/api/super-admin/colleges', body),
