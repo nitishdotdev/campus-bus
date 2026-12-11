@@ -182,9 +182,10 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       if (stops.length < 2) continue;
       const color = routeColors.get(route.routeCode) ?? '#111';
       const latlngs = stops.map((s): [number, number] => [s.lat, s.lng]);
-      L.polyline(latlngs, { className: 'fleet-route', color, weight: 5, dashArray: '10 8', opacity: 0.9 })
+      const line = L.polyline(latlngs, { className: 'fleet-route', color, weight: 5, dashArray: '10 8', opacity: 0.9 })
         .bindTooltip(`Route ${escapeHtml(route.routeCode)} (schematic, straight legs)`, { sticky: true })
         .addTo(layer);
+      line.getElement()?.setAttribute('data-route-code', route.routeCode);
       stops.forEach((s, i) => {
         L.circleMarker([s.lat, s.lng], { radius: 7, color, weight: 3, fillColor: '#fffdf8', fillOpacity: 1 })
           .bindTooltip(`${escapeHtml(route.routeCode)} ${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })

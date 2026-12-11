@@ -106,7 +106,7 @@ test.describe('integrated three-role workflow', () => {
         await expect.poll(() => trackedBadge(student.page), { timeout: 30_000 }).toBe('Live');
         await expect(busMarker(admin.page, busCode)).toHaveCount(1, { timeout: 20_000 });
         await expect(busMarker(driver.page, busCode)).toHaveCount(1, { timeout: 20_000 });
-        const adminRoute = admin.page.locator('.leaflet-overlay-pane path.fleet-route').first();
+        const adminRoute = admin.page.locator(`.leaflet-overlay-pane path.fleet-route[data-route-code=${JSON.stringify(routeCode)}]`);
         await expect(adminRoute).toBeVisible({ timeout: 15_000 });
         expect(await adminRoute.getAttribute('stroke')).toMatch(/^#[0-9a-fA-F]{3,8}$/);
         await expect(admin.page.locator('.fleet-legend')).toContainText(`Route ${routeCode}`);
@@ -115,7 +115,7 @@ test.describe('integrated three-role workflow', () => {
         await holdAtStop(driver, ROUTE_A[0]!, 14_000);
         await expect(trackedNextStop(student.page)).toHaveText('Hostel Block (placeholder)', { timeout: 30_000 });
         await expect(driver.page.locator('.nb-ops-facts')).toContainText('Hostel Block (placeholder)', { timeout: 30_000 });
-        await admin.page.locator('.leaflet-marker-icon', { has: admin.page.locator('.bus-marker', { hasText: busCode }) }).click();
+        await admin.page.getByRole('button', { name: `Select bus ${busCode}`, exact: true }).click({ timeout: 15_000 });
         await expect(admin.page.locator('.fleet-popup .leaflet-popup-content')).toContainText('Hostel Block (placeholder)', { timeout: 20_000 });
 
         // 10. GPS movement: walking toward Hostel Block moves the marker on all three dashboards.
