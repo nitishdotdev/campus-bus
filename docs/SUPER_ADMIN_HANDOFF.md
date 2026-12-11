@@ -467,3 +467,13 @@ Decisions:
 - A temporary password issued to a college administrator gives the operator access to that college's data. Each reset is audited.
 
 Not done: no migration, so no index on `audit_events(entity, entity_id)`. Browser tests for the Accounts view. Sections 3 to 11.
+
+## 24. Section 3 — platform fleet
+
+Remote recovery base: `27b87ac290a777f4c6410be2c99ab9244ac7e3a5`. The Section 2 implementation is present in the base.
+
+The Fleet tab reads the registered bus directory and live state across colleges, including buses without a `bus_live` row. It uses the existing map, bus versions, shared freshness rules and telemetry events. Directory filters and paging operate on the authorized fleet snapshot. The map excludes invalid or absent fixes. College lifecycle and route metadata are read from the database and refreshed independently.
+
+Platform-scoped sessions can exchange an origin-bound, one-time ticket for the existing Socket.IO connection. The platform fleet room requires an explicit subscription. Its socket joins no college tracking, chat or assignment room. Authorization is rechecked before snapshots and deliveries, and on a periodic sweep while idle. Neither ticket issuance nor WebSocket traffic extends inactivity. Revocation notifications and the existing absolute-expiration timer close affected connections.
+
+Verification and subsequent work are recorded in later entries.

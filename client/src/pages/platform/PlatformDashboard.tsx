@@ -6,20 +6,22 @@ import { usePlatformAuth } from '../../lib/platformAuth';
 import { Wordmark } from '../../components/landing/Wordmark';
 import { BusMark } from '../../components/landing/Artwork';
 import { CollegesSection } from './PlatformColleges';
+import { FleetSection } from './PlatformFleet';
 import { AccountsSection } from './PlatformAccounts';
 
-type View = 'overview' | 'colleges' | 'accounts';
+type View = 'overview' | 'colleges' | 'accounts' | 'fleet';
 const VIEWS: { id: View; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'colleges', label: 'Colleges' },
-  { id: 'accounts', label: 'Accounts' }
+  { id: 'accounts', label: 'Accounts' },
+  { id: 'fleet', label: 'Fleet' }
 ];
 
 export function PlatformDashboard() {
   const { status, user, signOut, reportError } = usePlatformAuth();
   const [params, setParams] = useSearchParams();
   const requested = params.get('view');
-  const view: View = requested === 'colleges' ? 'colleges' : requested === 'accounts' ? 'accounts' : 'overview';
+  const view: View = VIEWS.find(({ id }) => id === requested)?.id ?? 'overview';
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
 
@@ -74,7 +76,7 @@ export function PlatformDashboard() {
       </nav>
 
       <main className="sa-main" id="main">
-        {view === 'overview' ? <OverviewSection /> : view === 'colleges' ? <CollegesSection /> : <AccountsSection />}
+        {view === 'overview' ? <OverviewSection /> : view === 'colleges' ? <CollegesSection /> : view === 'accounts' ? <AccountsSection /> : <FleetSection />}
       </main>
     </div>
   );

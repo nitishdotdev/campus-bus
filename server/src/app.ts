@@ -14,6 +14,7 @@ import { csrfGuard, loadSession, passwordChangeGate } from './middleware/auth.js
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { superAdminRouter } from './routes/superAdmin.js';
+import { platformFleetRouter } from './routes/platformFleet.js';
 import { platformUsersRouter } from './routes/platformUsers.js';
 import { driverRouter } from './routes/driver.js';
 import { chatRouter } from './routes/chat.js';
@@ -235,6 +236,7 @@ export function createApp(opts: AppOptions): express.Express {
   app.use('/api/super-admin', superAdminRouter({ db, config, hub, limits }));
   // Mounted after superAdminRouter: its middleware (no-store headers, idle-clock refresh on writes) runs first.
   app.use('/api/super-admin', platformUsersRouter({ db, hub }));
+  app.use('/api/super-admin', platformFleetRouter(db));
   app.use('/api/driver', driverRouter({ db, config, hub, limits }));
   app.use('/api/admin', adminRouter({ db, config, hub }));
 

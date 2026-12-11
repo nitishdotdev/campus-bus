@@ -30,21 +30,29 @@ export interface LiveRow {
   version: number;
 }
 
-export const LIVE_SELECT = `
+const liveSelect = (platform: boolean) => `
   SELECT b.id AS bus_id, b.code AS bus_code, b.status AS bus_status, b.capacity, b.registration_number,
          (SELECT u.full_name FROM assignments a JOIN users u ON u.id = a.driver_id
            WHERE a.bus_id = b.id AND a.active) AS driver_name,
          CASE WHEN bl.trip_active THEN t.passenger_count END AS passenger_count,
-         bl.route_id, r.code AS route_code, bl.trip_id, bl.trip_active, bl.source,
+         bl.route_id, r.code AS route_code, bl.trip_id, COALESCE(bl.trip_active, false) AS trip_active, bl.source,
          bl.lat, bl.lng, bl.accuracy_m, bl.heading_deg, bl.speed_mps, bl.recorded_at, bl.received_at,
-         bl.next_stop_index, bl.version,
+         COALESCE(bl.next_stop_index, 0) AS next_stop_index, COALESCE(bl.version, 0) AS version,
          ns.name AS next_stop_name, ns.lat AS next_lat, ns.lng AS next_lng,
          (SELECT count(*)::int FROM stops s WHERE s.route_id = bl.route_id) AS stop_count
     FROM buses b
-    JOIN bus_live bl ON bl.bus_id = b.id
+    ${platform ? 'LEFT JOIN' : 'JOIN'} bus_live bl ON bl.bus_id = b.id
     LEFT JOIN trips t ON t.id = bl.trip_id
     LEFT JOIN routes r ON r.id = bl.route_id
     LEFT JOIN stops ns ON ns.route_id = bl.route_id AND ns.position = bl.next_stop_index`;
+
+export const LIVE_SELECT = liveSelect(false);
+
+export async function platformFleetSnapshot(db: Queryable) {
+  const { rows } = await db.query<LiveRow>(`${liveSelect(true)} ORDER BY b.code, b.id`);
+  const now = Date.now();
+  return { buses: rows.map((row) => toBusLive(row, now)), serverTime: new Date(now).toISOString() };
+}
 
 export function toBusLive(row: LiveRow, nowMs: number = Date.now()): BusLive {
   const position: BusPosition | null =

@@ -3,12 +3,14 @@ import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import pg from 'pg';
+import { io, type Socket } from 'socket.io-client';
 import { loadConfig, type Config } from '../src/config.js';
 import { createPool } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
 import { migrate } from '../src/cli/migrate.js';
-import { createPlatformSession, SESSION_COOKIE } from '../src/lib/sessions.js';
+import { createPlatformSession, SESSION_COOKIE, sha256 } from '../src/lib/sessions.js';
+import { getBusLive } from '../src/services/live.js';
 import { hashPassword } from '../src/lib/passwords.js';
 import { createCollege, transitionCollege } from '../src/services/collegeLifecycle.js';
 
@@ -509,5 +511,104 @@ describe('platform account administration: recent authentication and isolation',
     const everything = JSON.stringify(await sql('SELECT meta::text AS m FROM audit_events'));
     for (const temporary of issuedTemporaryPasswords) expect(everything).not.toContain(temporary);
     expect(everything).not.toMatch(/password_hash|enrollment|recovery_code/i);
+  });
+});
+
+describe('platform fleet authorization and realtime', () => {
+  const path = '/api/super-admin';
+  const sessionHash = (session: Session) => sha256(session.cookie.slice(SESSION_COOKIE.length + 1));
+
+  async function openSocket(ticket: string): Promise<Socket> {
+    const socket = io(base, {
+      auth: { ticket }, transports: ['websocket'], extraHeaders: { origin: ORIGIN },
+      forceNew: true, reconnection: false, timeout: 1500
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        socket.once('connect', resolve);
+        socket.once('connect_error', reject);
+      });
+      return socket;
+    } catch (err) {
+      socket.close();
+      throw err;
+    }
+  }
+
+  function subscribe(socket: Socket) {
+    return socket.timeout(2000).emitWithAck('platform:fleet:subscribe', {});
+  }
+
+  it('includes registered buses without a live row and rejects college access to the platform room', async () => {
+    const owner = await platformSession(OWNER);
+    const ordinary = await collegeLogin(OWNER, 'admin');
+    await sql("INSERT INTO buses (code, capacity, college_id) VALUES ('N-UNTRACKED', 55, $1)", [collegeIds.north]);
+    expect((await call('GET', path + '/fleet', ordinary)).status).toBe(403);
+    expect((await call('POST', path + '/socket-ticket', ordinary)).status).toBe(403);
+    expect((await call('POST', '/api/auth/socket-ticket', owner)).status).toBe(403);
+    const { body } = await call('GET', path + '/fleet', owner);
+    expect(body.buses).toEqual(expect.arrayContaining([
+      expect.objectContaining({ busCode: 'TB1' }),
+      expect.objectContaining({ busCode: 'N-UNTRACKED', capacity: 55, position: null, tripActive: false })
+    ]));
+    const result = await call('GET', path + '/fleet/catalog', owner);
+    expect(result.body.colleges).toEqual(expect.arrayContaining([
+      expect.objectContaining({ status: 'archived' }), expect.objectContaining({ status: 'suspended' })
+    ]));
+    const ticket = (await call('POST', '/api/auth/socket-ticket', ordinary)).body.ticket;
+    const socket = await openSocket(ticket);
+    try {
+      await expect(subscribe(socket)).resolves.toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+    } finally {
+      socket.close();
+    }
+  });
+
+  it('accepts the one-use platform ticket, publishes bus updates, and never advances inactivity', async () => {
+    const owner = await platformSession(OWNER);
+    const hash = sessionHash(owner);
+    const [before] = await sql("UPDATE sessions SET last_active_at = now() - interval '2 minutes' WHERE token_hash = $1 RETURNING last_active_at", [hash]);
+    const ticket = (await call('POST', path + '/socket-ticket', owner)).body.ticket;
+    const socket = await openSocket(ticket);
+    try {
+      await expect(openSocket(ticket)).rejects.toThrow('UNAUTHENTICATED');
+      await expect(subscribe(socket)).resolves.toMatchObject({ ok: true });
+      const [bus] = await sql("SELECT id FROM buses WHERE code = 'TB1'");
+      const live = (await getBusLive(db, bus.id))!;
+      const update = new Promise((resolve) => socket.once('bus:update', resolve));
+      hub.publishBus(live, collegeIds.existing);
+      await expect(update).resolves.toMatchObject({ busId: bus.id, version: live.version });
+      const [after] = await sql('SELECT last_active_at FROM sessions WHERE token_hash = $1', [hash]);
+      expect(after.last_active_at).toEqual(before.last_active_at);
+    } finally {
+      socket.close();
+    }
+  });
+
+  it.each(['idle', 'absolute', 'revoked grant', 'disabled account'])('disconnects an existing platform socket after %s', async (reason) => {
+    const owner = await platformSession(OWNER);
+    const hash = sessionHash(owner);
+    const ticket = (await call('POST', path + '/socket-ticket', owner)).body.ticket;
+    const socket = await openSocket(ticket);
+    const ownerId = await userIdOf(OWNER);
+    try {
+      await expect(subscribe(socket)).resolves.toMatchObject({ ok: true });
+      const disconnected = new Promise((resolve) => socket.once('disconnect', resolve));
+      if (reason === 'idle') await sql("UPDATE sessions SET last_active_at = now() - interval '15 minutes' WHERE token_hash = $1", [hash]);
+      if (reason === 'absolute') await sql("UPDATE sessions SET absolute_expires_at = now() - interval '1 second' WHERE token_hash = $1", [hash]);
+      if (reason === 'revoked grant') await sql('UPDATE platform_admins SET revoked_at = now() WHERE user_id = $1', [ownerId]);
+      if (reason === 'disabled account') await sql("UPDATE users SET status = 'disabled' WHERE id = $1", [ownerId]);
+      const [bus] = await sql("SELECT id FROM buses WHERE code = 'TB1'");
+      const live = (await getBusLive(db, bus.id))!;
+      let delivered = false;
+      socket.on('bus:update', () => { delivered = true; });
+      hub.publishBus(live, collegeIds.existing);
+      await expect(disconnected).resolves.toBe('io server disconnect');
+      expect(delivered).toBe(false);
+    } finally {
+      socket.close();
+      await sql('UPDATE platform_admins SET revoked_at = NULL WHERE user_id = $1', [ownerId]);
+      await sql("UPDATE users SET status = 'active' WHERE id = $1", [ownerId]);
+    }
   });
 });

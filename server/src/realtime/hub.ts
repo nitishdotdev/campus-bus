@@ -5,9 +5,9 @@ import { isChatMember } from '../services/chat.js';
 import type { BusLive } from '@campusbus/shared';
 import pg from 'pg';
 import { collegeDb, type Db } from '../db.js';
-import { REVOCATION_CHANNEL } from '../lib/sessions.js';
-import { consumeSocketTicket, validSocketTicket } from '../lib/socketTickets.js';
-import { driverRouteSnapshot, routeSnapshot, studentRouteSnapshot, fleetRows, toBusLive } from '../services/live.js';
+import { REVOCATION_CHANNEL, type SessionScope } from '../lib/sessions.js';
+import { consumeSocketTicket, validPlatformSockets, validSocketTicket } from '../lib/socketTickets.js';
+import { driverRouteSnapshot, routeSnapshot, studentRouteSnapshot, fleetRows, platformFleetSnapshot, toBusLive } from '../services/live.js';
 
 export interface LiveHub {
   /**
@@ -31,8 +31,10 @@ interface SocketData {
   role: 'student' | 'driver' | 'admin';
   expiresAt: number;
   sessionHash: string;
+  scope: SessionScope;
 }
 
+const PLATFORM_FLEET = 'platform:fleet';
 const chatRoom = (collegeId: number, tripId: number) => `college:${collegeId}:chat:${tripId}`;
 const chatSchema = z.strictObject({ tripId: z.number().int().positive() });
 const routeIdSchema = z.strictObject({ routeId: z.number().int().positive() });
@@ -83,7 +85,7 @@ export function attachRealtime(
       const session = await consumeSocketTicket(deps.db, ticket, origin);
       if (!session) return next(new Error('UNAUTHENTICATED'));
       const data: SocketData = {
-        userId: session.user_id, collegeId: session.college_id, role: session.role, sessionHash: session.token_hash, expiresAt: session.expires_at.getTime()
+        userId: session.user_id, collegeId: session.college_id, role: session.role, sessionHash: session.token_hash, scope: session.scope, expiresAt: session.expires_at.getTime()
       };
       socket.data = data;
       next();
@@ -94,6 +96,29 @@ export function attachRealtime(
 
   io.on('connection', (socket: Socket) => {
     const me = socket.data as unknown as SocketData;
+    if (me.scope === 'platform') {
+      void socket.join([`platform:user:${me.userId}`, `session:${me.sessionHash}`, 'platform:sessions']);
+      const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, me.expiresAt - Date.now()));
+      expiry.unref();
+      socket.once('disconnect', () => clearTimeout(expiry));
+      socket.on('platform:fleet:subscribe', async (_payload: unknown, ack?: Ack) => {
+        if (typeof ack !== 'function') return;
+        try {
+          if (!(await authorizedPlatform([socket])).length) return;
+          await socket.join(PLATFORM_FLEET);
+          const snapshot = await platformFleetSnapshot(deps.db);
+          if ((await authorizedPlatform([socket])).length) ack({ ok: true, ...snapshot });
+        } catch {
+          void socket.leave(PLATFORM_FLEET);
+          ack({ ok: false, error: { code: 'LIVE_UNAVAILABLE', message: 'Live fleet is temporarily unavailable.' } });
+        }
+      });
+      return;
+    }
+
+    socket.on('platform:fleet:subscribe', (_payload: unknown, ack?: Ack) => {
+      if (typeof ack === 'function') ack({ ok: false, error: { code: 'FORBIDDEN', message: 'Platform access is required.' } });
+    });
     const db = collegeDb(deps.db, me.collegeId);
     socket.join([`user:${me.userId}`, `session:${me.sessionHash}`, `college-all:${me.collegeId}`]);
     // Students receive invalidation signals for the whole college fleet; see invalidateStudentFleet.
@@ -170,9 +195,40 @@ export function attachRealtime(
     });
   });
 
+  function platformRoomSockets(room: string): Socket[] {
+    return Array.from(io.sockets.adapter.rooms.get(room) ?? [], (id) => io.sockets.sockets.get(id))
+      .filter((socket): socket is Socket => socket !== undefined);
+  }
+
+  async function authorizedPlatform(sockets: Socket[]): Promise<Socket[]> {
+    if (!sockets.length) return [];
+    try {
+      const valid = await validPlatformSockets(deps.db, sockets.map((s) => (s.data as SocketData).sessionHash));
+      return sockets.filter((socket) => {
+        if (!socket.connected) return false;
+        if (valid.has((socket.data as SocketData).sessionHash)) return true;
+        socket.disconnect(true);
+        return false;
+      });
+    } catch {
+      for (const socket of sockets) socket.disconnect(true);
+      return [];
+    }
+  }
+
+  function publishPlatform(event: 'bus:update' | 'fleet:invalidated', payload: unknown): void {
+    void authorizedPlatform(platformRoomSockets(PLATFORM_FLEET)).then((sockets) => {
+      for (const socket of sockets) socket.emit(event, payload);
+    });
+  }
+
+  // Close idle platform sockets even while the fleet is quiet. No socket operation touches last_active_at.
+  const platformSweep = setInterval(() => void authorizedPlatform(platformRoomSockets('platform:sessions')), 2_000);
+  platformSweep.unref();
+
   // Also catch revocations from another process or database maintenance.
   async function revalidateSockets() {
-    const connected = [...io.sockets.sockets.values()];
+    const connected = [...io.sockets.sockets.values()].filter((s) => (s.data as SocketData).scope === 'college');
     if (!connected.length) return;
     try {
       const hashes = connected.map((socket) => (socket.data as SocketData).sessionHash);
@@ -207,8 +263,11 @@ export function attachRealtime(
       return;
     }
     // A college suspension or archival closes every socket for that college, on every instance.
-    if (typeof parsed.collegeId === 'number') io.in(`college-all:${parsed.collegeId}`).disconnectSockets(true);
-    if (typeof parsed.userId === 'number') io.in(`user:${parsed.userId}`).disconnectSockets(true);
+    if (typeof parsed.collegeId === 'number') {
+      io.in(`college-all:${parsed.collegeId}`).disconnectSockets(true);
+      publishPlatform('fleet:invalidated', {});
+    }
+    if (typeof parsed.userId === 'number') io.in([`user:${parsed.userId}`, `platform:user:${parsed.userId}`]).disconnectSockets(true);
     if (typeof parsed.sessionHash === 'string') io.in(`session:${parsed.sessionHash}`).disconnectSockets(true);
   };
   const dropListener = () => {
@@ -272,6 +331,7 @@ export function attachRealtime(
         if (driverId !== undefined) rooms.push(driverRoom(driverId, bus.routeId));
       }
       io.to(rooms).emit('bus:update', bus);
+      publishPlatform('bus:update', bus);
       // The previous route's subscribers only learn that the bus is no longer theirs. The new route's
       // data is not sent to them.
       if (previousRouteId !== undefined && previousRouteId !== null && previousRouteId !== bus.routeId) {
@@ -282,12 +342,13 @@ export function attachRealtime(
     },
     invalidateStudentFleet(collegeId: number): void {
       io.to(`college:${collegeId}:students`).emit('fleet:invalidated', {});
+      publishPlatform('fleet:invalidated', {});
     },
     publishChat(collegeId: number, tripId: number): void {
       io.to(chatRoom(collegeId, tripId)).emit('chat:changed', tripId);
     },
     disconnectUser(userId: number): void {
-      io.in(`user:${userId}`).disconnectSockets(true);
+      io.in([`user:${userId}`, `platform:user:${userId}`]).disconnectSockets(true);
     },
     disconnectSession(sessionHash: string): void {
       io.in(`session:${sessionHash}`).disconnectSockets(true);
@@ -295,6 +356,7 @@ export function attachRealtime(
     async close(): Promise<void> {
       closed = true;
       clearInterval(sweep);
+      clearInterval(platformSweep);
       dropListener();
       await new Promise<void>((resolve) => io.close(() => resolve()));
     }

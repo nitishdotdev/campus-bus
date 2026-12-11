@@ -276,3 +276,7 @@ textarea { min-height: 80px; resize: vertical; }
   .sa-header { padding: var(--space-4); }
   .sa-college { align-items: stretch; }
 }
+
+.sa-platform-fleet { display: grid; gap: var(--space-4); min-width: 0; }
+.sa-platform-fleet > .card { min-width: 0; }
+.sa-platform-fleet .sa-pager { flex-wrap: wrap; margin-top: var(--space-4); }

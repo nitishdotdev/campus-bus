@@ -90,7 +90,7 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
   // a tab left open cannot keep an unattended platform session alive. Writes are always user-driven.
   router.use(async (req, _res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
-    if (req.user?.scope !== 'platform') return next();
+    if (req.path === '/socket-ticket' || req.user?.scope !== 'platform') return next();
     try {
       await touchPlatformSession(db, req.user.sessionTokenHash);
       next();
