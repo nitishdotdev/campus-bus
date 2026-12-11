@@ -12,9 +12,16 @@ import { AsyncStatus, EmptyState, errText, etaText, relativeText, whenText } fro
 import { StatusBadge } from '../../components/StatusBadge';
 import { actionLabel } from './Activity';
 
+interface FleetSetup {
+  enabledBuses: number;
+  enabledBusesWithoutAssignment: number;
+  studentVisibleBuses: number;
+}
+
 interface DashboardCounts {
   buses: number;
   activeBuses: number;
+  fleetSetup?: FleetSetup;
   assignedDrivers: number;
   unassignedDrivers: number;
   openIncidents: number;
@@ -44,7 +51,7 @@ interface AuditRow {
   actorName: string | null;
 }
 
-const CARDS: { key: keyof DashboardCounts; label: string; to: string; icon: AdminIconName; tone: string }[] = [
+const CARDS: { key: Exclude<keyof DashboardCounts, "fleetSetup">; label: string; to: string; icon: AdminIconName; tone: string }[] = [
   { key: 'buses', label: 'Total buses', to: '/admin/buses', icon: 'bus', tone: 'tone-yellow' },
   { key: 'activeTrips', label: 'Active trips', to: '/admin/trips', icon: 'trip', tone: 'tone-blue' },
   { key: 'routes', label: 'Total routes', to: '/admin/routes', icon: 'route', tone: 'tone-green' },
@@ -95,7 +102,33 @@ function CampusTotals() {
         <div><dt><Link to="/admin/alerts">Open incidents</Link></dt><dd>{counts.value.openIncidents}</dd></div>
       </dl>
     )}
+    {counts.state === 'ready' && counts.value.fleetSetup && <FleetSetupNotice setup={counts.value.fleetSetup} />}
     </>
+  );
+}
+
+/** Explains why students may see no bus. Shown only while the fleet is incomplete. */
+function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
+  const complete = setup.enabledBuses > 0 && setup.enabledBusesWithoutAssignment === 0 && setup.studentVisibleBuses > 0;
+  if (complete) return null;
+  const headline = setup.studentVisibleBuses === 0
+    ? 'Students cannot see any bus yet.'
+    : 'Some enabled buses have no active driver assignment.';
+  return (
+    <section className="admin-panel" aria-labelledby="fleet-setup-title">
+      <h2 id="fleet-setup-title" className="admin-panel-title">Fleet setup</h2>
+      <p className="admin-notice admin-notice-warn" role="status">
+        {headline} {setup.enabledBuses} enabled bus{setup.enabledBuses === 1 ? '' : 'es'},{' '}
+        {setup.enabledBusesWithoutAssignment} without an active assignment, {setup.studentVisibleBuses} visible to students.
+      </p>
+      <ol className="fleet-setup-steps">
+        <li><Link to="/admin/buses">Fleet (Buses)</Link>: set each authorised bus to active.</li>
+        <li><Link to="/admin/routes">Routes &amp; Stops</Link>: set the route to active, and add its stops (needed for stop progress and ETAs).</li>
+        <li><Link to="/admin/drivers">Drivers</Link>: set each authorised driver to active.</li>
+        <li><Link to="/admin/trips#assign">Trip Management</Link>: use Assign Driver to link a driver, a bus and a route.</li>
+        <li>Check the result: sign in as a student at this college and open Buses. The assigned bus should appear.</li>
+      </ol>
+    </section>
   );
 }
 

@@ -13,7 +13,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { countRoutes, getRoute, listRoutes } from '../services/catalog.js';
 import { recordDriverNotification } from '../services/driverNotifications.js';
 import { clearLiveAssignments } from '../services/liveAssignment.js';
-import { fleetRows, getBusLive, toBusLive } from '../services/live.js';
+import { fleetRows, fleetSetupSummary, getBusLive, toBusLive } from '../services/live.js';
 
 const idSchema = z.number().int().positive();
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
@@ -158,9 +158,11 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
               (SELECT count(*)::int FROM trips WHERE status = 'active')  AS active_trips`
     );
     const counts = rows[0]!;
+    const setup = await fleetSetupSummary(db);
     res.json({
       buses: counts.buses,
       activeBuses: counts.active_buses,
+      fleetSetup: setup,
       assignedDrivers: counts.assigned_drivers,
       unassignedDrivers: counts.unassigned_drivers,
       openIncidents: counts.open_incidents,

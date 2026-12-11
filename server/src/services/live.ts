@@ -121,7 +121,7 @@ export async function driverRouteSnapshot(db: Queryable, routeId: number, driver
  * bus_live.route_id alone is not evidence of availability: a stale or seeded value with no current assignment must
  * not expose an unassigned bus.
  */
-const STUDENT_AVAILABILITY = `
+export const STUDENT_AVAILABILITY = `
   b.status = 'active' AND r.status = 'active' AND bl.route_id IS NOT NULL
     AND EXISTS (
       SELECT 1 FROM assignments a JOIN users u ON u.id = a.driver_id
@@ -145,4 +145,27 @@ export async function studentRouteSnapshot(db: Queryable, routeId: number): Prom
 export async function fleetRows(db: Queryable): Promise<LiveRow[]> {
   const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} ORDER BY b.code`);
   return rows;
+}
+
+export interface FleetSetupSummary {
+  /** Enabled buses (status active). */
+  enabledBuses: number;
+  /** Enabled buses with no active assignment. These are the usual reason the student list is empty. */
+  enabledBusesWithoutAssignment: number;
+  /** Buses a student can see right now. The same rule as the student fleet list, so the two cannot disagree. */
+  studentVisibleBuses: number;
+}
+
+/** Counts that tell an administrator why students may see no bus. Uses the student availability rule. */
+export async function fleetSetupSummary(db: Queryable): Promise<FleetSetupSummary> {
+  const { rows } = await db.query<{ enabled: number; unassigned: number; visible: number }>(
+    `SELECT
+       (SELECT count(*)::int FROM buses b WHERE b.status = 'active') AS enabled,
+       (SELECT count(*)::int FROM buses b WHERE b.status = 'active'
+          AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.bus_id = b.id AND a.active)) AS unassigned,
+       (SELECT count(*)::int FROM buses b JOIN bus_live bl ON bl.bus_id = b.id
+          JOIN routes r ON r.id = bl.route_id WHERE ${STUDENT_AVAILABILITY}) AS visible`
+  );
+  const row = rows[0]!;
+  return { enabledBuses: row.enabled, enabledBusesWithoutAssignment: row.unassigned, studentVisibleBuses: row.visible };
 }
