@@ -188,7 +188,23 @@ The provisioning design depends on how the owner's existing account is represent
 
 Checkpoint 2 implementation (migration 017, role CHECK, nullable college, provisioning CLI, `/super-admin/login`) is on hold until A, B or C is chosen. Work that does not depend on this choice is listed in section 9.
 
-## 11. Latest verified commit
+## 11. Approved architecture: Option A (supersedes SA-ADR-001 role exclusivity, SA-ADR-002 and SA-ADR-003)
+
+Approved by the owner. Recorded before implementation.
+
+- **Roles stay `student | driver | admin`.** `super_admin` is not a role value. Platform authority is a separate capability.
+- **`users.college_id` stays `NOT NULL`.** No account is converted or made college-less. No historical references are rewritten, and no placeholder accounts are created.
+- **Platform authority lives in `platform_admins`**, a table keyed by the existing `users.id`. An active grant is a row with `revoked_at IS NULL`. Grants and revocations are audited.
+- **Two independent access scopes on one account.** Every session has a `scope`: `college` (issued by the ordinary sign-in) or `platform` (issued only by the Super Admin sign-in, after a valid active grant is verified).
+- **Ordinary College Admin sign-in is unchanged.** It issues `college` scope only. Having a grant does not give a college session platform powers.
+- **Scope is enforced on the server.** `requireAuth()` accepts `college` scope only. `requirePlatform()` accepts `platform` scope only and re-checks the active grant and account status on every request, so revocation takes effect immediately. Client-declared roles, scopes or flags are never trusted.
+- **A platform session does not reach tenant endpoints.** Tenant access is refused for platform scope. A secure, explicit switch issues a new `college` session for the same user. Switching back requires password re-entry.
+- **Provisioning is an operator-run CLI.** It requires the owner to enter the existing account password at a hidden prompt, which verifies control of the account. It never changes the password hash. It is transactional, idempotent, audited, and it revokes the account's sessions. It refuses non-`admin` accounts and disabled accounts. It is not run at startup and not based on email matching. There is no public route.
+- **Last platform administrator protection.** Revocations take a transaction-scoped advisory lock and refuse to leave zero active grants.
+- **Audit.** `audit_events.college_id` is made nullable so platform-level records can be stored with an explicit NULL. Tenant views already exclude rows whose college does not match, so college administrators cannot see platform records. Platform audit rows never fall back to `existing-campus`.
+- **Pending, not yet implemented:** college suspension (the `colleges` table has no status column yet), MFA, the dashboard, and E2E tests.
+
+## 12. Latest verified commit
 
 Base: `c343d87fdd517c01f20a3858e8e0735d783e3805` (`main`).
 
