@@ -18,6 +18,7 @@ import { chatRouter } from './routes/chat.js';
 import { serviceNoticesRouter } from './routes/serviceNotices.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { publicRouter } from './routes/public.js';
+import { clientEventsRouter } from './routes/clientEvents.js';
 
 export interface RateLimits {
   /** Window for sign-in and sign-up limits (ms). */
@@ -224,6 +225,7 @@ export function createApp(opts: AppOptions): express.Express {
   });
 
   app.use('/api', publicRouter({ db, config }));
+  app.use('/api', clientEventsRouter());
   app.use('/api', serviceNoticesRouter(db));
   app.use('/api', chatRouter({ db, config, hub }));
   app.use('/api/notifications', notificationsRouter(db, config));
