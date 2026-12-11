@@ -2,6 +2,8 @@
 
 This note records how the driver dashboard maps to the reference image, what is fully built, what is a labelled placeholder, and what was verified. It follows `docs/STUDENT_DASHBOARD.md`, which set the pattern. Read it before changing driver behaviour.
 
+**Phase 6: assignment acceptance.** A driver can choose **My Bus → Accept assignment** to send an optional receipt to the college transport office. Reading the notification or starting a trip does not send a receipt. **Trips and assignments → Driver confirmation** shows the result without an administrator page reload. Revocation retains the original receipt; a replacement starts unconfirmed. Both old and new assignments can start trips under the existing rules without confirming. After a dropped socket the open driver dashboard reconciles against the current assignment. Migration 028 is additive; an older backend can ignore the new nullable column.
+
 ## Structure
 
 - `client/src/components/driver/DriverLayout.tsx` is the route wrapper, mounted at `/driver`. It owns the assignment, the active trip, the single GPS watcher and sender, announcement read state, and the live route subscription. Pages read this state through `useDriver()` and `useLiveRoute()`.

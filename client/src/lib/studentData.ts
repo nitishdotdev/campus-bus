@@ -203,21 +203,32 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    const load = () =>
-      api<{ buses: BusLive[] }>('GET', '/api/buses')
+    const controller = new AbortController();
+    let issued = 0;
+    let applied = 0;
+    const load = () => {
+      const id = ++issued;
+      // Fleet invalidations and the regular poll can overlap. A late earlier success must
+      // never turn a newer failure into a "live" fleet (or resurrect a removed bus).
+      const current = () => !controller.signal.aborted && id >= applied;
+      return api<{ buses: BusLive[] }>('GET', '/api/buses', undefined, controller.signal)
         .then((result) => {
-          if (!cancelled) setSnapshot({ buses: result.buses, ok: true, loaded: true, error: null });
+          if (!current()) return;
+          applied = id;
+          setSnapshot({ buses: result.buses, ok: true, loaded: true, error: null });
         })
         .catch((e: Error) => {
-          if (!cancelled) setSnapshot((prev) => ({ ...prev, ok: false, loaded: true, error: e.message }));
+          if (!current()) return;
+          applied = id;
+          setSnapshot((prev) => ({ ...prev, ok: false, loaded: true, error: e.message }));
         });
+    };
     void load();
     // The server signals fleet changes (assignments, bus or route changes). Refetch at once; polling stays as recovery.
     const stopListening = listenForFleetInvalidation(() => void load());
     const poll = setInterval(load, POLL_MS);
     return () => {
-      cancelled = true;
+      controller.abort();
       clearInterval(poll);
       stopListening();
     };

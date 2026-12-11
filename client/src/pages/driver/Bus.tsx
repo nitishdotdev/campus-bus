@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { api } from '../../lib/api';
 import { Link } from 'react-router-dom';
 import { formatKolkataTime } from '@campusbus/shared';
 import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
@@ -7,6 +9,35 @@ import { Icon } from '../../components/student/Icons';
 import { useAuth } from '../../lib/auth';
 
 const NOT_AVAILABLE = 'Not available';
+
+/** Tied to one assignment identity by its React key. Never carry success into a replacement. */
+function AssignmentConfirmation({ id, acknowledgedAt, refresh }: { id: number; acknowledgedAt: string | null; refresh: () => void }) {
+  const [saving, setSaving] = useState(false);
+  const [receipt, setReceipt] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const accept = async () => {
+    if (saving) return;
+    setSaving(true); setError(null);
+    try {
+      const result = await api<{ acknowledgedAt: string }>('POST', `/api/driver/assignments/${id}/acknowledge`, {});
+      setReceipt(result.acknowledgedAt);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not confirm your assignment. Try again.');
+    } finally {
+      setSaving(false); refresh();
+    }
+  };
+  const timestamp = acknowledgedAt ?? receipt;
+  return (
+    <div>
+      {timestamp
+        ? <p role="status">Assignment accepted <time dateTime={timestamp}>{formatKolkataTime(timestamp)}</time>.</p>
+        : <><p>Let the transport office know you accept this assignment. This does not start your trip.</p>
+          <button className="nb-btn" type="button" onClick={() => void accept()} disabled={saving}>{saving ? 'Confirming…' : 'Accept assignment'}</button></>}
+      {error && <p className="nb-alert nb-alert-error" role="alert">{error}</p>}
+    </div>
+  );
+}
 
 /** My Bus: the assigned vehicle. Fields the server does not store are shown as Not available. */
 export function DriverBusPage() {
@@ -66,6 +97,7 @@ export function DriverBusPage() {
                   <dd>{d.trip ? `Active since ${formatKolkataTime(d.trip.startedAt)}` : 'No active trip'}</dd>
                 </div>
               </dl>
+              <AssignmentConfirmation key={a.id} id={a.id} acknowledgedAt={a.acknowledgedAt} refresh={d.reload} />
             </div>
           </section>
 

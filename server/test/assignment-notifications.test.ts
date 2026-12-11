@@ -306,3 +306,40 @@ describe('assignment notifications', () => {
     await endAssignment(north, created.body.assignmentId);
   });
 });
+
+
+describe('explicit driver assignment acknowledgement', () => {
+  it('is distinct from reading, concurrent/idempotent, visible to the admin and retained on the original assignment', async () => {
+    const created = await assign(south, south.d1.id, south.bus1, south.route1);
+    expect(created.status).toBe(201);
+    const id = created.body.assignmentId as number;
+    const accept = () => call('POST', `/api/driver/assignments/${id}/acknowledge`, { session: south.d1.session, body: {} });
+    const driverView = () => call('GET', '/api/driver/assignment', { session: south.d1.session });
+    const adminView = async () => (await call('GET', '/api/admin/assignments', { session: south.admin }))
+      .body.items.find((item: { id: number }) => item.id === id);
+    try {
+      expect((await call('POST', '/api/driver/notifications/read-all', { session: south.d1.session, body: {} })).status).toBe(200);
+      expect((await driverView()).body.assignment).toMatchObject({ id, acknowledgedAt: null });
+      expect(await adminView()).toMatchObject({ id, acknowledgedAt: null });
+      const [first, second] = await Promise.all([accept(), accept()]);
+      expect([first.status, second.status]).toEqual([200, 200]);
+      const at = first.body.acknowledgedAt;
+      expect(new Date(at).toISOString()).toBe(at);
+      expect(second.body.acknowledgedAt).toBe(at);
+      expect((await driverView()).body.assignment.acknowledgedAt).toBe(at);
+      expect(await adminView()).toMatchObject({ active: true, acknowledgedAt: at });
+      expect(await sql('SELECT actor_id FROM audit_events WHERE action = $1 AND entity_id = $2', ['assignment.acknowledged', String(id)]))
+        .toEqual([{ actor_id: south.d1.id }]);
+      await endAssignment(south, id);
+      expect((await driverView()).body.assignment).toBeNull();
+      expect(await adminView()).toMatchObject({ active: false, acknowledgedAt: at });
+      const next = await assign(south, south.d1.id, south.bus1, south.route1);
+      expect(next.status).toBe(201);
+      try {
+        // A delayed retry posted for the old assignment must never accept its replacement.
+        expect((await accept()).status).toBe(404);
+        expect((await driverView()).body.assignment).toMatchObject({ id: next.body.assignmentId, acknowledgedAt: null });
+      } finally { await endAssignment(south, next.body.assignmentId); }
+    } finally { await endAssignment(south, id); }
+  });
+});

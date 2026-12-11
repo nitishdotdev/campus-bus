@@ -26,7 +26,7 @@ export interface ActiveTrip {
 }
 
 export interface DriverAssignmentData {
-  assignment: { id: number; busId: number; busCode: string; routeId: number; routeCode: string; routeName: string } | null;
+  assignment: { id: number; acknowledgedAt: string | null; busId: number; busCode: string; routeId: number; routeCode: string; routeName: string } | null;
   bus: { capacity: number; status: string } | null;
   route: RouteDto | null;
   activeTrip: ActiveTrip | null;
@@ -105,13 +105,13 @@ export function DriverRoot() {
   useAssignmentEvents();
   const assignment = useApiData<DriverAssignmentData>('/api/driver/assignment');
   const config = useApiData<{ simulatedGpsAllowed: boolean }>('/api/config');
-  const { reload } = assignment;
+  const { reload, invalidate } = assignment;
   // A released or new assignment changes what this driver may do. Refetch right away, so an
   // empty result clears the trip and the GPS watcher stops sending.
   useEffect(() => {
-    window.addEventListener(ASSIGNMENT_CHANGED_EVENT, reload);
-    return () => window.removeEventListener(ASSIGNMENT_CHANGED_EVENT, reload);
-  }, [reload]);
+    window.addEventListener(ASSIGNMENT_CHANGED_EVENT, invalidate);
+    return () => window.removeEventListener(ASSIGNMENT_CHANGED_EVENT, invalidate);
+  }, [invalidate]);
   const [trip, setTrip] = useState<ActiveTrip | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
