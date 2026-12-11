@@ -4,6 +4,8 @@ import { accessibilityScan } from './support/accessibility';
 const pages = [
   ['/how-it-works', 'Your campus journey, simplified.', 'How It Works | CampusBus'],
   ['/about', 'About CampusBus', 'About CampusBus'],
+  ['/faq', 'Frequently Asked Questions', 'Frequently Asked Questions | CampusBus'],
+  ['/code-of-conduct', 'Code of Conduct', 'Code of Conduct | CampusBus'],
   ['/privacy', 'Privacy Policy', 'Privacy Policy | CampusBus'],
   ['/terms', 'Terms of Service', 'Terms of Service | CampusBus'],
   ['/contact', 'Contact CampusBus', 'Contact & Support | CampusBus'],
@@ -43,7 +45,7 @@ for (const [path, heading, title] of pages) {
 test('footer and social links use the public destinations and verified profiles', async ({ page }) => {
   await page.goto('/');
   const footer = page.getByRole('navigation', { name: 'Footer navigation' });
-  for (const [label, path] of [['Privacy', '/privacy'], ['Terms', '/terms'], ['Contact', '/contact']]) {
+  for (const [label, path] of [['FAQ', '/faq'], ['Code of Conduct', '/code-of-conduct'], ['Privacy', '/privacy'], ['Terms', '/terms'], ['Contact', '/contact']]) {
     await footer.getByRole('link', { name: label, exact: true }).click();
     await expect(page).toHaveURL((url) => url.pathname === path);
   }
@@ -76,5 +78,35 @@ test('footer and social links use the public destinations and verified profiles'
     'How can I report an issue or suggest a feature?',
   ]);
   await page.getByRole('link', { name: 'Contact Us' }).click();
+  await expect(page).toHaveURL(/\/contact$/);
+});
+
+test('dedicated FAQ matches the homepage and exposes keyboard-operable answers', async ({ page }) => {
+  await page.goto('/');
+  const homeQuestions = page.locator('#faq summary');
+  await expect(homeQuestions).toHaveCount(7);
+  const questions = await homeQuestions.allTextContents();
+  await page.getByRole('link', { name: 'Visit the FAQ page' }).click();
+  await expect(page).toHaveURL(/\/faq$/);
+  const question = page.locator('summary').filter({ hasText: 'How do I track my campus bus?' });
+  await expect(page.locator('main summary')).toHaveText(questions);
+  const answer = page.locator('main details').filter({ has: question }).locator('p');
+  await expect(answer).toBeHidden();
+  await question.press('Enter');
+  await expect(answer).toContainText('select your bus or route');
+  await expect(answer).toBeVisible();
+  await question.press('Enter');
+  await expect(answer).toBeHidden();
+  await page.getByRole('main').getByRole('link', { name: 'Contact CampusBus' }).click();
+  await expect(page).toHaveURL(/\/contact$/);
+});
+
+test('conduct rules can be reached from the terms and lead to the supported reporting channel', async ({ page }) => {
+  await page.goto('/terms');
+  const main = page.getByRole('main');
+  await main.getByRole('link', { name: 'Code of Conduct' }).click();
+  await expect(main.getByRole('heading', { name: 'Use bus locations responsibly' })).toBeVisible();
+  await expect(main.getByRole('heading', { name: 'Report problems' })).toBeVisible();
+  await main.getByRole('link', { name: 'contact CampusBus' }).click();
   await expect(page).toHaveURL(/\/contact$/);
 });

@@ -13,6 +13,14 @@ export const publicPages = {
     title: 'About CampusBus',
     description: 'Learn why CampusBus was built, who it serves, and how it makes campus transport easier to follow and manage.',
   },
+  '/faq': {
+    title: 'Frequently Asked Questions | CampusBus',
+    description: 'Get answers about campus bus tracking, arrival estimates, transport updates and college onboarding.',
+  },
+  '/code-of-conduct': {
+    title: 'Code of Conduct | CampusBus',
+    description: 'Learn the rules for respectful trip chat, safe use of bus location data and reporting misconduct on CampusBus.',
+  },
   '/privacy': {
     title: 'Privacy Policy | CampusBus',
     description: 'Learn how CampusBus uses account information, driver GPS data, cookies, and browser storage, and how to make a privacy request.',
@@ -41,6 +49,8 @@ export const publicNavigation = [
 ] as const;
 
 export const footerNavigation = [
+  { to: '/faq', label: 'FAQ' },
+  { to: '/code-of-conduct', label: 'Code of Conduct' },
   { to: '/privacy', label: 'Privacy' },
   { to: '/terms', label: 'Terms' },
   { to: '/contact', label: 'Contact' },

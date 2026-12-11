@@ -339,6 +339,7 @@
 
 .lp-faq { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: clamp(16px, 4cqw, 56px); margin-top: 3.1cqw; align-items: start; }
 .lp-faq h2 { transform: rotate(-4deg); font-size: clamp(24px, 2.6cqw, 36px); }
+.lp-faq-page { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
 .lp-faq-list { display: grid; gap: 12px; }
 .lp-faq details, .lp-info-card, .lp-process li, .lp-policy {
   border: var(--lp-line);
