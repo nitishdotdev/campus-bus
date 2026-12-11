@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from './support/test';
 import { accessibilityScan } from './support/accessibility';
 import { enterVerifiedStop } from './support/routeBuilder';
-import { signIn } from './support/trip';
+import { apiCall, newSession, signIn } from './support/trip';
 
 const start = { lat: 28.655, lng: 77.415 };
 const middle = { lat: 28.660, lng: 77.420 };
@@ -175,4 +175,23 @@ test('reorder intermediate stops by keyboard without moving endpoints or restori
     await expect(form.locator('.map-route-road')).toHaveCount(0);
     await expect(form.getByText(/about 30 min/)).toHaveCount(0);
   } finally { release(); }
+});
+
+
+test('an unserved new route does not replace a student’s available default route', async ({ page, browser }) => {
+  const name = `Unserved ${randomUUID().slice(0, 8)}`;
+  // A legacy route code that sorts before the seeded routes makes the ordering regression deterministic.
+  const created = await apiCall(page, 'POST', '/api/admin/routes', { code: `A-${randomUUID().slice(0, 8)}`, name });
+  expect(created.status).toBe(201);
+  const routeId = (created.json as { route: { id: number } }).route.id;
+  const student = await newSession(browser);
+  try {
+    await signIn(student.page, 'student', 'student@campusbus.test');
+    await expect(student.page.getByRole('button', { name: 'Track CB-01' })).toBeVisible();
+    await expect(student.page.getByText('Select a bus to start tracking')).toBeVisible();
+    // An explicitly selected route still wins, even when nobody serves it yet.
+    await student.page.goto(`/student?route=${routeId}`);
+    await expect(student.page.getByRole('button', { name: 'Track CB-01' })).toHaveCount(0);
+    await expect(student.page.locator('#live-panel').getByRole('combobox', { name: 'Route', exact: true })).toHaveValue(String(routeId));
+  } finally { await student.context.close(); }
 });
