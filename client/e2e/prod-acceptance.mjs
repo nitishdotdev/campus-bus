@@ -222,6 +222,10 @@ async function main() {
   writeFileSync(summaryPath, JSON.stringify({ ...summary, finishedAt: new Date().toISOString(), checks, pages }, null, 2));
   const failedChecks = checks.filter((c) => c.status === 'FAIL').length;
   const pageIssues = pages.filter((p) => p.httpStatus !== 200 || p.pageErrors.length || p.apiFailures.length || p.failedRequests.length || p.consoleErrors.length || p.stillLoading || p.alerts.length || p.overflowX).length;
+  const flagged = pages.filter((p) => p.httpStatus !== 200 || p.pageErrors.length || p.apiFailures.length || p.failedRequests.length || p.consoleErrors.length || p.stillLoading || p.alerts.length || p.overflowX);
+  for (const p of flagged) {
+    console.log(`ISSUE ${p.role} ${p.viewport} ${p.route} http=${p.httpStatus} final=${p.finalPath} h1="${p.h1}" overflowX=${p.overflowX} stillLoading=${p.stillLoading} alerts=${JSON.stringify(p.alerts)} pageErrors=${JSON.stringify(p.pageErrors)} apiFailures=${JSON.stringify(p.apiFailures)} failedRequests=${JSON.stringify(p.failedRequests)} consoleErrors=${JSON.stringify(p.consoleErrors)}`);
+  }
   console.log(`\nchecks: ${checks.length} (FAIL ${failedChecks}); pages visited: ${pages.length}; pages with issues: ${pageIssues}`);
   if (failedChecks > 0) process.exitCode = 1;
 }
