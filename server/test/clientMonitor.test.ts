@@ -1,18 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The reporter runs in the browser; stub the few globals it touches so its throttling can be checked in Node.
-// A fresh module per test keeps the module-level counters from leaking between cases.
+// The reporter runs in the browser; stub the few globals it touches so its behaviour can be checked in Node.
 describe('client error reporter', () => {
-  let posted: Array<{ url: string; body: unknown }>;
+  let posted: Array<{ url: string; body: Record<string, unknown> }>;
+  let respond: () => Promise<Response>;
 
   beforeEach(() => {
     vi.resetModules();
     posted = [];
-    vi.stubGlobal('window', { location: { pathname: '/driver' } });
+    respond = async () => new Response(null, { status: 204 });
+    vi.stubGlobal('window', { location: { pathname: '/driver/trips/4217' } });
     vi.stubGlobal('document', { querySelector: () => ({ getAttribute: () => '33b1104' }) });
     vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
       posted.push({ url, body: JSON.parse(init.body) });
-      return new Response(null, { status: 204 });
+      return respond();
     });
   });
 
@@ -20,31 +21,48 @@ describe('client error reporter', () => {
     vi.unstubAllGlobals();
   });
 
-  it('sends the route and revision, not the query string', async () => {
+  it('sends the route area, error name and revision only', async () => {
     const { reportClientError } = await import('../../client/src/lib/clientMonitor');
-    expect(reportClientError('client_error', 'boom', 100_000)).toBe(true);
+    expect(reportClientError('client_error', 'TypeError', 100_000)).toBe(true);
     await new Promise((r) => setTimeout(r, 0));
     expect(posted[0]!.url).toBe('/api/client-events');
-    expect(posted[0]!.body).toEqual({ kind: 'client_error', route: '/driver', message: 'boom', revision: '33b1104' });
+    expect(posted[0]!.body).toEqual({ kind: 'client_error', route: '/driver/trips/4217', errorName: 'TypeError', revision: '33b1104' });
+    expect(Object.keys(posted[0]!.body).sort()).toEqual(['errorName', 'kind', 'revision', 'route']);
   });
 
-  it('throttles repeats of the same kind within the interval', async () => {
-    const { reportClientError } = await import('../../client/src/lib/clientMonitor');
-    expect(reportClientError('client_error', 'a', 100_000)).toBe(true);
-    expect(reportClientError('client_error', 'b', 105_000)).toBe(false);
-    expect(reportClientError('client_error', 'c', 111_000)).toBe(true);
+  it('maps unknown names and non-Error values to "other", and never reads a message', async () => {
+    const { errorNameOf } = await import('../../client/src/lib/clientMonitor');
+    expect(errorNameOf(new TypeError('secret=abc'))).toBe('TypeError');
+    expect(errorNameOf(new Error('x'))).toBe('Error');
+    const unknown = new Error('x');
+    unknown.name = 'SecurityError';
+    expect(errorNameOf(unknown)).toBe('other');
+    expect(errorNameOf('a string with a token')).toBe('other');
   });
 
-  it('does not throttle a different kind, and stops after the per-page cap', async () => {
+  it('throttles repeats of the same kind within the interval, but not a different kind', async () => {
     const { reportClientError } = await import('../../client/src/lib/clientMonitor');
-    expect(reportClientError('client_error', 'a', 100_000)).toBe(true);
-    expect(reportClientError('unhandled_rejection', 'b', 100_000)).toBe(true);
+    expect(reportClientError('client_error', 'Error', 100_000)).toBe(true);
+    expect(reportClientError('client_error', 'Error', 105_000)).toBe(false);
+    expect(reportClientError('unhandled_rejection', 'Error', 105_000)).toBe(false);
+  });
+
+  it('does not stack a second report while one is in flight, and stops at the per-page cap', async () => {
+    const { reportClientError } = await import('../../client/src/lib/clientMonitor');
+    let release!: () => void;
+    respond = () => new Promise((resolve) => { release = () => resolve(new Response(null, { status: 204 })); });
+    expect(reportClientError('client_error', 'Error', 100_000)).toBe(true);
+    expect(reportClientError('unhandled_rejection', 'Error', 100_000)).toBe(false);
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    respond = async () => new Response(null, { status: 204 });
     let t = 200_000;
-    let sent = 2;
+    let sent = 1;
     while (sent < 20) {
       t += 10_000;
-      if (reportClientError('client_error', 'x', t)) sent += 1;
+      if (reportClientError('client_error', 'Error', t)) sent += 1;
+      await new Promise((r) => setTimeout(r, 0));
     }
-    expect(reportClientError('client_error', 'over the cap', t + 10_000)).toBe(false);
+    expect(reportClientError('client_error', 'Error', t + 10_000)).toBe(false);
   });
 });

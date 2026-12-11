@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-// Client error reports reach the server only for signed-in users. Each report is reduced to a fixed vocabulary
-// before it is logged: no emails, no long tokens, no coordinates, and no query strings that could carry tickets.
+// Client error reports carry no free text. Every field is drawn from a fixed list, so nothing a page displays,
+// logs or puts in a URL can reach the server logs. That is safer than trying to scrub arbitrary strings.
 
 export const CLIENT_EVENT_KINDS = [
   'client_error',
@@ -13,32 +13,24 @@ export const CLIENT_EVENT_KINDS = [
 ] as const;
 export type ClientEventKind = (typeof CLIENT_EVENT_KINDS)[number];
 
+/** Error classes the client may name. Anything else is reported as "other". */
+export const CLIENT_ERROR_NAMES = ['Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'other'] as const;
+
+/** Top-level areas a route may report. Identifiers below the area are never kept. */
+export const CLIENT_ROUTE_AREAS = ['signin', 'signup', 'choose-role', 'change-password', 'student', 'driver', 'admin'] as const;
+
 export const clientEventSchema = z.strictObject({
   kind: z.enum(CLIENT_EVENT_KINDS),
   route: z.string().max(300),
-  message: z.string().max(1000).optional(),
+  errorName: z.enum(CLIENT_ERROR_NAMES).optional(),
   revision: z.string().regex(/^(?:[0-9a-f]{7,40}|unknown)$/).optional()
 });
 export type ClientEvent = z.infer<typeof clientEventSchema>;
 
-const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
-const LONG_TOKEN = /[A-Za-z0-9_-]{32,}/g;
-/** Decimal numbers with three or more fractional digits: precise GPS coordinates and similar. */
-const PRECISE_NUMBER = /-?\d{1,3}\.\d{3,}/g;
-const MAX_MESSAGE = 200;
-
-export function scrubMessage(raw: string): string {
-  return raw
-    .replace(EMAIL, '[email]')
-    .replace(LONG_TOKEN, '[token]')
-    .replace(PRECISE_NUMBER, '[number]')
-    .slice(0, MAX_MESSAGE);
-}
-
-const SAFE_PATH = /^\/[A-Za-z0-9/_-]{0,119}$/;
-
-/** The path only. Query strings and fragments are dropped, and anything with unexpected characters is replaced. */
-export function safeRoute(raw: string): string {
+/** The allowlisted area of a route path, or "other". Query strings, fragments and path identifiers are dropped. */
+export function routeArea(raw: string): string {
   const path = raw.split(/[?#]/, 1)[0] ?? '';
-  return SAFE_PATH.test(path) ? path : '/[other]';
+  const first = path.split('/').filter(Boolean)[0] ?? '';
+  if (first === '') return '/';
+  return (CLIENT_ROUTE_AREAS as readonly string[]).includes(first) ? `/${first}` : '/other';
 }

@@ -1,14 +1,15 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { clientEventSchema, safeRoute, scrubMessage } from '../lib/clientEvents.js';
+import { clientEventSchema, routeArea } from '../lib/clientEvents.js';
 import { parseBody } from '../lib/http.js';
 import { logger } from '../lib/logger.js';
 import { requireAuth } from '../middleware/auth.js';
 
 /**
- * Receives client-side error reports from signed-in users. Anonymous callers are refused, so the endpoint cannot be
- * used to fill the logs. Each report is limited per user, validated strictly and logged only after scrubbing.
- * Nothing is stored in the database.
+ * Receives client-side error reports from signed-in users only. The global CSRF guard applies to this POST, and
+ * the route itself requires a session, so anonymous callers cannot fill the logs. Each report is validated strictly
+ * against fixed fields and logged with allowlisted values only. Nothing is stored in the database, and the response
+ * never echoes the report back.
  */
 export function clientEventsRouter(): Router {
   const router = Router();
@@ -17,7 +18,8 @@ export function clientEventsRouter(): Router {
     limit: 30,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
-    keyGenerator: (req) => `client-event:${req.user?.id ?? 'anon'}`
+    keyGenerator: (req) => `client-event:${req.user?.id ?? 'anon'}`,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many reports. Try again shortly.' } }
   });
 
   router.post('/client-events', requireAuth(), perUser, (req, res) => {
@@ -26,10 +28,10 @@ export function clientEventsRouter(): Router {
       {
         event: 'client_event',
         kind: event.kind,
-        route: safeRoute(event.route),
+        area: routeArea(event.route),
         role: req.user!.role,
-        revision: event.revision ?? 'unknown',
-        message: event.message ? scrubMessage(event.message) : undefined
+        errorName: event.errorName ?? 'none',
+        revision: event.revision ?? 'unknown'
       },
       'client event'
     );

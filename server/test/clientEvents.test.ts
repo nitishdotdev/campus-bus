@@ -1,44 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { clientEventSchema, safeRoute, scrubMessage } from '../src/lib/clientEvents.js';
+import { clientEventSchema, routeArea } from '../src/lib/clientEvents.js';
 
-describe('client event scrubbing', () => {
-  it('removes email addresses, long tokens and precise coordinates from messages', () => {
-    const scrubbed = scrubMessage(
-      'failed for asha.k@college.example token=abcdefghijklmnopqrstuvwxyz0123456789 at 12.971598, 77.594566'
-    );
-    expect(scrubbed).not.toContain('@');
-    expect(scrubbed).not.toContain('abcdefghijklmnopqrstuvwxyz0123456789');
-    expect(scrubbed).not.toMatch(/\d\.\d{3,}/);
-    expect(scrubbed).toContain('[email]');
-    expect(scrubbed).toContain('[token]');
-    expect(scrubbed).toContain('[number]');
+describe('client event route areas', () => {
+  it('keeps only the top-level area, dropping identifiers, query strings and fragments', () => {
+    expect(routeArea('/driver/trips/4217?ticket=abc#x')).toBe('/driver');
+    expect(routeArea('/student/bus/9/chat')).toBe('/student');
+    expect(routeArea('/')).toBe('/');
   });
 
-  it('keeps short, ordinary messages readable and caps their length', () => {
-    expect(scrubMessage('Cannot read properties of undefined')).toBe('Cannot read properties of undefined');
-    expect(scrubMessage('word '.repeat(100))).toHaveLength(200);
-  });
-});
-
-describe('client event routes', () => {
-  it('drops the query string and fragment, which can carry tickets', () => {
-    expect(safeRoute('/driver/live-location?ticket=abc#x')).toBe('/driver/live-location');
-  });
-
-  it('replaces paths with unexpected characters', () => {
-    expect(safeRoute('/driver/<script>')).toBe('/[other]');
-    expect(safeRoute('https://evil.example/x')).toBe('/[other]');
+  it('maps anything outside the allowlist to /other', () => {
+    expect(routeArea('/evil.example/x')).toBe('/other');
+    expect(routeArea('/<script>')).toBe('/other');
+    expect(routeArea('https://evil.example/driver')).toBe('/other');
   });
 });
 
 describe('client event schema', () => {
-  it('rejects unknown fields and unknown kinds', () => {
-    expect(clientEventSchema.safeParse({ kind: 'client_error', route: '/student', extra: 1 }).success).toBe(false);
-    expect(clientEventSchema.safeParse({ kind: 'anything_else', route: '/student' }).success).toBe(false);
+  it('refuses a free-text message and any other unknown field', () => {
+    expect(clientEventSchema.safeParse({ kind: 'client_error', route: '/student', message: 'boom' }).success).toBe(false);
+    expect(clientEventSchema.safeParse({ kind: 'client_error', route: '/student', lat: 12.9716 }).success).toBe(false);
   });
 
-  it('accepts a known kind with a route and an optional revision', () => {
-    expect(clientEventSchema.safeParse({ kind: 'revision_mismatch', route: '/driver', revision: '33b1104' }).success).toBe(true);
+  it('refuses an unknown kind and an error name outside the allowlist', () => {
+    expect(clientEventSchema.safeParse({ kind: 'anything_else', route: '/student' }).success).toBe(false);
+    expect(clientEventSchema.safeParse({ kind: 'client_error', route: '/student', errorName: 'SecurityError' }).success).toBe(false);
+  });
+
+  it('accepts a known kind, route, allowlisted error name and a revision', () => {
+    expect(clientEventSchema.safeParse({ kind: 'revision_mismatch', route: '/driver', errorName: 'TypeError', revision: '33b1104' }).success).toBe(true);
     expect(clientEventSchema.safeParse({ kind: 'client_error', route: '/', revision: 'not a sha!' }).success).toBe(false);
   });
 });

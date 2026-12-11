@@ -61,7 +61,7 @@ async function signIn() {
   return { cookie, csrf: body.csrfToken };
 }
 
-const payload = { kind: 'client_error', route: '/student', message: 'boom' };
+const payload = { kind: 'client_error', route: '/student', errorName: 'TypeError' };
 
 describe('client event access', () => {
   it('refuses an anonymous report', async () => {
@@ -88,7 +88,7 @@ describe('client event access', () => {
     const headers = { origin: ORIGIN, 'content-type': 'application/json', cookie, 'x-csrf-token': csrf, 'x-campusbus-proxy-key': proxyKey };
     const ok = await fetch(`${base}/api/client-events`, { method: 'POST', headers, body: JSON.stringify(payload) });
     expect(ok.status).toBe(204);
-    const extra = await fetch(`${base}/api/client-events`, { method: 'POST', headers, body: JSON.stringify({ ...payload, lat: 12.9716 }) });
+    const extra = await fetch(`${base}/api/client-events`, { method: 'POST', headers, body: JSON.stringify({ ...payload, message: 'free text is refused' }) });
     expect(extra.status).toBe(400);
   });
 });
