@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useState, type FormEvent } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, errText, useFocusTarget, whenText } from '../../components/admin/adminShared';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, errText, useFocusTarget, whenText } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ApiError, api } from '../../lib/api';
@@ -42,7 +42,11 @@ export function BusesPage() {
   useFocusTarget('new-bus', searchParams.get('new') === '1' || location.hash === '#new-bus');
 
   const [offset, setOffset] = useState(0);
-  const list = useApiData<{ items: BusRow[]; total: number }>(`/api/admin/buses?limit=${PAGE_SIZE}&offset=${offset}`);
+  // Deleted buses are hidden from operational lists. This view lists them so an administrator can restore one.
+  const [showArchived, setShowArchived] = useState(false);
+  const [pendingArchive, setPendingArchive] = useState<BusRow | null>(null);
+  const cancelArchive = useCallback(() => setPendingArchive(null), []);
+  const list = useApiData<{ items: BusRow[]; total: number }>(`/api/admin/buses?limit=${PAGE_SIZE}&offset=${offset}&archived=${showArchived ? 1 : 0}`);
   const [msg, setMsg] = useState<Msg | null>(null);
 
   const [code, setCode] = useState('');
@@ -105,6 +109,28 @@ export function BusesPage() {
     try {
       await api('PATCH', `/api/admin/buses/${b.id}`, { status: next });
       setMsg({ tone: 'success', text: next === 'active' ? `Bus ${b.code} enabled.` : `Bus ${b.code} disabled.` });
+      list.reload();
+    } catch (err) {
+      setMsg({ tone: 'error', text: failureText(err) });
+    }
+  };
+
+  const archiveBus = async (b: BusRow) => {
+    setMsg(null);
+    try {
+      await api('DELETE', `/api/admin/buses/${b.id}`);
+      setMsg({ tone: 'success', text: `Bus ${b.code} deleted. Its history is kept and it can be restored from Deleted buses.` });
+      list.reload();
+    } catch (err) {
+      setMsg({ tone: 'error', text: failureText(err) });
+    }
+  };
+
+  const restoreBus = async (b: BusRow) => {
+    setMsg(null);
+    try {
+      await api('POST', `/api/admin/buses/${b.id}/restore`);
+      setMsg({ tone: 'success', text: `Bus ${b.code} restored.` });
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
@@ -203,17 +229,28 @@ export function BusesPage() {
                     <td>{gpsCell(b)}</td>
                     <td>{lastFixCell(b)}</td>
                     <td className="admin-row-actions">
-                      <button className="admin-btn" type="button" aria-label={`Edit bus ${b.code}`} aria-expanded={editingId === b.id} onClick={() => startEdit(b)}>
-                        Edit
-                      </button>
-                      {b.status === 'active' ? (
-                        <button className="admin-btn admin-btn-danger" type="button" aria-label={`Disable bus ${b.code}`} onClick={() => setPendingDisable(b)}>
-                          Disable
+                      {showArchived ? (
+                        <button className="admin-btn" type="button" aria-label={`Restore bus ${b.code}`} onClick={() => void restoreBus(b)}>
+                          Restore
                         </button>
                       ) : (
-                        <button className="admin-btn" type="button" aria-label={`Enable bus ${b.code}`} onClick={() => void setBusStatus(b, 'active')}>
-                          Enable
-                        </button>
+                        <>
+                          <button className="admin-btn" type="button" aria-label={`Edit bus ${b.code}`} aria-expanded={editingId === b.id} onClick={() => startEdit(b)}>
+                            Edit
+                          </button>
+                          {b.status === 'active' ? (
+                            <button className="admin-btn admin-btn-danger" type="button" aria-label={`Disable bus ${b.code}`} onClick={() => setPendingDisable(b)}>
+                              Disable
+                            </button>
+                          ) : (
+                            <button className="admin-btn" type="button" aria-label={`Enable bus ${b.code}`} onClick={() => void setBusStatus(b, 'active')}>
+                              Enable
+                            </button>
+                          )}
+                          <button className="admin-btn admin-btn-danger" type="button" aria-label={`Delete bus ${b.code}`} onClick={() => setPendingArchive(b)}>
+                            Delete
+                          </button>
+                        </>
                       )}
                     </td>
                   </tr>
@@ -258,10 +295,25 @@ export function BusesPage() {
       )}
       {list.data && <Pager label="buses" total={list.data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} />}
 
-      <Unsupported title="Delete a bus">
-        There is no delete endpoint, so buses cannot be removed. Disable the bus instead. Disabled buses keep their trip history and can be enabled again.
-      </Unsupported>
+      <p className="admin-muted">Delete hides a bus from every operational list. Its trips, GPS history and audit records stay. Disabling a bus is still the way to pause it.</p>
+      <button className="admin-btn" type="button" aria-pressed={showArchived} onClick={() => { setShowArchived((v) => !v); setOffset(0); }}>
+        {showArchived ? 'Show active buses' : 'Show deleted buses'}
+      </button>
 
+      {pendingArchive && (
+        <ConfirmDialog
+          title={`Delete bus ${pendingArchive.code}?`}
+          message="The bus disappears from dashboards and assignment lists. Its trips, GPS history and audit records are kept, and it can be restored from Deleted buses. Deletion is refused while a trip is running or the bus is assigned to a driver."
+          confirmLabel="Delete bus"
+          danger
+          onCancel={cancelArchive}
+          onConfirm={() => {
+            const target = pendingArchive;
+            setPendingArchive(null);
+            void archiveBus(target);
+          }}
+        />
+      )}
       {pendingDisable && (
         <ConfirmDialog
           title={`Disable bus ${pendingDisable.code}?`}
