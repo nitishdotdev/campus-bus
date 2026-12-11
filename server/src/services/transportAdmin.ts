@@ -7,18 +7,15 @@ import { clearLiveAssignments } from './liveAssignment.js';
 const idSchema = z.number().int().positive();
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24-hour, Asia/Kolkata)');
 
+const stopFields = z.strictObject({
+  position: z.number().int().min(0).max(199),
+  name: trimmed(1, 120),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180)
+});
+export const newStops = z.array(stopFields).min(2).max(200);
 export const stopsReplace = z.strictObject({
-  stops: z
-    .array(
-      z.strictObject({
-        position: z.number().int().min(0).max(199),
-        name: trimmed(1, 120),
-        lat: z.number().min(-90).max(90),
-        lng: z.number().min(-180).max(180)
-      })
-    )
-    .min(2)
-    .max(200)
+  stops: z.array(stopFields.extend({ id: idSchema.optional() })).min(2).max(200)
 });
 
 export const schedulesReplace = z.strictObject({
@@ -46,13 +43,52 @@ export async function replaceRouteStops(c: PoolClient, id: number, body: z.infer
   if (!current.rowCount) throw fail(404, 'NOT_FOUND', 'Route not found.');
   const live = await c.query("SELECT 1 FROM trips WHERE route_id = $1 AND status = 'active'", [id]);
   if (live.rowCount) throw fail(409, 'ROUTE_IN_SERVICE', 'Stops cannot change while a trip is active on this route.');
-  await c.query('DELETE FROM stops WHERE route_id = $1', [id]);
-  for (const s of [...body.stops].sort((a, b) => a.position - b.position)) {
-    await c.query(
-      'INSERT INTO stops (route_id, position, name, lat, lng) VALUES ($1, $2, $3, $4, $5)',
-      [id, s.position, s.name, s.lat, s.lng]
-    );
+  // A boarding preference references the stop ID, not its position. Do not replace retained rows.
+  type Stop = z.infer<typeof stopFields>;
+  const existing = (await c.query<Stop & { id: number }>(
+    'SELECT id, position, name, lat, lng FROM stops WHERE route_id = $1 FOR UPDATE', [id]
+  )).rows;
+  const previous = new Set(existing.map((s) => s.id));
+  const next = [...body.stops].sort((a, b) => a.position - b.position).map((s) => ({ ...s }));
+  const retained = new Set<number>();
+  for (const s of next) {
+    if (s.id === undefined) continue;
+    if (!previous.has(s.id) || retained.has(s.id))
+      throw fail(400, 'INVALID_STOP_ID', 'Existing stop IDs must be unique and belong to this route.');
+    retained.add(s.id);
   }
+  if (retained.size === 0) {
+    // Old editors do not send IDs. Preserve a stop only when its exact identity is unambiguous.
+    const key = (s: Stop) => JSON.stringify([s.name, s.lat, s.lng]);
+    const old = new Map<string, number | null>();
+    for (const s of existing) old.set(key(s), old.has(key(s)) ? null : s.id);
+    const requested = new Map<string, number>();
+    for (const s of next) requested.set(key(s), (requested.get(key(s)) ?? 0) + 1);
+    for (const s of next) {
+      const match = old.get(key(s));
+      if (match != null && requested.get(key(s)) === 1) { s.id = match; retained.add(match); }
+    }
+  }
+  await c.query('DELETE FROM stops WHERE route_id = $1 AND NOT (id = ANY($2::bigint[]))', [id, [...retained]]);
+  const kept = next.filter((s) => s.id !== undefined);
+  if (kept.length) {
+    // Immediate UNIQUE(route_id, position) requires a collision-free temporary range for swaps.
+    const occupied = new Set(existing.map((s) => s.position));
+    let start = 200;
+    while (kept.some((_, i) => occupied.has(start + i))) start += kept.length;
+    const ids = kept.map((s) => s.id);
+    await c.query(`UPDATE stops s SET position = v.pos FROM unnest($2::bigint[], $3::int[]) v(id,pos)
+      WHERE s.route_id = $1 AND s.id = v.id`, [id, ids, kept.map((_, i) => start + i)]);
+    await c.query(`UPDATE stops s SET position=v.pos, name=v.name, lat=v.lat, lng=v.lng
+      FROM unnest($2::bigint[], $3::int[], $4::text[], $5::float8[], $6::float8[]) v(id,pos,name,lat,lng)
+      WHERE s.route_id=$1 AND s.id=v.id`, [id, ids, kept.map((s) => s.position), kept.map((s) => s.name),
+        kept.map((s) => s.lat), kept.map((s) => s.lng)]);
+  }
+  const added = next.filter((s) => s.id === undefined);
+  if (added.length) await c.query(`INSERT INTO stops (route_id, position, name, lat, lng)
+    SELECT $1, pos, name, lat, lng FROM unnest($2::int[], $3::text[], $4::float8[], $5::float8[]) v(pos,name,lat,lng)
+    ORDER BY pos`, [id, added.map((s) => s.position), added.map((s) => s.name), added.map((s) => s.lat), added.map((s) => s.lng)]);
+
 }
 
 export async function replaceRouteSchedules(c: PoolClient, id: number, body: z.infer<typeof schedulesReplace>) {

@@ -1,0 +1,178 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from './support/test';
+import { accessibilityScan } from './support/accessibility';
+import { enterVerifiedStop } from './support/routeBuilder';
+import { signIn } from './support/trip';
+
+const start = { lat: 28.655, lng: 77.415 };
+const middle = { lat: 28.660, lng: 77.420 };
+const end = { lat: 28.665, lng: 77.428 };
+
+test.beforeEach(async ({ page }) => {
+  await signIn(page, 'admin', 'admin@campusbus.test');
+  await page.goto('/admin/routes');
+});
+
+test('choose a place explicitly, add a surveyed stop, preview a road and persist the ordered route with its generated code', async ({ page }) => {
+  const name = `Builder ${randomUUID().slice(0, 8)}`;
+  const form = page.getByRole('form', { name: 'Create route' });
+  const origin = form.getByRole('group', { name: 'Starting point' });
+  let lookups = 0;
+  await page.route('**/api/admin/route-builder/geocode', (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({ query: 'Library' });
+    lookups++;
+    return route.fulfill({ json: { matches: [
+      { label: 'Library, North Gate', ...start }, { label: 'Library, West Gate', lat: 28.7, lng: 77.5 }
+    ] } });
+  });
+  await form.getByLabel('Route name').fill(name);
+  await origin.getByLabel('Stop name or place').fill('Library');
+  expect(lookups).toBe(0);
+  await origin.getByRole('button', { name: 'Find places' }).click();
+  await expect(origin.getByRole('button', { name: /Library, West Gate/ })).toBeVisible();
+  await expect(origin.getByText(/^Selected:/)).toHaveCount(0);
+  await origin.getByRole('button', { name: /Library, North Gate/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(origin.getByText(/^Selected: Library, North Gate/)).toBeVisible();
+  expect(lookups).toBe(1);
+  await form.getByRole('button', { name: 'Add intermediate stop' }).click();
+  await enterVerifiedStop(page, 'Intermediate stop 1', 'Canteen', String(middle.lat), String(middle.lng));
+  await enterVerifiedStop(page, 'Ending point', 'Depot', String(end.lat), String(end.lng));
+  const ordered = [
+    { position: 0, name: 'Library', ...start }, { position: 1, name: 'Canteen', ...middle }, { position: 2, name: 'Depot', ...end }
+  ];
+  let previews = 0;
+  await page.route('**/api/admin/route-builder/preview', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ stops: ordered });
+    previews++;
+    return route.fulfill({ json: { geometry: [start, { lat: 28.656, lng: 77.417 }, middle, end], distanceM: 2200, durationS: 480 } });
+  });
+  await expect(form.locator('.map-route-schematic')).toHaveCount(1);
+  await form.getByRole('button', { name: 'Preview road route' }).click();
+  await expect(form.getByText(/Road preview: 2.2 km · about 8 min/)).toBeVisible();
+  await expect(form.locator('.map-route-road')).toHaveCount(1);
+  await expect(form.locator('.map-route-schematic')).toHaveCount(0);
+  // Editing even just the stop name must remove the earlier preview and estimate immediately.
+  await form.getByRole('group', { name: 'Ending point' }).getByLabel('Stop name or place').fill('Depot entrance');
+  await expect(form.locator('.map-route-road')).toHaveCount(0);
+  await expect(form.getByText(/about 8 min/)).toHaveCount(0);
+  await expect(form.locator('.map-route-schematic')).toHaveCount(1);
+  expect(previews).toBe(1);
+  const posted = page.waitForResponse((r) => r.url().endsWith('/api/admin/routes') && r.request().method() === 'POST');
+  await form.getByRole('button', { name: 'Create route' }).click();
+  const response = await posted;
+  expect(response.status()).toBe(201);
+  const saved = (await response.json()).route;
+  expect(saved.code).toEqual(expect.stringMatching(/\S/));
+  expect(saved.stops.map((s: {name: string}) => s.name)).toEqual(['Library', 'Canteen', 'Depot entrance']);
+  expect(saved.stops.map((s: {lat: number; lng: number}) => [s.lat, s.lng])).toEqual([[start.lat, start.lng], [middle.lat, middle.lng], [end.lat, end.lng]]);
+  await expect(page.getByRole('heading', { name: `Edit ${name}` })).toBeFocused();
+  await page.reload();
+  await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+  await expect(page.getByLabel('Stop 2 name', { exact: true })).toHaveValue('Canteen');
+  // Reordering must retain database stop IDs, not silently invalidate a rider's boarding-stop reference.
+  await page.getByRole('button', { name: 'Move stop 2 up' }).click();
+  const reordered = page.waitForResponse((r) => r.url().endsWith(`/routes/${saved.id}/stops`) && r.request().method() === 'PUT');
+  await page.getByRole('button', { name: 'Save stops' }).click();
+  const reorderedResponse = await reordered;
+  expect(reorderedResponse.status()).toBe(200);
+  expect((await reorderedResponse.json()).route.stops.map((s: { id: number }) => s.id)).toEqual([saved.stops[1].id, saved.stops[0].id, saved.stops[2].id]);
+});
+
+test('provider failure and missing coordinates never look like a road route; mobile manual fallback is usable', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const form = page.getByRole('form', { name: 'Create route' });
+  const first = form.getByRole('group', { name: 'Starting point' });
+  const last = form.getByRole('group', { name: 'Ending point' });
+  await page.route('**/api/admin/route-builder/geocode', (r) => r.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: 'Test provider unavailable.' } } }));
+  await first.getByLabel('Stop name or place').fill('North Gate');
+  await first.getByRole('button', { name: 'Find places' }).click();
+  await expect(first.getByRole('alert')).toContainText('Enter verified coordinates');
+  await enterVerifiedStop(page, 'Starting point', 'North Gate', '28.66', '77.44');
+  await enterVerifiedStop(page, 'Ending point', 'South Gate', '28.65', '77.44');
+  await form.getByRole('button', { name: 'Add intermediate stop' }).click();
+  await expect(form.getByRole('button', { name: 'Preview road route' })).toBeDisabled();
+  await expect(form.locator('.map-route-schematic')).toHaveCount(0);
+  await expect(form.getByText(/No connecting line/)).toBeVisible();
+  await form.getByRole('button', { name: 'Remove intermediate stop 1' }).click();
+  await page.route('**/api/admin/route-builder/preview', (r) => r.fulfill({ json: { geometry: [], distanceM: 0, durationS: 0 } }));
+  await form.getByRole('button', { name: 'Preview road route' }).click();
+  await expect(form.getByText(/Road preview unavailable/)).toBeVisible();
+  await expect(form.locator('.map-route-schematic')).toHaveCount(1);
+  await expect(form.locator('.map-route-road')).toHaveCount(0);
+  await expect(last.getByLabel('Latitude', { exact: true })).toHaveValue('28.65');
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const scan = await accessibilityScan(page).include('#new-route').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(scan.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
+  await form.getByLabel('Route name').fill(`Fallback ${randomUUID().slice(0, 8)}`);
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/admin/routes') && r.request().method() === 'POST');
+  await form.getByRole('button', { name: 'Create route' }).click();
+  expect((await saved).status()).toBe(201);
+});
+
+test('changing a selected place clears its coordinates; an old lookup cannot replace a new query', async ({ page }) => {
+  const form = page.getByRole('form', { name: 'Create route' });
+  const first = form.getByRole('group', { name: 'Starting point' });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/admin/route-builder/geocode', async (route) => {
+    const { query } = route.request().postDataJSON();
+    if (query === 'Old place') await gate;
+    await route.fulfill({ json: { matches: [{ label: `${query} match`, ...start }] } });
+  });
+  try {
+    await first.getByLabel('Stop name or place').fill('Old place');
+    const inflight = page.waitForRequest((r) => r.url().endsWith('/route-builder/geocode'));
+    await first.getByRole('button', { name: 'Find places' }).click();
+    await inflight;
+    await first.getByLabel('Stop name or place').fill('New place');
+    await first.getByRole('button', { name: 'Find places' }).click();
+    await first.getByRole('button', { name: /New place match/ }).click();
+    release();
+    await expect(first.getByText(/^Selected: New place match/)).toBeVisible();
+    await expect(first.getByRole('button', { name: /Old place match/ })).toHaveCount(0);
+    await first.getByLabel('Stop name or place').fill('Different location');
+    await first.getByRole('button', { name: 'Enter verified coordinates' }).click();
+    await expect(first.getByLabel('Latitude', { exact: true })).toHaveValue('');
+    await expect(first.getByLabel('Longitude', { exact: true })).toHaveValue('');
+  } finally { release(); }
+});
+
+test('reorder intermediate stops by keyboard without moving endpoints or restoring a stale in-flight road estimate', async ({ page }) => {
+  const form = page.getByRole('form', { name: 'Create route' });
+  await enterVerifiedStop(page, 'Starting point', 'Start', '28.655', '77.415');
+  await enterVerifiedStop(page, 'Ending point', 'Finish', '28.655', '77.415');
+  await expect(form.getByText('Choose at least two distinct stop locations.')).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Preview road route' })).toBeDisabled();
+  await form.getByRole('group', { name: 'Ending point' }).getByLabel('Longitude').fill('77.428');
+  for (const [i, name] of ['Market', 'Workshop'].entries()) {
+    await form.getByRole('button', { name: 'Add intermediate stop' }).click();
+    await enterVerifiedStop(page, `Intermediate stop ${i + 1}`, name, `28.66${i}`, '77.42');
+  }
+  await expect(form.getByRole('button', { name: 'Move intermediate stop 1 up' })).toBeDisabled();
+  await expect(form.getByRole('button', { name: 'Move intermediate stop 2 down' })).toBeDisabled();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let capture!: () => void;
+  const intercepted = new Promise<void>((resolve) => { capture = resolve; });
+  await page.route('**/api/admin/route-builder/preview', async (r) => {
+    expect(r.request().postDataJSON().stops.map((s: {name: string}) => s.name)).toEqual(['Start', 'Market', 'Workshop', 'Finish']);
+    capture(); await gate;
+    await r.fulfill({ json: { geometry: [start, middle, end], distanceM: 9999, durationS: 1800 } });
+  });
+  try {
+    await form.getByRole('button', { name: 'Preview road route' }).click();
+    await intercepted;
+    await form.getByRole('button', { name: 'Move intermediate stop 1 down' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(form.getByRole('group', { name: 'Intermediate stop 1' }).getByLabel('Stop name or place')).toHaveValue('Workshop');
+    await expect(form.getByRole('group', { name: 'Intermediate stop 2' }).getByLabel('Stop name or place')).toHaveValue('Market');
+    await expect(form.getByRole('group', { name: 'Starting point' }).getByLabel('Stop name or place')).toHaveValue('Start');
+    await expect(form.getByRole('group', { name: 'Ending point' }).getByLabel('Stop name or place')).toHaveValue('Finish');
+    release();
+    await expect(form.getByText(/Schematic only/)).toBeVisible();
+    await expect(form.locator('.map-route-road')).toHaveCount(0);
+    await expect(form.getByText(/about 30 min/)).toHaveCount(0);
+  } finally { release(); }
+});

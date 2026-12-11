@@ -3,9 +3,10 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { keepPressOffMap } from '../lib/markerPress';
 import type { TrackingStatus } from '@campusbus/shared';
-import { SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, stopsSignature } from '../lib/mapGeometry';
+import { ROUTE_COLORS, SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, stopsSignature, type GeoPoint } from '../lib/mapGeometry';
 
 export interface MapStop {
+  position?: number;
   name: string;
   lat: number;
   lng: number;
@@ -51,6 +52,12 @@ function restyleBusMarker(marker: L.Marker, label: string, status: TrackingStatu
 }
 
 export interface LiveMapOptions {
+  /** Optional provider-computed route; never draw an incomplete provider response as road geometry. */
+  roadGeometry?: readonly GeoPoint[];
+  /** A draft with missing stops may display individual markers, but must not draw a line across that gap. */
+  hideSchematic?: boolean;
+  /** Editable route previews fit deliberate coordinate edits; operational tracking maps keep their viewport. */
+  fitStopEdits?: boolean;
   /** Bus currently chosen by the viewer; drawn with a selection outline. */
   selectedId?: number | null;
   /** Called with the bus id when a marker is clicked. Markers stay mouse-operated; keyboard users pick buses from lists. */
@@ -65,7 +72,7 @@ export interface LiveMapOptions {
  * setLatLng, so zoom and pan are never reset and markers never duplicate.
  * The view is fitted to the route only once, on first load.
  */
-export function LiveMap({ stops, buses, label, selectedId = null, onSelect, recenterControl = false, trackingControls = false }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
+export function LiveMap({ stops, buses, label, selectedId = null, onSelect, recenterControl = false, trackingControls = false, roadGeometry, hideSchematic = false, fitStopEdits = false }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState(false);
@@ -84,7 +91,10 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
   stopsRef.current = stops;
 
   // Stops are redrawn only when their content changes, not whenever the parent passes a new array.
-  const stopsKey = stopsSignature(stops);
+  const stopsKey = stopsSignature(stops) + ':' + stops.map((s) => s.position ?? '').join(',');
+  const road = useMemo(() => roadGeometry && roadGeometry.length > 1 &&
+    roadGeometry.every((p) => isValidPoint(p.lat, p.lng)) ? roadGeometry : undefined, [roadGeometry]);
+  const lastDraftExtent = useRef('');
   const hasMapData = useMemo(
     () => stops.some((s) => isValidPoint(s.lat, s.lng)) || buses.some((b) => isValidPoint(b.lat, b.lng)),
     [stops, buses]
@@ -130,19 +140,25 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     const valid = stopsRef.current;
     if (!valid.some((s) => isValidPoint(s.lat, s.lng))) return;
     const latlngs = valid.filter((s) => isValidPoint(s.lat, s.lng)).map((s): [number, number] => [s.lat, s.lng]);
-    if (latlngs.length > 1) {
+    if (road) {
+      L.polyline(road.map((p): [number, number] => [p.lat, p.lng]), { className: 'map-route-road', color: ROUTE_COLORS[0], weight: 5, opacity: 0.9 }).addTo(layer);
+    } else if (!hideSchematic && latlngs.length > 1) {
       // Schematic route: straight legs between stops, not road directions.
       L.polyline(latlngs, { className: 'map-route-schematic', color: '#111', weight: 5, dashArray: '10 8', opacity: 0.8 }).addTo(layer);
     }
     valid.forEach((s, i) => {
       if (!isValidPoint(s.lat, s.lng)) return;
       L.circleMarker([s.lat, s.lng], { radius: 7, color: '#111', weight: 3, fillColor: '#fffdf8', fillOpacity: 1 })
-        .bindTooltip(`${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
+        .bindTooltip(`${(s.position ?? i) + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
         .addTo(layer);
     });
-    if (!fittedRef.current) fittedRef.current = fitInitialView(map, [...stopsRef.current, ...busesRef.current]);
+    const extent = fitStopEdits ? JSON.stringify([latlngs, road]) : '';
+    if (!fittedRef.current || (fitStopEdits && extent !== lastDraftExtent.current)) {
+      fittedRef.current = fitInitialView(map, [...valid, ...(road ?? []), ...busesRef.current]);
+      lastDraftExtent.current = extent;
+    }
     // Keyed on content: a new array with the same stops must not rebuild the layer or move the view.
-  }, [stopsKey]);
+  }, [stopsKey, road, hideSchematic, fitStopEdits]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -239,7 +255,9 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
           </button>
         )}
       </div>
-      {stops.length > 1 && <p className="map-legend">{SCHEMATIC_NOTE}</p>}
+      {road ? <p className="map-legend">Solid line: estimated road route through the selected stops.</p> :
+        hideSchematic ? <p className="map-legend">Only stops with coordinates are marked. No connecting line is drawn for an incomplete route.</p> :
+        stops.length > 1 && <p className="map-legend">{SCHEMATIC_NOTE}</p>}
     </>
   );
 }
