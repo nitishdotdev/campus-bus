@@ -38,6 +38,8 @@ export type LiveRoute = ReturnType<typeof useLiveBuses>;
 export interface DriverData {
   data: DriverAssignmentData | null;
   loading: boolean;
+  /** True after several seconds without an answer. The server may be waking up. Advisory only. */
+  slow: boolean;
   loadError: string | null;
   reload: () => void;
   trip: ActiveTrip | null;
@@ -193,6 +195,7 @@ export function DriverRoot() {
   const value: DriverData = {
     data: aData,
     loading: assignment.loading,
+    slow: assignment.slow,
     loadError: assignment.error,
     reload,
     trip,
