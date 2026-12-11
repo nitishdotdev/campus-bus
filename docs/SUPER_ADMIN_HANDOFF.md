@@ -1,0 +1,150 @@
+# Super Admin platform: handoff
+
+Branch: `feat/super-admin-platform`. Base: `main` at `c343d87` (merge of PR #27).
+
+This file is the recovery point for any coding agent continuing this work. It must be updated and committed with every checkpoint. Another agent should be able to continue from this file alone.
+
+## 1. Objective
+
+Add a platform-level `super_admin` role with its own login, dashboard and audited, server-enforced controls across all colleges. The existing Student, Driver and College Admin dashboards are not rebuilt. Their behaviour and isolation are not weakened.
+
+The initial owner account is `nitishkumarsingh.cs@gmail.com`. It is provisioned through an explicit, operator-run process. It is never elevated automatically because an email matches.
+
+## 2. Architecture decisions
+
+Each decision is numbered `SA-ADR-NNN`. Superseded decisions are marked, not deleted.
+
+### SA-ADR-001 Role identifier follows the existing convention
+The existing roles are lowercase snake_case: `student`, `driver`, `admin`. The new platform role is `super_admin`. It is added to `ROLES` in `shared/src/domain.ts` and to the `users.role` CHECK constraint.
+
+`admin` remains the College Admin role. The spec's "College Admin" is the existing `admin` role, so it is not renamed.
+
+### SA-ADR-002 Platform users are not college members
+Today `users.college_id` is `NOT NULL` (migration 004) and every tenant view filters on it (migration 005). A platform owner has no college. The plan:
+
+- Migration 017 makes `users.college_id` nullable.
+- A CHECK constraint enforces `(role = 'super_admin') = (college_id IS NULL)`. Every other role keeps a college.
+- The existing `UNIQUE (college_id, id)` and composite foreign keys still hold, because PostgreSQL treats NULLs as distinct in unique constraints.
+- The tenant views in `campus_tenant` must exclude `super_admin` rows, or they return rows with no college. This is verified by a test.
+
+Risk: `AuthUser.collegeId` is typed `number` and is used by the existing routes. Super Admin requests must never reach college-scoped handlers with a null college. This is handled in the authorization layer (SA-ADR-004), not by letting null flow through.
+
+### SA-ADR-003 Provisioning is explicit and operator-run, never automatic
+- No migration, startup hook or request elevates an account. The existing `bootstrap-admin` CLI pattern is reused.
+- A new CLI command, `npm run super-admin:provision`, takes the target email and requires an interactive confirmation or an explicit `--confirm <email>` flag. It refuses to run when `NODE_ENV=production` unless `SUPER_ADMIN_PROVISION_TOKEN` matches a runtime secret.
+- If the account exists, the command changes the role in place. It keeps the existing `password_hash` unchanged. It revokes every session for that user in the same transaction and writes an audit event with the actor `cli`.
+- If the account does not exist, the command creates it. The password is read from a hidden prompt or from `SUPER_ADMIN_INITIAL_PASSWORD_FILE`. It is never printed, logged or stored in clear.
+- The command is idempotent. Running it again for an existing Super Admin does nothing and reports that.
+- The `ops/recover-existing-admin` and `ops/review-admin-recovery` branches must be reviewed before this is implemented, because they touch admin recovery (see Known issues).
+
+### SA-ADR-004 Platform authorization is separate from college authorization
+Two middleware helpers are introduced:
+
+- `requirePlatform()` allows only `super_admin`. It does not read `collegeId`.
+- `requireCollege(role…)` is the existing pattern. It requires a non-null college and scopes queries to it.
+
+Super Admin endpoints live under `/api/super-admin/*` and always use `requirePlatform()`. Every route that is college-scoped keeps its current guard. The existing `requireAuth(role…)` gives a Super Admin no access to college routes, so the isolation model is unchanged.
+
+Cross-college reads are done through explicit platform queries that take a `college_id` parameter and are not routed through the tenant views.
+
+### SA-ADR-005 Recent authentication for sensitive operations
+Sensitive operations (role changes, college suspension, archival, session revocation for other users, password resets) require a recent re-authentication. The Super Admin session stores `reauthenticated_at`. A request is refused with `REAUTH_REQUIRED` when it is older than 5 minutes. The client re-prompts for the password before retrying.
+
+### SA-ADR-006 Session and suspension rules
+- Changing a user's role, status or college revokes all of that user's sessions in the same transaction, then disconnects their sockets.
+- Suspending a college revokes sessions for its members, ends their active trips with the existing trip rules, and disconnects sockets. Its API requests are refused by the existing college check, and the check is not cached per request.
+- Super Admin sessions use a separate cookie name (`campusbus_sa`) and a separate `/super-admin/login` route. Sessions for ordinary roles are refused on Super Admin endpoints even when the cookie is replayed.
+
+The dedicated login URL is a convenience, not a security boundary. All checks run on the server.
+
+### SA-ADR-007 Login rate limiting and failure handling
+The current per-account lockout (5 failures in 15 minutes, ADR-005) and per-IP limits apply to `/api/super-admin/login`. Failures return the same response as an ordinary login. Limits are in memory, as documented in ADR-005, which is a known single-instance limitation.
+
+### SA-ADR-008 MFA with TOTP
+TOTP (RFC 6238) is implemented with a small, audited library or with Node's `crypto` HMAC, with no paid service. Secrets are encrypted at rest with a key from `SUPER_ADMIN_MFA_KEY` (runtime secret). Recovery codes are stored as hashes. MFA is required for `super_admin` and optional for other roles. This is implemented in a later checkpoint, and the schema is added in migration 017 or 018.
+
+### SA-ADR-009 Audit trail for platform actions
+The existing `audit_events` table is reused. New columns, if needed, are added by an additive migration. Each platform action records actor ID, action, target type and ID, college ID where relevant, outcome, request ID, and a sanitized before-and-after. Credentials, tokens, OTPs and hashes are never written. The API cannot update or delete audit rows, which is enforced by the absence of routes and by a database trigger added in the migration.
+
+### SA-ADR-010 Last Super Admin protection
+A transaction that would leave zero active `super_admin` accounts is refused. It locks the set of `super_admin` rows with `FOR UPDATE` before counting, so two concurrent demotions cannot both succeed.
+
+Ordinary administrators cannot create, promote, edit or delete Super Admin accounts. Only the provisioning command (SA-ADR-003) can create one.
+
+### SA-ADR-011 Dashboard design
+The Super Admin dashboard reuses the admin dashboard's shell, tokens (`app.css`) and components (`DESIGN.md`, `ADMIN_DASHBOARD.md`). It is a separate route tree, `/super-admin/*`. It does not fork the design system. Responsive checks run at the widths in `DESIGN.md` and the spec (320, 375, 390, 768, 1024, 1280, 1440, 1920).
+
+### SA-ADR-012 Global fleet and realtime
+The platform-wide socket room `platform:fleet` is joined only after `requirePlatform()` is checked on the socket ticket. It reuses the existing `bus:update` events and the existing merge-by-version rule (ADR-007). Ordinary users cannot subscribe, and the rejection is tested.
+
+## 3. Current implementation status
+
+| Checkpoint | Scope | Status |
+|---|---|---|
+| 1 | Repository inspection, decisions, branch, draft PR, handoff | Done in this commit (documentation only) |
+| 2 | Migrations, provisioning CLI, authentication, authorization | Pending |
+| 3 | Dashboard shell, navigation, neubrutalist components | Pending |
+| 4 | Platform overview, college and user management | Pending |
+| 5 | Fleet monitoring, routes, trips, synchronization | Pending |
+| 6 | Incidents, announcements, audit logs, system health | Pending |
+| 7 | Security hardening, regression tests, four-role integration | Pending |
+| 8 | Final CI, preview verification, documentation | Pending |
+
+## 4. Completed and pending tasks
+
+Completed:
+- Fetched `main`, inspected the migrations (001 to 016), `shared/src/domain.ts`, the auth middleware, and `CLAUDE.md`, `AGENTS.md`, `DESIGN.md`, `ADMIN_DASHBOARD.md` and `docs/ARCHITECTURE.md`.
+- Created `feat/super-admin-platform` from `main`.
+- Recorded architecture decisions SA-ADR-001 to SA-ADR-012 in this file.
+
+Pending (Checkpoint 2 first):
+- Migration 017: add `super_admin` to the role CHECK, make `users.college_id` nullable with the role/college CHECK, exclude platform rows from tenant views, add indexes for platform-wide queries.
+- Provisioning CLI with the safeguards in SA-ADR-003.
+- `requirePlatform()`, `/super-admin/login`, `/api/super-admin/*` session routes, step-up re-authentication.
+- Integration tests: Super Admin login works, wrong password is refused, Student, Driver and College Admin get 403 on Super Admin routes, public registration cannot produce `super_admin`, modified bodies cannot elevate, session revocation on role change.
+
+## 5. Database migration details
+
+None applied yet. Planned for Checkpoint 2:
+
+| Migration | Purpose | Reversibility |
+|---|---|---|
+| `017_super_admin_role.sql` | Extend role CHECK, nullable `college_id` with role/college CHECK, tenant view exclusion, platform indexes | Additive except nullable change. Rollback plan: restore NOT NULL only after no `super_admin` rows exist. |
+| `018_mfa.sql` (planned) | TOTP secrets (encrypted), recovery code hashes, `reauthenticated_at` on sessions | Additive. |
+
+Verification required before any merge: apply to a fresh database and to a copy of a populated database (the `campusbus_test` and the recovery drill from `docs/BACKUP_AND_RESTORE.md`). Production migrations are not run without explicit release approval.
+
+## 6. Modified files
+
+Checkpoint 1 (this commit): `docs/SUPER_ADMIN_HANDOFF.md` only.
+
+## 7. Latest verification results
+
+Checkpoint 1 is documentation only, so no tests were run. Baseline on `main` at `c343d87` was not re-run in this session. The existing `TEST_REPORT.md` records earlier results and is not a current verification.
+
+## 8. Known issues and blockers
+
+- **Existing admin-recovery branches.** `ops/recover-existing-admin` and `ops/review-admin-recovery` exist on the remote and were not reviewed. They must be read before Checkpoint 2 to avoid conflicting recovery logic.
+- **Open PRs touching the same area.** PR #26 (`feat/fleet-setup-visibility`) and PR #17 (draft, `fix/dashboard-release-audit`) are open. Overlap with admin and fleet code must be checked before merge.
+- **`gh` GraphQL is unavailable in this session.** `gh pr list` and `gh pr create` fail with HTTP 403. The REST API works: `gh api repos/nitishdotdev/campus-bus/pulls`.
+- **Nullable `college_id` ripple.** Any code that assumes `user.collegeId` is a number will break for platform users. A full audit of `collegeId` usage is required in Checkpoint 2.
+- **In-memory rate limits** do not share state across instances (ADR-005). This is acceptable for the current single Render instance only.
+- **Physical-device, cloud and production claims** are not made by this work until they are run and recorded in `TEST_REPORT.md`.
+
+## 9. Exact next steps for another coding agent
+
+1. Read `CLAUDE.md`, `AGENTS.md`, `DESIGN.md` and this file.
+2. Review `ops/recover-existing-admin` and `ops/review-admin-recovery` (`git log`, `git diff main...origin/<branch>`). Record the findings in section 8.
+3. Grep `collegeId` and `college_id` usage in `server/src` to size the nullable change.
+4. Write migration `017_super_admin_role.sql`. Add a test that it applies to a fresh database and to a populated one.
+5. Update `shared/src/domain.ts`: add `super_admin` to `ROLES`, keep existing role checks exhaustive.
+6. Implement `requirePlatform()` and the provisioning CLI with SA-ADR-003 safeguards.
+7. Add the integration tests listed in section 4.
+8. Run `npm run lint`, `npm run typecheck`, `npm test`. Record real counts in this file.
+9. Commit, push to `feat/super-admin-platform`, update the PR description, and update section 3.
+
+## 10. Latest verified commit
+
+Base: `c343d87fdd517c01f20a3858e8e0735d783e3805` (`main`).
+
+The Checkpoint 1 commit SHA is recorded in the draft PR description, because a file cannot contain its own commit SHA.
