@@ -84,16 +84,24 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const user = req.user!;
     const db = collegeDb(pool, user.collegeId);
     const body = parseBody(z.strictObject({
-      name: trimmed(1, 120),
-      transportEmail: z.string().trim().toLowerCase().max(254).pipe(z.email()).nullable(),
-      chatRetentionDays: z.number().int().min(1).max(90)
-    }), req.body);
-    await withTransaction(db, async (client) => {
-      await client.query('UPDATE colleges SET name = $2, transport_email = $3, chat_retention_days = $4 WHERE id = $1',
-        [user.collegeId, body.name, body.transportEmail, body.chatRetentionDays]);
+      name: trimmed(1, 120).optional(),
+      transportEmail: email.nullable().optional(),
+      chatRetentionDays: z.number().int().min(1).max(90).optional()
+    }).refine((value) => Object.keys(value).length > 0, 'No settings to update.'), req.body);
+    const campus = await withTransaction(db, async (client) => {
+      // Each editor sends only changed fields. Preserve unrelated edits committed by another administrator.
+      const { rows } = await client.query(
+        `UPDATE colleges SET name = COALESCE($2, name),
+           transport_email = CASE WHEN $3::boolean THEN $4::text ELSE transport_email END,
+           chat_retention_days = COALESCE($5::int, chat_retention_days)
+         WHERE id = $1
+         RETURNING name, transport_email AS "transportEmail", chat_retention_days AS "chatRetentionDays"`,
+        [user.collegeId, body.name, body.transportEmail !== undefined, body.transportEmail, body.chatRetentionDays]);
+      if (!rows[0]) throw fail(404, 'NOT_FOUND', 'College settings not found.');
       await audit(client, user.id, 'college.settings_updated', 'college', user.collegeId);
+      return rows[0];
     });
-    res.sendStatus(204);
+    res.json({ campus });
   });
 
   // ---- Fleet overview ----------------------------------------------------

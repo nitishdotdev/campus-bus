@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, errText, whenText } from '../../components/admin/adminShared';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, errText, whenText } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { TemporaryPasswordPanel } from '../../components/TemporaryPassword';
 import { ApiError, api } from '../../lib/api';
@@ -217,7 +217,7 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
                   <td>{whenText(u.createdAt)}</td>
                   <td className="admin-row-actions">
                     {u.role === 'admin' ? (
-                      <span className="admin-muted">Managed by the server owner</span>
+                      <span className="admin-muted">Read-only in this dashboard</span>
                     ) : (
                       <>
                         {u.status === 'active' ? (
@@ -242,13 +242,6 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
         </div>
       )}
       {list.data && <Pager label="users" total={list.data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} />}
-
-      <Unsupported title="Revoke all sessions">
-        There is no separate endpoint. Disabling an account, or issuing a temporary password, ends that account's sessions.
-      </Unsupported>
-      <Unsupported title="Create administrator">
-        Administrator accounts are never created from this page. Create one from the server shell with the bootstrap command in docs/DEPLOYMENT.md.
-      </Unsupported>
 
       {pendingDisable && (
         <ConfirmDialog

@@ -214,6 +214,18 @@ Rejections are reasons the sample cannot be trusted. Clients should drop the sam
 
 All admin routes require the admin role. Bodies are strict.
 
+### College settings
+
+`GET /api/campus` returns the signed-in college's `{ campus: { name, transportEmail, chatRetentionDays } }`.
+Only a college administrator may `PATCH /api/admin/campus`. Send at least one of those three fields;
+omitted fields remain unchanged, and an explicit `transportEmail: null` clears the public transport contact.
+Names are trimmed (1–120 characters), email is normalized, and retention is an integer from 1 to 90 days.
+The 200 response contains the stored settings in the same shape as GET. The update and audit event commit together.
+
+Administrator provisioning and standalone session revocation belong to the Super Admin console, not the college
+Users screen. Both account operations require a platform session, active platform grant, and recent authentication.
+Disabling a college account or issuing a temporary password retains its documented session-revocation effects.
+
 ### Fleet and users
 
 | Method | Path | Body | Notes |
