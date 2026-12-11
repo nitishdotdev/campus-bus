@@ -23,7 +23,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Install Chromium
-        run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+        run: npm exec -w client -- playwright install --with-deps chromium
       - name: Run acceptance pass
         env:
           FRONTEND_ORIGIN: https://ccampusbus.vercel.app
@@ -36,7 +36,7 @@ jobs:
           SMOKE_STUDENT_PASSWORD: ${{ secrets.SMOKE_STUDENT_PASSWORD }}
           SMOKE_DRIVER_EMAIL: ${{ secrets.SMOKE_DRIVER_EMAIL }}
           SMOKE_DRIVER_PASSWORD: ${{ secrets.SMOKE_DRIVER_PASSWORD }}
-        run: node scripts/prod-acceptance.mjs
+        run: node client/e2e/prod-acceptance.mjs
       - name: Upload acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4
