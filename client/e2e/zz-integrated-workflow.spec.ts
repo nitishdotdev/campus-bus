@@ -146,6 +146,7 @@ test.describe('integrated three-role workflow', () => {
         expect((await apiCall(admin.page, 'PATCH', `/api/admin/assignments/${active.id}`, { active: false })).status).toBe(200);
         await expect(driver.page.getByRole('heading', { name: 'No bus assigned yet' })).toBeVisible({ timeout: 15_000 });
         await expect(student.page.getByText(/no longer on this route/)).toBeVisible({ timeout: 20_000 });
+        await expect(student.page.getByRole('combobox', { name: 'Route' })).toHaveValue(String(routeId));
         await expect(student.page.getByText('Select a bus to start tracking')).toBeVisible();
         await expect(busMarker(admin.page, busCode)).toHaveCount(0, { timeout: 15_000 });
       } finally {
