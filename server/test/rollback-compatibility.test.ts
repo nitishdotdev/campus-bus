@@ -129,7 +129,8 @@ describe('rollback compatibility for migration 015', () => {
       '018_platform_mfa.sql',
       '019_platform_enrollment_authorizations.sql',
       '020_college_lifecycle.sql',
-      '021_trip_end_reason.sql'
+      '021_trip_end_reason.sql',
+      '022_platform_session_timeouts.sql'
     ]);
     // 016 is additive: the table exists and the previous backend, which never names it, is unaffected.
     const table = await pool.query("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'driver_notifications' AND table_type = 'BASE TABLE'");

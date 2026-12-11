@@ -397,3 +397,49 @@ Verification in this increment:
 - Not yet verified in a browser. The E2E suite for the Super Admin pages is not written. Chromium, Firefox and WebKit runs, the responsive matrix and the accessibility scan are still outstanding, and they are Priority 6 items.
 
 Not yet built (Priority 3 remainder and Priority 4): the sections for college administrators, users, global fleet, live tracking, routes and schedules, trips and assignments, incidents, announcements, audit logs, system health, and settings. The dashboard has no navigation to them, so there are no dead links. Idle-timeout expiry (beyond the 60-second session check) is not implemented.
+
+## 20. Standing authorization (owner, recorded for every future session)
+
+The owner has permanently authorised, within PR #28's approved scope, the following without asking again:
+- writing and modifying source code, additive migrations, routine engineering decisions;
+- adding and running tests, installing development dependencies;
+- fixing implementation and CI failures;
+- committing and pushing to `feat/super-admin-platform`, updating the PR description;
+- verifying isolated preview deployments.
+
+Do not ask whether to continue after a routine checkpoint. Stop only for unavailable credentials, missing permissions, irreversible operations, or fundamental architecture changes.
+
+Not authorised without explicit release approval: merging PR #28, production deployment, production migrations, production secrets, provisioning the owner's production Super Admin account.
+
+Commits use the configured identity (see the repository preferences of the owner). No AI attribution trailers or footers.
+
+Approved decisions: Option A (section 11); dialog stacking and focus rules; 15-minute idle and 8-hour absolute platform session lifetimes (section 21).
+
+## 21. Increment: dialog stacking and platform inactivity timeouts
+
+Migration `022_platform_session_timeouts.sql` (additive): `sessions.last_active_at` and `sessions.absolute_expires_at`, with a constraint that platform sessions carry an absolute deadline. Existing platform sessions are backfilled.
+
+Server:
+- `PLATFORM_IDLE_MS` = 15 minutes, `PLATFORM_ABSOLUTE_MS` = 8 hours (`server/src/lib/sessions.ts`).
+- `findSession` refuses a platform session that is past its idle or absolute deadline. College sessions are not affected.
+- `createPlatformSession` sets both deadlines at sign-in. The absolute deadline is never extended.
+- Idle refresh happens only for user-driven requests: `POST /api/super-admin/activity` (called by the client on real interaction, throttled) and any write. Background GETs, including `GET /api/auth/me` polling, never refresh the idle clock. Socket traffic does not touch the session.
+- Refresh writes are throttled to once per 30 seconds.
+
+Client:
+- `dialogStack.ts`: one stack for modal dialogs. Only the top dialog handles Escape and Tab. Dialogs below are `inert`. Focus returns to the opener, or to the last control focused in the dialog now on top.
+- `Modal` is built on the stack. Backdrop clicks close only the top dialog.
+- The guarded action runner and the re-auth dialog both ignore a second request while one is in flight.
+- A 401 expires the session only when the server reports `UNAUTHENTICATED`. A wrong re-auth password or code (401 `INVALID_CREDENTIALS`) shows an error and keeps the dialog open. This fixes a defect where it signed the operator out.
+- `platformAuth.tsx` mirrors the server deadlines and reports activity on pointer and keyboard input, at most once a minute.
+- `SessionTimeoutDialog`: a "Still there?" warning two minutes before the idle deadline.
+
+Tests:
+- Server: `server/test/integration.test.ts`, describe "platform session timeouts" (7 cases). Full server suite: 361/361 passed locally.
+- Browser: `client/e2e/super-admin-dialogs.spec.ts` (10 cases, mocked Super Admin API, Playwright clock). Chromium: 10/10 passed locally. Firefox and WebKit not run yet.
+
+Known limitations:
+- The idle-timeout message is shown by the client when its own timer fires. When the server ends the session while the tab is in the background, the 60-second check shows the generic "Your session ended" message.
+- Activity is client-reported from real input. The server cannot tell a human from a script that sends `/activity`, but it can only extend a session its holder already has.
+
+Local test environment (not part of the repository): PostgreSQL 16 started from the `embedded-postgres` package under a non-root user, on port 5432. Chromium run with the installed headless shell via `CHROMIUM_PATH`.

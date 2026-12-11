@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider } from 'react-router-dom';
 import { AuthProvider } from './lib/auth';
 import { PlatformAuthProvider } from './lib/platformAuth';
+import { SessionTimeoutDialog } from './components/platform/SessionTimeoutDialog';
 import { PlatformLogin } from './pages/platform/PlatformLogin';
 import { PlatformDashboard } from './pages/platform/PlatformDashboard';
 import { RequireRole } from './components/RequireRole';
@@ -65,7 +66,7 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />
     <Route path="/signup" element={<PublicAuth><SignUp /></PublicAuth>} />
     <Route path="/account/password" element={<ChangePassword />} />
-    <Route path="/super-admin" element={<PlatformAuthProvider><Outlet /></PlatformAuthProvider>}>
+    <Route path="/super-admin" element={<PlatformAuthProvider><SessionTimeoutDialog /><Outlet /></PlatformAuthProvider>}>
       <Route index element={<Navigate to="/super-admin/dashboard" replace />} />
       <Route path="login" element={<PlatformLogin />} />
       <Route path="dashboard" element={<PlatformDashboard />} />

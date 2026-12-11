@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../../lib/api';
 import {
   platformApi,
@@ -36,8 +36,13 @@ interface Pending {
  */
 function useGuard(setPending: (p: Pending | null) => void) {
   const { reportError } = usePlatformAuth();
+  // Only one sensitive action may be in flight. A second call while one is running is ignored, so a double click
+  // or a repeated confirmation cannot execute the same administrative mutation twice.
+  const inFlight = useRef(false);
   return useCallback(
     async (run: () => Promise<void>, onError: (message: string) => void) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
       try {
         await run();
       } catch (err) {
@@ -47,6 +52,8 @@ function useGuard(setPending: (p: Pending | null) => void) {
           return;
         }
         onError(err instanceof ApiError ? err.message : 'That did not work. Try again.');
+      } finally {
+        inFlight.current = false;
       }
     },
     [reportError, setPending]
@@ -388,8 +395,13 @@ function ReauthDialog({ onConfirmed, onCancel }: { onConfirmed: () => Promise<vo
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // A second submit while one confirmation is in flight is ignored, so the pending operation runs once.
+  const inFlight = useRef(false);
+
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -402,6 +414,7 @@ function ReauthDialog({ onConfirmed, onCancel }: { onConfirmed: () => Promise<vo
       setCode('');
       setError(err instanceof ApiError ? err.message : 'Confirmation failed. Try again.');
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }

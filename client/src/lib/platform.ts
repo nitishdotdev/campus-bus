@@ -116,8 +116,17 @@ export interface Overview {
   recentActivity: { action: string; entity: string; collegeId: number | null; at: string }[];
 }
 
+/** Server-side deadlines for the platform session, returned after each user-driven activity report. */
+export interface PlatformActivity {
+  idleExpiresAt: string;
+  absoluteExpiresAt: string;
+  idleTimeoutMs: number;
+  absoluteLifetimeMs: number;
+}
+
 export const platformApi = {
   session: () => api<PlatformSession>('GET', '/api/auth/me'),
+  activity: () => api<PlatformActivity>('POST', '/api/super-admin/activity'),
   password: (email: string, password: string, enrollmentToken?: string) =>
     api<{ mfa: MfaChallenge }>('POST', '/api/super-admin/login', {
       email,

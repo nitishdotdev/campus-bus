@@ -10,7 +10,7 @@ import { collegeDb, createPool } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
 import { migrate } from '../src/cli/migrate.js';
-import { createSession, sha256, SESSION_COOKIE } from '../src/lib/sessions.js';
+import { createPlatformSession, createSession, PLATFORM_ABSOLUTE_MS, PLATFORM_IDLE_MS, sha256, SESSION_COOKIE } from '../src/lib/sessions.js';
 import { hashPassword } from '../src/lib/passwords.js';
 import proxy from '../../client/api/proxy.js';
 import { purgeExpired } from '../src/services/retention.js';
@@ -1565,7 +1565,7 @@ describe('platform administration (Option A)', () => {
   /** Test shortcut for authorization tests only: issues a platform session directly. MFA is tested on its own below. */
   async function platformSession(email: string): Promise<{ cookie: string; csrf: string }> {
     const id = await userIdOf(email);
-    const s = await createSession(db, id, config.sessionTtlMs, 'platform', new Date());
+    const s = await createPlatformSession(db, id, new Date());
     return { cookie: `${SESSION_COOKIE}=${s.token}`, csrf: s.csrfToken };
   }
 
@@ -2050,6 +2050,81 @@ describe('platform administration (Option A)', () => {
     expect(await sql('SELECT DISTINCT role FROM users ORDER BY role')).toEqual([{ role: 'admin' }, { role: 'driver' }, { role: 'student' }]);
     expect(await sql('SELECT count(*)::int AS n FROM users WHERE college_id IS NULL')).toEqual([{ n: 0 }]);
   });
+
+  describe('platform session timeouts', () => {
+    /** Moves a session's deadlines into the past, so the server must enforce them on the next request. */
+    const ageSession = (hash: string, sql_: string) => sql(sql_, [hash]);
+    const tokenHashOf = (cookie: string) => sha256(tokenOf(cookie));
+    const lastActive = async (hash: string) =>
+      (await sql<{ last_active_at: Date }>('SELECT last_active_at FROM sessions WHERE token_hash = $1', [hash]))[0]!.last_active_at;
+
+    it('a platform session carries an idle deadline and an absolute deadline eight hours after sign-in', async () => {
+      const { cookie } = await platformSession(OWNER);
+      const [row] = await sql<{ absolute_expires_at: Date; expires_at: Date; last_active_at: Date }>(
+        'SELECT absolute_expires_at, expires_at, last_active_at FROM sessions WHERE token_hash = $1', [tokenHashOf(cookie)]
+      );
+      const absolute = new Date(row!.absolute_expires_at).getTime() - Date.now();
+      expect(absolute).toBeGreaterThan(PLATFORM_ABSOLUTE_MS - 60_000);
+      expect(absolute).toBeLessThanOrEqual(PLATFORM_ABSOLUTE_MS);
+      expect(new Date(row!.expires_at).getTime()).toBe(new Date(row!.absolute_expires_at).getTime());
+      expect(Date.now() - new Date(row!.last_active_at).getTime()).toBeLessThan(60_000);
+    });
+
+    it('refuses a platform session that has been idle for more than 15 minutes, even though its cookie is still valid', async () => {
+      const { cookie, csrf } = await platformSession(OWNER);
+      await ageSession(tokenHashOf(cookie), `UPDATE sessions SET last_active_at = now() - interval '${PLATFORM_IDLE_MS / 60_000 + 1} minutes' WHERE token_hash = $1`);
+      expect((await call('GET', '/api/super-admin/overview', { cookie })).status).toBe(401);
+      expect((await call('POST', '/api/super-admin/activity', { cookie, csrf })).status).toBe(401);
+    });
+
+    it('background polling of the session check does not refresh the idle clock', async () => {
+      const { cookie } = await platformSession(OWNER);
+      const hash = tokenHashOf(cookie);
+      await ageSession(hash, "UPDATE sessions SET last_active_at = now() - interval '10 minutes' WHERE token_hash = $1");
+      const before = await lastActive(hash);
+      for (let i = 0; i < 3; i += 1) {
+        expect((await call('GET', '/api/auth/me', { cookie })).status).toBe(200);
+        expect((await call('GET', '/api/super-admin/overview', { cookie })).status).toBe(200);
+      }
+      expect((await lastActive(hash)).getTime()).toBe(before.getTime());
+    });
+
+    it('a user-driven activity report refreshes the idle clock and returns the server deadlines', async () => {
+      const { cookie, csrf } = await platformSession(OWNER);
+      const hash = tokenHashOf(cookie);
+      await ageSession(hash, "UPDATE sessions SET last_active_at = now() - interval '10 minutes' WHERE token_hash = $1");
+      const res = await call('POST', '/api/super-admin/activity', { cookie, csrf });
+      expect(res.status).toBe(200);
+      const body = res.body as { idleExpiresAt: string; absoluteExpiresAt: string; idleTimeoutMs: number };
+      expect(body.idleTimeoutMs).toBe(PLATFORM_IDLE_MS);
+      expect(new Date(body.idleExpiresAt).getTime() - Date.now()).toBeGreaterThan(PLATFORM_IDLE_MS - 60_000);
+      expect(Date.now() - (await lastActive(hash)).getTime()).toBeLessThan(60_000);
+    });
+
+    it('the absolute lifetime cannot be extended by activity', async () => {
+      const { cookie, csrf } = await platformSession(OWNER);
+      const hash = tokenHashOf(cookie);
+      await ageSession(hash, "UPDATE sessions SET absolute_expires_at = now() - interval '1 second', expires_at = now() - interval '1 second' WHERE token_hash = $1");
+      expect((await call('POST', '/api/super-admin/activity', { cookie, csrf })).status).toBe(401);
+      expect((await call('GET', '/api/super-admin/overview', { cookie })).status).toBe(401);
+    });
+
+    it('a user-driven write still refreshes the idle clock', async () => {
+      const { cookie, csrf } = await platformSession(OWNER);
+      const hash = tokenHashOf(cookie);
+      await ageSession(hash, "UPDATE sessions SET last_active_at = now() - interval '10 minutes' WHERE token_hash = $1");
+      // A refused write still counts as user activity: the operator acted, the server rejected the action.
+      await call('POST', '/api/super-admin/colleges', { cookie, csrf, body: { name: '', slug: '' } });
+      expect(Date.now() - (await lastActive(hash)).getTime()).toBeLessThan(60_000);
+    });
+
+    it('college sessions are not subject to the platform idle timeout', async () => {
+      const id = await userIdOf(OTHER);
+      const s = await createSession(db, id, config.sessionTtlMs, 'college');
+      await sql("UPDATE sessions SET last_active_at = now() - interval '2 hours' WHERE token_hash = $1", [sha256(s.token)]);
+      expect((await call('GET', '/api/auth/me', { cookie: `${SESSION_COOKIE}=${s.token}` })).status).toBe(200);
+    });
+  });
 });
 
 describe('college lifecycle (Priority 2)', () => {
@@ -2074,7 +2149,7 @@ describe('college lifecycle (Priority 2)', () => {
 
   /** A platform session with a fresh step-up, for sensitive lifecycle actions. The password and TOTP flow is tested above. */
   async function freshPlatform(userId: number): Promise<{ cookie: string; csrf: string }> {
-    const s = await createSession(db, userId, config.sessionTtlMs, 'platform', new Date());
+    const s = await createPlatformSession(db, userId, new Date());
     return { cookie: `${SESSION_COOKIE}=${s.token}`, csrf: s.csrfToken };
   }
 
@@ -2115,7 +2190,7 @@ describe('college lifecycle (Priority 2)', () => {
   });
 
   it('creates a college only after a recent step-up, with a valid unique address, and audits it', async () => {
-    const stale = await createSession(db, xaId, config.sessionTtlMs, 'platform', null);
+    const stale = await createPlatformSession(db, xaId, null);
     const r = await call('POST', '/api/super-admin/colleges', { body: { slug: 'stale-step', name: 'No step-up' }, cookie: `${SESSION_COOKIE}=${stale.token}`, csrf: stale.csrfToken });
     expect(r.body.error.code).toBe('REAUTH_REQUIRED');
     expect((await call('POST', '/api/super-admin/colleges', { body: { slug: 'Bad Slug', name: 'x' }, cookie: platformSessionCookie, csrf: platformSessionCsrf })).status).toBe(400);

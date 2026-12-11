@@ -9,7 +9,11 @@ import { PASSWORD_MAX, burnPasswordTime, verifyPassword } from '../lib/passwords
 import { auditPlatform } from '../lib/audit.js';
 import {
   clearSessionCookie,
+  createPlatformSession,
   createSession,
+  PLATFORM_ABSOLUTE_MS,
+  PLATFORM_IDLE_MS,
+  touchPlatformSession,
   revokeAllUserSessions,
   revokeSessionByToken,
   setSessionCookie,
@@ -82,6 +86,19 @@ const MFA_NOT_CONFIGURED = 'Platform sign-in is not configured on this server.';
 export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; limits: RateLimits }): Router {
   const { db, config, hub, limits } = deps;
   const router = Router();
+  // User-driven platform requests refresh the idle clock. Background GETs (the 60-second session check) do not, so
+  // a tab left open cannot keep an unattended platform session alive. Writes are always user-driven.
+  router.use(async (req, _res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+    if (req.user?.scope !== 'platform') return next();
+    try {
+      await touchPlatformSession(db, req.user.sessionTokenHash);
+      next();
+    } catch (err) {
+      next(err);
+    }
+  });
+
 
   // Every platform response can carry a challenge, a session, an enrollment secret or recovery codes.
   // None of them may be cached by a browser or an intermediary.
@@ -233,12 +250,12 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
       } else {
         await auditPlatform(client, userId, 'platform.mfa_verified', 'user', userId, {});
       }
-      const session = await createSession(client, userId, config.sessionTtlMs, 'platform', new Date());
+      const session = await createPlatformSession(client, userId, new Date());
       return { user, session, recoveryCodes };
     });
     if (!outcome.ok) mfaFailure(outcome.reason, outcome.attemptsLeft);
     const { user, session, recoveryCodes } = outcome.value;
-    setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
+    setSessionCookie(res, session.token, config.cookieSecure, PLATFORM_ABSOLUTE_MS);
     res.json({
       user: { id: user.id, email: user.email, fullName: user.full_name, role: user.role },
       scope: 'platform',
@@ -253,12 +270,12 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     const body = parseBody(recoverySchema, req.body);
     const outcome = await completeWithRecoveryCode(db, key, body.challenge, body.code, async (client, userId) => {
       const user = await assertStillPlatform(client, userId);
-      const session = await createSession(client, userId, config.sessionTtlMs, 'platform', new Date());
+      const session = await createPlatformSession(client, userId, new Date());
       return { user, session };
     });
     if (!outcome.ok) mfaFailure(outcome.reason, outcome.attemptsLeft);
     const { user, session } = outcome.value;
-    setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
+    setSessionCookie(res, session.token, config.cookieSecure, PLATFORM_ABSOLUTE_MS);
     res.json({
       user: { id: user.id, email: user.email, fullName: user.full_name, role: user.role },
       scope: 'platform',
@@ -312,6 +329,21 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
         revokedSessions: effects.revokedSessions,
         openIncidents: effects.openIncidents
       }
+    });
+  });
+
+  /**
+   * The client reports real user interaction here (throttled). Returns the server's deadlines so the operator
+   * interface can warn before the idle timeout. This is the only read-style request that refreshes the idle clock.
+   */
+  router.post('/activity', requirePlatform(), async (req, res) => {
+    const touched = await touchPlatformSession(db, req.user!.sessionTokenHash);
+    if (!touched) throw fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+    res.json({
+      idleExpiresAt: touched.idleExpiresAt.toISOString(),
+      absoluteExpiresAt: touched.absoluteExpiresAt.toISOString(),
+      idleTimeoutMs: PLATFORM_IDLE_MS,
+      absoluteLifetimeMs: PLATFORM_ABSOLUTE_MS
     });
   });
 
@@ -392,7 +424,7 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
       return created;
     });
     hub.disconnectSession(me.sessionTokenHash);
-    setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
+    setSessionCookie(res, session.token, config.cookieSecure, PLATFORM_ABSOLUTE_MS);
     res.json({
       user: { id: me.id, email: me.email, fullName: me.fullName, role: me.role },
       scope: 'college',
