@@ -274,8 +274,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
         [since]
       ),
       db.query<{ published: number; unpublished: number; createdInWindow: number }>(
-        `SELECT count(*) FILTER (WHERE published)::int AS "published",
-                count(*) FILTER (WHERE NOT published)::int AS "unpublished",
+        `SELECT count(*) FILTER (WHERE published AND archived_at IS NULL)::int AS "published",
+                count(*) FILTER (WHERE NOT published AND archived_at IS NULL)::int AS "unpublished",
                 count(*) FILTER (WHERE created_at >= $1::timestamptz)::int AS "createdInWindow"
            FROM announcements`,
         [since]
@@ -514,8 +514,9 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const released: { driverId: number; routeId: number }[] = [];
     let previousRouteId: number | null = null;
     const bus = await withTransaction(db, async (c) => {
-      const current = await c.query<{ id: number }>('SELECT id FROM buses WHERE id = $1 FOR UPDATE', [id]);
+      const current = await c.query<{ archived: boolean }>('SELECT archived_at IS NOT NULL AS archived FROM buses WHERE id = $1 FOR UPDATE', [id]);
       if (!current.rows[0]) throw fail(404, 'NOT_FOUND', 'Bus not found.');
+      if (current.rows[0].archived) throw fail(409, 'BUS_ARCHIVED', 'Restore this bus before changing it.');
       if (body.capacity !== undefined) {
         const overCapacity = await c.query("SELECT 1 FROM trips WHERE bus_id = $1 AND status = 'active' AND passenger_count > $2", [id, body.capacity]);
         if (overCapacity.rowCount) throw fail(409, 'CAPACITY_EXCEEDED', 'Capacity cannot be below the reported passenger count.');
@@ -543,9 +544,9 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
         previousRouteId = (await clearLiveAssignments(c, [id]))[0]?.previousRouteId ?? null;
       }
       await c.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE bus_id = $1', [id]);
+      await audit(c, actor(req), 'bus.updated', 'bus', id, { changes: Object.keys(body) });
       return updated.rows[0];
     });
-    await audit(db, actor(req), 'bus.updated', 'bus', id, { changes: Object.keys(body) });
     // A bus has at most one active assignment (unique index), so at most one driver is notified.
     await publishBuses(req.user!.collegeId, [{ busId: id, driverId: released[0]?.driverId ?? null, previousRouteId }]);
     for (const r of released) hub.releaseDriverRoute(r.driverId, r.routeId);
@@ -566,8 +567,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       if (assigned.rowCount) throw fail(409, 'BUS_ASSIGNED', 'Unassign this bus from its driver and route before deleting it.');
       await c.query('UPDATE buses SET archived_at = now(), archived_by = $2, updated_at = now() WHERE id = $1', [id, actor(req)]);
       await c.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE bus_id = $1', [id]);
+      await audit(c, actor(req), 'bus.archived', 'bus', id, {});
     });
-    await audit(db, actor(req), 'bus.archived', 'bus', id, {});
     hub.publishOperation(req.user!.collegeId, 'transport');
     hub.invalidateStudentFleet(req.user!.collegeId);
     res.json({ bus: { id, archived: true } });
@@ -582,8 +583,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       if (!current.rows[0].archived) throw fail(409, 'NOT_ARCHIVED', 'This bus is not deleted.');
       await c.query('UPDATE buses SET archived_at = NULL, archived_by = NULL, updated_at = now() WHERE id = $1', [id]);
       await c.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE bus_id = $1', [id]);
+      await audit(c, actor(req), 'bus.restored', 'bus', id, {});
     });
-    await audit(db, actor(req), 'bus.restored', 'bus', id, {});
     hub.publishOperation(req.user!.collegeId, 'transport');
     hub.invalidateStudentFleet(req.user!.collegeId);
     res.json({ bus: { id, archived: false } });
@@ -840,9 +841,9 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       const state = await lockAnnouncement(c, id);
       if (state.archived) throw fail(409, 'ARCHIVED', 'Restore this announcement before changing it.');
       const { rows } = await c.query('UPDATE announcements SET published = $2 WHERE id = $1 RETURNING id, published', [id, body.published]);
+      await audit(c, actor(req), 'announcement.updated', 'announcement', id, { published: body.published });
       return rows[0];
     });
-    await audit(db, actor(req), 'announcement.updated', 'announcement', id, { published: body.published });
     hub.publishOperation(req.user!.collegeId, 'announcements');
     res.json({ announcement: row });
   });
@@ -855,8 +856,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       const state = await lockAnnouncement(c, id);
       if (state.archived) throw fail(409, 'ALREADY_ARCHIVED', 'This announcement is already archived.');
       await c.query('UPDATE announcements SET archived_at = now(), archived_by = $2 WHERE id = $1', [id, actor(req)]);
+      await audit(c, actor(req), 'announcement.archived', 'announcement', id, {});
     });
-    await audit(db, actor(req), 'announcement.archived', 'announcement', id, {});
     hub.publishOperation(req.user!.collegeId, 'announcements');
     res.json({ announcement: { id, archived: true } });
   });
@@ -868,8 +869,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       const state = await lockAnnouncement(c, id);
       if (!state.archived) throw fail(409, 'NOT_ARCHIVED', 'This announcement is not archived.');
       await c.query('UPDATE announcements SET archived_at = NULL, archived_by = NULL WHERE id = $1', [id]);
+      await audit(c, actor(req), 'announcement.restored', 'announcement', id, {});
     });
-    await audit(db, actor(req), 'announcement.restored', 'announcement', id, {});
     hub.publishOperation(req.user!.collegeId, 'announcements');
     res.json({ announcement: { id, archived: false } });
   });

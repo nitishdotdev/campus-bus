@@ -44,7 +44,7 @@ export function AnnouncementsPage() {
   const [pendingArchive, setPendingArchive] = useState<AnnouncementRow | null>(null);
   const cancelArchive = useCallback(() => setPendingArchive(null), []);
   const list = useApiData<{ items: AnnouncementRow[]; total: number }>(`/api/admin/announcements?limit=${PAGE_SIZE}&offset=${offset}&archived=${showArchived ? 1 : 0}`);
-  useOperationUpdates('announcements', list.reload);
+  useOperationUpdates('announcements', list.invalidate);
   const [msg, setMsg] = useState<Msg | null>(null);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');

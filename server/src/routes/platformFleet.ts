@@ -33,7 +33,7 @@ export function platformFleetRouter(db: Db): Router {
   router.get('/fleet/catalog', async (_req, res) => {
     const [colleges, buses, routes] = await Promise.all([
       db.query('SELECT id, name, status FROM colleges ORDER BY name, id'),
-      db.query('SELECT id, college_id AS "collegeId" FROM buses ORDER BY id'),
+      db.query('SELECT id, college_id AS "collegeId" FROM buses WHERE archived_at IS NULL ORDER BY id'),
       db.query('SELECT id, college_id AS "collegeId", code, name FROM routes ORDER BY code, id')
     ]);
     res.json({ colleges: colleges.rows, buses: buses.rows, routes: routes.rows });

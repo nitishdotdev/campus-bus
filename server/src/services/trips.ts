@@ -73,19 +73,27 @@ export interface TripServiceDeps {
 export async function startTrip(deps: TripServiceDeps, driverId: number, source: TelemetrySource, scheduleId?: number): Promise<TripSummary> {
   const trip = await withTransaction(deps.db, async (c) => {
     await assertUserCollegeActive(c, driverId);
-    const { rows } = await c.query<{ id: number; bus_id: number; route_id: number; bus_status: string; route_status: string }>(
-      `SELECT a.id, a.bus_id, a.route_id, b.status AS bus_status, r.status AS route_status
-         FROM assignments a
-         JOIN buses b ON b.id = a.bus_id
-         JOIN routes r ON r.id = a.route_id
-        WHERE a.driver_id = $1 AND a.active
+    // Match assignment creation: lock the driver, then the bus, before taking assignment/route locks.
+    // Archival locks this same bus until commit. Recheck the assignment because a revocation may
+    // have happened while waiting. NO KEY UPDATE still permits unrelated historical FK references.
+    await c.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [driverId]);
+    const { rows: [bus] } = await c.query<{ id: number; status: string; archived: boolean }>(
+      `SELECT b.id, b.status, b.archived_at IS NOT NULL AS archived FROM buses b
+        WHERE b.id = (SELECT bus_id FROM assignments WHERE driver_id = $1 AND active)
+        FOR NO KEY UPDATE OF b`, [driverId]
+    );
+    if (!bus) throw fail(409, 'NO_ASSIGNMENT', 'You do not have an active bus assignment.');
+    if (bus.archived) throw fail(409, 'BUS_ARCHIVED', 'Your bus is archived. Contact the transport office.');
+    if (bus.status !== 'active') throw fail(409, 'BUS_DISABLED', 'Your bus is disabled. Contact the transport office.');
+    const { rows: [asg] } = await c.query<{ id: number; bus_id: number; route_id: number; route_status: string }>(
+      `SELECT a.id, a.bus_id, a.route_id, r.status AS route_status
+         FROM assignments a JOIN routes r ON r.id = a.route_id
+        WHERE a.driver_id = $1 AND a.bus_id = $2 AND a.active
         FOR SHARE OF r
         FOR UPDATE OF a`,
-      [driverId]
+      [driverId, bus.id]
     );
-    const asg = rows[0];
     if (!asg) throw fail(409, 'NO_ASSIGNMENT', 'You do not have an active bus assignment.');
-    if (asg.bus_status !== 'active') throw fail(409, 'BUS_DISABLED', 'Your bus is disabled. Contact the transport office.');
     if (asg.route_status !== 'active') throw fail(409, 'ROUTE_DISABLED', 'Your route is disabled. Contact the transport office.');
     if (source === 'simulated' && !deps.config.simulatedGpsAllowed) {
       throw fail(403, 'SIMULATION_DISABLED', 'Simulated GPS is not available in this environment.');

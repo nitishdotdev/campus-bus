@@ -51,7 +51,7 @@ const queries = {
      LEFT JOIN users resolver ON resolver.id = COALESCE(i.platform_resolved_by, i.resolved_by)
      WHERE ($1::bigint IS NULL OR c.id = $1) AND i.status ILIKE $2
      ORDER BY (i.status = 'open') DESC, i.created_at DESC, i.id DESC`,
-  announcements: `SELECT a.id, a.title, a.body, a.severity, a.published, a.expires_at AS "expiresAt",
+  announcements: `SELECT a.id, a.title, a.body, a.severity, (a.published AND a.archived_at IS NULL) AS published, a.archived_at AS "archivedAt", a.expires_at AS "expiresAt",
      a.created_at AS "createdAt", c.name AS college
      FROM announcements a JOIN colleges c ON c.id = a.college_id
      WHERE ($1::bigint IS NULL OR c.id = $1) AND a.title ILIKE $2
@@ -285,9 +285,11 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
     const id = idParam(req.params.id);
     const { published } = parseBody(z.strictObject({ published: z.boolean() }), req.body);
     const collegeId = await withTransaction(db, async (c) => {
-      const { rows: [item] } = await c.query<{ college_id: number }>(
-        'UPDATE announcements SET published = $2 WHERE id = $1 RETURNING college_id', [id, published]);
+      const { rows: [item] } = await c.query<{ college_id: number; archived: boolean }>(
+        'SELECT college_id, archived_at IS NOT NULL AS archived FROM announcements WHERE id = $1 FOR UPDATE', [id]);
       if (!item) throw fail(404, 'NOT_FOUND', 'Announcement not found.');
+      if (item.archived) throw fail(409, 'ARCHIVED', 'Restore this announcement before changing its visibility.');
+      await c.query('UPDATE announcements SET published = $2 WHERE id = $1', [id, published]);
       await auditPlatform(c, req.user!.id, 'platform.announcement_visibility_changed', 'announcement', id, { collegeId: item.college_id, published });
       return item.college_id;
     });

@@ -181,9 +181,18 @@ describe('bus deletion', () => {
     expect(r.status).toBe(409);
     expect(codeOf(r.body)).toContain('TRIP_ACTIVE');
     expect((await sql('SELECT archived_at FROM buses WHERE id = $1', [id]))[0].archived_at).toBeNull();
-    // Trip history must survive any later archival: end the trip, keep the row.
+    // Check the same persisted trip and GPS sample across a real archive/restore cycle.
     await sql("UPDATE trips SET status = 'ended', ended_at = now() WHERE id = $1", [trip!.id]);
-    expect((await sql('SELECT count(*)::int AS n FROM trips WHERE bus_id = $1', [id]))[0].n).toBe(1);
+    await sql(`INSERT INTO telemetry_samples (trip_id, seq, lat, lng, accuracy_m, recorded_at, source)
+               VALUES ($1, 1, 28, 77, 5, now(), 'production')`, [trip!.id]);
+    const history = () => sql(`SELECT t.id, t.status, t.assignment_id, t.ended_at, s.id AS sample_id, s.seq, s.lat, s.lng
+                                FROM trips t JOIN telemetry_samples s ON s.trip_id = t.id WHERE t.id = $1`, [trip!.id]);
+    const before = await history();
+    expect(before).toHaveLength(1);
+    expect((await call('DELETE', `/api/admin/buses/${id}`, { cookie: adminCookie, csrf: adminCsrf })).status).toBe(200);
+    expect(await history()).toEqual(before);
+    expect((await call('POST', `/api/admin/buses/${id}/restore`, { cookie: adminCookie, csrf: adminCsrf })).status).toBe(200);
+    expect(await history()).toEqual(before);
   });
 
   it('restores a deleted bus to the active list, and refuses to restore one that is not deleted', async () => {
@@ -272,5 +281,104 @@ describe('announcement archival', () => {
     const stillPublished = (await sql<{ published: boolean; archived_at: Date | null }>('SELECT published, archived_at FROM announcements WHERE id = $1', [platform!.id]))[0]!;
     expect(stillPublished.published).toBe(true);
     expect(stillPublished.archived_at).toBeNull();
+  });
+});
+
+describe('archival transaction invariants', () => {
+  const admin = () => ({ cookie: adminCookie, csrf: adminCsrf });
+
+  async function fixture(code: string) {
+    const [bus] = await sql<{ id: number }>('INSERT INTO buses (code, capacity) VALUES ($1, 30) RETURNING id', [code]);
+    await sql('INSERT INTO bus_live (bus_id) VALUES ($1)', [bus!.id]);
+    const email = `${code.toLowerCase()}@fixture.test`;
+    const [driver] = await sql<{ id: number }>(
+      "INSERT INTO users (email, full_name, role, password_hash) SELECT $1, $2, 'driver', password_hash FROM users WHERE id = $3 RETURNING id",
+      [email, code, driverId]
+    );
+    const [route] = await sql<{ id: number }>("SELECT id FROM routes WHERE code = 'RX'");
+    const id = bus!.id;
+    return {
+      id, email,
+      archive: () => call('DELETE', `/api/admin/buses/${id}`, admin()),
+      assign: () => call('POST', '/api/admin/assignments', { ...admin(), body: { busId: id, driverId: driver!.id, routeId: route!.id } })
+    };
+  }
+
+  // Hold the normal bus lock until both requests have actually reached the database. Checking the
+  // wait graph avoids relying on the scheduler or an arbitrary delay to manufacture overlap.
+  async function raceOnBus(id: number, first: () => Promise<Res>, second: () => Promise<Res>) {
+    const holder = await db.connect();
+    const requests: Promise<Res>[] = [];
+    try {
+      await holder.query('BEGIN');
+      const { rows: [owner] } = await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      await holder.query('SELECT id FROM buses WHERE id = $1 FOR UPDATE', [id]);
+      for (const start of [first, second]) {
+        requests.push(start());
+        const deadline = Date.now() + 7_000;
+        for (;;) {
+          const [row] = await sql<{ n: number }>(`WITH RECURSIVE waiting(pid) AS (
+            SELECT $1::int UNION SELECT s.pid FROM pg_stat_activity s JOIN waiting w
+              ON w.pid = ANY(pg_blocking_pids(s.pid)) WHERE s.datname = current_database()
+          ) SELECT (count(*)-1)::int AS n FROM waiting`, [owner!.pid]);
+          if (row!.n >= requests.length) break;
+          if (Date.now() >= deadline) throw new Error('Expected database requests to queue on the bus lock');
+          await new Promise<void>((resolve) => setTimeout(resolve, 10));
+        }
+      }
+    } finally {
+      try { await holder.query('ROLLBACK'); } finally { holder.release(); }
+      await Promise.allSettled(requests);
+    }
+    return Promise.all(requests);
+  }
+
+  it.each([true, false])('serializes archival and assignment in either lock order (archive first: %s)', async (archiveFirst) => {
+    const f = await fixture(archiveFirst ? 'RACE-AA' : 'RACE-AB');
+    const [left, right] = await raceOnBus(f.id, archiveFirst ? f.archive : f.assign, archiveFirst ? f.assign : f.archive);
+    expect([left!.status, right!.status]).toEqual([archiveFirst ? 200 : 201, 409]);
+    expect(right!.body.error.code).toBe(archiveFirst ? 'BUS_ARCHIVED' : 'BUS_ASSIGNED');
+    const [state] = await sql(`SELECT archived_at IS NOT NULL AS archived,
+        (SELECT count(*)::int FROM assignments WHERE bus_id = b.id AND active) AS assigned FROM buses b WHERE b.id = $1`, [f.id]);
+    expect(state).toEqual({ archived: archiveFirst, assigned: archiveFirst ? 0 : 1 });
+    if (archiveFirst) {
+      const edit = await call('PATCH', `/api/admin/buses/${f.id}`, { ...admin(), body: { capacity: 42 } });
+      expect(edit.status).toBe(409);
+      expect(edit.body.error.code).toBe('BUS_ARCHIVED');
+      expect((await sql('SELECT capacity FROM buses WHERE id = $1', [f.id]))[0].capacity).toBe(30);
+    }
+  });
+
+  it.each([true, false])('preserves the active assignment/trip during archival (start first: %s)', async (startFirst) => {
+    const f = await fixture(startFirst ? 'RACE-TA' : 'RACE-TB');
+    const driver = await login(f.email, 'driver');
+    expect((await f.assign()).status).toBe(201);
+    const start = () => call('POST', '/api/driver/trips', { ...driver, body: { source: 'production' } });
+    const [left, right] = await raceOnBus(f.id, startFirst ? start : f.archive, startFirst ? f.archive : start);
+    const [started, refused] = startFirst ? [left!, right!] : [right!, left!];
+    expect(started.status).toBe(201);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe(startFirst ? 'TRIP_ACTIVE' : 'BUS_ASSIGNED');
+    const [state] = await sql(`SELECT b.archived_at, a.active, t.id FROM buses b
+      JOIN assignments a ON a.bus_id = b.id JOIN trips t ON t.assignment_id = a.id
+      WHERE b.id = $1 AND t.status = 'active'`, [f.id]);
+    expect(state).toEqual({ archived_at: null, active: true, id: started.body.trip.id });
+  });
+
+  it('rolls back an archive, including the live version bump, when the audit write fails', async () => {
+    const f = await fixture('AUDIT-FAIL');
+    // This suite owns its isolated test schema. NOT VALID skips old rows but checks each new write.
+    await sql("ALTER TABLE audit_events ADD CONSTRAINT archival_test_audit_failure CHECK (action <> 'bus.archived') NOT VALID");
+    try {
+      const rejected = await f.archive();
+      expect(rejected.status).toBe(400);
+      expect(rejected.body.error.code).toBe('VALIDATION_FAILED');
+      const [state] = await sql('SELECT archived_at, archived_by, version FROM buses JOIN bus_live ON bus_id = buses.id WHERE buses.id = $1', [f.id]);
+      expect(state).toEqual({ archived_at: null, archived_by: null, version: 0 });
+      expect(await sql("SELECT id FROM audit_events WHERE action = 'bus.archived' AND entity_id = $1", [String(f.id)])).toHaveLength(0);
+    } finally {
+      await sql('ALTER TABLE audit_events DROP CONSTRAINT archival_test_audit_failure');
+    }
+    expect((await f.archive()).status).toBe(200);
   });
 });

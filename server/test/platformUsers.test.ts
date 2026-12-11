@@ -193,6 +193,78 @@ afterAll(async () => {
   await db.end();
 });
 
+describe('operational surfaces after archival', () => {
+  it('removes alerts and read IDs while archived, retaining actual reads and created-history on restore', async () => {
+    const [admin, student, driver, operator] = await Promise.all([
+      collegeLogin(OPS_ADMIN, 'admin'), collegeLogin(STUDENT, 'student'), collegeLogin(DRIVER, 'driver'), platformSession(OWNER)
+    ]);
+    const title = 'Archival visibility fixture';
+    const created = await call('POST', '/api/admin/announcements', { ...admin, body: { title, body: 'Temporary service alert', severity: 'alert' } });
+    expect(created.status).toBe(201);
+    const id: number = created.body.announcement.id;
+    const path = '/api/admin/announcements/' + id;
+    const alerts = async () => (await call('GET', '/api/notifications', student)).body.items.map((item: { key: string }) => item.key);
+    const reads = async (session: Session) => (await call('GET', '/api/announcement-reads', session)).body.ids;
+    const mark = (session: Session) => call('PUT', '/api/announcement-reads', { ...session, body: { ids: [id] } });
+    const report = async () => (await call('GET', '/api/admin/reports?days=7', admin)).body.announcements;
+    const history = async () => (await call('GET', '/api/super-admin/announcements?filter=' + encodeURIComponent(title), operator)).body.items[0];
+
+    expect(await alerts()).toContain('alert:' + id);
+    expect((await mark(driver)).status).toBe(204);
+    expect(await reads(driver)).toContain(id);
+    const before = await report();
+    expect((await call('DELETE', path, admin)).status).toBe(200);
+    expect(await alerts()).not.toContain('alert:' + id);
+    expect(await reads(driver)).not.toContain(id);
+    expect((await mark(student)).status).toBe(204);
+    expect(await reads(student)).not.toContain(id);
+    expect(await report()).toEqual({ ...before, published: before.published - 1 });
+    expect(await history()).toMatchObject({ id, published: false, archivedAt: expect.any(String) });
+    expect(await call('PATCH', '/api/super-admin/announcements/' + id, { ...operator, body: { published: false } }))
+      .toMatchObject({ status: 409, body: { error: { code: 'ARCHIVED' } } });
+
+    expect((await call('POST', path + '/restore', admin)).status).toBe(200);
+    expect(await reads(driver)).toContain(id);     // Pre-archive receipt was preserved.
+    expect(await reads(student)).not.toContain(id); // A hidden notice was not marked as read.
+    expect(await alerts()).toContain('alert:' + id);
+    expect(await history()).toMatchObject({ id, published: true, archivedAt: null });
+    expect(await report()).toEqual(before);
+  });
+
+  it('keeps platform fleet catalogs, dashboard totals and college inventory consistent through archive and restore', async () => {
+    const admin = await collegeLogin(OPS_ADMIN, 'admin');
+    const operator = await platformSession(OWNER);
+    const college = collegeIds.existing;
+    const created = await call('POST', '/api/admin/buses', { ...admin, body: { code: 'VIS-01', capacity: 24 } });
+    expect(created.status).toBe(201);
+    const id: number = created.body.bus.id;
+    const inventory = async () => {
+      const [catalog, fleet, overview, colleges, detail] = await Promise.all([
+        'fleet/catalog', 'fleet', 'overview', 'colleges?limit=100', 'colleges/' + college
+      ].map((route) => call('GET', '/api/super-admin/' + route, operator)));
+      expect([catalog, fleet, overview, colleges, detail].map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+      return {
+        catalog: catalog.body.buses.some((b: { id: number }) => b.id === id),
+        fleet: fleet.body.buses.some((b: { busId: number }) => b.busId === id),
+        total: overview.body.counts.buses_total as number,
+        active: overview.body.counts.buses_active as number,
+        listCount: colleges.body.items.find((row: { id: number }) => row.id === college).busCount as number,
+        detailCount: detail.body.counts.buses as number
+      };
+    };
+    const before = await inventory();
+    expect(before).toMatchObject({ catalog: true, fleet: true });
+    const path = '/api/admin/buses/' + id;
+    expect((await call('DELETE', path, admin)).status).toBe(200);
+    expect(await inventory()).toEqual({
+      catalog: false, fleet: false, total: before.total - 1, active: before.active - 1,
+      listCount: before.listCount - 1, detailCount: before.detailCount - 1
+    });
+    expect((await call('POST', path + '/restore', admin)).status).toBe(200);
+    expect(await inventory()).toEqual(before);
+  });
+});
+
 describe('platform account administration: access and directory', () => {
   it('keeps the directory and every change closed to college sessions, students and anonymous callers', async () => {
     const ops = await collegeLogin(OPS_ADMIN, 'admin');

@@ -14,7 +14,7 @@ const dictionaries = {
   trips: { label: 'Trips', filter: 'Trip status', title: 'bus', fields: [['route', 'Route'], ['driver', 'Driver'], ['status', 'Status'], ['startedAt', 'Started'], ['endedAt', 'Ended'], ['endReason', 'End reason'], ['plannedDeparture', 'Planned departure']] },
   assignments: { label: 'Assignments', filter: 'Assignment status', title: 'bus', fields: [['route', 'Route'], ['driver', 'Driver'], ['active', 'Active']] },
   incidents: { label: 'Incidents and emergency alerts', filter: 'Incident status', title: 'type', fields: [['status', 'Status'], ['bus', 'Bus'], ['reporter', 'Reported by'], ['createdAt', 'Reported'], ['note', 'Details'], ['resolver', 'Resolved by'], ['resolvedAt', 'Resolved']] },
-  announcements: { label: 'Announcements', filter: 'Announcement title', title: 'title', fields: [['body', 'Message'], ['severity', 'Severity'], ['published', 'Published'], ['createdAt', 'Created'], ['expiresAt', 'Expires']] },
+  announcements: { label: 'Announcements', filter: 'Announcement title', title: 'title', fields: [['body', 'Message'], ['severity', 'Severity'], ['published', 'Published'], ['archivedAt', 'Archived'], ['createdAt', 'Created'], ['expiresAt', 'Expires']] },
   audit: { label: 'Audit log', filter: 'Action, entity or request ID', title: 'action', fields: [['actor', 'Actor'], ['entity', 'Entity'], ['entityId', 'Entity ID'], ['createdAt', 'Time']] }
 } as const;
 
@@ -35,7 +35,7 @@ function operationFor(view: OperationsView, row: Row): Operation | undefined {
   if (view === 'trips' && row.status === 'active') return { label: 'End trip', path: `/trips/${row.id}/end`, method: 'POST' };
   if (view === 'assignments' && row.active) return { label: 'Release assignment', path: `/assignments/${row.id}/release`, method: 'POST' };
   if (view === 'incidents' && row.status === 'open') return { label: 'Resolve incident', path: `/incidents/${row.id}/resolve`, method: 'POST' };
-  if (view === 'announcements') return {
+  if (view === 'announcements' && !row.archivedAt) return {
     label: row.published ? 'Unpublish announcement' : 'Publish announcement',
     path: `/announcements/${row.id}`, method: 'PATCH', published: !row.published
   };

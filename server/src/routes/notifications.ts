@@ -101,7 +101,7 @@ export function notificationsRouter(pool: Db, config: Config): Router {
     if (settings.announcements) {
       const alerts = await db.query<{ id: number; title: string }>(
         `SELECT a.id, a.title FROM announcements a
-         WHERE a.published AND a.severity = 'alert' AND (a.expires_at IS NULL OR a.expires_at > now())
+         WHERE a.published AND a.archived_at IS NULL AND a.severity = 'alert' AND (a.expires_at IS NULL OR a.expires_at > now())
            AND NOT EXISTS (SELECT 1 FROM announcement_reads ar WHERE ar.user_id = $1 AND ar.announcement_id = a.id)
          ORDER BY a.id DESC LIMIT 10`, [user.id]
       );

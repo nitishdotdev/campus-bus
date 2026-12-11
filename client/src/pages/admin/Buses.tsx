@@ -5,6 +5,7 @@ import { AsyncStatus, ConfirmDialog, Notice, PageHeader, errText, useFocusTarget
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ApiError, api } from '../../lib/api';
+import { useOperationUpdates } from '../../lib/live';
 import { useApiData } from '../../lib/useApiData';
 
 interface BusRow {
@@ -47,6 +48,7 @@ export function BusesPage() {
   const [pendingArchive, setPendingArchive] = useState<BusRow | null>(null);
   const cancelArchive = useCallback(() => setPendingArchive(null), []);
   const list = useApiData<{ items: BusRow[]; total: number }>(`/api/admin/buses?limit=${PAGE_SIZE}&offset=${offset}&archived=${showArchived ? 1 : 0}`);
+  useOperationUpdates('transport', list.invalidate);
   const [msg, setMsg] = useState<Msg | null>(null);
 
   const [code, setCode] = useState('');
