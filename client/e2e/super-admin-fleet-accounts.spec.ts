@@ -1,4 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
+import { accessibilityScan } from './support/accessibility';
 import { expect, test, type Page } from './support/test';
 
 const college = { id: 7, name: 'North College', slug: 'north', status: 'suspended' };
@@ -100,6 +100,6 @@ test('Fleet keeps an untracked bus in the directory and off the map', async ({ p
   }
   await page.setViewportSize({ width: 320, height: 780 });
 
-  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  const result = await accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   expect(result.violations.map(({ id }) => id)).toEqual([]);
 });
