@@ -60,7 +60,12 @@ export function DriverDashboard() {
           <button type="button" className="nb-btn" onClick={d.reload}>Try again</button>
         </div>
       )}
-      {!dataReady && !d.loadError && <p className="nb-loading-line" role="status">Loading your assignment…</p>}
+      {!dataReady && !d.loadError && (
+        <div className="nb-loading-line" role="status">
+          <p>Loading your assignment…</p>
+          {d.slow && <p className="nb-muted">The server may be waking up. This can take up to a minute.</p>}
+        </div>
+      )}
 
       {dataReady && !a && (
         <section className="nb-panel nb-ops-hero nb-ops-hero-empty" aria-labelledby="no-bus-title">

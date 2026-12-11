@@ -41,6 +41,8 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
       body: body === undefined ? undefined : JSON.stringify(body)
     });
   } catch (err) {
+    // The caller cancelled on purpose: pass the AbortError through so it is not shown as a connection problem.
+    if (signal?.aborted) throw err;
     if (isReadTimeout(err, signal)) {
       throw new ApiError(0, 'TIMEOUT', 'The request took too long. Check your connection and try again.');
     }
