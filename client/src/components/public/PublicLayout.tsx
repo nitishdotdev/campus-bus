@@ -6,15 +6,15 @@ import { externalRel, footerNavigation, publicNavigation, socialLinks } from '..
 import { BusMark, Icon } from '../landing/Artwork';
 import '../../styles/landing.css';
 
-export function AccountLink({ tracking = false, className }: { tracking?: boolean; className?: string }) {
+export function AccountLink({ tracking = false, className, signup = false }: { tracking?: boolean; className?: string; signup?: boolean }) {
   const { user, mustChangePassword } = useAuth();
   const studentTracking = tracking && (!user || user.role === 'student');
   const to = user
     ? accountDestination(user.role, mustChangePassword, studentTracking)
-    : studentTracking ? studentAuthPath('/signin?role=student', true) : '/choose-role';
-  const label = studentTracking ? 'Track My Bus' : user ? 'My Dashboard' : 'Login/Signup';
+    : studentTracking ? studentAuthPath('/signin?role=student', true) : signup ? '/choose-role?intent=signup' : '/choose-role';
+  const label = signup ? 'Get Started with CampusBus' : studentTracking ? 'Track My Bus' : 'Login/Signup';
 
-  return <Link className={className} to={to}>{label}{tracking && <Icon name="arrow" />}</Link>;
+  return <Link className={className} to={to}>{label}{(tracking || signup) && <Icon name="arrow" />}</Link>;
 }
 
 function PublicNavbar() {

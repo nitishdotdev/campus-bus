@@ -38,6 +38,7 @@ test('desktop links reach the expected content and real account flows', async ({
   await expect(page).toHaveURL(/\/choose-role$/);
   await expect(page.getByRole('link', { name: 'Create a student account' })).toHaveAttribute('href', '/signup');
   await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Get Started with CampusBus' })).toHaveAttribute('href', '/choose-role?intent=signup');
   await page.getByRole('link', { name: 'Track My Bus' }).click();
   await expect(page).toHaveURL(/\/signin\?role=student&intent=tracking$/);
 });
@@ -146,9 +147,11 @@ test('tracking sign-in preserves the live panel and the dashboard link', async (
   await expect(page.getByRole('heading', { name: 'Live Bus Tracking' })).toBeVisible();
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(nav.getByRole('link', { name: 'My Dashboard' })).toHaveAttribute('href', '/student');
+  await expect(nav.getByRole('link', { name: 'Login/Signup' })).toHaveAttribute('href', '/student');
   await expect(page.getByRole('link', { name: 'Track My Bus' })).toHaveAttribute('href', '/student#live-panel');
-  await nav.getByRole('link', { name: 'My Dashboard' }).click();
+  await expect(page.getByRole('link', { name: 'Get Started with CampusBus' })).toHaveAttribute('href', '/student');
+  await expect(page.getByRole('link', { name: 'My Dashboard', exact: true })).toHaveCount(0);
+  await nav.getByRole('link', { name: 'Login/Signup' }).click();
   await expect(page).toHaveURL(/\/student$/);
 
   for (const path of ['/driver', '/admin']) {
@@ -165,8 +168,10 @@ for (const role of ['driver', 'admin']) {
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page).toHaveURL(new RegExp(`/${role}$`));
     await page.goto('/');
-    const dashboard = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'My Dashboard' });
+    const dashboard = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Login/Signup' });
     await expect(dashboard).toHaveAttribute('href', `/${role}`);
+    await expect(page.getByRole('link', { name: 'Get Started with CampusBus' })).toHaveAttribute('href', `/${role}`);
+    await expect(page.getByRole('link', { name: 'My Dashboard', exact: true })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Track My Bus' })).toHaveCount(0);
     await page.goto('/signin?role=student&intent=tracking');
     await expect(page).toHaveURL(new RegExp(`/${role}$`));

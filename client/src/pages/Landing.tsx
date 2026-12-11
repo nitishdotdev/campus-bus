@@ -78,7 +78,7 @@ export function Landing() {
           <p>Live tracking. Clear updates. Full fleet control.</p>
         </div>
         <div className="lp-final-campus"><CampusBuilding /></div>
-        <AccountLink className="lp-button lp-final-button" />
+        <AccountLink className="lp-button lp-final-button" signup />
       </section>
       <section className="lp-section lp-faq" id="faq" tabIndex={-1} aria-labelledby="faq-title">
         <h2 id="faq-title" className="lp-sticker lp-primary">FAQ</h2>
