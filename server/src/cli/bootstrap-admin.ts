@@ -1,4 +1,4 @@
-import { createInterface } from 'node:readline/promises';
+import { promptHidden } from './prompt-hidden.js';
 import { loadConfig } from '../config.js';
 import { createPool, withTransaction } from '../db.js';
 import { hashPassword, PASSWORD_MIN } from '../lib/passwords.js';
@@ -7,7 +7,7 @@ import { isEntrypoint } from '../lib/entry.js';
 /**
  * Creates the first (or an additional) administrator. There is no public admin
  * sign-up. Provide BOOTSTRAP_ADMIN_EMAIL / _NAME / _PASSWORD in the environment, or
- * pass --email and --name and type the password at the prompt (preferred, so it
+ * pass --email and --name and type the password at the masked prompt (preferred, so it
  * never lands in shell history). Refuses to overwrite an existing account.
  */
 export async function bootstrapAdmin(argv: string[], env: NodeJS.ProcessEnv): Promise<void> {
@@ -27,9 +27,7 @@ export async function bootstrapAdmin(argv: string[], env: NodeJS.ProcessEnv): Pr
   if (!name) throw new Error('A --name is required.');
   if (!password) {
     if (!process.stdin.isTTY) throw new Error('Set BOOTSTRAP_ADMIN_PASSWORD or run interactively.');
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    password = await rl.question('Admin password: ');
-    rl.close();
+    password = await promptHidden('Admin password: ');
   }
   if (password.length < PASSWORD_MIN) throw new Error(`Password must be at least ${PASSWORD_MIN} characters.`);
 
