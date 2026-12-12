@@ -45,6 +45,25 @@ test('signup shows inline errors next to each field and focuses the first invali
   expect((await accessibilityScan(page).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations.map(v=>v.id)).toEqual([]);
 });
 
+test('the joining method cannot change while signup is pending, and the invitation error stays visible when it returns', async ({page}) => {
+  await page.route('**/api/auth/signup', async route => {
+    await new Promise(resolve => setTimeout(resolve, 800));
+    await route.fulfill({status:400,contentType:'application/json',
+      body:JSON.stringify({error:{code:'INVALID_INVITATION',message:'This invitation is invalid or has expired.'}})});
+  });
+  await page.goto('/signup#invitation=' + 'A'.repeat(43));
+  await page.getByLabel('Full name').fill('Asha Student');
+  await page.getByLabel('Email').fill('asha@gmail.com');
+  await page.getByLabel('Password (10+ characters)').fill('correct horse 1');
+  await page.getByLabel(/I agree to the/).check();
+  await page.getByRole('button',{name:'Create account'}).click();
+  await expect(page.getByLabel('Select my college')).toBeDisabled();
+  await expect(page.getByLabel('I have an invitation code')).toBeDisabled();
+  await expect(page.locator('#invitation-error')).toHaveText('This invitation is invalid or has expired.');
+  await expect(page.getByLabel('I have an invitation code')).toBeEnabled();
+  await expect(page.getByLabel('Select my college')).toBeEnabled();
+});
+
 test('a duplicate email is reported on the email field, not as a generic banner', async ({page}) => {
   await page.route('**/api/auth/signup', route=>route.fulfill({status:409,contentType:'application/json',
     body:JSON.stringify({error:{code:'EMAIL_TAKEN',message:'An account with this email already exists.'}})}));

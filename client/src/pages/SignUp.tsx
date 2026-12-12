@@ -83,14 +83,19 @@ export function SignUp() {
     setErrors(found);
     if (Object.keys(found).length > 0) { focusFirstInvalid(found); return; }
     inFlight.current = true;
+    const submittedMethod = method;
     setBusy(true);
     try {
-      const enrollment = method === 'invitation' ? { invitation: invitation.trim() } : { collegeSlug };
+      const enrollment = submittedMethod === 'invitation' ? { invitation: invitation.trim() } : { collegeSlug };
       await signUp(email.trim(), fullName.trim(), password, enrollment);
       navigate(accountDestination('student', false, tracking), { replace: true });
     } catch (err) {
-      if (err instanceof ApiError && FIELD_FOR_SERVER_CODE[err.code]) {
-        const field = FIELD_FOR_SERVER_CODE[err.code]!;
+      const field = err instanceof ApiError ? FIELD_FOR_SERVER_CODE[err.code] : undefined;
+      // A college or invitation error is shown beside its field only while that method's field is on screen.
+      const fieldOnScreen = field === 'invitation' ? submittedMethod === 'invitation'
+        : field === 'college' ? submittedMethod === 'college'
+          : true;
+      if (err instanceof ApiError && field && fieldOnScreen) {
         const next: FieldErrors = { [field]: err.message };
         setErrors(next);
         focusFirstInvalid(next);
@@ -128,11 +133,11 @@ export function SignUp() {
         <fieldset className="field join-method">
           <legend>How do you join your college?</legend>
           <label className="choice">
-            <input type="radio" name="joinMethod" value="invitation" checked={method === 'invitation'} onChange={() => chooseMethod('invitation')} />
+            <input type="radio" name="joinMethod" value="invitation" checked={method === 'invitation'} disabled={busy} onChange={() => chooseMethod('invitation')} />
             <span>I have an invitation code</span>
           </label>
           <label className="choice">
-            <input type="radio" name="joinMethod" value="college" checked={method === 'college'} onChange={() => chooseMethod('college')} />
+            <input type="radio" name="joinMethod" value="college" checked={method === 'college'} disabled={busy} onChange={() => chooseMethod('college')} />
             <span>Select my college</span>
           </label>
         </fieldset>

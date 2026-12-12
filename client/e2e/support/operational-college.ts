@@ -56,7 +56,8 @@ export async function operationalCollege() {
       SELECT $1, $2, 'Operational college admin', 'admin', password_hash FROM public.users
        WHERE email = 'admin@campusbus.test' RETURNING id`, [college.id, email('admin')]);
     if (admin.rowCount !== 1) throw new Error('E2E college admin fixture unavailable');
-    return { slug, email, tag, name: college.name as string, close: async () => {
+    // The platform session cookie lets a browser test drive the real Super Admin dashboard as this operator.
+    return { slug, email, tag, name: college.name as string, platformCookie: cookie, close: async () => {
       await call('/colleges/' + college.id + '/public-enrollment', { enabled: false }, 200, 'PUT');
       await call('/logout', {}, 204);
     } };
