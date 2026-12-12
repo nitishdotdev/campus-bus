@@ -66,15 +66,17 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="/code-of-conduct" element={<CodeOfConduct />} />
     </Route>
     <Route path="/choose-role" element={<PublicAuth><ChooseRole /></PublicAuth>} />
-    <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />
     <Route path="/signup" element={<PublicAuth><SignUp /></PublicAuth>} />
     <Route path="/account/password" element={<ChangePassword />} />
     <Route path="/account/email-link" element={<AccountEmailLink />} />
     <Route path="/account/recovery-email" element={<VerifyRecoveryEmail />} />
-    <Route path="/super-admin" element={<PlatformAuthProvider><SessionTimeoutDialog /><Outlet /></PlatformAuthProvider>}>
-      <Route index element={<Navigate to="/super-admin/dashboard" replace />} />
-      <Route path="login" element={<PlatformLogin />} />
-      <Route path="dashboard" element={<PlatformDashboard />} />
+    <Route element={<PlatformAuthProvider><Outlet /></PlatformAuthProvider>}>
+      <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />
+      <Route path="/super-admin" element={<><SessionTimeoutDialog /><Outlet /></>}>
+        <Route index element={<Navigate to="/super-admin/dashboard" replace />} />
+        <Route path="login" element={<PlatformLogin />} />
+        <Route path="dashboard" element={<PlatformDashboard />} />
+      </Route>
     </Route>
     <Route path="/student" element={<RequireRole role="student"><StudentRoot /></RequireRole>}>
       <Route index element={<StudentDashboard />} />

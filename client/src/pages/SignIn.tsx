@@ -4,7 +4,6 @@ import { ROLES } from '@campusbus/shared';
 import { AuthForm } from '../components/auth/AuthLayout';
 import { PasswordField } from '../components/auth/PasswordField';
 import { ApiError } from '../lib/api';
-import { PlatformAuthProvider } from '../lib/platformAuth';
 import { accountDestination, prefersTracking, studentAuthPath, useAuth } from '../lib/auth';
 
 const PlatformLogin = lazy(() => import('./platform/PlatformLogin').then((m) => ({ default: m.PlatformLogin })));
@@ -22,7 +21,7 @@ export function SignIn() {
   const [busy, setBusy] = useState(false);
 
   if (!role) return <Navigate to="/choose-role" replace />;
-  if (role === 'admin') return <PlatformAuthProvider><PlatformLogin unified /></PlatformAuthProvider>;
+  if (role === 'admin') return <PlatformLogin unified />;
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
