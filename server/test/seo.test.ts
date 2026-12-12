@@ -58,7 +58,7 @@ it.each([true, false])('serves domain-aware metadata only when configured (%s)',
 
 it('serves public builds at clean URLs and a private shell on dashboard routes', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'campusbus-public-seo-'));
-  const buildOrigin = 'https://ccampusbus.vercel.app';
+  const buildOrigin = 'https://mycampusbus.vercel.app';
   await writeFile(join(dir, 'index.html'), `<link data-campusbus-meta rel="canonical" href="${buildOrigin}/" />`);
   await writeFile(join(dir, 'about.html'), `<title>About CampusBus</title><link data-campusbus-meta rel="canonical" href="${buildOrigin}/about" />`);
   for (const page of ['faq', 'code-of-conduct']) {

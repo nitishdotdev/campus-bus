@@ -1,4 +1,4 @@
 User-agent: *
 Disallow:
 
-Sitemap: https://ccampusbus.vercel.app/sitemap.xml
+Sitemap: https://mycampusbus.vercel.app/sitemap.xml

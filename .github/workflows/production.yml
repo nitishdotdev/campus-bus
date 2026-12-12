@@ -25,7 +25,7 @@ concurrency:
 
 env:
   RENDER_ORIGIN: https://campus-bus-klef.onrender.com
-  FRONTEND_ORIGIN: https://ccampusbus.vercel.app
+  FRONTEND_ORIGIN: https://mycampusbus.vercel.app
   VERCEL_PROJECT_NAME: campus-bus-yjtp
   VERCEL_CLI: vercel@68.6.0
 

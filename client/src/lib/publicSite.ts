@@ -1,4 +1,4 @@
-export const PRODUCTION_ORIGIN = 'https://ccampusbus.vercel.app';
+export const PRODUCTION_ORIGIN = 'https://mycampusbus.vercel.app';
 
 export const publicPages = {
   '/': {
