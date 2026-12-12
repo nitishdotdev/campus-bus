@@ -1,0 +1,29 @@
+name: Production PWA verification
+
+# Read-only verification branch. Never deploys or binds the production environment.
+on:
+  push:
+    branches: [verify/production-pwa-acceptance]
+    paths:
+      - .github/workflows/verify-production-pwa.yml
+      - client/e2e/prod-pwa-verification.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  verify-pwa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      RELEASE_SHA: fc9b2fe46fcd496adb215b4f60325cc0bdd9c938
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm exec -w client -- playwright install --with-deps chromium
+      - run: node client/e2e/prod-pwa-verification.mjs
