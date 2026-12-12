@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -17,7 +17,7 @@ import { purgeExpired } from '../src/services/retention.js';
 import { platformAdmin } from '../src/cli/platform-admin.js';
 import { provisionPlatformOwner } from '../src/services/platformOwner.js';
 import { recordTelemetry, startTrip } from '../src/services/trips.js';
-import { base32Decode, base32Encode, stepAt, totpAt } from '../src/lib/totp.js';
+import { base32Decode, base32Encode, stepAt, TOTP_STEP_S, totpAt } from '../src/lib/totp.js';
 
 const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_test';
 const ORIGIN = 'http://localhost:5173';
@@ -1563,6 +1563,16 @@ describe('platform administration (Option A)', () => {
     }
   }
   const secondFactor = (challenge: string, code: string) => call('POST', '/api/super-admin/login/mfa', { body: { challenge, code } });
+  // The in-process API uses Date, but HTTP and PostgreSQL timers must keep running.
+  async function secondFactorAtStep(challenge: string, code: string, step: number): Promise<Res> {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime((step + 0.5) * TOTP_STEP_S * 1000);
+    try {
+      return await secondFactor(challenge, code);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
   const tokenOf = (cookie: string | undefined) => decodeURIComponent((cookie ?? '').split('=')[1] ?? '');
   const userIdOf = async (email: string) => (await sql<{ id: number }>('SELECT id FROM users WHERE email = $1', [email]))[0]!.id;
 
@@ -1587,6 +1597,8 @@ describe('platform administration (Option A)', () => {
   let otherId = 0;
   let ownerHashBefore = '';
   let ownerSecret = Buffer.alloc(0);
+  let enrollmentStep = 0;
+  let enrollmentTotp = '';
 
   beforeAll(async () => {
     const hash = await hashPassword(PASSWORD);
@@ -1699,7 +1711,9 @@ describe('platform administration (Option A)', () => {
     expect(bad.body.error.code).toBe('INVALID_CODE');
     expect(bad.body.error.details.attemptsLeft).toBe(4);
 
-    const ok = await secondFactor(challenge, codeFor(ownerSecret));
+    enrollmentStep = stepAt(Date.now());
+    enrollmentTotp = totpAt(ownerSecret, enrollmentStep);
+    const ok = await secondFactorAtStep(challenge, enrollmentTotp, enrollmentStep);
     expect(ok.status).toBe(200);
     expect(ok.body.scope).toBe('platform');
     expect(ok.body.recoveryCodes).toHaveLength(10);
@@ -1735,20 +1749,22 @@ describe('platform administration (Option A)', () => {
     const after = await sql<{ secret_sealed: string }>('SELECT secret_sealed FROM platform_mfa_factors WHERE user_id = $1', [ownerId]);
     expect(after[0]!.secret_sealed).toBe(before[0]!.secret_sealed);
 
-    // The enrollment code was accepted at its step. Presenting it again must fail as a replay.
-    const replay = await secondFactor(r.body.mfa.challenge, codeFor(ownerSecret));
+    // After the clock advances the enrolled code is still in the drift window, but cannot be reused.
+    const replay = await secondFactorAtStep(r.body.mfa.challenge, enrollmentTotp, enrollmentStep + 1);
     expect(replay.status).toBe(401);
     expect(replay.body.error.code).toBe('CODE_REUSED');
   });
 
   it('accepts the next step, rejects a reused challenge, and expires challenges', async () => {
     const r = await passwordStep(OWNER);
-    const ok = await secondFactor(r.body.mfa.challenge, codeFor(ownerSecret, 1));
+    const nextStep = enrollmentStep + 1;
+    const nextCode = totpAt(ownerSecret, nextStep);
+    const ok = await secondFactorAtStep(r.body.mfa.challenge, nextCode, nextStep);
     expect(ok.status).toBe(200);
     expect(ok.body.recoveryCodes).toBeUndefined();
     expect(ok.body.scope).toBe('platform');
 
-    const reused = await secondFactor(r.body.mfa.challenge, codeFor(ownerSecret, 1));
+    const reused = await secondFactorAtStep(r.body.mfa.challenge, nextCode, nextStep);
     expect(reused.status).toBe(401);
     expect(reused.body.error.code).toBe('CHALLENGE_INVALID');
 
