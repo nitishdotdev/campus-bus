@@ -1,4 +1,4 @@
-import { createInterface } from 'node:readline/promises';
+import { promptHidden } from './prompt-hidden.js';
 import { loadConfig } from '../config.js';
 import { createPool, withTransaction, type Queryable } from '../db.js';
 import { verifyPassword } from '../lib/passwords.js';
@@ -42,26 +42,6 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function argValue(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 ? argv[i + 1] : undefined;
-}
-
-/** Reads a password without echoing it. Requires an interactive terminal. */
-export async function promptHidden(question: string): Promise<string> {
-  if (!process.stdin.isTTY) throw new Error('This command must run in an interactive terminal.');
-  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-  let muted = false;
-  // Stop echoing the characters typed after the prompt is shown.
-  (rl as unknown as { _writeToOutput: (s: string) => void })._writeToOutput = (s: string) => {
-    if (!muted) process.stdout.write(s);
-  };
-  const answer = rl.question(question);
-  muted = true;
-  try {
-    return await answer;
-  } finally {
-    muted = false;
-    process.stdout.write('\n');
-    rl.close();
-  }
 }
 
 export async function platformAdmin(
