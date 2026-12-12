@@ -20,6 +20,8 @@ test('a newly enabled college runs one complete four-role transport service', as
     newSession(browser), newSession(browser), newSession(browser, {geo: true, start: ROUTE_A[0]}), newSession(browser)
   ]);
   const A = admin.page, S = student.page, D = driver.page;
+  const operator = await newSession(browser);
+  const P = operator.page;
   const sockets: WebSocketRoute[] = [];
   // Forward the real traffic without inventing any packets; later disconnect only this student's socket.
   await S.routeWebSocket(/socket\.io/, ws => { sockets.push(ws); ws.connectToServer(); });
@@ -114,6 +116,12 @@ test('a newly enabled college runs one complete four-role transport service', as
     });
 
     const tripId = await test.step('geolocation fixture sends an accepted fix; authorized maps agree', async () => {
+      const [name, ...parts] = college.platformCookie.split('=');
+      await operator.context.addCookies([{ name: name!, value: parts.join('='), url: 'http://127.0.0.1:5173' }]);
+      await P.goto('/super-admin/dashboard?view=fleet');
+      await P.getByLabel('Search fleet').fill(busCode);
+      await P.getByRole('button', { name: busCode + ' details' }).click();
+      await expect(P.getByRole('dialog')).toContainText('No active trip');
       // Playwright supplies coordinates but no velocity. Supply only that sensor field.
       await D.addInitScript(() => {
         Object.defineProperty(GeolocationCoordinates.prototype, 'speed', { get: () => 6 });
@@ -136,6 +144,8 @@ test('a newly enabled college runs one complete four-role transport service', as
       expect(studentBus.forecast?.stops.map(s => s.position)).toEqual([0, 1]);
       await expect(S.locator('.nb-trip-route')).toContainText('min');
       await expect(D.getByText(/Low confidence/).first()).toBeVisible();
+      await expect(P.getByRole('dialog')).toContainText('Low confidence');
+      await expect(P.getByRole('dialog')).toContainText('Running');
       const blocked = await checked<{error:{code:string}}>(A,'DELETE','/api/admin/buses/' + bus.id,409);
       expect(blocked.error.code).toBe('TRIP_ACTIVE');
       expect(live[0]!.tripId).not.toBeNull();
@@ -163,7 +173,17 @@ test('a newly enabled college runs one complete four-role transport service', as
     });
 
     await test.step('trip history persists; published and archived notices reach students and drivers', async () => {
+      // Confirm dwell after reconnect, without depending on an arbitrary sleep.
+      await expect.poll(async () => {
+        await driver.context.setGeolocation(geo({ lat: stop.lat + 0.00015, lng: stop.lng }));
+        const active = (await fleet(A, '/api/admin/fleet'))[0]!;
+        return active.forecast?.stops.map(s => s.position);
+      }).toEqual([1]);
+      await expect(S.locator('.nb-trip-route li').first()).toContainText('Passed');
+      await expect(S.locator('.nb-trip-route li').first()).not.toContainText('min');
+      await expect(P.getByRole('dialog')).toContainText('Test library');
       await confirmEndTrip(D);
+      await expect(P.getByRole('dialog')).toContainText('No active trip');
       await expect(D.getByText(/Trip ended/)).toBeVisible();
       await expect(S.locator('.nb-tracked-head .badge')).toHaveText('Scheduled');
       expect((await fleet(A, '/api/admin/fleet'))[0]!.forecast).toBeNull();
@@ -194,8 +214,22 @@ test('a newly enabled college runs one complete four-role transport service', as
       const denied = await checked<{error:{code:string}}>(A,'GET','/api/super-admin/overview',403);
       expect(denied.error.code).toBe('FORBIDDEN_SCOPE');
     });
+    await test.step('suspension revokes sessions and reactivation records both transitions', async () => {
+      const closed = await college.lifecycle('suspend');
+      expect(closed.effects.revokedSessions).toBeGreaterThanOrEqual(3);
+      const denied = await A.request.get('/api/admin/fleet');
+      expect(denied.status()).toBe(401);
+      const reopened = await college.lifecycle('reactivate');
+      expect(reopened.history).toEqual(expect.arrayContaining([
+        expect.objectContaining({ action: 'college.suspended', actorId: expect.any(Number) }),
+        expect.objectContaining({ action: 'college.reactivated', actorId: expect.any(Number) })
+      ]));
+      expect((await A.request.get('/api/admin/fleet')).status()).toBe(401);
+      await signIn(A, 'admin', college.email('admin'));
+      expect((await fleet(A, '/api/admin/fleet'))[0]?.busId).toBe(bus.id);
+    });
   } finally {
-    await Promise.all([admin,student,driver,other].map(s => s.context.close()));
+    await Promise.all([admin,student,driver,other,operator].map(s => s.context.close()));
     await college.close();
   }
 });

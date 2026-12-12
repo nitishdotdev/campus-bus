@@ -1003,3 +1003,13 @@ The full Chromium suite passed 126 tests on a stable checkout. GitHub Actions pa
 The exact requested baseline passed the full GitHub verify job and 126 browser tests in each of Chromium, Firefox and WebKit. An independent Chromium workflow exercised real HTTP, WebSockets and PostgreSQL 16, with a stub only for mail transport and synthetic campus records. All 12 platform sections were inspected at eight viewport widths and scanned at 390 px. [Baseline Actions](https://github.com/nitishdotdev/campus-bus/actions/runs/48772846676) · [Audit and screenshot index](docs/SUPER_ADMIN_RELEASE_AUDIT.md)
 
 The follow-up local suite passed 47 shared, 392 server, and 5 release-helper tests. The isolated backup and restore drill passed. Production and full dependency audits reported zero vulnerabilities. The PR checks track CI for the published follow-up head.
+
+## Four-dashboard tracking checkpoint
+
+Base `1357d0a`. All tests used synthetic local accounts, loopback PostgreSQL and browser geolocation fixtures. No migration. Revert the feature commits and rebuild client and server together to roll back.
+
+- Local lint, typecheck (including E2E) and production build passed. `npm test` passed 48 shared, 468 server and 24 Node checks.
+- Local recovery matched all 33 tables twice. Production and full npm audits reported zero vulnerabilities.
+- Chromium exercised real MFA-backed test college creation, admin setup, GPS, socket interruption, stop advancement, trip termination, suspension, reactivation and audit history. Local Firefox could not open its profile and WebKit lacked native libraries. Hosted CI is required.
+- Estimates follow ordered stop chords using recent accepted speeds or displacement, with 20 seconds per intermediate stop. Uncertainty is heuristic. No road geometry, measured historical error or external traffic data is implied. Receding, stationary and stale traces suppress estimates. Missed stops require confirmation and are never skipped automatically.
+- Field GPS, background OS behavior, budget handset performance, external delivery and production were not tested. No public or authentication screen changes.

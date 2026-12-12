@@ -1,5 +1,5 @@
 import { currentForecast } from './currentForecast';
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { computeTrackingStatus, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { api } from './api';
 import { listenForFleetInvalidation, useOperationUpdates } from './live';
@@ -196,10 +196,11 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
     loaded: false,
     error: null
   });
+  const serverOffset = useRef(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    const tick = setInterval(() => setNowMs(Date.now() + serverOffset.current), 1000);
     return () => clearInterval(tick);
   }, []);
 
@@ -212,10 +213,15 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
       // Fleet invalidations and the regular poll can overlap. A late earlier success must
       // never turn a newer failure into a "live" fleet (or resurrect a removed bus).
       const current = () => !controller.signal.aborted && id >= applied;
-      return api<{ buses: BusLive[] }>('GET', '/api/buses', undefined, controller.signal)
+      return api<{ buses: BusLive[]; serverTime: string }>('GET', '/api/buses', undefined, controller.signal)
         .then((result) => {
           if (!current()) return;
           applied = id;
+          const serverTime = Date.parse(result.serverTime);
+          if (Number.isFinite(serverTime)) {
+            serverOffset.current = serverTime - Date.now();
+            setNowMs(serverTime);
+          }
           setSnapshot({ buses: result.buses, ok: true, loaded: true, error: null });
         })
         .catch((e: Error) => {

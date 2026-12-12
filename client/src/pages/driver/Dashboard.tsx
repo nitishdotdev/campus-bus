@@ -34,7 +34,7 @@ export function DriverDashboard() {
 
   const currentBus = ownBus?.tripId === d.trip?.id ? ownBus : null;
   const nextStop = d.trip
-    ? currentBus?.nextStopName ?? d.stops[d.trip.nextStopIndex]?.name ?? (live?.loaded ? 'Unavailable' : 'Loading')
+    ? currentBus?.completed ? 'Route complete' : currentBus?.nextStopName ?? d.stops[d.trip.nextStopIndex]?.name ?? (live?.loaded ? 'Unavailable' : 'Loading')
     : 'None';
   const eta = d.trip ? shortEta(ownStatus === 'LIVE' ? currentBus?.etaToNextStopS : null) : 'None';
 
@@ -286,6 +286,10 @@ function GpsAndPassengers() {
             <dd>{gpsSummary(t)}</dd>
             <dt>Connection</dt>
             <dd>{connectionText(t)}</dd>
+            {d.trip && <>
+              <dt>Server delivery</dt>
+              <dd>{t.lastSuccessAgeS === null ? 'Awaiting first accepted fix' : `Accepted ${t.lastSuccessAgeS}s ago`}</dd>
+            </>}
           </dl>
         </div>
         {d.trip ? (

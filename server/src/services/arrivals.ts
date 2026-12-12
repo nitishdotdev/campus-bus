@@ -14,6 +14,13 @@ export function predictArrivals(position: BusPosition, inputs: PredictionInputs,
   const expires = Math.min(generated, recorded) + DEFAULT_THRESHOLDS.liveMaxAgeS * 1000;
   if (now >= expires || position.accuracyM > DEFAULT_THRESHOLDS.poorAccuracyM) return null;
   const samples = (inputs.recent ?? []).filter(s => s.accuracy <= 50 && s.time <= recorded && recorded - s.time <= 45000);
+  const next = inputs.upcoming?.[0];
+  if (!next) return null;
+  // If reliable fixes show the bus receding, don't predict an arrival or
+  // jump the cursor. A detour and a missed stop are indistinguishable here.
+  const earlier = samples.find(s => recorded - s.time >= 5000);
+  if (earlier && haversineMeters(position, next) - haversineMeters(earlier, next) >
+      Math.max(40, earlier.accuracy + position.accuracyM)) return null;
   const speeds = samples.flatMap(s => s.speed === null ? [] : [s.speed]).sort((a,b) => a-b);
   const first = samples.at(-1);
   const elapsed = first ? (recorded - first.time) / 1000 : 0;

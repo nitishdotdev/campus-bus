@@ -28,3 +28,8 @@ it('withholds predictions on stale, inaccurate, stationary and completed traces'
   expect(predictArrivals(fix, { upcoming: [] }, now)).toBeNull();
   expect(predictArrivals(fix, { upcoming, recent: [{ ...recent[0]!, lat: 20, time: now - 12000 }] }, now)).toBeNull();
 });
+
+it('withholds an ETA when moving away from a missed stop without advancing to a nearby loop stop', () => {
+  const receding = recent.map(s => ({ ...s, lat: 40 - s.lat }));
+  expect(predictArrivals({ ...fix, lat: 19.999 }, { upcoming, recent: receding }, now)).toBeNull();
+});
