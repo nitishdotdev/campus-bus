@@ -75,7 +75,7 @@ Status key: VERIFIED (evidence at the stated commit), FIXED (change made, verifi
 2. **Vercel backend origin.** `CAMPUSBUS_BACKEND_ORIGIN` exists on `campus-bus-yjtp` (production). Its value must be the Render origin. Not verifiable here.
 3. **Vercel socket URL.** `VITE_SOCKET_URL` exists on `campus-bus-yjtp` (production). Must be the Render origin.
 4. **Which Vercel project serves production.** Three projects exist: `campus-bus`, `campus-bus-yjtp`, `smart-campus-bus`. `campus-bus` has unrelated `VITE_API_V1_URL` values and no proxy variables. `campus-bus-yjtp` has the required variables. Confirm the production alias points to `campus-bus-yjtp`.
-5. **APP_ORIGINS.** `docs/DEPLOYMENT.md` lists `https://ccampusbus.vercel.app` (two leading c's). Confirm the production frontend origin spelling before deploy. A mismatch breaks sign-in cookies and sockets.
+5. **APP_ORIGINS.** The production frontend origin is `https://mycampusbus.vercel.app`. It must be listed in `APP_ORIGINS`, and `ACCOUNT_MAIL_ORIGIN` must match one of its entries, or the service refuses to start. A mismatch also breaks sign-in cookies, sockets and recovery email links.
 6. **Database listener.** The revocation listener uses the direct Neon endpoint, derived by removing `-pooler` from the host, or `DATABASE_DIRECT_URL` if set. Check on Render whether `DATABASE_URL` is pooled. If it is, confirm the derived host accepts connections, or set `DATABASE_DIRECT_URL`. Startup logs a warning when a pooled host is used without it.
 7. **Login limits.** Defaults apply (5 failures per account, 200 per address, 15 minutes). Override with `LOGIN_*` only if the institution agrees.
 

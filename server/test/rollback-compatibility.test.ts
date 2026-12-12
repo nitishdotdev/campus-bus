@@ -15,7 +15,7 @@ url.pathname = `/${DB_NAME}`;
 const DATABASE_URL = url.toString();
 const maintenance = new URL(BASE);
 maintenance.pathname = '/postgres';
-const ORIGIN = 'https://ccampusbus.vercel.app';
+const ORIGIN = 'https://mycampusbus.vercel.app';
 
 const PRE_REMEDIATION_MIGRATIONS = [
   '001_init.sql', '002_password_recovery.sql', '003_socket_tickets.sql', '004_college_ownership.sql',
