@@ -277,6 +277,13 @@ describe('platform account administration: access and directory', () => {
     });
     expect(write.status).toBe(403);
     expect(write.body.error.code).toBe('FORBIDDEN_SCOPE');
+    const ownId = await userIdOf(OPS_ADMIN);
+    for (const path of ['/api/super-admin/sessions/revoke-all', `/api/super-admin/users/${ownId}/sessions/revoke`]) {
+      expect(await call('POST', path, { ...ops, body: {} }))
+        .toMatchObject({ status: 403, body: { error: { code: 'FORBIDDEN_SCOPE' } } });
+    }
+    expect((await call('GET', '/api/auth/me', { cookie: ops.cookie })).status).toBe(200);
+
 
     const student = await collegeLogin(STUDENT, 'student');
     expect((await call('GET', '/api/super-admin/users', { cookie: student.cookie })).status).toBe(403);

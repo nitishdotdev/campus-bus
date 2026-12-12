@@ -28,6 +28,7 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
     const { rows } = await db.query(
       'SELECT name, transport_email AS "transportEmail", chat_retention_days AS "chatRetentionDays" FROM colleges WHERE id = $1', [user.collegeId]
     );
+    if (!rows[0]) throw fail(404, 'NOT_FOUND', 'College settings not found.');
     res.json({ campus: rows[0] });
   });
 
