@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
@@ -271,9 +271,4 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
       </div>
     </div>
   );
-}
-
-/** Shared panel heading used across student pages. */
-export function PageTitle({ children, id }: { children: ReactNode; id?: string }) {
-  return <h1 id={id} className="nb-page-title">{children}</h1>;
 }

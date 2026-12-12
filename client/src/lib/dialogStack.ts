@@ -110,8 +110,3 @@ export function pushDialog(entry: Omit<DialogEntry, 'opener' | 'lastFocused'>): 
     }
   };
 }
-
-/** Number of dialogs currently open. Exposed for tests and for components that must not act behind a dialog. */
-export function openDialogCount(): number {
-  return stack.length;
-}

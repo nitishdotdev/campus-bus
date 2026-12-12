@@ -104,25 +104,6 @@ export function Icon({ name, size = 22, className }: { name: IconName; size?: nu
   );
 }
 
-/** Student with a yellow backpack on a sky-blue tile (sidebar and header avatar). */
-export function StudentPortrait({ className }: { className?: string }) {
-  return (
-    <svg aria-hidden="true" focusable="false" viewBox="0 0 120 120" className={className}>
-      <rect x="6" y="6" width="108" height="108" rx="14" fill="#87CEEB" stroke="#000" strokeWidth="4" />
-      <rect x="28" y="62" width="64" height="48" rx="10" fill="#FFDF00" stroke="#000" strokeWidth="4" />
-      <rect x="20" y="70" width="14" height="24" rx="5" fill="#FFDF00" stroke="#000" strokeWidth="3" />
-      <rect x="46" y="58" width="28" height="22" fill="#fff" stroke="#000" strokeWidth="3" />
-      <path d="M32 112V92M88 112V92" stroke="#000" strokeWidth="4" />
-      <rect x="40" y="36" width="40" height="40" rx="18" fill="#FFE0B8" stroke="#000" strokeWidth="4" />
-      <path d="M36 44c4-18 44-18 48 0-10-6-38-6-48 0z" fill="#000" />
-      <circle cx="52" cy="58" r="2.5" fill="#000" />
-      <circle cx="68" cy="58" r="2.5" fill="#000" />
-      <path d="M53 68q7 6 14 0" fill="none" stroke="#000" strokeWidth="3" strokeLinecap="round" />
-      <rect x="32" y="22" width="56" height="10" rx="3" fill="#FFDF00" stroke="#000" strokeWidth="3" />
-    </svg>
-  );
-}
-
 /** Yellow bus, clouds and foliage for the welcome banner. Decorative. */
 export function BannerArt() {
   return (
