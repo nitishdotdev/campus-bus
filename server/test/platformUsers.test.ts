@@ -921,6 +921,15 @@ describe('Phase 5 public student enrollment (synthetic colleges)', () => {
     expect(await sql('SELECT college_id,student_enrollment_method FROM users WHERE email=$1',[email])).toEqual([{college_id:collegeIds.existing,student_enrollment_method:'invitation'}]);
   });
 
+  it('rejects an expired invitation without consuming it, and creates no account for it', async () => {
+    const email='expired-invite@example.test', token=randomBytes(32).toString('base64url');
+    await sql("INSERT INTO student_invitations(email,token_hash,college_id,created_by,expires_at) VALUES ($1,$2,$3,$4,now() - interval '1 minute')",[email,sha256(token),collegeIds.existing,actor]);
+    const r=await enroll({invitation:token},email);
+    expect([r.status,r.body.error.code]).toEqual([400,'INVALID_INVITATION']);
+    expect(await sql('SELECT count(*)::int AS n FROM student_invitations WHERE token_hash=$1',[sha256(token)])).toEqual([{n:1}]);
+    expect(await sql('SELECT id FROM users WHERE email=$1',[email])).toHaveLength(0);
+  });
+
   it('rechecks opt-out when enrollment waits on a concurrent transaction; no account or session is created', async () => {
     const a=await db.connect(), b=await db.connect();
     try {

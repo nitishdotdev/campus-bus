@@ -38,6 +38,7 @@ test('a newly enabled college runs one complete four-role transport service', as
       await S.getByLabel('Full name').fill('Operational student');
       await S.getByLabel('Email').fill(college.email('student'));
       await S.getByLabel('Password (10+ characters)').fill(PASSWORD);
+      await S.getByLabel(/I agree to the/).check();
       await S.getByRole('button', {name: 'Create account'}).click();
       await expect(S).toHaveURL(/\/student$/);
       expect((await checked<{campus: {name:string}}>(S, 'GET', '/api/campus', 200)).campus.name).toBe(college.name);

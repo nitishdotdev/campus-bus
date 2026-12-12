@@ -1,5 +1,23 @@
 # Test report
 
+## Student sign-up simplification (branch `feat/simplify-student-signup`)
+
+Scope: the student sign-up page now has one compact form. It asks for full name, email, a choice between an invitation code and a college selected from the directory, password with a show toggle, a required Terms and Privacy checkbox, and a log-in link. Field-level errors appear inline. Server-side rules are unchanged: only opted-in colleges are offered, invitations are email-bound and single-use, and the role is never taken from the request body. No migration and no data change. The Terms checkbox is enforced in the client only, and no acceptance record is stored.
+
+Gates, run locally on PostgreSQL 16 with the CI environment variables, on the branch head after these changes:
+
+- `npm run lint` and `npm run typecheck`: pass.
+- `npm test`: shared 47 of 47; server 458 of 458 (was 457, plus the new expired-invitation test). The CI helper tests also pass.
+- `npm run build` and the Vercel-style web build (`VERCEL_ENV=production`): pass. No source maps are emitted, and the built page contains the production socket origin.
+- `npm audit --omit=dev` and `npm audit`: 0 vulnerabilities.
+- `npm run verify:recovery`: pass, including the repeatable restore.
+- Playwright Chromium, full suite: 166 of 166 pass. The enrollment spec (4 of 4) includes an axe WCAG 2.x AA scan of the inline-error state, and the 320 px layout check.
+- Sign-in suites (`live-connection`, `auth-session-race`), three independent runs: 6 of 6 each run.
+- Firefox and WebKit: **not run here**. The Playwright browser CDN is blocked in this sandbox, and no local builds are installed. CI runs both projects and they still need to pass there.
+- Screenshots (inspected by eye at 320 px and 1280 px): [`docs/verification/signup-redesign/`](docs/verification/signup-redesign/).
+
+Not claimed: hosted deployment, physical-device GPS, and production readiness. No deploy was run.
+
 ## Combined dashboard acceptance: four roles, one new college
 
 The isolated [four-role operational spec](client/e2e/zzzz-four-role-operations.spec.ts) passed on Chromium with the application from integration head `c67ca7365b5f81c389a968cd1ff9d134f41b6bcd` (1/1, 23.2 s test; 26.4 s including startup). The same spec passed twice consecutively on the preceding integration tree (2/2, 48.6 s). These are local runs on PostgreSQL 16 and the pinned Chromium binary, not GitHub Actions or production evidence.
