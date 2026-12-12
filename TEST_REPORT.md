@@ -2,6 +2,8 @@
 
 ## Student sign-up simplification (branch `feat/simplify-student-signup`)
 
+- Synced with `main` at `d6bafc4` (PR #44 and PR #47 merged). Local gates on the synced head: lint, typecheck, build, `npm audit --audit-level=high` (0 vulnerabilities), shared 47 of 47, server 458 of 458, full Chromium suite 170 of 170 (exit 0). Preview-specific checks against the Vercel preview are not yet run; see the release brief status.
+
 Scope: the student sign-up page now has one compact form. It asks for full name, email, a choice between an invitation code and a college selected from the directory, password with a show toggle, a required Terms and Privacy checkbox, and a log-in link. Field-level errors appear inline. Server-side rules are unchanged: only opted-in colleges are offered, invitations are email-bound and single-use, and the role is never taken from the request body. No migration and no data change. The Terms checkbox is enforced in the client only, and no acceptance record is stored.
 
 Gates, run locally on PostgreSQL 16 with the CI environment variables, on the branch head after these changes:
