@@ -64,7 +64,7 @@ Report the actual counts. Do not report a gate as passed unless you ran it.
 8. Request bodies use strict Zod schemas. Clients cannot set role, status or ownership.
 9. Store UTC; display Asia/Kolkata.
 10. Secrets never go in the client bundle, logs, or the ZIP.
-11. Password recovery is administrator-managed. Never add an endpoint that resets an administrator, sends a password by email, or skips `passwordChangeGate`.
+11. Password recovery is self-service for students and drivers (six-digit email code, single-use reset authorization, all sessions revoked on reset) and administrator-managed for administrators. Never add an endpoint that resets an administrator, sends a password by email, or skips `passwordChangeGate`.
 12. Production settings must fail closed (`assertProductionSettings`). Do not add a silent override.
 
 ## Safety
