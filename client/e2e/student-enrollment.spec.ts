@@ -1,3 +1,5 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import pg from 'pg';
 import { expect, test } from './support/test';
 import { accessibilityScan } from './support/accessibility';
 
@@ -90,4 +92,46 @@ test('directory failure shows a retry, not a fabricated empty list or automatic 
   await page.getByRole('button',{name:'Retry college search'}).click();
   await expect(page.getByLabel('Your college').locator('option[value="existing-campus"]')).toHaveCount(1);
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a closed public directory explains the invitation path and focuses its field', async ({page}) => {
+  // An empty successful response represents no active, opted-in colleges.
+  await page.route('**/api/auth/student-colleges*', route => route.fulfill({json: {items: [], next: null}}));
+  // Only seed the invitation in the reset, loopback E2E database. The browser submits to the real signup API.
+  const url = new URL(process.env.E2E_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_e2e');
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.pathname !== '/campusbus_e2e') {
+    throw new Error('Invitation fixtures require the dedicated loopback campusbus_e2e database.');
+  }
+  const email = 'invited-' + randomUUID() + '@gmail.com';
+  const code = randomBytes(32).toString('base64url');
+  const tokenHash = createHash('sha256').update(code).digest('hex');
+  const db = new pg.Client({connectionString: url.href});
+  await db.connect();
+  try {
+    const result = await db.query(
+      `INSERT INTO public.student_invitations (token_hash, college_id, email, created_by)
+       SELECT $1, college_id, $2, id FROM public.users WHERE email = 'admin@campusbus.test'`, [tokenHash, email]);
+    expect(result.rowCount).toBe(1);
+    await page.goto('/signup');
+    await expect(page.getByRole('status')).toContainText('No colleges are currently open for public signup.');
+    await expect(page.getByLabel('Your college')).toBeDisabled();
+    await expect(page.getByRole('button', {name: 'Create account'})).toBeDisabled();
+    await page.getByRole('button', {name: 'Use an invitation code'}).click();
+    await expect(page.getByLabel('I have an invitation code')).toBeChecked();
+    await expect(page.getByLabel('College invitation code')).toBeFocused();
+    await expect(page.getByLabel('Your college')).toHaveCount(0);
+    await page.getByLabel('Full name').fill('Invited Test Student');
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('College invitation code').fill(code);
+    await page.getByLabel('Password (10+ characters)').fill(randomBytes(24).toString('base64url'));
+    await page.getByLabel(/I agree to the/).check();
+    await page.getByRole('button', {name: 'Create account'}).click();
+    await expect(page).toHaveURL(/\/student$/);
+    const enrolled = await db.query(
+      'SELECT student_enrollment_method FROM public.users WHERE email = $1', [email]);
+    expect(enrolled.rows).toEqual([{student_enrollment_method: 'invitation'}]);
+    expect((await db.query('SELECT 1 FROM public.student_invitations WHERE token_hash = $1', [tokenHash])).rowCount).toBe(0);
+  } finally {
+    await db.end();
+  }
 });

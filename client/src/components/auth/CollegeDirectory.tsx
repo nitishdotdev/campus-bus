@@ -4,7 +4,7 @@ import { api, ApiError } from '../../lib/api';
 type Page = { items: { slug: string; name: string }[]; next: string | null };
 
 /** Two native, keyboard-accessible controls rather than a custom combobox. No option is preselected. */
-export function CollegeDirectory({ selected, onSelect, selectionError }: { selected: string; onSelect: (slug: string) => void; selectionError?: string }) {
+export function CollegeDirectory({ selected, onSelect, onUseInvitation, selectionError }: { selected: string; onSelect: (slug: string) => void; onUseInvitation: () => void; selectionError?: string }) {
   const [q, setQ] = useState('');
   const [cursors, setCursors] = useState<string[]>(['']);
   const after = cursors.at(-1) ?? '';
@@ -23,6 +23,8 @@ export function CollegeDirectory({ selected, onSelect, selectionError }: { selec
     }, 180);
     return () => { window.clearTimeout(timer); ctl.abort(); };
   }, [q, after, retry]);
+
+  const directoryIsEmpty = page?.items.length === 0 && !q.trim() && !after;
 
   function clearResults() { setPage(null); setError(null); onSelect(''); }
   return <>
@@ -43,6 +45,10 @@ export function CollegeDirectory({ selected, onSelect, selectionError }: { selec
     </div>
     {error ? <div><p className="alert alert-error" role="alert">{error}</p><button type="button" className="btn btn-ghost" onClick={() => { clearResults(); setRetry(v => v + 1); }}>Retry college search</button></div> :
       !page ? <p role="status">Loading colleges…</p> :
+      directoryIsEmpty ? <div>
+        <p role="status">No colleges are currently open for public signup. Ask your college transport office for an invitation code.</p>
+        <button type="button" className="btn btn-ghost" onClick={onUseInvitation}>Use an invitation code</button>
+      </div> :
       !page.items.length ? <p role="status">No colleges match. Try a different name or ask your transport office for an invitation.</p> :
       <p className="fineprint" role="status">{page.items.length} {page.items.length === 1 ? 'college' : 'colleges'} on this page.</p>}
     {cursors.length > 1 && <button type="button" className="btn btn-ghost" onClick={() => { clearResults(); setCursors(v => v.slice(0, -1)); }}>Previous colleges</button>}
