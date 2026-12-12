@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useMatch, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './lib/auth';
 import { PlatformAuthProvider } from './lib/platformAuth';
 import { SessionTimeoutDialog } from './components/platform/SessionTimeoutDialog';
@@ -48,6 +48,13 @@ const AdminSettingsPage = lazy(() => import('./pages/admin/Settings').then((m) =
 const AdminAlertsPage = lazy(() => import('./pages/admin/Alerts').then((m) => ({ default: m.AlertsPage })));
 const AdminActivityPage = lazy(() => import('./pages/admin/Activity').then((m) => ({ default: m.ActivityPage })));
 
+function PlatformAuthRoutes() {
+  const platformPath = useMatch('/super-admin/*');
+  const [params] = useSearchParams();
+  if (!platformPath && params.get('role') !== 'admin') return <Outlet />;
+  return <PlatformAuthProvider><Outlet /></PlatformAuthProvider>;
+}
+
 const router = createBrowserRouter(createRoutesFromElements(
   <Route element={<>
     <PublicMetadata />
@@ -70,7 +77,7 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="/account/password" element={<ChangePassword />} />
     <Route path="/account/email-link" element={<AccountEmailLink />} />
     <Route path="/account/recovery-email" element={<VerifyRecoveryEmail />} />
-    <Route element={<PlatformAuthProvider><Outlet /></PlatformAuthProvider>}>
+    <Route element={<PlatformAuthRoutes />}>
       <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />
       <Route path="/super-admin" element={<><SessionTimeoutDialog /><Outlet /></>}>
         <Route index element={<Navigate to="/super-admin/dashboard" replace />} />
