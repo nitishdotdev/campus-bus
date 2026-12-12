@@ -129,7 +129,9 @@ export function StudentDashboard() {
               </Link>
             ) : <p>No bus is assigned to this route.</p>}
           </>
-        ) : savedPreference.data && <Link to="/student/buses">Choose a preferred route from Available Buses</Link>}
+        ) : savedPreference.data && (
+          <Link className="nb-btn nb-btn-yellow" to="/student/buses">Browse available buses</Link>
+        )}
       </section>
       {requestedRoute > 0 && routes && !activeRoute && <p role="status">The selected route is no longer available.</p>}
 
