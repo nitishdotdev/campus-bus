@@ -40,7 +40,7 @@
   line-height: 1;
   text-decoration: none;
 }
-.cb-auth-brand svg { width: 1.38em; height: auto; }
+.cb-auth-brand .cb-logo { width: 1.38em; height: 1.38em; }
 .cb-auth-brand-name { border-left: 3px solid currentColor; padding-left: .31em; }
 .cb-role-main { margin-inline: auto; max-width: 1200px; }
 .cb-role-heading {

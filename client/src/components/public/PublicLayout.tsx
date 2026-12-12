@@ -3,7 +3,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { accountDestination, studentAuthPath, useAuth } from '../../lib/auth';
 import { externalRel, footerNavigation, publicNavigation, socialLinks } from '../../lib/publicSite';
-import { BusMark, Icon } from '../landing/Artwork';
+import { Icon } from '../landing/Artwork';
+import { CampusBusLogo } from '../brand/CampusBusLogo';
 import '../../styles/landing.css';
 
 export function AccountLink({ tracking = false, className, signup = false }: { tracking?: boolean; className?: string; signup?: boolean }) {
@@ -29,7 +30,7 @@ function PublicNavbar() {
         menuButton.current?.focus();
       }
     }}>
-      <Link to="/" className="lp-brand" aria-label="CampusBus" onClick={() => setMenuOpen(false)}><BusMark front /><Wordmark /></Link>
+      <Link to="/" className="lp-brand" aria-label="CampusBus" onClick={() => setMenuOpen(false)}><CampusBusLogo /><Wordmark /></Link>
       <button ref={menuButton} className="lp-button lp-menu-toggle" type="button" aria-expanded={menuOpen}
         aria-controls="public-nav" onClick={() => setMenuOpen(!menuOpen)}>
         <Icon name="menu" /> Menu
@@ -59,7 +60,7 @@ function PublicFooter() {
   return (
     <footer className="lp-footer">
       <div className="lp-footer-main">
-        <Link to="/" className="lp-brand" aria-label="CampusBus"><BusMark front /><Wordmark /></Link>
+        <Link to="/" className="lp-brand" aria-label="CampusBus"><CampusBusLogo /><Wordmark /></Link>
         <nav aria-label="Footer navigation">
           <ul>{footerNavigation.map(({ to, label }) => <li key={to}><Link to={to}>{label}</Link></li>)}</ul>
         </nav>

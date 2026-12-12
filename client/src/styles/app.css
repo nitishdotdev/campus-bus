@@ -52,7 +52,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .shell { min-height: 100vh; }
 .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-6); background: var(--color-surface); border-bottom: 2px solid var(--color-border); }
 .brand { display: inline-flex; align-items: center; gap: var(--space-3); font-weight: 800; text-decoration: none; }
-.brand-mark { display: inline-grid; place-items: center; width: 32px; height: 32px; background: var(--color-raised); border: 2px solid var(--color-border); border-radius: var(--radius-sm); box-shadow: var(--shadow-1); font-size: 12px; }
+.cb-logo { display: block; flex: none; object-fit: contain; }
+.cb-branded-loading { display: flex; align-items: center; gap: var(--space-2); }
 .topnav { display: flex; flex-wrap: wrap; gap: var(--space-2); flex: 1; }
 .navlink { padding: var(--space-2) var(--space-3); border: 2px solid transparent; border-radius: var(--radius-sm); text-decoration: none; color: var(--color-text); }
 .navlink.active { border-color: var(--color-border); background: var(--color-raised); box-shadow: var(--shadow-1); }
@@ -168,7 +169,7 @@ textarea { min-height: 80px; resize: vertical; }
   --shadow-2: 4px 4px 0 #0b0b0c;
 }
 
-[data-theme='dark'] :is(.btn-primary, .navlink.active, .brand-mark, .card-alert, .alert-warn, .alert-error, .skip-link, .bus-marker) {
+[data-theme='dark'] :is(.btn-primary, .navlink.active, .card-alert, .alert-warn, .alert-error, .skip-link, .bus-marker) {
   color: var(--lp-ink);
 }
 [data-theme='dark'] .landing { background: var(--color-page); color: var(--color-text); }
@@ -229,7 +230,6 @@ textarea { min-height: 80px; resize: vertical; }
 .sa-shell { min-height: 100dvh; background: var(--color-page); }
 .sa-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-bottom: 2px solid var(--color-border); background: var(--color-surface); }
 .sa-brand, .sa-session { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.sa-brand > svg { width: 2.5rem; height: auto; flex: 0 0 auto; }
 .sa-badge { padding: 2px var(--space-3); border: 2px solid var(--color-border); border-radius: 999px; background: var(--color-raised); font-size: 12px; font-weight: 700; }
 .sa-user { font-weight: 600; }
 .sa-nav { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-4) var(--space-6) 0; }

@@ -284,7 +284,7 @@ export function createApp(opts: AppOptions): express.Express {
       if (siteOrigin && buildOrigin) {
         html = html.replaceAll(buildOrigin, siteOrigin);
       } else if (siteOrigin && route === '/') {
-        html = html.replace('content="/campusbus-social.png"', `content="${siteOrigin}/campusbus-social.png"`)
+        html = html.replace('content="/brand/social-preview.png"', `content="${siteOrigin}/brand/social-preview.png"`)
           .replace('</head>', `<link rel="canonical" href="${siteOrigin}/" />
 <meta property="og:url" content="${siteOrigin}/" />
 </head>`);

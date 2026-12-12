@@ -4,6 +4,7 @@ import { AuthProvider } from './lib/auth';
 import { PlatformAuthProvider } from './lib/platformAuth';
 import { SessionTimeoutDialog } from './components/platform/SessionTimeoutDialog';
 import { RequireRole } from './components/RequireRole';
+import { BrandedLoading, CampusBusLogo } from './components/brand/CampusBusLogo';
 import { Landing } from './pages/Landing';
 import { PublicLayout } from './components/public/PublicLayout';
 import { PublicMetadata } from './components/public/PublicMetadata';
@@ -58,7 +59,7 @@ function PlatformAuthRoutes() {
 const router = createBrowserRouter(createRoutesFromElements(
   <Route element={<>
     <PublicMetadata />
-    <Suspense fallback={<p className="page-loading" role="status">Loading…</p>}>
+    <Suspense fallback={<BrandedLoading />}>
       <Outlet />
     </Suspense>
   </>}>
@@ -121,7 +122,7 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="activity" element={<AdminActivityPage />} />
       <Route path="*" element={<section className="admin-page"><h1>Page not found</h1><p><a href="/admin">Return to the dashboard</a></p></section>} />
     </Route>
-    <Route path="*" element={<main id="main" className="page"><h1>Page not found</h1><p><a href="/">Go to the start page</a></p></main>} />
+    <Route path="*" element={<main id="main" className="page"><CampusBusLogo size={64} alt="CampusBus" /><h1>Page not found</h1><p><a href="/">Go to the start page</a></p></main>} />
   </Route>
 ));
 

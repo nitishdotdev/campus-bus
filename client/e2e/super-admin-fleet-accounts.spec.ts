@@ -83,8 +83,9 @@ test('Fleet keeps an untracked bus in the directory and off the map', async ({ p
   await page.setViewportSize({ width: 320, height: 780 });
   await mockDashboard(page);
   await page.goto('/super-admin/dashboard?view=fleet');
-  const mark = page.locator('.sa-brand > svg');
+  const mark = page.locator('.sa-brand > .cb-logo');
   await expect(mark).toBeVisible();
+  await expect(mark).toHaveAttribute('src', '/brand/campusbus-logo.svg');
   await expect.poll(async () => (await mark.boundingBox())?.width ?? 0).toBeLessThanOrEqual(48);
   await expect(page.getByText('0 on map · 1 without a valid GPS position')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Platform fleet map' })).toBeVisible();

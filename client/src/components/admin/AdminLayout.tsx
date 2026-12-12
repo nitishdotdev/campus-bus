@@ -4,7 +4,7 @@ import { INCIDENT_LABELS, formatKolkataDateTime, type IncidentType } from '@camp
 import { useAuth } from '../../lib/auth';
 import { api } from '../../lib/api';
 import { useLiveBuses } from '../../lib/live';
-import { BusLogo } from '../student/Icons';
+import { CampusBusLogo } from '../brand/CampusBusLogo';
 import { AdminIcon, type AdminIconName } from './AdminIcons';
 import { AdminPortrait, SidebarFoliage } from './AdminArt';
 import { AdminLiveContext, type AdminLive } from './adminContext';
@@ -174,7 +174,7 @@ export function AdminLayout() {
               <span className="sr-only">{navOpen ? 'Close navigation' : 'Open navigation'}</span>
             </button>
             <Link to="/admin" className="admin-brand" aria-label="CampusBus administrator home">
-              <BusLogo size={36} />
+              <CampusBusLogo size={36} />
               <span className="admin-wordmark">CampusBus</span>
             </Link>
             <span className="admin-header-sep" aria-hidden="true" />

@@ -1,7 +1,14 @@
 import { PRODUCTION_ORIGIN, publicPages, type PublicPath } from './publicSite';
 
 export const pageHeadMarker = '<!-- campusbus-page-head -->';
-const socialImage = `${PRODUCTION_ORIGIN}/campusbus-social.png`;
+const socialImage = `${PRODUCTION_ORIGIN}/brand/social-preview.png`;
+const organization = JSON.stringify({
+  '@context': 'https://schema.org',
+  '@type': 'Organization',
+  name: 'CampusBus',
+  url: `${PRODUCTION_ORIGIN}/`,
+  logo: `${PRODUCTION_ORIGIN}/brand/campusbus-logo.svg`
+});
 
 function escapeHtml(text: string) {
   return text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -28,11 +35,12 @@ export function pageHead(path?: PublicPath) {
     meta('property', 'og:image', socialImage),
     meta('property', 'og:image:width', '1200'),
     meta('property', 'og:image:height', '630'),
-    meta('property', 'og:image:alt', 'CampusBus with an illustrated bus tracking demo.'),
+    meta('property', 'og:image:alt', 'CampusBus wordmark alongside the illustrated yellow bus logo.'),
     meta('name', 'twitter:card', 'summary_large_image'),
     meta('name', 'twitter:title', title),
     meta('name', 'twitter:description', description),
     meta('name', 'twitter:image', socialImage),
-    meta('name', 'twitter:image:alt', 'CampusBus with an illustrated bus tracking demo.'),
+    meta('name', 'twitter:image:alt', 'CampusBus wordmark alongside the illustrated yellow bus logo.'),
+    ...(path === '/' ? [`<script data-campusbus-meta type="application/ld+json">${organization}</script>`] : []),
   ].join('\n');
 }
