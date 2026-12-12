@@ -1,0 +1,16 @@
+/*
+ * Mobile student navigation (phones only). Icons form a compact grid. Each label stays in the
+ * accessibility tree (screen readers and the title tooltip) but is visually hidden.
+ * The theme toggle is hidden here, as specified for mobile. Desktop and tablet layouts are unchanged.
+ */
+@media (max-width: 767px) {
+  .nb .nb-theme-desktop { display: none; }
+  .nb-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .nb-navlink {
+    position: relative; justify-content: center; min-width: 0; min-height: 52px; padding: 8px 4px;
+  }
+  .nb-navlink .nb-navlabel {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .nb-navlink .nb-badge { position: absolute; top: -8px; right: -6px; min-width: 22px; height: 22px; font-size: 11px; }
+}
