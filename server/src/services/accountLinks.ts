@@ -4,6 +4,7 @@ import { auditPlatform } from '../lib/audit.js';
 import { fail } from '../lib/http.js';
 import { hashPassword, verifyPassword } from '../lib/passwords.js';
 import { randomToken, revokeAllUserSessions, sha256 } from '../lib/sessions.js';
+import { sendAccountEmail } from './accountMail.js';
 
 type Purpose = 'setup' | 'reset' | 'verify';
 
@@ -30,23 +31,8 @@ export async function deliverAccountLink(db: Db, mail: NonNullable<Config['accou
   url.hash = new URLSearchParams({ token: link.token, purpose: link.purpose }).toString();
   const action = link.purpose === 'verify' ? 'Verify your recovery email'
     : link.purpose === 'setup' ? 'Set up your CampusBus password' : 'Reset your CampusBus password';
-  try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(8_000),
-      headers: { authorization: `Bearer ${mail.apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        from: mail.from,
-        to: [link.email],
-        subject: action,
-        text: `${action} using this single-use link within 30 minutes:\n\n${url.href}\n\nIf you did not expect this message, you can ignore it.`
-      })
-    });
-    if (res.ok) return;
-  } catch {
-    // Provider error bodies and exceptions can reflect credentials. Use a fixed error message.
-  }
+  if (await sendAccountEmail(mail, link.email, action,
+    `${action} using this single-use link within 30 minutes:\n\n${url.href}\n\nIf you did not expect this message, you can ignore it.`)) return;
   await db.query('DELETE FROM account_password_links WHERE token_hash = $1', [sha256(link.token)]);
   throw fail(502, 'ACCOUNT_EMAIL_DELIVERY_FAILED', 'The email provider could not accept the link. Try sending a new link from the account.');
 }

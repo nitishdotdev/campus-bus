@@ -1,7 +1,8 @@
 import { lazy, useState, type FormEvent } from 'react';
-import { Link, Navigate, useSearchParams, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { ROLES } from '@campusbus/shared';
 import { AuthForm } from '../components/auth/AuthLayout';
+import { PasswordRecovery } from '../components/auth/PasswordRecovery';
 import { PasswordField } from '../components/auth/PasswordField';
 import { ApiError } from '../lib/api';
 import { accountDestination, prefersTracking, studentAuthPath, useAuth } from '../lib/auth';
@@ -11,6 +12,7 @@ const PlatformLogin = lazy(() => import('./platform/PlatformLogin').then((m) => 
 export function SignIn() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [params] = useSearchParams();
   const tracking = prefersTracking(params);
   const selectedRole = params.get('role');
@@ -22,6 +24,14 @@ export function SignIn() {
 
   if (!role) return <Navigate to="/choose-role" replace />;
   if (role === 'admin') return <PlatformLogin unified />;
+  const signInParams = new URLSearchParams(params);
+  signInParams.delete('recovery');
+  const loginUrl = `/signin?${signInParams}`;
+  if (params.get('recovery') === '1') {
+    return <PasswordRecovery key={role} role={role} loginUrl={loginUrl}
+      onComplete={() => navigate(loginUrl, { replace: true, state: { recovered: true } })} />;
+  }
+  signInParams.set('recovery', '1');
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -40,6 +50,7 @@ export function SignIn() {
 
   return (
     <AuthForm title="Sign in" role={role}>
+      {location.state?.recovered === true && <p role="status">Password updated. Sign in with your new password.</p>}
       {error && <p className="alert alert-error" role="alert">{error}</p>}
       <form onSubmit={onSubmit} noValidate>
         <div className="field">
@@ -47,6 +58,7 @@ export function SignIn() {
           <input id="email" name="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
         <PasswordField id="password" name="password" label="Password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        <Link className="cb-recovery-secondary" to={`/signin?${signInParams}`}>Forgot password?</Link>
         <button className="cb-auth-action" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>
       {role === 'student' && <p>New student? <Link to={studentAuthPath('/signup', tracking)}>Create an account</Link>.</p>}

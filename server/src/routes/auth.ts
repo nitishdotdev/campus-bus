@@ -18,6 +18,7 @@ import { beginEmailVerification, consumeAccountLink, deliverAccountLink, require
 import { platformPasswordChallenge } from '../services/platformSignIn.js';
 import { publicColleges, signupCollege } from '../services/studentEnrollment.js';
 import type { RateLimits } from '../app.js';
+import { passwordRecoveryRouter } from './passwordRecovery.js';
 
 const email = loginEmail.pipe(z.email());
 
@@ -52,6 +53,7 @@ interface PublicUser {
 export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits: RateLimits }): Router {
   const { db, config, hub, limits } = deps;
   const router = Router();
+  router.use('/password-recovery', passwordRecoveryRouter(db, config, hub));
 
   // Wrong current-password attempts are counted per account, like sign-in.
   const changePasswordFailures = rateLimit({
