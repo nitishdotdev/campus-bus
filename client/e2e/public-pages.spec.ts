@@ -21,7 +21,7 @@ for (const [path, heading, title] of pages) {
     await expect(wordmark.locator('.cb-wordmark-badge')).toHaveText('Bus');
     await expect(wordmark.locator('.cb-wordmark-badge')).toHaveCSS('font-style', 'italic');
     await expect(page).toHaveTitle(title);
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `https://ccampusbus.vercel.app${path}`);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `https://mycampusbus.vercel.app${path}`);
     await page.reload();
     await expect(mainHeading).toHaveText(heading);
 

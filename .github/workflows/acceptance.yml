@@ -52,7 +52,7 @@ jobs:
         run: npm exec -w client -- playwright install --with-deps chromium
       - name: Run acceptance pass
         env:
-          FRONTEND_ORIGIN: https://ccampusbus.vercel.app
+          FRONTEND_ORIGIN: https://mycampusbus.vercel.app
           RENDER_ORIGIN: https://campus-bus-klef.onrender.com
           RELEASE_SHA: ${{ inputs.release_sha }}
           ACCEPTANCE_OUT: acceptance-out
