@@ -89,9 +89,9 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean; badge?: b
 ];
 
 /** Loads the route's live bus state only when a bus is assigned. */
-function LiveRouteProvider({ routeId, children }: { routeId: number; children: ReactNode }) {
-  const live = useLiveBuses({ kind: 'route', routeId });
-  return <LiveContext.Provider value={live}>{children}</LiveContext.Provider>;
+function LiveRouteProvider({ routeId, children }: { routeId: number | null; children: ReactNode }) {
+  const live = useLiveBuses(routeId === null ? null : { kind: 'route', routeId });
+  return <LiveContext.Provider value={routeId === null ? null : live}>{children}</LiveContext.Provider>;
 }
 
 /**
@@ -218,11 +218,11 @@ export function DriverRoot() {
   };
 
   const busRoute = aData?.assignment?.routeId ?? null;
-  const shell = <DriverShell unreadCount={unreadCount} />;
 
   return (
     <DriverContext.Provider value={value}>
-      {busRoute !== null ? <LiveRouteProvider routeId={busRoute}>{shell}</LiveRouteProvider> : <LiveContext.Provider value={null}>{shell}</LiveContext.Provider>}
+      {/* Keep the shell mounted as the driver's optional route subscription changes. */}
+      <LiveRouteProvider routeId={busRoute}><DriverShell unreadCount={unreadCount} /></LiveRouteProvider>
       {dialog && <DriverDialogs kind={dialog} onClose={() => setDialog(null)} />}
     </DriverContext.Provider>
   );

@@ -217,7 +217,7 @@ const platformConnection = new LiveConnection('/api/super-admin/socket-ticket');
  * 4. Polls until this scope has an acknowledged live snapshot; platform fallback stays periodic.
  * Freshness is computed on the server's clock (offset learned from serverTime).
  */
-export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThresholds) {
+export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: FreshnessThresholds) {
   const configured = useThresholds();
   const thresholds = thresholdsOverride ?? configured;
   const [buses, setBuses] = useState<Record<number, BusLive>>({});
@@ -226,14 +226,16 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
   const [error, setError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const offsetRef = useRef(0);
-  const scopeKey = scope.kind === 'route' ? `route:${scope.routeId}` : scope.kind;
+  const scopeKey = scope?.kind === 'route' ? `route:${scope.routeId}` : scope?.kind;
 
   useEffect(() => {
+    if (scopeKey === undefined) return;
     const tick = setInterval(() => setNowMs(Date.now() + offsetRef.current), 1000);
     return () => clearInterval(tick);
-  }, []);
+  }, [scopeKey]);
 
   useEffect(() => {
+    if (!scope) return;
     let active = true;
     let nextSnapshot = 0;
     let appliedSnapshot = 0;
@@ -357,7 +359,7 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       thresholds
     });
 
-  const visible = Object.values(buses).filter((b) => !(scope.kind === 'route' && scope.hideDisabled === true && b.busStatus === 'disabled'));
+  const visible = Object.values(buses).filter((b) => !(scope?.kind === 'route' && scope.hideDisabled === true && b.busStatus === 'disabled'));
   return { buses: visible.sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, loaded, error, statusOf, nowMs };
 }
 

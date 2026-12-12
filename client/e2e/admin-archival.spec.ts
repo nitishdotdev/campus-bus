@@ -225,6 +225,37 @@ async function reader(browser: Browser, role: 'driver' | 'student') {
     platform: announcements.getByRole('heading', { name: new RegExp(platformTitle) }) };
 }
 
+test('driver navigation stays mounted when a real assignment arrives mid-click', async ({ browser }) => {
+  const { context, page } = await newSession(browser);
+  let release!: () => void;
+  const assignedResponse = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await page.route('**/api/driver/assignment', async (route) => {
+      await assignedResponse;
+      await route.continue();
+    });
+    await signIn(page, 'driver', email('driver'));
+    await expect(page.getByText('Loading your assignment', { exact: false })).toBeVisible();
+    const announcements = page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: /Announcements/ });
+    await announcements.scrollIntoViewIfNeeded();
+    const link = await announcements.elementHandle();
+    if (!link) throw new Error('Driver announcement link did not mount');
+    const box = await link.boundingBox();
+    if (!box) throw new Error('Driver announcement link is not visible');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    release();
+    await expect(page.getByText(assigned).first()).toBeVisible();
+    expect(await link.evaluate(node => node.isConnected)).toBe(true);
+    await page.mouse.up();
+    await expect(page).toHaveURL(/\/driver\/announcements$/);
+    await expect(page.getByRole('heading', { name: 'Announcements', level: 1 })).toBeVisible();
+  } finally {
+    release();
+    await context.close();
+  }
+});
+
 test('archiving and restoring an announcement updates the open student and driver pages; platform notices stay protected', async ({ page, browser }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signinAdmin(page, '/admin/announcements');
