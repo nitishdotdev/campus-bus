@@ -34,12 +34,16 @@ test('trip management stays reachable from the My Bus page', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'My Trips', level: 1 })).toBeVisible();
 });
 
-test('the driver welcome banner uses the shared banner styles and the driver illustration', async ({ page }) => {
+test('the desktop driver welcome banner keeps its shared styling without duplicating the account portrait', async ({ page }) => {
+  await page.setViewportSize({ width: 1025, height: 900 });
   await signInDriver(page);
   const banner = page.locator('section.nb-welcome.nb-welcome-driver');
   await expect(banner).toBeVisible();
   await expect(banner.getByRole('heading', { name: /Welcome back, / })).toBeVisible();
-  await expect(banner.locator('svg.nb-banner-art')).toBeAttached();
+  await expect(banner.locator('svg, img')).toHaveCount(0);
+  await expect(banner).toHaveCSS('grid-template-columns', /^\d+(?:\.\d+)?px$/);
+  await expect(page.locator('.nb-profile-btn .nb-avatar')).toBeVisible();
+  await expect(page.locator('#nb-sidebar .nb-sidebar-portrait')).toBeVisible();
   await expect(page.locator('.nb-ops-greeting')).toHaveCount(0);
   const studentBanner = await page.evaluate(() => {
     const probe = document.createElement('section');
@@ -53,9 +57,9 @@ test('the driver welcome banner uses the shared banner styles and the driver ill
   await expect(banner).toHaveCSS('background-color', studentBanner);
 });
 
-test('the driver welcome banner does not overflow on phones', async ({ page }) => {
+test('the driver welcome banner does not overflow across the desktop breakpoint', async ({ page }) => {
   await signInDriver(page);
-  for (const width of [320, 390, 768, 1280]) {
+  for (const width of [320, 390, 768, 1024, 1025, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     expect(overflow, `driver dashboard overflow at ${width}px`).toBe(false);
