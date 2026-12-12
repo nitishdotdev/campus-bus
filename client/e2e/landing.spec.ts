@@ -177,3 +177,21 @@ for (const role of ['driver', 'admin']) {
     await expect(page).toHaveURL(new RegExp(`/${role}$`));
   });
 }
+
+test('the public landing page does not download platform-only route code', async ({ page }) => {
+  const platformRequests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/\/(?:src\/pages\/platform\/|assets\/)Platform(?:Login|Dashboard)(?:-[^/]+)?\.(?:tsx|js)$/.test(path)) {
+      platformRequests.push(path);
+    }
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Never miss your campus bus again.');
+  expect(platformRequests).toEqual([]);
+
+  await page.goto('/super-admin/login');
+  await expect(page.getByRole('heading', { name: 'Super Admin sign in' })).toBeVisible();
+  expect(platformRequests.some((path) => path.includes('PlatformLogin'))).toBe(true);
+  expect(platformRequests.some((path) => path.includes('PlatformDashboard'))).toBe(false);
+});
