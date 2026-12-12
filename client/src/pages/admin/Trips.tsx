@@ -4,6 +4,7 @@ import { useAdminLive } from '../../components/admin/adminContext';
 import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, errText, etaText, useFocusTarget, whenText } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { StatusBadge } from '../../components/StatusBadge';
+import { useOperationUpdates } from '../../lib/live';
 import { ApiError, api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 
@@ -22,6 +23,7 @@ interface TripRow {
 
 interface AssignmentRow {
   id: number;
+  acknowledgedAt: string | null;
   active: boolean;
   driverId: number;
   busId: number;
@@ -96,6 +98,13 @@ export function TripsPage() {
 
   const [assignOffset, setAssignOffset] = useState(0);
   const assignments = useApiData<{ items: AssignmentRow[]; total: number }>(`/api/admin/assignments?limit=${PAGE_SIZE}&offset=${assignOffset}`);
+  const invalidateAssignments = assignments.invalidate;
+  const invalidateOngoing = ongoing.invalidate;
+  const invalidateRecent = recent.invalidate;
+  const refreshTransport = useCallback(() => {
+    invalidateAssignments(); invalidateOngoing(); invalidateRecent();
+  }, [invalidateAssignments, invalidateOngoing, invalidateRecent]);
+  useOperationUpdates('transport', refreshTransport);
   const [pendingEnd, setPendingEnd] = useState<AssignmentRow | null>(null);
   const cancelEnd = useCallback(() => setPendingEnd(null), []);
 
@@ -343,6 +352,7 @@ export function TripsPage() {
                   <th scope="col">Bus</th>
                   <th scope="col">Route</th>
                   <th scope="col">State</th>
+                  <th scope="col">Driver confirmation</th>
                   <th scope="col"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -353,6 +363,7 @@ export function TripsPage() {
                     <td>{a.busCode}</td>
                     <td>{a.routeCode}</td>
                     <td><span className="admin-badge">{a.active ? 'Active' : 'Ended'}</span></td>
+                    <td>{a.acknowledgedAt ? <>Accepted by driver <time dateTime={a.acknowledgedAt}>{whenText(a.acknowledgedAt)}</time></> : a.active ? 'Awaiting driver confirmation' : 'Not confirmed'}</td>
                     <td className="admin-row-actions">
                       {a.active && <>
                         <button className="admin-btn" type="button" disabled={saving !== null} aria-label={`Replace assignment of ${a.driverName}`} onClick={() => editAssignment(a)}>

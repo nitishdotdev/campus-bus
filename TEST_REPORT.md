@@ -1,5 +1,9 @@
 # Test report
 
+## Phase 6: assignment receipts and real-time updates
+
+[Phase 6 verification](docs/PHASE6_REALTIME.md) separates independent local tests from the pending stacked-branch CI. The out-of-order student fleet regression failed before the fix and passed after it.
+
 ## Final deployment verification, PR #21
 
 [CI at `3621bc0`](https://github.com/nitishdotdev/campus-bus/actions/runs/48560045115) passed all three jobs. Chromium, Firefox and WebKit each passed 114 E2E tests, including the three-role lifecycle, accessibility and nine-width matrix. Shared and server suites passed 47 and 265 tests. Lint, typecheck, build and both dependency audits passed. The existing 26-table backup and restore drill remains the recovery baseline.

@@ -716,7 +716,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const db = collegeDb(pool, req.user!.collegeId);
     const { limit, offset } = pagination(req.query, 100);
     const { rows } = await db.query(
-      `SELECT a.id, a.active, a.created_at AS "createdAt", a.ended_at AS "endedAt",
+      `SELECT a.id, a.active, a.created_at AS "createdAt", a.ended_at AS "endedAt", a.driver_acknowledged_at AS "acknowledgedAt",
               u.id AS "driverId", u.full_name AS "driverName", b.id AS "busId", b.code AS "busCode",
               r.id AS "routeId", r.code AS "routeCode", count(*) OVER() AS total
          FROM assignments a JOIN users u ON u.id = a.driver_id JOIN buses b ON b.id = a.bus_id JOIN routes r ON r.id = a.route_id

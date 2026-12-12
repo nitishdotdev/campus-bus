@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from './support/test';
+import { expect, test, type Browser, type BrowserContext, type Page, type WebSocketRoute } from './support/test';
 import { clientContextOptions } from './support/client';
 
 // Runs after the other specs (zz- prefix, one worker). It changes driver1's assignment and always restores it.
@@ -43,6 +43,13 @@ async function newContext(browser: Browser): Promise<{ context: BrowserContext; 
 test('driver notifications appear live, survive being offline, and can be marked read', async ({ browser }) => {
   const driver = await newContext(browser);
   const admin = await newContext(browser);
+  let allowSocket = true;
+  let driverSocket: WebSocketRoute | undefined;
+  await driver.page.routeWebSocket(/socket\.io/, (ws) => {
+    if (!allowSocket) { ws.close(); return; }
+    driverSocket = ws;
+    ws.connectToServer();
+  });
   try {
     await signIn(driver.page, 'driver', 'driver1@campusbus.test');
     await expect(driver.page.getByRole('heading', { name: 'Assignment Notifications' })).toBeVisible();
@@ -71,13 +78,17 @@ test('driver notifications appear live, survive being offline, and can be marked
       await expect(driver.page.getByRole('link', { name: /Assignment notifications, 0 unread/ })).toBeVisible();
 
       // Offline: the driver's browser misses the next change. The notification is stored on the server.
+      allowSocket = false;
       await driver.context.setOffline(true);
+      if (!driverSocket) throw new Error('Driver did not open the assignment socket.');
+      driverSocket.close();
       const reassign = await apiCall(admin.page, 'POST', '/api/admin/assignments', { driverId, busId, routeId });
       expect(reassign.status).toBe(201);
+      allowSocket = true;
       await driver.context.setOffline(false);
 
-      // Recovery: the list is read again on the next load, so the missed notification is shown.
-      await driver.page.reload();
+      // The open dashboard reconciles both the assignment and its notification without navigation/reload.
+      await expect(driver.page.getByRole('link', { name: new RegExp(`My Bus.*${before.assignment.busCode}`) })).toBeVisible();
       const received = driver.page.locator('.nb-notif-item', { hasText: 'Assignment received' });
       await expect(received).toBeVisible({ timeout: 15_000 });
       await expect(received).toContainText(before.assignment.busCode);
@@ -91,6 +102,18 @@ test('driver notifications appear live, survive being offline, and can be marked
 
       // Duplicate prevention: a repeated read is harmless and the list still has one received item.
       await expect(driver.page.locator('.nb-notif-item', { hasText: 'Assignment received' })).toHaveCount(1);
+
+      // Reading is not acceptance. Only the driver's explicit receipt changes the open operator view.
+      await admin.page.goto('/admin/trips');
+      const activeRow = admin.page.getByRole('table', { name: 'Assignments', exact: true }).getByRole('row')
+        .filter({ hasText: before.assignment.busCode }).filter({ has: admin.page.getByRole('cell', { name: 'Active', exact: true }) });
+      await expect(activeRow).toContainText('Awaiting driver confirmation');
+      await received.getByRole('link', { name: 'View current assignment' }).click();
+      await driver.page.getByRole('button', { name: 'Accept assignment' }).click();
+      await expect(driver.page.getByText('Assignment accepted', { exact: false })).toBeVisible();
+      await expect(activeRow).toContainText('Accepted by driver');
+      await driver.page.reload();
+      await expect(driver.page.getByText('Assignment accepted', { exact: false })).toBeVisible();
     } finally {
       await driver.context.setOffline(false);
       // Restore driver1's assignment whatever happened above, so later specs see the seeded state.

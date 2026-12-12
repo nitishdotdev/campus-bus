@@ -175,7 +175,8 @@ These require any signed-in role.
 
 | Method | Path | Body | Success |
 |---|---|---|---|
-| GET | `/api/driver/assignment` | – | `{ assignment, route, activeTrip, telemetryIntervalMs }` |
+| GET | `/api/driver/assignment` | – | `{ assignment, bus, route, activeTrip, telemetryIntervalMs }`; `assignment.acknowledgedAt` is an ISO timestamp or null. |
+| POST | `/api/driver/assignments/:id/acknowledge` | `{}` | Returns `200 { acknowledgedAt }` for the driver's exact active assignment. Retries return the first receipt; an ended or unavailable assignment returns 404. |
 | POST | `/api/driver/trips` | `{ "source": "production" \| "simulated" }` (default `production`) | `201 { trip }` |
 | POST | `/api/driver/trips/:id/telemetry` | see below | `200 { accepted, reason?, nextStopIndex, completed, serverTime }` |
 | POST | `/api/driver/trips/:id/end` | – | `200 { trip }` (idempotent) |
@@ -246,7 +247,7 @@ All admin routes require the admin role. Bodies are strict.
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/api/admin/assignments` | – | Up to 100 rows per page, active assignments first. |
+| GET | `/api/admin/assignments` | – | Up to 100 rows per page, active assignments first. Each row includes the nullable driver receipt `acknowledgedAt`, distinct from a read notification. |
 | POST | `/api/admin/assignments` | `{ driverId, busId, routeId, replacesAssignmentId? }` | Creates an assignment or atomically replaces the named active assignment after its trip ends. Partial unique indexes enforce one active assignment per driver and bus. A failed replacement preserves the previous assignment. |
 | PATCH | `/api/admin/assignments/:id` | `{ "active": false }` | Revokes the assignment and ends its running trip, if any. Revoking an ended assignment is an idempotent success and leaves the current assignment intact. |
 

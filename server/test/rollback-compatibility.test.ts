@@ -135,7 +135,7 @@ describe('rollback compatibility for migration 015', () => {
       '024_platform_operation_attribution.sql',
       '025_account_password_links.sql',
       // 026 is additive: nullable archive columns (archived_at, archived_by) and recreated tenant views.
-      '026_admin_archival.sql', '027_public_student_enrollment.sql'
+      '026_admin_archival.sql', '027_public_student_enrollment.sql', '028_driver_assignment_acknowledgement.sql'
     ]);
     // Legacy inserts and pre-027 users/colleges do not gain public enrollment or invented verification data.
     expect((await pool.query('SELECT DISTINCT public_student_enrollment FROM colleges')).rows).toEqual([{ public_student_enrollment:false }]);

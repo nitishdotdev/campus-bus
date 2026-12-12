@@ -52,7 +52,7 @@ class LiveConnection {
   private socket: Socket | null = null;
   private subscribers = new Set<Subscriber>();
   private connected = false;
-  private attempting = false;
+  private authenticatingSocket: Socket | null = null;
   private delay = RETRY_MIN_MS;
   private releaseTimer: ReturnType<typeof setTimeout> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -109,6 +109,7 @@ class LiveConnection {
     const assignmentChanged = () => window.dispatchEvent(new Event(ASSIGNMENT_CHANGED_EVENT));
     socket.on('assignment:released', assignmentChanged);
     socket.on('assignment:assigned', assignmentChanged);
+    socket.on('assignment:acknowledged', assignmentChanged);
     socket.on('trip:ended', assignmentChanged);
     socket.on('operations:changed', (change: OperationChange) => {
       for (const subscriber of this.subscribers) subscriber.onOperation?.(change);
@@ -121,8 +122,8 @@ class LiveConnection {
 
   private async authenticateAndConnect(): Promise<void> {
     const socket = this.socket;
-    if (!socket || this.attempting) return;
-    this.attempting = true;
+    if (!socket || this.authenticatingSocket === socket) return;
+    this.authenticatingSocket = socket;
     try {
       // Each attempt exchanges the same-origin session for a fresh one-use ticket.
       const { ticket } = await api<{ ticket: string }>('POST', this.ticketPath);
@@ -137,7 +138,7 @@ class LiveConnection {
       }
       this.scheduleRetry();
     } finally {
-      this.attempting = false;
+      if (this.authenticatingSocket === socket) this.authenticatingSocket = null;
     }
   }
 
@@ -358,14 +359,18 @@ export function listenForFleetInvalidation(onInvalidated: () => void): () => voi
  */
 export function useAssignmentEvents(): void {
   useEffect(() => {
+    // A release/assignment may have occurred during a disconnect or between the initial HTTP read
+    // and the socket handshake. Refresh the authoritative driver snapshot on every connection.
+    const refresh = () => window.dispatchEvent(new Event(ASSIGNMENT_CHANGED_EVENT));
     const subscriber: Subscriber = {
-      subscribe: () => undefined,
+      subscribe: refresh,
       onUpdate: () => undefined,
       onConnection: () => undefined,
       onAuthError: () => undefined
     };
     liveConnection.add(subscriber);
-    return () => liveConnection.remove(subscriber);
+    const poll = setInterval(() => { if (!liveConnection.isConnected() && navigator.onLine) refresh(); }, POLL_MS);
+    return () => { clearInterval(poll); liveConnection.remove(subscriber); };
   }, []);
 }
 
