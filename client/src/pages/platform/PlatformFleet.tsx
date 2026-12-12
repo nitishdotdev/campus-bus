@@ -152,7 +152,7 @@ export function FleetSection() {
         </section>
       </>}
       {details && <Modal title={`Bus ${details.busCode}`} onClose={() => setDetailsId(null)}>
-        <dl className="sa-counts">
+        <dl className="sa-counts sa-bus-facts">
           <div><dt>College</dt><dd>{collegeOf(details)?.name ?? 'College loading'} ({collegeOf(details)?.status ?? 'unknown'})</dd></div>
           <div><dt>Bus status</dt><dd>{inService(details) ? 'Active' : 'Inactive'}</dd></div>
           <div><dt>Registration</dt><dd>{details.registrationNumber ?? 'Unrecorded'}</dd></div>

@@ -264,6 +264,8 @@ textarea { min-height: 80px; resize: vertical; }
 .sa-counts > div { border: 2px solid var(--color-border); border-radius: var(--radius-sm); padding: var(--space-3); }
 .sa-counts dt { font-size: 12px; font-weight: 700; }
 .sa-counts dd { margin: 0; font-size: 22px; font-weight: 800; }
+.sa-counts.sa-bus-facts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
+.sa-bus-facts dd { font-size: var(--font-size-base); overflow-wrap: anywhere; line-height: 1.35; }
 .sa-history { padding-left: var(--space-6); display: grid; gap: var(--space-2); }
 .sa-enroll { border: 2px dashed var(--color-border); border-radius: var(--radius-sm); padding: var(--space-4); margin-bottom: var(--space-4); }
 .sa-secret { display: inline-block; word-break: break-all; padding: var(--space-2) var(--space-3); border: 2px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); }

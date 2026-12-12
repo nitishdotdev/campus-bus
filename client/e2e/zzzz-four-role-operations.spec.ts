@@ -146,6 +146,7 @@ test('a newly enabled college runs one complete four-role transport service', as
       await expect(D.getByText(/Low confidence/).first()).toBeVisible();
       await expect(P.getByRole('dialog')).toContainText('Low confidence');
       await expect(P.getByRole('dialog')).toContainText('Running');
+      expect(await P.locator('.sa-bus-facts dd').evaluateAll(nodes => nodes.filter(n => n.scrollWidth > n.clientWidth).length)).toBe(0);
       const blocked = await checked<{error:{code:string}}>(A,'DELETE','/api/admin/buses/' + bus.id,409);
       expect(blocked.error.code).toBe('TRIP_ACTIVE');
       expect(live[0]!.tripId).not.toBeNull();
