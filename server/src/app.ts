@@ -13,6 +13,7 @@ import { rateLimitAddress, validProxyKey } from './lib/rateLimitAddress.js';
 import { HttpError, fail } from './lib/http.js';
 import { logger } from './lib/logger.js';
 import { csrfGuard, loadSession, passwordChangeGate } from './middleware/auth.js';
+import { passwordLoginLimits } from './middleware/passwordLogin.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { superAdminRouter } from './routes/superAdmin.js';
@@ -239,6 +240,7 @@ export function createApp(opts: AppOptions): express.Express {
   app.use('/api', serviceNoticesRouter(db));
   app.use('/api', chatRouter({ db, config, hub }));
   app.use('/api/notifications', notificationsRouter(db, config));
+  app.post(['/api/auth/login', '/api/super-admin/login'], ...passwordLoginLimits(config, limits));
   app.use('/api/auth', authRouter({ db, config, hub, limits }));
   app.use('/api/super-admin', superAdminRouter({ db, config, hub, limits }));
   // Mounted after superAdminRouter: its middleware (no-store headers, idle-clock refresh on writes) runs first.

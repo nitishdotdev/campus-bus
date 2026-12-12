@@ -1,9 +1,10 @@
-import { Router, type Request } from 'express';
+import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { ROLES } from '@campusbus/shared';
 import type { Config } from '../config.js';
 import type { Db } from '../db.js';
+import { loginEmail } from '../middleware/passwordLogin.js';
 import { fail, parseBody } from '../lib/http.js';
 import { collegeDb, withTransaction } from '../db.js';
 import { PASSWORD_MAX, PASSWORD_MIN, burnPasswordTime, hashPassword, verifyPassword } from '../lib/passwords.js';
@@ -14,15 +15,11 @@ import { issueSocketTicket } from '../lib/socketTickets.js';
 import { rateLimitAddress } from '../lib/rateLimitAddress.js';
 import type { LiveHub } from '../realtime/hub.js';
 import { beginEmailVerification, consumeAccountLink, deliverAccountLink, requireAccountMail } from '../services/accountLinks.js';
+import { platformPasswordChallenge } from '../services/platformSignIn.js';
 import { publicColleges, signupCollege } from '../services/studentEnrollment.js';
 import type { RateLimits } from '../app.js';
 
-const loginEmail = z.string().trim().toLowerCase().max(254);
 const email = loginEmail.pipe(z.email());
-
-function loginAccountKey(req: Request): string {
-  return loginEmail.safeParse(req.body?.email).data ?? '';
-}
 
 const directorySlug = z.string().min(1).max(60).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 const signupSchema = z.strictObject({
@@ -36,8 +33,9 @@ const signupSchema = z.strictObject({
 const loginSchema = z.strictObject({
   email: loginEmail,
   password: z.string().min(1).max(PASSWORD_MAX),
-  role: z.enum(ROLES)
-});
+  role: z.enum(ROLES),
+  enrollmentToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional()
+}).refine((body) => body.role === 'admin' || body.enrollmentToken === undefined);
 
 const changePasswordSchema = z.strictObject({
   currentPassword: z.string().min(1).max(PASSWORD_MAX),
@@ -55,36 +53,6 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
   const { db, config, hub, limits } = deps;
   const router = Router();
 
-  // Failed attempts are counted per account, so guessing one password is capped
-  // no matter how many IPs are used. Successful logins do not count against the cap.
-  const loginPerAccount = rateLimit({
-    windowMs: limits.windowMs,
-    limit: limits.loginFailuresPerAccount,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    skipSuccessfulRequests: true,
-    keyGenerator: (req) => `acct:${loginAccountKey(req)}`,
-    message: { error: { code: 'RATE_LIMITED', message: 'Too many failed sign-in attempts. Try again later.' } }
-  });
-  // Every attempt counts, successful or not, so one account cannot be used to mint sessions faster
-  // than a person could sign in on several devices.
-  const sessionIssuePerAccount = rateLimit({
-    windowMs: limits.windowMs,
-    limit: limits.sessionIssuePerAccount,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    keyGenerator: (req) => `issue:${loginAccountKey(req)}`,
-    message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts for this account. Try again later.' } }
-  });
-  const loginPerIp = rateLimit({
-    windowMs: limits.windowMs,
-    limit: limits.loginPerIp,
-    keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret),
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    skipSuccessfulRequests: true,
-    message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts from this network. Try again later.' } }
-  });
   // Wrong current-password attempts are counted per account, like sign-in.
   const changePasswordFailures = rateLimit({
     windowMs: limits.windowMs,
@@ -175,7 +143,7 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     res.status(201).json({ user, csrfToken: session.csrfToken });
   });
 
-  router.post('/login', loginPerIp, sessionIssuePerAccount, loginPerAccount, async (req, res) => {
+  router.post('/login', async (req, res) => {
     const body = parseBody(loginSchema, req.body);
     const { rows } = await db.query<{
       id: number;
@@ -190,7 +158,7 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
       throw fail(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect for this sign-in role.');
     }
     // Serialize issuance with account updates, without holding the lock during password hashing.
-    const { session, mustChangePassword } = await withTransaction(db, async (client) => {
+    const result = await withTransaction(db, async (client) => {
       const { rows: [current] } = await client.query<{ status: string; must_change_password: boolean; college_status: string }>(
         `SELECT u.status, u.must_change_password, c.status AS college_status
            FROM users u JOIN colleges c ON c.id = u.college_id
@@ -201,6 +169,10 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
       if (current.status !== 'active') {
         throw fail(403, 'ACCOUNT_DISABLED', 'This account is disabled. Contact the transport office.');
       }
+      if (body.role === 'admin' && !current.must_change_password) {
+        const grant = await client.query('SELECT 1 FROM platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [found.id]);
+        if (grant.rowCount) return { platform: true as const };
+      }
       // Checked after the password, so the answer does not reveal anything to someone without it.
       if (current.college_status !== 'active') {
         const blocked = current.college_status === 'archived'
@@ -209,8 +181,14 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
         throw fail(403, blocked.code, blocked.message);
       }
       const session = await createSession(client, found.id, config.sessionTtlMs);
-      return { session, mustChangePassword: current.must_change_password };
+      return { platform: false as const, session, mustChangePassword: current.must_change_password };
     });
+    if (result.platform) {
+      res.set({ 'Cache-Control': 'no-store, private', Pragma: 'no-cache' });
+      res.json(await platformPasswordChallenge(db, config.platformMfaKey, found, body.enrollmentToken));
+      return;
+    }
+    const { session, mustChangePassword } = result;
     setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
     res.json({
       user: { id: found.id, email: found.email, fullName: found.full_name, role: found.role },

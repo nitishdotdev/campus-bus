@@ -59,8 +59,9 @@ async function createChallenge(client: Queryable, userId: number, purpose: Chall
  * Operator action (CLI). Issues a single-use enrollment code bound to one account, replacing any open code.
  * Returns the plain code once. Only its hash is stored.
  */
-export async function issueEnrollmentAuthorization(client: Queryable, userId: number, now: Date): Promise<{ token: string; expiresAt: Date }> {
-  const token = randomToken();
+export async function issueEnrollmentAuthorization(
+  client: Queryable, userId: number, now: Date, token = randomToken()
+): Promise<{ token: string; expiresAt: Date }> {
   const expiresAt = new Date(now.getTime() + ENROLLMENT_AUTHORIZATION_TTL_MS);
   await client.query("DELETE FROM platform_mfa_challenges WHERE user_id = $1 AND purpose = 'enroll' AND consumed_at IS NULL", [userId]);
   await client.query('DELETE FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [userId]);

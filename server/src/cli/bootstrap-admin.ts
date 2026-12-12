@@ -2,6 +2,7 @@ import { promptHidden } from './prompt-hidden.js';
 import { loadConfig } from '../config.js';
 import { createPool, withTransaction } from '../db.js';
 import { hashPassword, PASSWORD_MIN } from '../lib/passwords.js';
+import { createBootstrapAdministrator } from '../services/adminBootstrap.js';
 import { isEntrypoint } from '../lib/entry.js';
 
 /**
@@ -41,17 +42,7 @@ export async function bootstrapAdmin(argv: string[], env: NodeJS.ProcessEnv): Pr
       const college = await client.query<{ id: number }>('SELECT id FROM colleges WHERE slug = $1', [collegeSlug]);
       const collegeId = college.rows[0]?.id;
       if (collegeId === undefined) throw new Error('The college does not exist.');
-      const { rows } = await client.query<{ id: number }>(
-        `INSERT INTO users (email, full_name, role, password_hash, college_id) VALUES ($1, $2, 'admin', $3, $4)
-         ON CONFLICT (email) DO NOTHING RETURNING id`,
-        [email, name, passwordHash, collegeId]
-      );
-      if (!rows[0]) throw new Error('An account with this email already exists. Nothing was changed.');
-      await client.query(
-        "INSERT INTO audit_events (actor_id, action, entity, entity_id, meta, college_id) VALUES (NULL, 'admin.bootstrapped', 'user', $1, '{}', $2)",
-        [String(rows[0].id), collegeId]
-      );
-      return rows[0].id;
+      return createBootstrapAdministrator(client, { email, name, passwordHash, collegeId });
     });
     console.log(`Administrator created (id ${adminId}). Sign in at the web app.`);
   } finally {

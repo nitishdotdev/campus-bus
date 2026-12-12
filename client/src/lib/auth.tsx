@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Role } from '@campusbus/shared';
 import { api, setCsrfToken } from './api';
+import type { MfaChallenge } from './platform';
 
 export interface SessionUser {
   id: number;
@@ -14,14 +15,17 @@ interface SessionResponse {
   user: SessionUser;
   mustChangePassword?: boolean;
   csrfToken: string;
+  scope?: 'college' | 'platform';
 }
+
+type SignInResult = { user: SessionUser; mustChangePassword: boolean } | { mfa: MfaChallenge };
 
 interface AuthState {
   user: SessionUser | null;
   /** True after an administrator issued a temporary password; the user must change it first. */
   mustChangePassword: boolean;
   loading: boolean;
-  signIn: (email: string, password: string, role: Role) => Promise<{ user: SessionUser; mustChangePassword: boolean }>;
+  signIn: (email: string, password: string, role: Role, enrollmentToken?: string) => Promise<SignInResult>;
   signUp: (email: string, fullName: string, password: string, enrollment: { invitation: string } | { collegeSlug: string }) => Promise<SessionUser>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -43,7 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const isCurrent = () => active && epoch === sessionEpoch.current;
     api<SessionResponse>('GET', '/api/auth/me')
       .then((r) => {
-        if (!isCurrent()) return;
+        if (!isCurrent() || r.scope === 'platform') return;
         setCsrfToken(r.csrfToken);
         setUser(r.user);
         setMustChange(Boolean(r.mustChangePassword));
@@ -59,9 +63,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string, role: Role) => {
+  const signIn = useCallback(async (email: string, password: string, role: Role, enrollmentToken?: string) => {
     sessionEpoch.current += 1;
-    const r = await api<SessionResponse>('POST', '/api/auth/login', { email, password, role });
+    const r = await api<SessionResponse | { mfa: MfaChallenge }>('POST', '/api/auth/login', {
+      email, password, role, ...(enrollmentToken ? { enrollmentToken } : {})
+    });
+    if ('mfa' in r) return r;
     sessionEpoch.current += 1;
     setCsrfToken(r.csrfToken);
     setUser(r.user);

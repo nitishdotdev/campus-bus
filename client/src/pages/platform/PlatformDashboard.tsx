@@ -36,7 +36,7 @@ export function PlatformDashboard() {
   const [switching, setSwitching] = useState(false);
 
   if (status === 'checking') return <p className="page-loading" role="status">Checking your session…</p>;
-  if (status === 'signedOut') return <Navigate to="/super-admin/login" replace />;
+  if (status === 'signedOut') return <Navigate to="/signin?role=admin" replace />;
 
   async function switchToCollegeAdmin() {
     setSwitchError(null);

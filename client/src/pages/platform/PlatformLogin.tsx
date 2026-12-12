@@ -1,15 +1,19 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { ApiError } from '../../lib/api';
 import { platformApi, type MfaChallenge, type PlatformSignInResult } from '../../lib/platform';
 import { usePlatformAuth } from '../../lib/platformAuth';
-import { AuthForm, AuthLayout } from '../../components/auth/AuthLayout';
+import { AuthForm } from '../../components/auth/AuthLayout';
+import { PasswordField } from '../../components/auth/PasswordField';
+import { accountDestination, useAuth } from '../../lib/auth';
 
 type Stage = 'password' | 'mfa' | 'recovery' | 'codes';
 
 const CHALLENGE_ENDED = ['CHALLENGE_INVALID', 'CHALLENGE_EXHAUSTED'];
 
-export function PlatformLogin() {
+export function PlatformLogin({ unified = false }: { unified?: boolean }) {
+  const navigate = useNavigate();
+  const { signIn } = useAuth();
   const { status, establish, notice, clearNotice } = usePlatformAuth();
   const [stage, setStage] = useState<Stage>('password');
   const [email, setEmail] = useState('');
@@ -41,9 +45,18 @@ export function PlatformLogin() {
     setError(null);
     clearNotice();
     try {
-      const { mfa } = await platformApi.password(email, password, needsEnrollment ? enrollmentCode.trim() : undefined);
+      const authorization = needsEnrollment ? enrollmentCode.trim() : undefined;
+      const result = unified
+        ? await signIn(email, password, 'admin', authorization)
+        : await platformApi.password(email, password, authorization);
       setPassword('');
-      setChallenge(mfa);
+      setEnrollmentCode('');
+      setNeedsEnrollment(false);
+      if (!('mfa' in result)) {
+        navigate(accountDestination(result.user.role, result.mustChangePassword, false), { replace: true });
+        return;
+      }
+      setChallenge(result.mfa);
       setStage('mfa');
     } catch (err) {
       setPassword('');
@@ -71,6 +84,10 @@ export function PlatformLogin() {
       handleSignInResult(await platformApi.totp(challenge.challenge, code.trim()));
       setCode('');
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'ENROLLMENT_AUTHORIZATION_REQUIRED') {
+        setNeedsEnrollment(true);
+        return backToPassword(err.message);
+      }
       if (err instanceof ApiError && CHALLENGE_ENDED.includes(err.code)) return backToPassword(err.message);
       setCode('');
       setError(err instanceof ApiError ? err.message : 'Sign-in could not be completed. Try again.');
@@ -99,21 +116,17 @@ export function PlatformLogin() {
   const enrolling = challenge?.purpose === 'enroll';
 
   return (
-    <AuthLayout selection>
-      <AuthForm title="Super Admin sign in">
+    <AuthForm title={unified ? "Sign in" : "Super Admin sign in"} role={unified ? "admin" : undefined}>
         {notice && <p className="alert alert-warn" role="status">{notice}</p>}
         {error && <p className="alert alert-error" role="alert">{error}</p>}
 
         {stage === 'password' && (
-          <form onSubmit={submitPassword} noValidate aria-label="Password">
+          <form onSubmit={submitPassword} noValidate aria-label="Administrator credentials">
             <div className="field">
-              <label htmlFor="sa-email">Email</label>
-              <input id="sa-email" name="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+              <label htmlFor={unified ? "email" : "sa-email"}>Email</label>
+              <input id={unified ? "email" : "sa-email"} name="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
-            <div className="field">
-              <label htmlFor="sa-password">Password</label>
-              <input id="sa-password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-            </div>
+            <PasswordField id={unified ? "password" : "sa-password"} name="password" label="Password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
             {needsEnrollment && (
               <div className="field">
                 <label htmlFor="sa-enrollment">One-time enrollment code from the platform operator</label>
@@ -121,12 +134,14 @@ export function PlatformLogin() {
                 <p className="muted">Authenticator setup needs this code. It expires after 15 minutes and works once.</p>
               </div>
             )}
-            <button className="btn btn-primary btn-block" type="submit" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</button>
+            <button className={unified ? 'cb-auth-action' : 'btn btn-primary btn-block'} type="submit" disabled={busy}>
+              {unified ? (busy ? 'Signing in…' : 'Sign in') : (busy ? 'Checking…' : 'Continue')}
+            </button>
           </form>
         )}
 
         {stage === 'mfa' && challenge && (
-          <form onSubmit={submitCode} noValidate aria-label="Authenticator code">
+          <form onSubmit={submitCode} noValidate aria-label="Verify your identity">
             {enrolling && challenge.enrollment ? (
               <section className="sa-enroll" aria-labelledby="sa-enroll-title">
                 <h3 id="sa-enroll-title">Set up your authenticator</h3>
@@ -151,7 +166,7 @@ export function PlatformLogin() {
         )}
 
         {stage === 'recovery' && challenge && (
-          <form onSubmit={submitRecovery} noValidate aria-label="Recovery code">
+          <form onSubmit={submitRecovery} noValidate aria-label="Recovery sign-in">
             <p>Enter one unused recovery code. Each code works once, and using one does not change your authenticator.</p>
             <div className="field">
               <label htmlFor="sa-recovery">Recovery code</label>
@@ -183,7 +198,12 @@ export function PlatformLogin() {
             </button>
           </section>
         )}
-      </AuthForm>
-    </AuthLayout>
+      {unified && stage === 'password' && (
+        <details>
+          <summary>Need help signing in?</summary>
+          <p>Contact your CampusBus service operator for administrator account help.</p>
+        </details>
+      )}
+    </AuthForm>
   );
 }
