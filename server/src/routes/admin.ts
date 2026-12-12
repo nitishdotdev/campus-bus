@@ -17,7 +17,7 @@ import { countRoutes, getRoute, listRoutes } from '../services/catalog.js';
 import { recordDriverNotification } from '../services/driverNotifications.js';
 import { assignmentCreate, assignVehicle, schedulesReplace, stopsReplace, replaceRouteSchedules, replaceRouteStops } from '../services/transportAdmin.js';
 import { clearLiveAssignments } from '../services/liveAssignment.js';
-import { fleetRows, getBusLive, toBusLive } from '../services/live.js';
+import { fleetRows, fleetSetupSummary, getBusLive, toBusLive } from '../services/live.js';
 
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 
@@ -144,6 +144,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     res.json({
       buses: counts.buses,
       activeBuses: counts.active_buses,
+      fleetSetup: await fleetSetupSummary(db),
       assignedDrivers: counts.assigned_drivers,
       unassignedDrivers: counts.unassigned_drivers,
       openIncidents: counts.open_incidents,

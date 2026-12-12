@@ -1,4 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from './support/test';
+import { accessibilityScan } from './support/accessibility';
 import { operationalCollege } from './support/operational-college';
 import { apiCall, busMarker, confirmEndTrip, geo, markerTransform, newSession, PASSWORD, ROUTE_A, signIn } from './support/trip';
 
@@ -53,6 +54,32 @@ test('a newly enabled college runs one complete four-role transport service', as
       expect(await fleet(S, '/api/buses')).toEqual([]);
       return {bus, route, driverId: user.id};
     });
+    await test.step('administrator sees why the new bus is hidden, with accessible setup links', async () => {
+      const selector = 'section[aria-labelledby="fleet-setup-title"]';
+      await A.goto('/admin');
+      const setup = A.getByRole('region', {name:'Fleet setup'});
+      await expect(setup.getByRole('status')).toContainText('1 enabled bus, 1 without an active assignment, 0 visible to students.');
+      const assertContrast = async () => {
+        const results = await accessibilityScan(A).withTags(['wcag2aa']).include(selector).analyze();
+        expect(results.violations.filter(v => v.id === 'color-contrast')).toEqual([]);
+      };
+      await assertContrast();
+      await A.goto('/admin/settings');
+      const darkTheme = A.getByRole('button', {name:'Dark theme'});
+      await darkTheme.click();
+      await expect(A.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await A.goto('/admin');
+      await expect(setup).toBeVisible();
+      await assertContrast();
+      await setup.getByRole('link', {name:'Assign a driver'}).click();
+      await expect(A.getByRole('heading', {name:'Assign a driver'})).toBeVisible();
+      await expect(A).toHaveURL(/\/admin\/assignments#assign$/);
+      await A.goto('/admin/settings');
+      await darkTheme.click();
+      await expect(A.locator('html')).toHaveAttribute('data-theme', 'light');
+      await A.goto('/admin');
+    });
+
     await test.step('driver receives and accepts assignment; student chooses the bus', async () => {
       await signIn(D, 'driver', college.email('driver'));
       await expect(D.getByRole('heading', {name:'No bus assigned yet'})).toBeVisible();
@@ -70,6 +97,9 @@ test('a newly enabled college runs one complete four-role transport service', as
       await S.getByRole('button', {name:'Track ' + busCode}).click();
       await expect(S.getByText('Live location is unavailable for this bus')).toBeVisible();
       expect(await fleet(S,'/api/buses')).toEqual([expect.objectContaining({busId:bus.id,routeId:route.id,tripActive:false,position:null})]);
+      await A.goto('/admin');
+      await expect(A.getByText('Active buses', {exact:true})).toBeVisible();
+      await expect(A.getByRole('region', {name:'Fleet setup'})).toHaveCount(0);
       await expect(busMarker(A,busCode)).toHaveCount(0);
       await other.page.goto('/signup');
       await checked(other.page, 'POST', '/api/auth/signup', 201, {

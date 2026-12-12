@@ -154,3 +154,25 @@ export async function fleetRows(db: Queryable): Promise<LiveRow[]> {
   const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} ORDER BY b.code`);
   return rows;
 }
+
+export interface FleetSetupSummary {
+  enabledBuses: number;
+  enabledBusesWithoutAssignment: number;
+  studentVisibleBuses: number;
+}
+
+/** College-scoped setup counts, using the exact student fleet selection. */
+export async function fleetSetupSummary(db: Queryable): Promise<FleetSetupSummary> {
+  const { rows: [counts] } = await db.query<FleetSetupSummary>(
+    `SELECT
+        (SELECT count(*)::int FROM buses b
+          WHERE b.status = 'active' AND b.archived_at IS NULL) AS "enabledBuses",
+        (SELECT count(*)::int FROM buses b
+          WHERE b.status = 'active' AND b.archived_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.bus_id = b.id AND a.active)
+        ) AS "enabledBusesWithoutAssignment",
+        (SELECT count(*)::int FROM (${LIVE_SELECT} WHERE ${STUDENT_AVAILABILITY}) visible
+        ) AS "studentVisibleBuses"`
+  );
+  return counts!;
+}

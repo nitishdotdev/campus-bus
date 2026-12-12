@@ -12,9 +12,16 @@ import { AsyncStatus, EmptyState, errText, etaText, relativeText, whenText } fro
 import { StatusBadge } from '../../components/StatusBadge';
 import { actionLabel } from './Activity';
 
+interface FleetSetup {
+  enabledBuses: number;
+  enabledBusesWithoutAssignment: number;
+  studentVisibleBuses: number;
+}
+
 interface DashboardCounts {
   buses: number;
   activeBuses: number;
+  fleetSetup?: FleetSetup;
   assignedDrivers: number;
   unassignedDrivers: number;
   openIncidents: number;
@@ -44,7 +51,7 @@ interface AuditRow {
   actorName: string | null;
 }
 
-const CARDS: { key: keyof DashboardCounts; label: string; to: string; icon: AdminIconName; tone: string }[] = [
+const CARDS: { key: Exclude<keyof DashboardCounts, 'fleetSetup'>; label: string; to: string; icon: AdminIconName; tone: string }[] = [
   { key: 'buses', label: 'Total buses', to: '/admin/buses', icon: 'bus', tone: 'tone-yellow' },
   { key: 'activeTrips', label: 'Active trips', to: '/admin/trips', icon: 'trip', tone: 'tone-blue' },
   { key: 'routes', label: 'Total routes', to: '/admin/routes', icon: 'route', tone: 'tone-green' },
@@ -95,7 +102,34 @@ function CampusTotals() {
         <div><dt><Link to="/admin/alerts">Open incidents</Link></dt><dd>{counts.value.openIncidents}</dd></div>
       </dl>
     )}
+    {counts.state === 'ready' && counts.value.fleetSetup && <FleetSetupNotice setup={counts.value.fleetSetup} />}
     </>
+  );
+}
+
+function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
+  const { enabledBuses, enabledBusesWithoutAssignment, studentVisibleBuses } = setup;
+  if (enabledBuses > 0 && enabledBusesWithoutAssignment === 0 && studentVisibleBuses === enabledBuses) return null;
+
+  const headline = studentVisibleBuses === 0 ? 'Students cannot see any bus yet.'
+    : enabledBusesWithoutAssignment > 0 ? 'Some enabled buses have no active driver assignment.'
+    : 'Some enabled buses still are not visible to students. Check the assigned drivers and routes.';
+
+  return (
+    <section className="admin-panel" aria-labelledby="fleet-setup-title">
+      <h2 id="fleet-setup-title" className="admin-panel-title">Fleet setup</h2>
+      <p role="status">
+        {headline} {enabledBuses} enabled bus{enabledBuses === 1 ? '' : 'es'},{' '}
+        {enabledBusesWithoutAssignment} without an active assignment, {studentVisibleBuses} visible to students.
+      </p>
+      <ol>
+        <li><Link to="/admin/buses">Manage buses</Link>: enable each authorised bus.</li>
+        <li><Link to="/admin/routes">Manage routes and stops</Link>: enable the route and add its ordered stops for progress and ETAs.</li>
+        <li><Link to="/admin/drivers">Manage drivers</Link>: enable each authorised driver.</li>
+        <li><Link to="/admin/assignments#assign">Assign a driver</Link> to the bus and route.</li>
+        <li>Sign in as a student at this college and confirm the bus appears.</li>
+      </ol>
+    </section>
   );
 }
 
