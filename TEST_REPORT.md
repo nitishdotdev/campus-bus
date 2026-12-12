@@ -1,5 +1,15 @@
 # Test report
 
+## Combined dashboard acceptance: four roles, one new college
+
+The isolated [four-role operational spec](client/e2e/zzzz-four-role-operations.spec.ts) passed on Chromium with the application from integration head `c67ca7365b5f81c389a968cd1ff9d134f41b6bcd` (1/1, 23.2 s test; 26.4 s including startup). The same spec passed twice consecutively on the preceding integration tree (2/2, 48.6 s). These are local runs on PostgreSQL 16 and the pinned Chromium binary, not GitHub Actions or production evidence.
+
+- A new test operator uses the real password, operator-authorized MFA enrollment and TOTP login flow; this session creates a college and opens public enrollment. A student then explicitly picks that new college during browser signup.
+- An ordinary college administrator creates a bus, route with ordered stops, driver and assignment. The driver's notification and persisted acknowledgement precede starting a trip. No map marker exists before the first accepted fix.
+- Playwright supplies simulated **device** coordinates through the browser Geolocation API. The real telemetry endpoint accepts them; the admin and student snapshots and rendered maps agree. After the student's real WebSocket is disconnected, the driver moves; the student's selected bus catches up visually when the socket reconnects.
+- Archiving the active bus returns `409 TRIP_ACTIVE`; ending the trip leaves readable history. Student and driver views receive a published announcement and its removal. A second college's signed-in student does not see the test bus or notice in its default lists. The ordinary admin's settings survive reload, no platform-only management controls are shown, and the platform overview returns `403 FORBIDDEN_SCOPE`. Direct mutation authorization is also covered in [platform account integration tests](server/test/platformUsers.test.ts).
+- **Scope:** A pre-existing college administrator is a fixture; external administrator invitation mail, physical GPS, hosted deployments and the complete cross-browser/viewport matrix are separate gates. No successful application responses are mocked. The test closes enrollment and signs the operator out; it never connects to a non-loopback database.
+
 ## Phase 6: assignment receipts and real-time updates
 
 [Phase 6 verification](docs/PHASE6_REALTIME.md) separates independent local tests from the pending stacked-branch CI. The out-of-order student fleet regression failed before the fix and passed after it.
