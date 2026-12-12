@@ -1,0 +1,159 @@
+import { expect, test, type Page, type WebSocketRoute } from './support/test';
+import { operationalCollege } from './support/operational-college';
+import { apiCall, busMarker, confirmEndTrip, geo, markerTransform, newSession, PASSWORD, ROUTE_A, signIn } from './support/trip';
+
+type Bus = { busId: number; busCode: string; routeId: number; tripActive: boolean; tripId: number | null;
+  position: null | {lat: number; lng: number} };
+async function checked<T>(page: Page, method: Parameters<typeof apiCall>[1], path: string, status: number, body?: unknown) {
+  const res = await apiCall(page, method, path, body);
+  expect(res.status, method + ' ' + path).toBe(status);
+  return res.json as T;
+}
+const fleet = async (page: Page, path: string) => (await checked<{buses: Bus[]}>(page, 'GET', path, 200)).buses;
+
+// All accounts and GPS coordinates are synthetic. The existing harness replaces the external tile images only;
+// sessions, endpoints, telemetry, Socket.IO traffic, constraints and persistent history run against the real app.
+test('a newly enabled college runs one complete four-role transport service', async ({browser}) => {
+  const college = await operationalCollege();
+  const [admin, student, driver, other] = await Promise.all([
+    newSession(browser), newSession(browser), newSession(browser, {geo: true, start: ROUTE_A[0]}), newSession(browser)
+  ]);
+  const A = admin.page, S = student.page, D = driver.page;
+  const sockets: WebSocketRoute[] = [];
+  // Forward the real traffic without inventing any packets; later disconnect only this student's socket.
+  await S.routeWebSocket(/socket\.io/, ws => { sockets.push(ws); ws.connectToServer(); });
+  const busCode = 'OP-' + college.tag.slice(0, 8);
+  const stop = ROUTE_A[0]!;
+  const stops = [{position: 0, name: 'Test gate', ...stop}, {position: 1, name: 'Test library', ...ROUTE_A[1]!}];
+  const routeName = 'Two-stop campus service';
+  try {
+    await test.step('student explicitly enrolls at the new public college', async () => {
+      await S.goto('/signup');
+      const select = S.getByLabel('Your college');
+      await S.getByLabel('Search colleges').fill(college.name);
+      await expect(select.locator('option[value="' + college.slug + '"]')).toHaveCount(1);
+      await expect(select).toHaveValue('');
+      await select.selectOption(college.slug);
+      await S.getByLabel('Full name').fill('Operational student');
+      await S.getByLabel('Email').fill(college.email('student'));
+      await S.getByLabel('Password (10+ characters)').fill(PASSWORD);
+      await S.getByRole('button', {name: 'Create account'}).click();
+      await expect(S).toHaveURL(/\/student$/);
+      expect((await checked<{campus: {name:string}}>(S, 'GET', '/api/campus', 200)).campus.name).toBe(college.name);
+    });
+
+    await signIn(A, 'admin', college.email('admin'));
+    const {bus, route, driverId} = await test.step('college administrator creates bus, route, stops and driver', async () => {
+      const {bus} = await checked<{bus:{id:number}}>(A, 'POST', '/api/admin/buses', 201, {code: busCode, capacity: 32});
+      const {route} = await checked<{route:{id:number; stops: typeof stops}}>(A, 'POST', '/api/admin/routes', 201, {name: routeName, stops});
+      expect(route.stops.map(({position,name,lat,lng}) => ({position,name,lat,lng}))).toEqual(stops);
+      const {user} = await checked<{user:{id:number;role:string}}>(A, 'POST', '/api/admin/drivers', 201,
+        {fullName: 'Operational driver', email: college.email('driver'), password: PASSWORD});
+      expect(user.role).toBe('driver');
+      expect(await fleet(S, '/api/buses')).toEqual([]);
+      return {bus, route, driverId: user.id};
+    });
+    await test.step('driver receives and accepts assignment; student chooses the bus', async () => {
+      await signIn(D, 'driver', college.email('driver'));
+      await expect(D.getByRole('heading', {name:'No bus assigned yet'})).toBeVisible();
+      const {assignmentId} = await checked<{assignmentId:number}>(A, 'POST', '/api/admin/assignments', 201,
+        {busId: bus.id, routeId: route.id, driverId});
+      await expect(D.locator('.nb-notif-item', {hasText:'Assignment received'}).first()).toContainText(busCode);
+      await D.getByRole('link', {name:new RegExp('My Bus.*' + busCode)}).click();
+      await D.getByRole('button', {name:'Accept assignment'}).click();
+      await expect(D.getByText(/Assignment accepted/)).toBeVisible();
+      const {assignment,activeTrip} = await checked<{assignment:{id:number;acknowledgedAt:string};activeTrip:unknown}>(D,'GET','/api/driver/assignment',200);
+      expect(assignment.id).toBe(assignmentId);
+      expect(Date.parse(assignment.acknowledgedAt)).toBeGreaterThan(0);
+      expect(activeTrip).toBeNull();
+      await S.goto('/student');
+      await S.getByRole('button', {name:'Track ' + busCode}).click();
+      await expect(S.getByText('Live location is unavailable for this bus')).toBeVisible();
+      expect(await fleet(S,'/api/buses')).toEqual([expect.objectContaining({busId:bus.id,routeId:route.id,tripActive:false,position:null})]);
+      await expect(busMarker(A,busCode)).toHaveCount(0);
+      await other.page.goto('/signup');
+      await checked(other.page, 'POST', '/api/auth/signup', 201, {
+        email: college.email('observer'), fullName: 'Separate campus observer', password: PASSWORD, collegeSlug: 'existing-campus'
+      });
+      const peerCampus = await checked<{campus:{name:string}}>(other.page, 'GET', '/api/campus', 200);
+      expect(peerCampus.campus.name).not.toBe(college.name);
+      const foreign = await fleet(other.page, '/api/buses');
+      expect(foreign.length).toBeGreaterThan(0);
+      expect(foreign.map(b => b.busId)).not.toContain(bus.id);
+    });
+
+    const tripId = await test.step('geolocation fixture sends an accepted fix; authorized maps agree', async () => {
+      await D.goto('/driver');
+      const accepted = D.waitForResponse(async r => /\/api\/driver\/trips\/\d+\/telemetry$/.test(r.url()) &&
+        r.status() === 200 && (await r.json()).accepted === true);
+      // Exercise normal Geolocation API input with Playwright's simulated device, not physical GPS.
+      await D.getByRole('button',{name:'Start trip and share location'}).click();
+      await expect(D.getByText(/Trip active since/)).toBeVisible();
+      await driver.context.setGeolocation(geo(stop));
+      await accepted;
+      const live = await fleet(A, '/api/admin/fleet');
+      expect(live).toEqual([expect.objectContaining({busId:bus.id,routeId:route.id,tripActive:true,position:expect.objectContaining(stop)})]);
+      expect((await fleet(S,'/api/buses'))[0]).toMatchObject({busId:bus.id,tripActive:true,tripId:live[0]!.tripId,position:stop});
+      await expect(busMarker(A,busCode)).toBeVisible();
+      await expect(busMarker(S,busCode)).toBeVisible();
+      const blocked = await checked<{error:{code:string}}>(A,'DELETE','/api/admin/buses/' + bus.id,409);
+      expect(blocked.error.code).toBe('TRIP_ACTIVE');
+      expect(live[0]!.tripId).not.toBeNull();
+      return live[0]!.tripId!;
+    });
+
+    await test.step('a disconnected student resubscribes to the same trip and catches up', async () => {
+      const connection = S.locator('#live-panel .nb-conn');
+      await expect(connection).toHaveText('Connected');
+      await expect.poll(() => sockets.length).toBeGreaterThan(0);
+      const before = await markerTransform(S, busCode);
+      expect(before).not.toBeNull();
+      await student.context.setOffline(true);
+      for (const ws of sockets) ws.close();
+      await expect(connection).toHaveText(/Reconnecting/);
+      const moved = {lat:stop.lat + 0.00012, lng:stop.lng};
+      await driver.context.setGeolocation(geo(moved));
+      await expect.poll(async () => (await fleet(A,'/api/admin/fleet'))[0]?.position?.lat).toBeCloseTo(moved.lat,6);
+      await student.context.setOffline(false);
+      await expect(connection).toHaveText('Connected');
+      await expect(busMarker(S,busCode)).toBeVisible();
+      await expect.poll(() => markerTransform(S, busCode)).not.toBe(before);
+      await expect(S.locator('.nb-tracked-head')).toContainText(busCode);
+      expect((await fleet(S,'/api/buses'))[0]).toMatchObject({busId:bus.id,tripId,position:moved});
+    });
+
+    await test.step('trip history persists; published and archived notices reach students and drivers', async () => {
+      await confirmEndTrip(D);
+      await expect(D.getByText(/Trip ended/)).toBeVisible();
+      await expect(S.locator('.nb-tracked-head .badge')).toHaveText('Scheduled');
+      const history = await checked<{items:unknown[]}>(D,'GET','/api/driver/trips?status=ended',200);
+      expect(history.items).toContainEqual(expect.objectContaining({id:tripId, status:'ended', busCode, routeName, endedAt:expect.any(String)}));
+      await Promise.all([S.goto('/student/announcements'), D.goto('/driver/announcements')]);
+      for (const p of [S,D]) await expect(p.getByRole('heading',{level:1,name:'Announcements'})).toBeVisible();
+      const title = 'Operational service notice ' + college.tag;
+      const {announcement} = await checked<{announcement:{id:number;published:boolean}}>(A,'POST','/api/admin/announcements',201,{title,body:'Notice for the assigned test campus only.'});
+      expect(announcement.published).toBe(true);
+      for (const p of [S,D]) await expect(p.getByRole('heading',{name:new RegExp(title)})).toBeVisible();
+      const foreign = await checked<{items:{id:number}[]}>(other.page,'GET','/api/announcements',200);
+      expect(foreign.items.map(x => x.id)).not.toContain(announcement.id);
+      await checked(A,'DELETE','/api/admin/announcements/' + announcement.id,200);
+      for (const p of [S,D]) await expect(p.getByRole('heading',{name:new RegExp(title)})).toHaveCount(0);
+    });
+    await test.step('settings persist and the college admin has no platform operations', async () => {
+      await A.goto('/admin/settings');
+      const contact = A.getByLabel('Transport contact email');
+      await contact.fill(college.email('transport'));
+      await A.getByRole('button',{name:'Save college settings'}).click();
+      await expect(A.getByText('College settings saved.')).toBeVisible();
+      await A.reload(); await expect(contact).toHaveValue(college.email('transport'));
+      await A.goto('/admin/users');
+      await expect(A.getByRole('heading',{name:'Users',exact:true})).toBeVisible();
+      await expect(A.getByText(/create administrator|revoke all sessions/i)).toHaveCount(0);
+      const denied = await checked<{error:{code:string}}>(A,'GET','/api/super-admin/overview',403);
+      expect(denied.error.code).toBe('FORBIDDEN_SCOPE');
+    });
+  } finally {
+    await Promise.all([admin,student,driver,other].map(s => s.context.close()));
+    await college.close();
+  }
+});

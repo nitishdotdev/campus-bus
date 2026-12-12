@@ -47,6 +47,9 @@ export default defineConfig({
         GEOFENCE_DWELL_MS: '2000',
         DEMO_PASSWORD: 'demo-password-change-me',
         API_PROXY_SECRET: process.env.E2E_PROXY_SECRET,
+        // The disposable E2E server exercises the real operator password + MFA flow.
+        // The worker enrolls via the API; it never needs the server's encryption key.
+        PLATFORM_MFA_KEY: randomBytes(32).toString('base64'),
         LOG_LEVEL: 'warn'
       }
     },
