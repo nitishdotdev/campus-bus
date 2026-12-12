@@ -18,6 +18,7 @@ interface Snapshot {
 type AckPayload = { ok: boolean; buses?: BusLive[]; serverTime?: string; error?: { message: string } };
 
 const POLL_MS = 10_000;
+const LIVE_ACK_TIMEOUT_MS = 5_000;
 const RETRY_MIN_MS = 800;
 const RETRY_MAX_MS = 20_000;
 // A release waits this long before closing the socket, so a component that unmounts and mounts again
@@ -82,6 +83,16 @@ class LiveConnection {
 
   emit(event: string, payload: unknown, ack: (response: AckPayload) => void): void {
     if (this.socket && this.connected) this.socket.emit(event, payload, ack);
+  }
+
+  emitLiveSubscription(event: string, payload: unknown, ack: (response?: AckPayload) => void): void {
+    if (!this.socket || !this.connected) {
+      ack();
+      return;
+    }
+    this.socket.timeout(LIVE_ACK_TIMEOUT_MS).emit(event, payload, (error: Error | null, response?: AckPayload) => {
+      ack(error ? undefined : response);
+    });
   }
 
   private open(): void {
@@ -203,7 +214,7 @@ const platformConnection = new LiveConnection('/api/super-admin/socket-ticket');
  * 1. Loads a REST snapshot for the first paint.
  * 2. Joins the shared Socket.IO connection, and the subscribe acknowledgement carries a fresh snapshot.
  * 3. Merges updates by per-bus version, so a late or replayed message never overwrites newer state.
- * 4. Falls back to polling the snapshot while the socket is down.
+ * 4. Polls until this scope has an acknowledged live snapshot; platform fallback stays periodic.
  * Freshness is computed on the server's clock (offset learned from serverTime).
  */
 export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThresholds) {
@@ -226,11 +237,15 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
     let active = true;
     let nextSnapshot = 0;
     let appliedSnapshot = 0;
+    let subscriptionGeneration = 0;
+    let subscriptionPending = false;
+    let subscriptionReady = false;
+    let authFailed = false;
     // The ordering rules (removals, tombstones, snapshot checkpoints) live in LiveBusView, which is tested directly.
     const view = new LiveBusView((b) => scope.kind !== 'route' || b.routeId === scope.routeId);
     const connection = scope.kind === 'platformFleet' ? platformConnection : liveConnection;
     const show = (changed: boolean) => {
-      if (active && changed) setBuses(view.state());
+      if (active && !authFailed && changed) setBuses(view.state());
     };
 
     const fetchSnapshot = async (): Promise<Snapshot> => {
@@ -243,7 +258,7 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
     };
 
     const applySnapshot = (incoming: BusLive[], serverTime: string, checkpoint: number, requestId: number) => {
-      if (!active || requestId < appliedSnapshot) return;
+      if (!active || authFailed || requestId < appliedSnapshot) return;
       appliedSnapshot = requestId;
       const parsed = Date.parse(serverTime);
       if (Number.isFinite(parsed)) offsetRef.current = parsed - Date.now();
@@ -254,17 +269,21 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
 
     const subscriber: Subscriber = {
       subscribe: () => {
+        if (authFailed || subscriptionPending || subscriptionReady || !connection.isConnected()) return;
+        subscriptionPending = true;
+        const generation = subscriptionGeneration;
         const event = scope.kind === 'route' ? 'route:subscribe' : scope.kind === 'platformFleet' ? 'platform:fleet:subscribe' : 'fleet:subscribe';
         const payload = scope.kind === 'route' ? { routeId: scope.routeId } : {};
         const checkpoint = view.checkpoint();
         const requestId = ++nextSnapshot;
-        connection.emit(event, payload, (ack) => {
-          if (!active) return;
-          if (ack.ok && ack.buses && ack.serverTime) {
-            if (scope.kind === 'platformFleet') setConnected(connection.isConnected());
+        connection.emitLiveSubscription(event, payload, (ack) => {
+          if (!active || authFailed || generation !== subscriptionGeneration) return;
+          subscriptionPending = false;
+          if (ack?.ok && ack.buses && ack.serverTime && connection.isConnected()) {
+            subscriptionReady = true;
+            setConnected(true);
             applySnapshot(ack.buses, ack.serverTime, checkpoint, requestId);
-          }
-          else if (ack.error && requestId >= appliedSnapshot) setError(ack.error.message);
+          } else if (ack?.error && requestId >= appliedSnapshot) setError(ack.error.message);
         });
       },
       onUpdate: (b) => show(view.update(b)),
@@ -279,10 +298,15 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
         show(view.remove(busId, version));
       },
       onConnection: (isConnected) => {
-        if (active && (scope.kind !== 'platformFleet' || !isConnected)) setConnected(isConnected);
+        if (!active || isConnected) return;
+        subscriptionGeneration += 1;
+        subscriptionPending = false;
+        subscriptionReady = false;
+        setConnected(false);
       },
       onAuthError: (message) => {
         if (!active) return;
+        authFailed = true;
         setBuses({});
         setConnected(false);
         setError(message);
@@ -290,17 +314,19 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
     };
 
     const load = () => {
+      if (authFailed) return;
       const checkpoint = view.checkpoint();
       const requestId = ++nextSnapshot;
       fetchSnapshot()
         .then((s) => applySnapshot(s.buses, s.serverTime, checkpoint, requestId))
-        .catch((e: Error) => active && requestId >= appliedSnapshot && setError(e.message));
+        .catch((e: Error) => active && !authFailed && requestId >= appliedSnapshot && setError(e.message));
     };
     load();
     connection.add(subscriber);
 
     const poll = setInterval(() => {
-      if (scope.kind !== 'platformFleet' && connection.isConnected()) return;
+      if (authFailed || (scope.kind !== 'platformFleet' && subscriptionReady)) return;
+      if (!subscriptionReady) subscriber.subscribe();
       const checkpoint = view.checkpoint();
       const requestId = ++nextSnapshot;
       fetchSnapshot()
