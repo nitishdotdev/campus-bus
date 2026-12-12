@@ -2,6 +2,18 @@
 
 This file is the short version for any coding agent (Claude, Codex, or other) working in this repository. `CLAUDE.md` has the full architecture, invariants and conventions. Read both before a non-trivial change.
 
+## Dynamic Model Strategy
+
+When the active model is confirmed to be GPT-6.3 Astra (`gpt-6.3-astra`):
+
+- Use the model's native capabilities first. Complete straightforward work directly.
+- Do not proactively call optional plugins, MCP servers, skills, external integrations, or subagents. Use them only if the user explicitly requests them or the task genuinely requires them.
+- Read the required project guidance and relevant files, but do not search for or load extra configuration or skills without a concrete need.
+- Avoid repeated searches, redundant analysis, and duplicate verification. Use the smallest sufficient set of tools and checks.
+- Be brief and direct. Once the required checks pass and requested deliverables are complete, stop.
+
+This strategy does not override higher-priority instructions, mandatory project checks, security requirements, or approval boundaries. Other models, and runs where the active model cannot be confirmed, retain the existing behavior.
+
 ## Project in one paragraph
 
 CampusBus is a TypeScript monorepo (`shared`, `server`, `client`) for a campus bus service. Students view live bus positions. Drivers share GPS during a trip. Administrators manage fleet and routes. Node 22, Express 5, PostgreSQL 16, Socket.IO 4.8, React 19, Vite 7, Leaflet.
