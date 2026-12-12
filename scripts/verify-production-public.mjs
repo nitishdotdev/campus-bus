@@ -39,9 +39,10 @@ for (const path of publicPaths) {
   assert.equal(tag(html, 'link', { rel: 'canonical' })?.href, site + path, path);
   assert.equal(tag(html, 'meta', { property: 'og:url' })?.content, site + path, path);
   assert.doesNotMatch(tag(html, 'meta', { name: 'robots' })?.content ?? '', /noindex/i, path);
-  const title = html.match(/<title>([^<]+)<\/title>/i)?.[1]?.trim();
+  const title = html.match(/<title\b[^>]*>([^<]+)<\/title>/i)?.[1]?.trim();
   const description = tag(html, 'meta', { name: 'description' })?.content?.trim();
-  assert.ok(title && description, path);
+  assert.ok(title, 'Missing HTML title: ' + path);
+  assert.ok(description, 'Missing meta description: ' + path);
   assert.ok(!titles.has(title) && !descriptions.has(description), 'Duplicate metadata for ' + path);
   titles.add(title);
   descriptions.add(description);
