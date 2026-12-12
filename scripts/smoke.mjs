@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // BASE_URL is the frontend origin. SOCKET_URL is the Render origin for a split deployment.
 import { io } from 'socket.io-client';
+import { isUnpublishedSourceMap } from './source-map-policy.mjs';
 
 const base = process.env.BASE_URL?.replace(/\/$/, '');
 const realtime = (process.env.SOCKET_URL || base)?.replace(/\/$/, '');
@@ -58,9 +59,10 @@ const spa = await request('/student/routes/1');
 const html = await spa.text();
 check('nested client paths serve the SPA', spa.ok && html.includes('<div id="root"'));
 const missingPage = await request('/campusbus-missing-page-smoke');
-check('unrecognized public routes return the custom HTTP 404', missingPage.status === 404 &&
-  missingPage.headers.get('content-type')?.includes('text/html') &&
-  (await missingPage.text()).includes('<h1>Page not found</h1>'));
+const notFoundHtml = missingPage.status === 404 && missingPage.headers.get('content-type')?.includes('text/html')
+  ? await missingPage.text() : '';
+const hasBrandedNotFound = notFoundHtml.includes('<h1>Page not found</h1>');
+check('unrecognized public routes return the custom HTTP 404', hasBrandedNotFound);
 if (process.env.RELEASE_SHA) {
   const home = await request('/', { headers: { 'cache-control': 'no-cache' } });
   const revision = (await home.text()).match(/<meta name="campusbus-revision" content="([a-f0-9]{40})"/i)?.[1];
@@ -79,7 +81,7 @@ if (asset) {
   const js = await request(asset);
   check('production source-map references are absent', js.ok && !/\/\/[#@]\s*sourceMappingURL=/.test(await js.text()));
   const map = await request(asset + '.map');
-  check('production source map is not published', map.status === 404);
+  check('production source map is not published', await isUnpublishedSourceMap(map, hasBrandedNotFound ? notFoundHtml : null));
 } else {
   check('production asset found', false);
 }
