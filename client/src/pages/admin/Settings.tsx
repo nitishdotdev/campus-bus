@@ -1,12 +1,12 @@
-import { useState } from 'react';
-import { api } from '../../lib/api';
+import { useRef, useState, type FormEvent } from 'react';
+import { ApiError, api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 import { Link } from 'react-router-dom';
 import { ThemeToggle } from '../../components/auth/AuthLayout';
-import { AsyncStatus, PageHeader, Unsupported } from '../../components/admin/adminShared';
+import { AsyncStatus, Notice, PageHeader, errText } from '../../components/admin/adminShared';
 import { PASSWORD_CHANGE_PATH, useAuth } from '../../lib/auth';
 
-/** Account, appearance and campus information for the signed-in administrator. Read-only apart from the theme. */
+/** Account, appearance and campus information for the signed-in administrator. College transport settings are saved on the server; appearance is local. */
 export function SettingsPage() {
   const { user } = useAuth();
 
@@ -44,13 +44,15 @@ export function SettingsPage() {
       </section>
 
       <CampusSettings />
-
-      <Unsupported title="Two-factor sign-in">
-        Two-factor sign-in is not supported. Sign-in uses email and password only.
-      </Unsupported>
     </div>
   );
 }
+
+const validationMessages: Record<string, string> = {
+  name: 'College name must be 1–120 characters.',
+  transportEmail: 'Enter a valid transport contact email.',
+  chatRetentionDays: 'Enter a whole number of days from 1 to 90.'
+};
 
 interface Campus {
   name: string;
@@ -61,33 +63,62 @@ interface Campus {
 function CampusSettings() {
   const campus = useApiData<{ campus: Campus }>('/api/campus');
   const [draft, setDraft] = useState<Campus | null>(null);
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
-  const current = draft ?? campus.data?.campus;
+  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const saved = campus.data?.campus;
+  const current = draft ?? saved;
+  const changes: Partial<Campus> = {};
+  if (saved && current) {
+    if (current.name.trim() !== saved.name) changes.name = current.name.trim();
+    const email = current.transportEmail?.trim().toLowerCase() || null;
+    if (email !== saved.transportEmail) changes.transportEmail = email;
+    if (current.chatRetentionDays !== saved.chatRetentionDays) changes.chatRetentionDays = current.chatRetentionDays;
+  }
+  const dirty = Object.keys(changes).length > 0;
+
+  function edit(next: Campus) {
+    setDraft(next);
+    setNotice(null);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!dirty || !current || saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const confirmed = await api<{ campus: Campus }>('PATCH', '/api/admin/campus', changes);
+      campus.setData(confirmed);
+      setDraft(null);
+      setNotice({ tone: 'success', text: 'College settings saved.' });
+    } catch (error) {
+      // Keep the unsaved draft for retry and identify server-rejected fields (e.g. valid browser email but invalid server format).
+      const reason = error instanceof ApiError && error.code === 'VALIDATION_FAILED' && Array.isArray(error.details)
+        ? error.details.map((issue: { path?: string }) => validationMessages[issue.path ?? '']).filter(Boolean).join(' ') : '';
+      setNotice({ tone: 'error', text: reason || errText(error) });
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="admin-card" aria-labelledby="campus-heading">
       <h2 id="campus-heading">College transport</h2>
-      {campus.error && <p role="alert">{campus.error}</p>}
-      {campus.loading && !current && <p role="status">Loading college settings…</p>}
-      {current && <form className="admin-form" onSubmit={async (event) => {
-        event.preventDefault();
-        setBusy(true);
-        try {
-          await api('PATCH', '/api/admin/campus', { ...current, transportEmail: current.transportEmail?.trim() || null });
-          setNotice('College settings saved.');
-          campus.reload();
-        } catch (error) {
-          setNotice(error instanceof Error ? error.message : 'Could not save college settings.');
-        } finally {
-          setBusy(false);
-        }
-      }}>
-        <label className="admin-field">College name <input required maxLength={120} value={current.name} onChange={(event) => setDraft({ ...current, name: event.target.value })} /></label>
-        <label className="admin-field">Transport contact email <input type="email" maxLength={254} value={current.transportEmail ?? ''} onChange={(event) => setDraft({ ...current, transportEmail: event.target.value })} /></label>
-        <label className="admin-field">Chat message retention (days) <input type="number" required min={1} max={90} value={current.chatRetentionDays || ''} onChange={(event) => setDraft({ ...current, chatRetentionDays: Number(event.target.value) })} /></label>
-        <button className="admin-btn" type="submit" disabled={busy}>Save college settings</button>
+      {campus.error && <>
+        <Notice tone="error">{campus.error}</Notice>
+        <button className="admin-btn" type="button" disabled={campus.loading} onClick={campus.reload}>Retry loading settings</button>
+      </>}
+      {!current && !campus.error && <p role="status">Loading college settings…</p>}
+      {current && <form className="admin-form" aria-label="College transport settings" aria-busy={busy} onSubmit={submit}>
+        <label className="admin-field">College name <input required pattern={'.*\\S.*'} title="Enter a college name, not just spaces." maxLength={120} disabled={busy} value={current.name} onChange={(event) => edit({ ...current, name: event.target.value })} /></label>
+        <label className="admin-field">Transport contact email <input type="email" maxLength={254} disabled={busy} value={current.transportEmail ?? ''} onChange={(event) => edit({ ...current, transportEmail: event.target.value })} /></label>
+        <label className="admin-field">Chat message retention (days) <input type="number" required min={1} max={90} step={1} disabled={busy} value={current.chatRetentionDays || ''} onChange={(event) => edit({ ...current, chatRetentionDays: Number(event.target.value) })} /></label>
+        <button className="admin-btn" type="submit" disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save college settings'}</button>
       </form>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
     </section>
   );
 }

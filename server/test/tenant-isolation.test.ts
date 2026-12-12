@@ -341,6 +341,45 @@ describe('admins cannot read or modify another college', () => {
     const b = (await sql(`SELECT name FROM colleges WHERE id = $1`, [B.collegeId]))[0];
     expect(b.name).toBe(`${NORTH} College`);
   });
+
+  it('persists independently edited transport fields atomically, returns canonical values and preserves the other college', async () => {
+    const patch = (body: unknown) => call('PATCH', '/api/admin/campus', { session: A.admin, body });
+    const read = async (session: Session) => (await call('GET', '/api/campus', { session })).body.campus;
+    const auditCount = async () => (await sql<{ count: number }>(
+      "SELECT count(*)::int AS count FROM audit_events WHERE action='college.settings_updated' AND college_id=$1 AND actor_id=$2",
+      [A.collegeId, A.admin.userId]))[0]!.count;
+    const initial = await read(A.admin);
+    const other = await read(B.student);
+    const start = await auditCount();
+    try {
+      const [name, contact] = await Promise.all([
+        patch({ name: '  Fixture transport  ' }),
+        patch({ transportEmail: '  Transport@Example.Test  ', chatRetentionDays: 90 })
+      ]);
+      expect(name).toMatchObject({ status: 200, body: { campus: { name: 'Fixture transport' } } });
+      expect(contact).toMatchObject({ status: 200, body: { campus: { transportEmail: 'transport@example.test', chatRetentionDays: 90 } } });
+      expect(await read(A.student)).toEqual({ name: 'Fixture transport', transportEmail: 'transport@example.test', chatRetentionDays: 90 });
+      expect(await read(B.student)).toEqual(other);
+      expect((await patch({ transportEmail: null })).body.campus).toEqual({ name: 'Fixture transport', transportEmail: null, chatRetentionDays: 90 });
+      expect(await auditCount()).toBe(start + 3);
+    } finally {
+      expect((await patch(initial)).status).toBe(200);
+    }
+  });
+
+  it('rejects invalid settings without persisting partial values or recording a success', async () => {
+    const read = async () => (await call('GET', '/api/campus', { session: A.admin })).body.campus;
+    const before = await read();
+    const audit = async () => (await sql("SELECT id FROM audit_events WHERE action='college.settings_updated' AND college_id=$1 ORDER BY id", [A.collegeId]));
+    const initial = await audit();
+    for (const body of [{}, { name: '   ' }, { name: 'An otherwise valid update', transportEmail: 'not-an-email' },
+      { chatRetentionDays: 0 }, { chatRetentionDays: 91 }, { chatRetentionDays: 1.5 }, { unsupportedSetting: true }]) {
+      expect(await call('PATCH', '/api/admin/campus', { session: A.admin, body }))
+        .toMatchObject({ status: 400, body: { error: { code: 'VALIDATION_FAILED' } } });
+    }
+    expect(await read()).toEqual(before);
+    expect(await audit()).toEqual(initial);
+  });
 });
 
 describe('drivers cannot touch another college trip or bus', () => {

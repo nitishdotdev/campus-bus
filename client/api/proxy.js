@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 const MAX_BODY = 16 * 1024;
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS']);
 const REQUEST_HEADERS = ['accept', 'content-type', 'cookie', 'origin', 'x-csrf-token'];
-const RESPONSE_HEADERS = ['content-type', 'retry-after', 'ratelimit', 'ratelimit-policy', 'x-content-type-options', 'x-campusbus-revision'];
+const RESPONSE_HEADERS = ['content-type', 'retry-after', 'ratelimit', 'ratelimit-policy', 'x-content-type-options', 'x-campusbus-revision', 'x-request-id'];
 
 // Render's free instances sleep when idle and take longer than 25 seconds to wake, so a 25-second wait
 // returned 503 to users in that window. The wait now covers a cold start and stays inside the

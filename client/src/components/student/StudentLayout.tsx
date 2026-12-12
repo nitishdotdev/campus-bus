@@ -9,6 +9,7 @@ import studentIllustration from '../../assets/student/student-illustration.png';
 import { ThemeToggle } from '../auth/AuthLayout';
 import { Icon, type IconName } from './Icons';
 import './student.css';
+import './mobileNav.css';
 
 interface StudentData {
   routes: RouteDto[] | null;
@@ -178,7 +179,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
             <Icon name="bell" />
             {unreadCount > 0 && <span className="nb-count" aria-hidden="true">{unreadCount}</span>}
           </Link>
-          <ThemeToggle />
+          <span className="nb-theme-desktop"><ThemeToggle /></span>
           <div className="nb-profile" ref={profileRef}>
             <button
               type="button"
@@ -228,7 +229,6 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
           <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <img className="nb-sidebar-portrait" alt="" src={studentIllustration} />
-            <span className="nb-student-tag">STUDENT</span>
             <strong className="nb-mobile-name">{user?.fullName}</strong>
           </div>
           <nav aria-label="Primary">
@@ -236,13 +236,14 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
               {NAV.map((item) => (
                 <li key={item.to}>
                   <NavLink
+                    title={item.label}
                     to={item.to}
                     end={item.end}
                     className={({ isActive }) => `nb-navlink${isActive ? ' active' : ''}`}
                     onClick={() => setMenuOpen(false)}
                   >
                     <Icon name={item.icon} />
-                    <span>{item.label}</span>
+                    <span className="nb-navlabel">{item.label}</span>
                     {item.badge === 'unread' && unreadCount > 0 && (
                       <span className="nb-badge">
                         {unreadCount}

@@ -175,7 +175,8 @@ These require any signed-in role.
 
 | Method | Path | Body | Success |
 |---|---|---|---|
-| GET | `/api/driver/assignment` | – | `{ assignment, route, activeTrip, telemetryIntervalMs }` |
+| GET | `/api/driver/assignment` | – | `{ assignment, bus, route, activeTrip, telemetryIntervalMs }`; `assignment.acknowledgedAt` is an ISO timestamp or null. |
+| POST | `/api/driver/assignments/:id/acknowledge` | `{}` | Returns `200 { acknowledgedAt }` for the driver's exact active assignment. Retries return the first receipt; an ended or unavailable assignment returns 404. |
 | POST | `/api/driver/trips` | `{ "source": "production" \| "simulated" }` (default `production`) | `201 { trip }` |
 | POST | `/api/driver/trips/:id/telemetry` | see below | `200 { accepted, reason?, nextStopIndex, completed, serverTime }` |
 | POST | `/api/driver/trips/:id/end` | – | `200 { trip }` (idempotent) |
@@ -213,6 +214,18 @@ Rejections are reasons the sample cannot be trusted. Clients should drop the sam
 
 All admin routes require the admin role. Bodies are strict.
 
+### College settings
+
+`GET /api/campus` returns the signed-in college's `{ campus: { name, transportEmail, chatRetentionDays } }`.
+Only a college administrator may `PATCH /api/admin/campus`. Send at least one of those three fields;
+omitted fields remain unchanged, and an explicit `transportEmail: null` clears the public transport contact.
+Names are trimmed (1–120 characters), email is normalized, and retention is an integer from 1 to 90 days.
+The 200 response contains the stored settings in the same shape as GET. The update and audit event commit together.
+
+Administrator provisioning and standalone session revocation belong to the Super Admin console, not the college
+Users screen. Both account operations require a platform session, active platform grant, and recent authentication.
+Disabling a college account or issuing a temporary password retains its documented session-revocation effects.
+
 ### Fleet and users
 
 | Method | Path | Body | Notes |
@@ -246,7 +259,7 @@ All admin routes require the admin role. Bodies are strict.
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/api/admin/assignments` | – | Up to 100 rows per page, active assignments first. |
+| GET | `/api/admin/assignments` | – | Up to 100 rows per page, active assignments first. Each row includes the nullable driver receipt `acknowledgedAt`, distinct from a read notification. |
 | POST | `/api/admin/assignments` | `{ driverId, busId, routeId, replacesAssignmentId? }` | Creates an assignment or atomically replaces the named active assignment after its trip ends. Partial unique indexes enforce one active assignment per driver and bus. A failed replacement preserves the previous assignment. |
 | PATCH | `/api/admin/assignments/:id` | `{ "active": false }` | Revokes the assignment and ends its running trip, if any. Revoking an ended assignment is an idempotent success and leaves the current assignment intact. |
 
@@ -307,8 +320,9 @@ subscriptions use the same college boundary.
 
 - `POST /api/admin/student-invitations` issues a one-time code for a verified
   student email. Send the code to that address privately. It expires after 48 hours.
-- `POST /api/auth/signup` accepts the code in `invitation`. Production registration
-  requires a valid invite for the submitted email.
+- `GET /api/auth/student-colleges?q=…&after=…` exposes only opted-in active colleges (name/slug, 25 per page).
+- `POST /api/auth/signup` accepts either an eligible `collegeSlug` for self-declared student enrollment or an email-bound private `invitation`. Production never assigns a default college.
+- `PUT /api/super-admin/colleges/:id/public-enrollment` accepts `{ "enabled": true|false }`; a recent platform session and CSRF token are required. See [enrollment and rollback](STUDENT_ENROLLMENT.md).
 - `PUT /api/driver/trips/:id/occupancy` accepts `{ "passengers": 12 }` for the
   driver's own active trip. The server validates the value against bus capacity
   and broadcasts the updated live snapshot after commit.

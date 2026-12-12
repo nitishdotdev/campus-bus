@@ -9,7 +9,7 @@ const good = {
   DATABASE_URL: 'postgres://user:pass@db.example.neon.tech/campusbus?sslmode=require',
   DATABASE_SSL: 'require',
   APP_ORIGINS: 'https://campusbus.example',
-  API_PROXY_SECRET: SECRET,
+  API_PROXY_SECRET: SECRET, PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'), 
   COOKIE_SECURE: 'true'
 };
 

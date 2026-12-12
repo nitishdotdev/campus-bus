@@ -101,10 +101,10 @@ export function AvailableBusesPage() {
       </div>
 
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Buses could not load: {routesError}</p>}
-      {fleet.error && fleet.loaded && !fleet.ok && <p className="nb-alert nb-alert-warn" role="status">Could not refresh bus positions. Showing the last known values.</p>}
+      {fleet.error && fleet.loaded && !fleet.ok && <p className="nb-alert nb-alert-warn" role="status">{fleet.buses.length ? 'Could not refresh bus positions. Showing the last known values.' : 'Could not load buses. Retrying automatically.'}</p>}
       {savedRoutesError && <p className="nb-alert nb-alert-error" role="alert">{savedRoutesError}</p>}
       {loading && <p className="nb-loading-line" role="status">Loading buses…</p>}
-      {fleet.loaded && fleet.buses.length === 0 && <p className="nb-empty">Your college has no buses to display.</p>}
+      {fleet.ok && fleet.buses.length === 0 && <p className="nb-empty">Your college has no buses to display.</p>}
       {fleet.loaded && fleet.buses.length > 0 && visible.length === 0 && (
         <div className="nb-empty-state">
           <p className="nb-empty">No buses match these filters.</p>

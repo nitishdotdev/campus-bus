@@ -4,6 +4,8 @@ import { accessibilityScan } from './support/accessibility';
 const pages = [
   ['/how-it-works', 'Your campus journey, simplified.', 'How It Works | CampusBus'],
   ['/about', 'About CampusBus', 'About CampusBus'],
+  ['/faq', 'Frequently Asked Questions', 'Frequently Asked Questions | CampusBus'],
+  ['/code-of-conduct', 'Code of Conduct', 'Code of Conduct | CampusBus'],
   ['/privacy', 'Privacy Policy', 'Privacy Policy | CampusBus'],
   ['/terms', 'Terms of Service', 'Terms of Service | CampusBus'],
   ['/contact', 'Contact CampusBus', 'Contact & Support | CampusBus'],
@@ -43,7 +45,7 @@ for (const [path, heading, title] of pages) {
 test('footer and social links use the public destinations and verified profiles', async ({ page }) => {
   await page.goto('/');
   const footer = page.getByRole('navigation', { name: 'Footer navigation' });
-  for (const [label, path] of [['Privacy', '/privacy'], ['Terms', '/terms'], ['Contact', '/contact']]) {
+  for (const [label, path] of [['FAQ', '/faq'], ['Code of Conduct', '/code-of-conduct'], ['Privacy', '/privacy'], ['Terms', '/terms'], ['Contact', '/contact']]) {
     await footer.getByRole('link', { name: label, exact: true }).click();
     await expect(page).toHaveURL((url) => url.pathname === path);
   }
@@ -77,4 +79,79 @@ test('footer and social links use the public destinations and verified profiles'
   ]);
   await page.getByRole('link', { name: 'Contact Us' }).click();
   await expect(page).toHaveURL(/\/contact$/);
+});
+
+test('dedicated FAQ matches the homepage and exposes keyboard-operable answers', async ({ page }) => {
+  await page.goto('/');
+  const homeQuestions = page.locator('#faq summary');
+  await expect(homeQuestions).toHaveCount(7);
+  const questions = await homeQuestions.allTextContents();
+  await page.getByRole('link', { name: 'Visit the FAQ page' }).click();
+  await expect(page).toHaveURL(/\/faq$/);
+  const question = page.locator('summary').filter({ hasText: 'How do I track my campus bus?' });
+  await expect(page.locator('main summary')).toHaveText(questions);
+  const answer = page.locator('main details').filter({ has: question }).locator('p');
+  await expect(answer).toBeHidden();
+  await question.press('Enter');
+  await expect(answer).toContainText('select your bus or route');
+  await expect(answer).toBeVisible();
+  await question.press('Enter');
+  await expect(answer).toBeHidden();
+  await page.getByRole('main').getByRole('link', { name: 'Contact CampusBus' }).click();
+  await expect(page).toHaveURL(/\/contact$/);
+});
+
+test('conduct rules can be reached from the terms and lead to the supported reporting channel', async ({ page }) => {
+  await page.goto('/terms');
+  const main = page.getByRole('main');
+  await main.getByRole('link', { name: 'Code of Conduct' }).click();
+  await expect(main.getByRole('heading', { name: 'Use bus locations responsibly' })).toBeVisible();
+  await expect(main.getByRole('heading', { name: 'Report problems' })).toBeVisible();
+  await main.getByRole('link', { name: 'contact CampusBus' }).click();
+  await expect(page).toHaveURL(/\/contact$/);
+});
+
+test('public browsing loads no optional analytics or tracking cookies', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('The public privacy test requires the isolated web origin.');
+  const requests = new Set<string>();
+  const expectedOrigin = new URL(baseURL).origin;
+  context.on('request', (request) => requests.add(request.url()));
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Footer navigation' }).getByRole('link', { name: 'Privacy' }).click();
+  await expect(page.getByRole('heading', { name: 'Cookies and browser storage' })).toBeVisible();
+  await expect(page.getByText('CampusBus does not use optional analytics or advertising trackers in this release.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Operational diagnostics' })).toBeVisible();
+  const urls = [...requests].map((url) => new URL(url));
+  expect(urls.filter((url) => url.origin !== expectedOrigin).map((url) => url.host)).toEqual([]);
+  expect(urls.filter((url) => url.pathname.startsWith('/_vercel/')).map((url) => url.pathname)).toEqual([]);
+  expect(await context.cookies()).toEqual([]);
+});
+
+test('signed-in client diagnostics send only the route area and keep the required session cookie', async ({ page, context }) => {
+  await page.goto('/signin?role=student');
+  await page.getByLabel('Email').fill('student@campusbus.test');
+  await page.getByLabel('Password').fill('demo-password-change-me');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/student$/);
+  const cookies = await context.cookies();
+  expect(cookies.map(({ name, httpOnly, sameSite }) => ({ name, httpOnly, sameSite })))
+    .toEqual([{ name: 'cb_session', httpOnly: true, sameSite: 'Strict' }]);
+
+  await page.goto('/student/routes/1?synthetic-search=redacted');
+  await expect(page.locator('#route-title')).toBeVisible();
+  const diagnostic = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === '/api/client-events' && response.request().method() === 'POST'
+  );
+  await page.evaluate(() => {
+    window.dispatchEvent(new ErrorEvent('error', { error: new TypeError('synthetic diagnostic message') }));
+  });
+  const response = await diagnostic;
+  expect(response.status()).toBe(204);
+  expect(response.request().postDataJSON()).toEqual({
+    kind: 'client_error',
+    route: '/student',
+    errorName: 'TypeError',
+    revision: 'unknown'
+  });
 });

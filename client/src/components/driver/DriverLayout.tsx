@@ -26,7 +26,7 @@ export interface ActiveTrip {
 }
 
 export interface DriverAssignmentData {
-  assignment: { id: number; busId: number; busCode: string; routeId: number; routeCode: string; routeName: string } | null;
+  assignment: { id: number; acknowledgedAt: string | null; busId: number; busCode: string; routeId: number; routeCode: string; routeName: string } | null;
   bus: { capacity: number; status: string } | null;
   route: RouteDto | null;
   activeTrip: ActiveTrip | null;
@@ -38,6 +38,8 @@ export type LiveRoute = ReturnType<typeof useLiveBuses>;
 export interface DriverData {
   data: DriverAssignmentData | null;
   loading: boolean;
+  /** True after several seconds without an answer. The server may be waking up. Advisory only. */
+  slow: boolean;
   loadError: string | null;
   reload: () => void;
   trip: ActiveTrip | null;
@@ -78,7 +80,6 @@ export function useLiveRoute(): LiveRoute | null {
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean; badge?: boolean }[] = [
   { to: '/driver', label: 'Dashboard', icon: 'home', end: true },
-  { to: '/driver/trips', label: 'My Trips', icon: 'route' },
   { to: '/driver/bus', label: 'My Bus', icon: 'bus' },
   { to: '/driver/live-location', label: 'Live Location', icon: 'pin' },
   { to: '/driver/announcements', label: 'Announcements', icon: 'megaphone', badge: true },
@@ -103,13 +104,13 @@ export function DriverRoot() {
   useAssignmentEvents();
   const assignment = useApiData<DriverAssignmentData>('/api/driver/assignment');
   const config = useApiData<{ simulatedGpsAllowed: boolean }>('/api/config');
-  const { reload } = assignment;
+  const { reload, invalidate } = assignment;
   // A released or new assignment changes what this driver may do. Refetch right away, so an
   // empty result clears the trip and the GPS watcher stops sending.
   useEffect(() => {
-    window.addEventListener(ASSIGNMENT_CHANGED_EVENT, reload);
-    return () => window.removeEventListener(ASSIGNMENT_CHANGED_EVENT, reload);
-  }, [reload]);
+    window.addEventListener(ASSIGNMENT_CHANGED_EVENT, invalidate);
+    return () => window.removeEventListener(ASSIGNMENT_CHANGED_EVENT, invalidate);
+  }, [invalidate]);
   const [trip, setTrip] = useState<ActiveTrip | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -193,6 +194,7 @@ export function DriverRoot() {
   const value: DriverData = {
     data: aData,
     loading: assignment.loading,
+    slow: assignment.slow,
     loadError: assignment.error,
     reload,
     trip,

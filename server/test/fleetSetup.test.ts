@@ -16,6 +16,7 @@ let collegeId: number;
 let busId: number;
 let routeId: number;
 let driverId: number;
+let otherCollegeId: number;
 
 beforeAll(async () => {
   admin = new pg.Client({ connectionString: TEST_DB });
@@ -32,6 +33,25 @@ beforeAll(async () => {
   )).rows[0].id;
   busId = (await admin.query("INSERT INTO buses (code, capacity, status, college_id) VALUES ('FB-1', 30, 'active', $1) RETURNING id", [collegeId])).rows[0].id;
   await admin.query('INSERT INTO bus_live (bus_id, college_id) VALUES ($1, $2)', [busId, collegeId]);
+  const archiver = (await admin.query(
+    "INSERT INTO users (email, full_name, role, status, password_hash, college_id) VALUES ('fleet-admin@x.test', 'Fleet admin', 'admin', 'active', $1, $2) RETURNING id",
+    [await hashPassword('correct-horse-1'), collegeId]
+  )).rows[0].id;
+  await admin.query(
+    "INSERT INTO buses (code, capacity, status, college_id, archived_at, archived_by) VALUES ('ARCHIVED', 30, 'active', $1, now(), $2)",
+    [collegeId, archiver]
+  );
+  await admin.query(
+    "INSERT INTO buses (code, capacity, status, college_id) VALUES ('DISABLED', 30, 'disabled', $1)",
+    [collegeId]
+  );
+  otherCollegeId = (await admin.query(
+    "INSERT INTO colleges (slug, name) VALUES ('other-fleet', 'Other fleet') RETURNING id"
+  )).rows[0].id;
+  await admin.query(
+    "INSERT INTO buses (code, capacity, status, college_id) VALUES ('FB-1', 30, 'active', $1), ('FOREIGN', 30, 'active', $1)",
+    [otherCollegeId]
+  );
   db = collegeDb(pool, collegeId);
 });
 
@@ -61,6 +81,26 @@ describe('fleet setup summary', () => {
     const summary = await fleetSetupSummary(db);
     expect(summary).toEqual({ enabledBuses: 1, enabledBusesWithoutAssignment: 0, studentVisibleBuses: 1 });
     expect((await studentFleetRows(db)).map((r) => r.bus_code)).toEqual(['FB-1']);
+  });
+
+  it('omits archived, disabled and other-college buses from the tenant summary', async () => {
+    expect((await fleetSetupSummary(db)).enabledBuses).toBe(1);
+    expect(await fleetSetupSummary(collegeDb(pool, otherCollegeId))).toEqual({
+      enabledBuses: 2, enabledBusesWithoutAssignment: 2, studentVisibleBuses: 0
+    });
+  });
+
+  it('distinguishes having an assignment from being visible on an active route', async () => {
+    await assign(true);
+    try {
+      await admin.query("UPDATE routes SET status = 'disabled' WHERE id = $1", [routeId]);
+      expect(await fleetSetupSummary(db)).toEqual({
+        enabledBuses: 1, enabledBusesWithoutAssignment: 0, studentVisibleBuses: 0
+      });
+      expect(await studentFleetRows(db)).toHaveLength(0);
+    } finally {
+      await admin.query("UPDATE routes SET status = 'active' WHERE id = $1", [routeId]);
+    }
   });
 
   it('stops counting the bus when the assignment is no longer active', async () => {

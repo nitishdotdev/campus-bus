@@ -3,6 +3,7 @@ import { accessibilityScan } from './support/accessibility';
 import { expect, test, type Browser, type BrowserContext, type Page } from './support/test';
 import { clientContextOptions } from './support/client';
 import { apiCall } from './support/trip';
+import { enterVerifiedStop } from './support/routeBuilder';
 
 // Administrator acceptance scenarios from the brief, run against the isolated e2e database.
 // The administrator signs in once; later tests reuse that session through stored state so the
@@ -72,13 +73,16 @@ test.describe('administrator scenarios', () => {
 
   test('scenarios 21, 24 and 25: create a route, order its stops, and see the order persist', async ({ browser }) => {
     const { context, page } = await adminPage(browser);
-    const routeCode = `RT-${stamp}`;
+    const name = `Route ${stamp}`;
     await page.goto('/admin/routes');
-    await page.locator('#route-code').fill(routeCode);
-    await page.locator('#route-name').fill(`Route ${stamp}`);
+    await page.locator('#route-name').fill(name);
+    await enterVerifiedStop(page, 'Starting point', 'Alpha Gate', '28.6700', '77.4500');
+    await enterVerifiedStop(page, 'Ending point', 'Beta Hall', '28.6710', '77.4510');
     await page.getByRole('button', { name: 'Create route' }).click();
-    await expect(page.getByRole('row', { name: new RegExp(routeCode) })).toBeVisible();
-    await page.getByRole('row', { name: new RegExp(routeCode) }).getByRole('button', { name: 'Edit' }).click();
+    const routeRow = page.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) });
+    await expect(routeRow).toBeVisible();
+    await expect(routeRow.getByRole('rowheader')).toHaveText(/\S/);
+    await routeRow.getByRole('button', { name: 'Edit' }).click();
 
     const stops = [['Alpha Gate', '28.6700', '77.4500'], ['Beta Hall', '28.6710', '77.4510'], ['Gamma Lab', '28.6720', '77.4520']] as const;
     const existing = await page.locator('input[id^="stop-name-"]').count();
@@ -98,7 +102,7 @@ test.describe('administrator scenarios', () => {
     await expect(page.getByText('Stops saved in order.')).toBeVisible();
 
     await page.reload();
-    await page.getByRole('row', { name: new RegExp(routeCode) }).getByRole('button', { name: 'Edit' }).click();
+    await routeRow.getByRole('button', { name: 'Edit' }).click();
     await expect(page.locator('#stop-name-0')).toHaveValue('Alpha Gate');
     await expect(page.locator('#stop-name-1')).toHaveValue('Gamma Lab');
     await expect(page.locator('#stop-name-2')).toHaveValue('Beta Hall');
@@ -109,11 +113,11 @@ test.describe('administrator scenarios', () => {
     await expect(page.locator('#stop-name-0')).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-    await page.getByRole('row', { name: /R-1/ }).getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'R-1 (UNVERIFIED)', exact: true }) }).getByRole('button', { name: 'Edit' }).click();
     const discard = page.getByRole('alertdialog', { name: 'Discard unsaved route changes?' });
     await discard.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.locator('#stop-lat-0')).toHaveValue('91');
-    await page.getByRole('row', { name: /R-1/ }).getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'R-1 (UNVERIFIED)', exact: true }) }).getByRole('button', { name: 'Edit' }).click();
     await discard.getByRole('button', { name: 'Discard and open route' }).click();
     await expect(page.locator('#stop-name-0')).toHaveValue('Main Gate (placeholder)');
 
@@ -123,7 +127,7 @@ test.describe('administrator scenarios', () => {
   test('scenario 21: the seeded route shows its stops in stored order', async ({ browser }) => {
     const { context, page } = await adminPage(browser);
     await page.goto('/admin/routes');
-    await page.getByRole('row', { name: /R-1/ }).getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'R-1 (UNVERIFIED)', exact: true }) }).getByRole('button', { name: 'Edit' }).click();
     const names = await page.locator('input[id^="stop-name-"]').evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
     expect(names).toEqual(['Main Gate (placeholder)', 'Hostel Block (placeholder)', 'Library (placeholder)', 'Academic Block (placeholder)']);
     await context.close();
@@ -131,15 +135,17 @@ test.describe('administrator scenarios', () => {
 
   test('scenario 24: an administrator renames a route and the name persists after reload', async ({ browser }) => {
     const { context, page } = await adminPage(browser);
-    const routeCode = `RN-${stamp}`;
     const original = `Original ${stamp}`;
     const renamed = `Renamed ${stamp}`;
     await page.goto('/admin/routes');
-    await page.locator('#route-code').fill(routeCode);
     await page.locator('#route-name').fill(original);
+    await enterVerifiedStop(page, 'Starting point', 'North Gate', '28.6991', '77.4500');
+    await enterVerifiedStop(page, 'Ending point', 'South Gate', '28.6915', '77.4510');
     await page.getByRole('button', { name: 'Create route' }).click();
-    const row = page.getByRole('row', { name: new RegExp(routeCode) });
+    const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: original, exact: true }) });
     await expect(row).toBeVisible();
+    const routeCode = await row.getByRole('rowheader').innerText();
+    expect(routeCode.trim()).not.toBe('');
     await row.getByRole('button', { name: 'Edit' }).click();
     const rename = page.getByRole('form', { name: 'Rename route' });
     await rename.getByLabel('Route name').fill(renamed);
@@ -147,7 +153,7 @@ test.describe('administrator scenarios', () => {
     await expect(page.getByText('Route name saved.')).toBeVisible();
     await page.reload();
     await expect(page.getByRole('row', { name: new RegExp(renamed) })).toBeVisible();
-    await expect(page.getByRole('row', { name: new RegExp(routeCode) })).toContainText(renamed);
+    await expect(page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: routeCode, exact: true }) })).toContainText(renamed);
     await context.close();
   });
 

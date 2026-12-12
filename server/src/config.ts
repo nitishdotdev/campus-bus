@@ -1,3 +1,4 @@
+import { parseMfaKey } from './lib/mfaSecrets.js';
 import { z } from 'zod';
 
 const bool = (d: 'true' | 'false') => z.enum(['true', 'false']).default(d).transform((v) => v === 'true');
@@ -18,6 +19,8 @@ const schema = z.object({
     (value) => value === '' ? undefined : value,
     z.string().regex(/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, 'PUBLIC_SITE_ORIGIN must be a public HTTPS origin without a trailing slash').optional()
   ),
+  ROUTE_BUILDER_GEOCODER_ORIGIN: z.string().optional(),
+  ROUTE_BUILDER_ROUTER_ORIGIN: z.string().optional(),
   SERVE_CLIENT: bool('false'),
   API_PROXY_SECRET: z.preprocess((value) => value === '' ? undefined : value, z.string().min(32).optional()),
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
@@ -37,7 +40,12 @@ const schema = z.object({
   ALLOW_SIMULATED_GPS: bool('false'),
   // Read only by the development seed. There is no default: an unset value makes the seed refuse to run.
   // An empty value (as in .env.example) means unset.
-  DEMO_PASSWORD: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(10).optional())
+  DEMO_PASSWORD: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(10).optional()),
+  // Runtime secret that encrypts platform TOTP secrets and keys recovery-code hashes. Never stored in the database.
+  ACCOUNT_MAIL_API_KEY: z.preprocess((v) => v === '' ? undefined : v, z.string().min(1).optional()),
+  ACCOUNT_MAIL_FROM: z.preprocess((v) => v === '' ? undefined : v, z.email().optional()),
+  ACCOUNT_MAIL_ORIGIN: z.preprocess((v) => v === '' ? undefined : v, z.url().optional()),
+  PLATFORM_MFA_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional())
 });
 
 export interface Config {
@@ -61,10 +69,28 @@ export interface Config {
   loginWindowMs: number;
   simulatedGpsAllowed: boolean;
   demoPassword: string | undefined;
+  /** 32-byte key for platform MFA. Undefined means platform sign-in is refused with a configuration error. */
+  platformMfaKey: Buffer | undefined;
+  routeBuilder?: { geocoderOrigin?: string; routerOrigin?: string };
+  accountMail?: { apiKey: string; from: string; origin: string };
 }
 
 const CAMPUSBUS_PRODUCTION_ORIGIN = 'https://campus-bus-klef.onrender.com';
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+// Only an operator can select these destinations. A licensed gateway can front a provider requiring a key.
+function routeProviderOrigin(value: string | undefined, key: string, production: boolean): string | undefined {
+  if (!value?.trim()) return undefined;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    const publicDemos = ['nominatim.openstreetmap.org', 'router.project-osrm.org'];
+    if ((url.protocol === 'https:' || (!production && url.protocol === 'http:' && LOOPBACK.has(host))) &&
+        /^https?:\/\/(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::[0-9]+)?\/?$/i.test(value) &&
+        !publicDemos.some((demo) => host === demo || host.endsWith(`.${demo}`))) return url.origin;
+  } catch { /* Do not include the supplied value: it could contain a credential. */ }
+  throw new Error(`Invalid configuration: ${key} must be a private or licensed provider origin without credentials, path, query or fragment; HTTPS is required except for local development.`);
+}
 
 function hostOf(url: string): string | null {
   try {
@@ -85,6 +111,7 @@ export function assertProductionSettings(e: z.infer<typeof schema>, databaseSsl:
   // student behind the proxy would share one rate-limit budget.
   if (!e.API_PROXY_SECRET) problems.push('API_PROXY_SECRET must be set (the backend cannot verify the Vercel proxy without it)');
   if (e.DEMO_PASSWORD !== undefined) problems.push('DEMO_PASSWORD must be unset in production (demo accounts are never created there)');
+  if (!e.PLATFORM_MFA_KEY) problems.push('PLATFORM_MFA_KEY must be set (platform administration cannot run without it)');
   if (e.ALLOW_SIMULATED_GPS) problems.push('ALLOW_SIMULATED_GPS must be false in production (simulated positions are not real tracking)');
   const dbHost = hostOf(e.DATABASE_URL);
   if (!databaseSsl && !(dbHost && LOOPBACK.has(dbHost))) {
@@ -120,6 +147,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (e.PUBLIC_SITE_ORIGIN && !appOrigins.includes(e.PUBLIC_SITE_ORIGIN)) {
     throw new Error('Invalid configuration: PUBLIC_SITE_ORIGIN must also be listed in APP_ORIGINS');
   }
+  const mailValues = [e.ACCOUNT_MAIL_API_KEY, e.ACCOUNT_MAIL_FROM, e.ACCOUNT_MAIL_ORIGIN];
+  if (mailValues.some(Boolean) && !mailValues.every(Boolean)) {
+    throw new Error('Invalid configuration: ACCOUNT_MAIL_API_KEY, ACCOUNT_MAIL_FROM and ACCOUNT_MAIL_ORIGIN must be configured together');
+  }
+  if (e.ACCOUNT_MAIL_ORIGIN && (!appOrigins.includes(e.ACCOUNT_MAIL_ORIGIN) ||
+      (e.NODE_ENV === 'production' && !e.ACCOUNT_MAIL_ORIGIN.startsWith('https://')))) {
+    throw new Error('Invalid configuration: ACCOUNT_MAIL_ORIGIN must be an allowed browser origin and use HTTPS in production');
+  }
   const production = e.NODE_ENV === 'production';
   const publicSiteOrigin = e.PUBLIC_SITE_ORIGIN ??
     appOrigins.find((origin) => origin === CAMPUSBUS_PRODUCTION_ORIGIN);
@@ -151,6 +186,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     loginWindowMs: e.LOGIN_WINDOW_MINUTES * 60_000,
     // Simulated GPS is a development aid only; it is forced off in production.
     simulatedGpsAllowed: !production && e.ALLOW_SIMULATED_GPS,
-    demoPassword: e.DEMO_PASSWORD
+    demoPassword: e.DEMO_PASSWORD,
+    platformMfaKey: parseMfaKey(e.PLATFORM_MFA_KEY),
+    routeBuilder: {
+      geocoderOrigin: routeProviderOrigin(e.ROUTE_BUILDER_GEOCODER_ORIGIN, 'ROUTE_BUILDER_GEOCODER_ORIGIN', production),
+      routerOrigin: routeProviderOrigin(e.ROUTE_BUILDER_ROUTER_ORIGIN, 'ROUTE_BUILDER_ROUTER_ORIGIN', production)
+    },
+    accountMail: e.ACCOUNT_MAIL_API_KEY && e.ACCOUNT_MAIL_FROM && e.ACCOUNT_MAIL_ORIGIN
+      ? { apiKey: e.ACCOUNT_MAIL_API_KEY, from: e.ACCOUNT_MAIL_FROM, origin: e.ACCOUNT_MAIL_ORIGIN }
+      : undefined
   };
 }

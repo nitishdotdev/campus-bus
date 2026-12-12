@@ -16,7 +16,7 @@ import { expect, test, type Page, type Response } from './support/test';
  *  - no two visible interactive controls overlap, except controls inside a map or a dialog.
  */
 
-const WIDTHS = [320, 360, 390, 430, 768, 1024, 1280, 1440, 1920];
+const WIDTHS = [320, 360, 375, 390, 414, 430, 480, 768, 820, 1024, 1280, 1440, 1920];
 const PASSWORD = 'demo-password-change-me';
 
 interface RouteCheck {

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { BusMark, Icon, RolePortrait } from '../components/landing/Artwork';
 import { AccountLink } from '../components/public/PublicLayout';
+import { FaqAnswers } from '../components/public/FaqAnswers';
 import { campusRoles, externalRel, socialLinks, supportEmail } from '../lib/publicSite';
 
 function PageHeader({ title, intro }: { title: string; intro: string }) {
@@ -134,6 +135,43 @@ function PolicySection({ title, children }: { title: string; children: ReactNode
   return <section className="lp-policy-section"><h2>{title}</h2>{children}</section>;
 }
 
+export function FrequentlyAskedQuestions() {
+  return (
+    <div className="lp-info-page">
+      <PageHeader title="Frequently Asked Questions" intro="Answers about tracking a bus, reading transport updates and getting your college on CampusBus." />
+      <section className="lp-faq lp-faq-page" aria-label="CampusBus questions and answers">
+        <div className="lp-faq-list">
+          <FaqAnswers />
+          <p>Need more help? <Link className="lp-text-link" to="/contact">Contact CampusBus</Link>.</p>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function CodeOfConduct() {
+  return (
+    <div className="lp-info-page">
+      <PageHeader title="Code of Conduct" intro="How to use CampusBus respectfully and keep campus transport information safe." />
+      <div className="lp-policy">
+        <PolicySection title="Keep trip chat useful and respectful">
+          <p>Use trip chat for relevant transport questions and updates. Do not harass, threaten, impersonate or discriminate against others. Do not post spam, false alerts or anyone’s private contact or location details.</p>
+        </PolicySection>
+        <PolicySection title="Use bus locations responsibly">
+          <p>Use authorized bus locations to plan campus travel, not to follow or identify individuals. Do not collect or republish location data, share access credentials, or try to access another college’s transport records.</p>
+        </PolicySection>
+        <PolicySection title="Put safety first">
+          <p>Drivers should set up or adjust location sharing only when safely parked. Do not use CampusBus while driving. For an emergency, contact the appropriate local emergency services or campus services directly rather than relying on this app or trip chat.</p>
+        </PolicySection>
+        <PolicySection title="Report problems">
+          <p>Use the Report control on an eligible chat message, or <Link to="/contact">contact CampusBus</Link> about other misuse. Include only what is needed to identify the issue, and never share credentials or precise private locations.</p>
+          <p>Authorized college administrators can review reported messages and hide them. Authorized administrators may restrict access to protect users or the service. For questions about an account restriction, contact your college transport office or use the support page.</p>
+        </PolicySection>
+      </div>
+    </div>
+  );
+}
+
 export function Privacy() {
   return (
     <div className="lp-info-page">
@@ -146,8 +184,13 @@ export function Privacy() {
           <p>When a driver enables location sharing for an active trip, CampusBus receives coordinates, time and accuracy. The device may also supply speed and heading. Those updates help position the bus on the map, track route progress, and estimate arrival times when enough data is available. Student tracking uses bus positions and does not request student GPS.</p>
           <p>Authorized students can see the latest available bus positions for enabled routes at their college. Authorized administrators can monitor their college’s fleet. The public landing page uses fictional demo data.</p>
         </PolicySection>
-        <PolicySection title="Sessions, browser storage and diagnostics">
-          <p>CampusBus uses a session cookie to keep you signed in. Your browser can store your theme and browser alert settings. CampusBus stores your saved routes, boarding preference, notification settings and announcement read status against your account. The service logs API request paths, methods, statuses and response times for diagnostics. It uses network information to limit requests and prevent abuse.</p>
+        <PolicySection title="Cookies and browser storage">
+          <p>CampusBus sets the necessary <code>cb_session</code> cookie when you sign in. It keeps your browser connected to your authorized account. Sign out to end your session.</p>
+          <p>Your browser can remember your theme, tracked bus selection and browser alert preference. It can also cache the public offline help page. You can switch browser alerts off in your dashboard or browser and clear this site’s data to remove local preferences and cached pages. Clearing local data does not delete information saved against your account, such as saved routes, boarding preferences, notification settings or which announcements you’ve read.</p>
+          <p>CampusBus does not use optional analytics or advertising trackers in this release.</p>
+        </PolicySection>
+        <PolicySection title="Operational diagnostics">
+          <p>CampusBus logs API request paths, methods, statuses and response times to diagnose failures, and uses network information to prevent abuse. For signed-in accounts, unexpected browser errors can report the dashboard area, a short error category and the release revision. These diagnostic reports do not include the error message or the record identifier from the browser URL.</p>
         </PolicySection>
         <PolicySection title="Trip chat">
           <p>Students who join an eligible trip can see messages and sender names in that trip’s chat. The assigned driver can read the archive after the trip ends. College administrators can review reported messages and hide them. A scheduled cleanup removes messages and associated reports according to your college’s configured chat retention.</p>
@@ -172,7 +215,7 @@ export function Terms() {
       <PageHeader title="Terms of Service" intro="The terms for accessing CampusBus and using its account, tracking, and communication features." />
       <div className="lp-policy">
         <PolicySection title="Acceptance and access">
-          <p>These terms apply to your use of CampusBus. Use the account and features authorized for you. Students register using an invitation from their college administrator. Drivers and administrators sign in with an account created by authorized staff.</p>
+          <p>These terms apply to your use of CampusBus. Use the account and features authorized for you. Students select a college that accepts public sign-ups, or use a private invitation from their college. Selecting a college is a self-declaration, not verification of institutional affiliation. Drivers and administrators sign in with an account created by authorized staff.</p>
         </PolicySection>
         <PolicySection title="Account responsibilities and acceptable use">
           <p>Provide accurate information, keep credentials private, and report suspected unauthorized use. Access only the routes, accounts and data you are permitted to use. Do not impersonate others, misuse location data, submit false reports, interfere with the service, or bypass access controls. Authorized administrators can disable accounts to protect security or prevent misuse.</p>
@@ -184,7 +227,7 @@ export function Terms() {
           <p>CampusBus branding and content remain subject to the rights of their owners. Third-party material, including map tiles, is subject to its own terms and attribution. The campus transport provider is responsible for operating its transport service. These terms do not limit rights or responsibilities that applicable law makes non-waivable.</p>
         </PolicySection>
         <PolicySection title="Changes and contact">
-          <p>See this page for the current terms. For questions about these terms, <Link to="/contact">contact CampusBus</Link>. See the <Link to="/privacy">privacy policy</Link> for information about data handling.</p>
+          <p>See this page for the current terms. For questions about these terms, <Link to="/contact">contact CampusBus</Link>. See the <Link to="/privacy">privacy policy</Link> for information about data handling and the <Link to="/code-of-conduct">Code of Conduct</Link> for behavior and reporting rules.</p>
         </PolicySection>
       </div>
     </div>

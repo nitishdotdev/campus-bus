@@ -57,6 +57,10 @@ check('unlisted origins are rejected', foreign.status === 403);
 const spa = await request('/student/routes/1');
 const html = await spa.text();
 check('nested client paths serve the SPA', spa.ok && html.includes('<div id="root"'));
+const missingPage = await request('/campusbus-missing-page-smoke');
+check('unrecognized public routes return the custom HTTP 404', missingPage.status === 404 &&
+  missingPage.headers.get('content-type')?.includes('text/html') &&
+  (await missingPage.text()).includes('<h1>Page not found</h1>'));
 if (process.env.RELEASE_SHA) {
   const home = await request('/', { headers: { 'cache-control': 'no-cache' } });
   const revision = (await home.text()).match(/<meta name="campusbus-revision" content="([a-f0-9]{40})"/i)?.[1];

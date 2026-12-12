@@ -69,7 +69,7 @@ export async function newDeniedSession(browser: Browser): Promise<Session> {
  * Calls the API from inside a signed-in page, so the session cookie, Origin and CSRF token are the page's own.
  * The admin-side changes in the workflow use this, because they are the same calls the admin screens make.
  */
-export async function apiCall(page: Page, method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown) {
+export async function apiCall(page: Page, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown) {
   return page.evaluate(
     async ({ method, path, body }) => {
       const me = await (await fetch('/api/auth/me', { credentials: 'same-origin' })).json();

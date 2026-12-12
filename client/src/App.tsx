@@ -1,17 +1,22 @@
 import { lazy, Suspense } from 'react';
-import { createBrowserRouter, createRoutesFromElements, Outlet, Route, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider } from 'react-router-dom';
 import { AuthProvider } from './lib/auth';
+import { PlatformAuthProvider } from './lib/platformAuth';
+import { SessionTimeoutDialog } from './components/platform/SessionTimeoutDialog';
 import { RequireRole } from './components/RequireRole';
 import { Landing } from './pages/Landing';
 import { PublicLayout } from './components/public/PublicLayout';
 import { PublicMetadata } from './components/public/PublicMetadata';
-import { About, Contact, HowItWorks, Privacy, Terms } from './pages/PublicPages';
+import { About, CodeOfConduct, Contact, FrequentlyAskedQuestions, HowItWorks, Privacy, Terms } from './pages/PublicPages';
 import { ChooseRole } from './pages/ChooseRole';
 import { PublicAuth } from './components/auth/AuthLayout';
 import { SignIn } from './pages/SignIn';
 import { SignUp } from './pages/SignUp';
+import { AccountEmailLink, VerifyRecoveryEmail } from './pages/AccountEmailLink';
 import { ChangePassword } from './pages/ChangePassword';
 
+const PlatformLogin = lazy(() => import('./pages/platform/PlatformLogin').then((m) => ({ default: m.PlatformLogin })));
+const PlatformDashboard = lazy(() => import('./pages/platform/PlatformDashboard').then((m) => ({ default: m.PlatformDashboard })));
 const BusChat = lazy(() => import('./pages/student/BusChat').then((m) => ({ default: m.BusChat })));
 const ChatReports = lazy(() => import('./pages/admin/ChatReports').then((m) => ({ default: m.ChatReports })));
 const StudentRoot = lazy(() => import('./components/student/StudentLayout').then((m) => ({ default: m.StudentRoot })));
@@ -57,11 +62,20 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="/privacy" element={<Privacy />} />
       <Route path="/terms" element={<Terms />} />
       <Route path="/contact" element={<Contact />} />
+      <Route path="/faq" element={<FrequentlyAskedQuestions />} />
+      <Route path="/code-of-conduct" element={<CodeOfConduct />} />
     </Route>
     <Route path="/choose-role" element={<PublicAuth><ChooseRole /></PublicAuth>} />
     <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />
     <Route path="/signup" element={<PublicAuth><SignUp /></PublicAuth>} />
     <Route path="/account/password" element={<ChangePassword />} />
+    <Route path="/account/email-link" element={<AccountEmailLink />} />
+    <Route path="/account/recovery-email" element={<VerifyRecoveryEmail />} />
+    <Route path="/super-admin" element={<PlatformAuthProvider><SessionTimeoutDialog /><Outlet /></PlatformAuthProvider>}>
+      <Route index element={<Navigate to="/super-admin/dashboard" replace />} />
+      <Route path="login" element={<PlatformLogin />} />
+      <Route path="dashboard" element={<PlatformDashboard />} />
+    </Route>
     <Route path="/student" element={<RequireRole role="student"><StudentRoot /></RequireRole>}>
       <Route index element={<StudentDashboard />} />
       <Route path="buses" element={<AvailableBusesPage />} />

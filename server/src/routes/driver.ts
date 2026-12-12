@@ -6,6 +6,7 @@ import type { Config } from '../config.js';
 import { collegeDb, withTransaction, type Db } from '../db.js';
 import type { LiveHub } from '../realtime/hub.js';
 import { fail, idParam, parseBody } from '../lib/http.js';
+import { audit } from '../lib/audit.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getBusLive } from '../services/live.js';
 import { getRoute } from '../services/catalog.js';
@@ -55,13 +56,14 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
       id: number;
       bus_id: number;
       bus_code: string;
+      driver_acknowledged_at: Date | null;
       bus_capacity: number;
       bus_status: string;
       route_id: number;
       route_code: string;
       route_name: string;
     }>(
-      `SELECT a.id, a.bus_id, b.code AS bus_code, b.capacity AS bus_capacity, b.status AS bus_status,
+      `SELECT a.id, a.driver_acknowledged_at, a.bus_id, b.code AS bus_code, b.capacity AS bus_capacity, b.status AS bus_status,
               a.route_id, r.code AS route_code, r.name AS route_name
          FROM assignments a JOIN buses b ON b.id = a.bus_id JOIN routes r ON r.id = a.route_id
         WHERE a.driver_id = $1 AND a.active`,
@@ -75,13 +77,40 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
     );
     res.json({
       assignment: a
-        ? { id: a.id, busId: a.bus_id, busCode: a.bus_code, routeId: a.route_id, routeCode: a.route_code, routeName: a.route_name }
+        ? { id: a.id, acknowledgedAt: a.driver_acknowledged_at, busId: a.bus_id, busCode: a.bus_code, routeId: a.route_id, routeCode: a.route_code, routeName: a.route_name }
         : null,
       bus: a ? { capacity: a.bus_capacity, status: a.bus_status } : null,
       route,
       activeTrip: trip.rows[0] ? toTripSummary(trip.rows[0]) : null,
       telemetryIntervalMs: 5000
     });
+  });
+
+  // Explicit, optional acceptance. Identify the exact assignment the driver saw so a delayed
+  // click cannot accept its replacement. Existing assignments and trip-start permissions are unchanged.
+  router.post('/assignments/:id/acknowledge', async (req, res) => {
+    const me = req.user!;
+    const id = idParam(req.params.id);
+    parseBody(z.strictObject({}), req.body ?? {});
+    const result = await withTransaction(collegeDb(pool, me.collegeId), async (c) => {
+      const { rows: [assignment] } = await c.query<{ driver_acknowledged_at: Date | null }>(
+        'SELECT driver_acknowledged_at FROM assignments WHERE id = $1 AND driver_id = $2 AND active FOR UPDATE',
+        [id, me.id]
+      );
+      if (!assignment) throw fail(404, 'NOT_FOUND', 'Current assignment not found.');
+      if (assignment.driver_acknowledged_at) return { acknowledgedAt: assignment.driver_acknowledged_at, changed: false };
+      const { rows: [row] } = await c.query<{ at: Date }>(
+        'UPDATE assignments SET driver_acknowledged_at = now() WHERE id = $1 AND driver_id = $2 AND active RETURNING driver_acknowledged_at AS at',
+        [id, me.id]
+      );
+      await audit(c, me.id, 'assignment.acknowledged', 'assignment', id);
+      return { acknowledgedAt: row!.at, changed: true };
+    });
+    if (result.changed) {
+      hub.notifyUser(me.id, 'assignment:acknowledged', {});
+      hub.publishOperation(me.collegeId, 'transport');
+    }
+    res.json({ acknowledgedAt: result.acknowledgedAt });
   });
 
   // Persistent assignment notifications. They remain here when the driver is offline and are read at sign-in.
@@ -164,6 +193,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
     const db = collegeDb(pool, req.user!.collegeId);
     const body = parseBody(z.strictObject({ source: sourceSchema.default('production'), scheduleId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional() }), req.body ?? {});
     const trip = await startTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, body.source, body.scheduleId);
+    hub.publishOperation(req.user!.collegeId, 'transport');
     res.status(201).json({ trip });
   });
 
@@ -220,6 +250,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
   router.post('/trips/:id/end', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const trip = await endTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, idParam(req.params.id));
+    hub.publishOperation(req.user!.collegeId, 'transport');
     res.json({ trip });
   });
 
@@ -242,6 +273,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
        RETURNING id, type, status, note, created_at AS "createdAt"`,
       [body.type, asg.bus_id, trip.rows[0]?.id ?? null, req.user!.id, body.note || null]
     );
+    hub.publishOperation(req.user!.collegeId, 'incidents');
     res.status(201).json({ incident: inserted.rows[0] });
   });
 

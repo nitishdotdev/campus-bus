@@ -3,6 +3,7 @@ import { INCIDENT_LABELS, type IncidentType } from '@campusbus/shared';
 import { AsyncStatus, Notice, PageHeader, errText, whenText } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { ApiError, api } from '../../lib/api';
+import { useOperationUpdates } from '../../lib/live';
 import { useApiData } from '../../lib/useApiData';
 
 interface IncidentRow {
@@ -33,6 +34,7 @@ export function AlertsPage() {
   const [view, setView] = useState<View>('open');
   const [offset, setOffset] = useState(0);
   const list = useApiData<{ items: IncidentRow[]; total: number }>(`/api/admin/incidents?status=${view}&limit=${PAGE_SIZE}&offset=${offset}`);
+  useOperationUpdates('incidents', list.reload);
   const [msg, setMsg] = useState<Msg | null>(null);
 
   const choose = (next: View) => {

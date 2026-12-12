@@ -1,10 +1,12 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import pg from 'pg';
 import { expect, test, type Browser, type BrowserContext, type Page, type WebSocketRoute } from './support/test';
 import { clientContextOptions } from './support/client';
 
 // Lifecycle of the single live connection that the administrator area shares. The administrator signs
 // in once for this file and every test reuses that session. Logout revokes it, so it runs last.
+// Use a dedicated admin so earlier specs cannot spend this suite's per-user ticket budget.
 const PASSWORD = 'demo-password-change-me';
 const STATE = path.resolve('test-results', 'live-connection-state.json');
 const TICKET_PATH = '/api/auth/socket-ticket';
@@ -93,13 +95,37 @@ function traceAuth(page: Page): AuthTrace {
   return trace;
 }
 
-test.beforeAll(async ({ browser }) => {
+async function createLiveConnectionAdmin(workerIndex: number): Promise<string> {
+  const connectionString = process.env.E2E_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_e2e';
+  const url = new URL(connectionString);
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+    throw new Error('Live connection fixtures require an isolated local E2E database.');
+  }
+  const email = `live-connection-admin-${workerIndex}@campusbus.test`;
+  const db = new pg.Client({ connectionString });
+  await db.connect();
+  try {
+    const result = await db.query(
+      `INSERT INTO public.users (email, full_name, role, password_hash, college_id)
+       SELECT $1, 'Live Connection Test Administrator', role, password_hash, college_id
+       FROM public.users WHERE email = $2 AND role = 'admin'`,
+      [email, 'admin@campusbus.test']
+    );
+    if (result.rowCount !== 1) throw new Error('The E2E seed administrator was not found.');
+    return email;
+  } finally {
+    await db.end();
+  }
+}
+
+test.beforeAll(async ({ browser }, testInfo) => {
   await mkdir(path.dirname(STATE), { recursive: true });
+  const email = await createLiveConnectionAdmin(testInfo.workerIndex);
   const context = await browser.newContext(clientContextOptions());
   const page = await context.newPage();
   const trace = traceAuth(page);
   await page.goto('/signin?role=admin');
-  await page.getByLabel('Email').fill('admin@campusbus.test');
+  await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   try {
@@ -130,6 +156,32 @@ test.describe('persistent live connection', () => {
     await page.waitForTimeout(1500);
     expect(counters.tickets).toBe(1);
     await context.close();
+  });
+
+  test('returning to the dashboard connects while its previous ticket is pending', async ({ browser }) => {
+    const { context, page } = await openAdmin(browser);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**' + TICKET_PATH, async (route) => {
+      await pending;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      const firstTicket = page.waitForRequest((request) => request.url().endsWith(TICKET_PATH));
+      await page.goto('/admin');
+      await firstTicket;
+      await page.evaluate(() => {
+        history.pushState({}, '', '/account/password');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await expect(page.locator('.admin-live-pill')).toHaveCount(0);
+      await page.waitForTimeout(500); // Allow the old socket's release grace period to expire.
+      await page.goBack();
+      await expect(page.locator('.admin-live-pill.is-live')).toBeVisible();
+    } finally {
+      release();
+      await context.close();
+    }
   });
 
   test('keyboard navigation through every administrator destination requests no new tickets and no 429 responses', async ({ browser }) => {

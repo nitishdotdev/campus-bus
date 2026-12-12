@@ -1,5 +1,19 @@
 # Test report
 
+## Combined dashboard acceptance: four roles, one new college
+
+The isolated [four-role operational spec](client/e2e/zzzz-four-role-operations.spec.ts) passed on Chromium with the application from integration head `c67ca7365b5f81c389a968cd1ff9d134f41b6bcd` (1/1, 23.2 s test; 26.4 s including startup). The same spec passed twice consecutively on the preceding integration tree (2/2, 48.6 s). These are local runs on PostgreSQL 16 and the pinned Chromium binary, not GitHub Actions or production evidence.
+
+- A new test operator uses the real password, operator-authorized MFA enrollment and TOTP login flow; this session creates a college and opens public enrollment. A student then explicitly picks that new college during browser signup.
+- An ordinary college administrator creates a bus, route with ordered stops, driver and assignment. The driver's notification and persisted acknowledgement precede starting a trip. No map marker exists before the first accepted fix.
+- Playwright supplies simulated **device** coordinates through the browser Geolocation API. The real telemetry endpoint accepts them; the admin and student snapshots and rendered maps agree. After the student's real WebSocket is disconnected, the driver moves; the student's selected bus catches up visually when the socket reconnects.
+- Archiving the active bus returns `409 TRIP_ACTIVE`; ending the trip leaves readable history. Student and driver views receive a published announcement and its removal. A second college's signed-in student does not see the test bus or notice in its default lists. The ordinary admin's settings survive reload, no platform-only management controls are shown, and the platform overview returns `403 FORBIDDEN_SCOPE`. Direct mutation authorization is also covered in [platform account integration tests](server/test/platformUsers.test.ts).
+- **Scope:** A pre-existing college administrator is a fixture; external administrator invitation mail, physical GPS, hosted deployments and the complete cross-browser/viewport matrix are separate gates. No successful application responses are mocked. The test closes enrollment and signs the operator out; it never connects to a non-loopback database.
+
+## Phase 6: assignment receipts and real-time updates
+
+[Phase 6 verification](docs/PHASE6_REALTIME.md) separates independent local tests from the pending stacked-branch CI. The out-of-order student fleet regression failed before the fix and passed after it.
+
 ## Final deployment verification, PR #21
 
 [CI at `3621bc0`](https://github.com/nitishdotdev/campus-bus/actions/runs/48560045115) passed all three jobs. Chromium, Firefox and WebKit each passed 114 E2E tests, including the three-role lifecycle, accessibility and nine-width matrix. Shared and server suites passed 47 and 265 tests. Lint, typecheck, build and both dependency audits passed. The existing 26-table backup and restore drill remains the recovery baseline.
@@ -951,3 +965,19 @@ Run from the `endpoint-probe` workflow because the build sandbox cannot reach th
 | Feature-branch Preview | any path | 302 to Vercel deployment protection, so the probe cannot reach it |
 
 Finding: production Vercel-to-Render proxying works at the time of the probe. The PR #21 staging backend and the feature-branch Preview used different `API_PROXY_SECRET` values, which is a likely source of the Preview `503 BACKEND_UNAVAILABLE`. Both were rotated to one new value on 2026-12-10. The Vercel Preview rebuild after rotation was not confirmed from this environment; verify it in a browser before treating the Preview as fixed.
+
+## Super Admin, draft PR #28
+
+The starting checkpoint was `27b87ac290a777f4c6410be2c99ab9244ac7e3a5`. Its Actions run recorded successful lint, typecheck, build, integration and restore steps before it was superseded. [Checkpoint Actions run](https://github.com/nitishdotdev/campus-bus/actions/runs/48765004332)
+
+Local PostgreSQL 16 passed the account-link and fleet regression suite. The full suite at the account/operations increment passed 47 shared, 384 server and 5 release helper tests. The Chromium Accounts and Fleet tests passed, including the 320 px viewport and WCAG axe scan. Fresh, staged-data, and repeated backup/restore checks passed locally. Production and full dependency audits both reported zero vulnerabilities. Firefox and WebKit verification uses GitHub Actions because the local Firefox profile initialization and WebKit system dependencies blocked those launches.
+
+The final local shared, PostgreSQL server and release-helper totals were 47, 388 and 5. Server cases exercised password link expiry and concurrent use, cross-college access, socket authorization and revocation, audit correlation, and realtime notification delivery across the four roles.
+
+The full Chromium suite passed 126 tests on a stable checkout. GitHub Actions passed 126 tests in Firefox and 126 in WebKit and completed its Chromium browser step at `8c0f6bc`. The later audit-correlation increment passed the two focused Chromium tests, all eight platform fleet viewport checks in that suite, lint, typecheck, build, the Vercel source-map and release metadata checks, and both dependency audits. [Cross-browser Actions run](https://github.com/nitishdotdev/campus-bus/actions/runs/48770059371)
+
+## Independent Super Admin release audit
+
+The exact requested baseline passed the full GitHub verify job and 126 browser tests in each of Chromium, Firefox and WebKit. An independent Chromium workflow exercised real HTTP, WebSockets and PostgreSQL 16, with a stub only for mail transport and synthetic campus records. All 12 platform sections were inspected at eight viewport widths and scanned at 390 px. [Baseline Actions](https://github.com/nitishdotdev/campus-bus/actions/runs/48772846676) · [Audit and screenshot index](docs/SUPER_ADMIN_RELEASE_AUDIT.md)
+
+The follow-up local suite passed 47 shared, 392 server, and 5 release-helper tests. The isolated backup and restore drill passed. Production and full dependency audits reported zero vulnerabilities. The PR checks track CI for the published follow-up head.

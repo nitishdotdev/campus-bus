@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { formatKolkataDateTime } from '@campusbus/shared';
 import { ApiError } from '../../lib/api';
+import { pushDialog } from '../../lib/dialogStack';
 
 /** Human-readable text for a failed request. Never shows raw server internals. */
 export function errText(err: unknown): string {
@@ -78,29 +79,23 @@ interface ConfirmProps {
  */
 export function ConfirmDialog({ title, message, confirmLabel, danger = false, onConfirm, onCancel }: ConfirmProps) {
   const titleId = useId();
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  // Keep the latest cancel handler in a ref so the focus and key effect runs once, on mount.
+  const descriptionId = useId();
+  const backdrop = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const cancelHandler = useRef(onCancel);
   cancelHandler.current = onCancel;
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    cancelRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') cancelHandler.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      opener?.focus?.();
-    };
+    if (!backdrop.current || !panel.current) return undefined;
+    // Share the same focus trap and opener restoration as platform confirmations.
+    return pushDialog({ backdrop: backdrop.current, panel: panel.current, close: () => cancelHandler.current() });
   }, []);
   return (
-    <div className="admin-modal-backdrop">
-      <div className="admin-modal" role="alertdialog" aria-modal="true" aria-labelledby={titleId}>
+    <div className="admin-modal-backdrop" ref={backdrop}>
+      <div className="admin-modal" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} tabIndex={-1} ref={panel}>
         <h2 id={titleId}>{title}</h2>
-        <div className="admin-modal-body">{message}</div>
+        <div className="admin-modal-body" id={descriptionId}>{message}</div>
         <div className="admin-modal-actions">
-          <button ref={cancelRef} className="admin-btn" type="button" onClick={onCancel}>Cancel</button>
+          <button className="admin-btn" type="button" onClick={onCancel}>Cancel</button>
           <button className={`admin-btn ${danger ? 'admin-btn-danger' : 'admin-btn-primary'}`} type="button" onClick={onConfirm}>
             {confirmLabel}
           </button>

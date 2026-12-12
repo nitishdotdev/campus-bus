@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { auditRequest } from './lib/audit.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { migrationsDir } from './cli/migrate.js';
 import path from 'node:path';
@@ -13,11 +15,16 @@ import { logger } from './lib/logger.js';
 import { csrfGuard, loadSession, passwordChangeGate } from './middleware/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
+import { superAdminRouter } from './routes/superAdmin.js';
+import { platformOperationsRouter } from './routes/platformOperations.js';
+import { platformFleetRouter } from './routes/platformFleet.js';
+import { platformUsersRouter } from './routes/platformUsers.js';
 import { driverRouter } from './routes/driver.js';
 import { chatRouter } from './routes/chat.js';
 import { serviceNoticesRouter } from './routes/serviceNotices.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { publicRouter } from './routes/public.js';
+import { clientEventsRouter } from './routes/clientEvents.js';
 
 export interface RateLimits {
   /** Window for sign-in and sign-up limits (ms). */
@@ -112,13 +119,17 @@ export function createApp(opts: AppOptions): express.Express {
   app.use(cookieParser());
 
   app.use((req: Request, res: Response, next: NextFunction) => {
+    const requestPath = req.path.toLowerCase();
+    const isApi = requestPath === '/api' || requestPath.startsWith('/api/');
+    res.setHeader('Cache-Control', isApi ? 'no-store' : 'no-cache');
+    if (!isApi) return next();
     const started = Date.now();
+    const requestId = randomUUID();
+    res.setHeader('X-Request-Id', requestId);
     res.on('finish', () => {
-      if (!req.path.startsWith('/api')) return;
-      logger.info({ method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - started }, 'request');
+      logger.info({ method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - started, requestId }, 'request');
     });
-    res.setHeader('Cache-Control', req.path.startsWith('/api') ? 'no-store' : 'no-cache');
-    next();
+    auditRequest.run(requestId, next);
   });
 
   const allowedOrigins = new Set(config.appOrigins);
@@ -224,10 +235,16 @@ export function createApp(opts: AppOptions): express.Express {
   });
 
   app.use('/api', publicRouter({ db, config }));
+  app.use('/api', clientEventsRouter());
   app.use('/api', serviceNoticesRouter(db));
   app.use('/api', chatRouter({ db, config, hub }));
   app.use('/api/notifications', notificationsRouter(db, config));
   app.use('/api/auth', authRouter({ db, config, hub, limits }));
+  app.use('/api/super-admin', superAdminRouter({ db, config, hub, limits }));
+  // Mounted after superAdminRouter: its middleware (no-store headers, idle-clock refresh on writes) runs first.
+  app.use('/api/super-admin', platformUsersRouter({ db, hub, config }));
+  app.use('/api/super-admin', platformFleetRouter(db));
+  app.use('/api/super-admin', platformOperationsRouter(db, hub, config));
   app.use('/api/driver', driverRouter({ db, config, hub, limits }));
   app.use('/api/admin', adminRouter({ db, config, hub }));
 
@@ -242,7 +259,7 @@ export function createApp(opts: AppOptions): express.Express {
     const privateShell = path.join(dir, 'app.html');
     const generatedSitemap = path.join(dir, 'sitemap.xml');
     const publicHtml = new Map([['/', indexFile]]);
-    for (const page of ['how-it-works', 'about', 'privacy', 'terms', 'contact']) {
+    for (const page of ['how-it-works', 'about', 'privacy', 'terms', 'contact', 'faq', 'code-of-conduct']) {
       const file = path.join(dir, `${page}.html`);
       if (existsSync(file)) publicHtml.set(`/${page}`, file);
     }

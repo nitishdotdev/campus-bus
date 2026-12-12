@@ -59,7 +59,7 @@ async function startSimulatedTrip(browser: Browser, code: keyof typeof DRIVER_EM
 
 /** Closes the bus popup a selection opens, so it cannot cover the next marker. */
 async function closeBusPopup(page: Page): Promise<void> {
-  const close = page.locator('.leaflet-popup-close-button');
+  const close = page.locator('.fleet-popup').getByRole('button', { name: 'Close popup' });
   if (await close.isVisible().catch(() => false)) await close.click({ timeout: 10_000 });
   await expect(page.locator('.leaflet-popup')).toHaveCount(0, { timeout: 10_000 });
 }
@@ -95,8 +95,14 @@ test('the inner bus marker element keeps its identity across selection updates',
     await innerA.evaluate((el, attr) => el.setAttribute(attr, 'A'), PROBE);
     await innerB.evaluate((el, attr) => el.setAttribute(attr, 'B'), PROBE);
 
-    // Select A with a pointer, which is what a user does. Its existing element gains is-selected and keeps the stamp.
-    await innerA.click({ timeout: 15_000 });
+    // Click A's position and choose A from the map picker if the marker area also contains B.
+    await innerA.scrollIntoViewIfNeeded();
+    const bounds = await innerA.boundingBox();
+    if (!bounds) throw new Error('Bus CB-01 has no rendered marker bounds.');
+    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    const choiceA = page.locator('.map-bus-picker').getByRole('button', { name: 'CB-01', exact: true });
+    await expect(choiceA.or(innerA.and(page.locator('.is-selected'))).first()).toBeVisible();
+    if (await choiceA.isVisible()) await choiceA.click();
     await expect(innerA).toHaveClass(/is-selected/);
     await expect(innerA).toHaveAttribute(PROBE, 'A');
     await expect(busA.locator('.bus-marker')).toHaveCount(1);
