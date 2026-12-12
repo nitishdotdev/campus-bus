@@ -852,7 +852,7 @@ describe('platform transport operations', () => {
     await expect(sql("UPDATE audit_events SET action = action WHERE action = 'platform.incident_resolved'"))
       .rejects.toThrow('Audit events are append-only');
     expect((await call('GET', platformPath + '/system-health', owner)).body)
-      .toMatchObject({ database: 'reachable', migrationsApplied: 28 });
+      .toMatchObject({ database: 'reachable', migrationsApplied: 29 });
   });
 });
 

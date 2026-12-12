@@ -333,3 +333,17 @@ subscriptions use the same college boundary.
 Platform operators can provision an institution and administrator together using
 `npm run bootstrap:admin -- --college-slug example --create-college "Example College" --email admin@example.org --name "Transport Administrator"`.
 The college and administrator are created in one transaction.
+
+### Student and driver password recovery
+
+Only Student and Driver accounts at active colleges are eligible. Admin and Super Admin continue to use their existing recovery processes.
+
+| Endpoint | JSON input | Success |
+| --- | --- | --- |
+| `POST /api/auth/password-recovery/start` | `email`, `role` | `202` and `resendAfterSeconds: 60`, even if no email was sent |
+| `POST /api/auth/password-recovery/verify` | `email`, `role`, six-digit `code` | `204`; a five-minute, host-only, HttpOnly, SameSite=Strict reset cookie |
+| `POST /api/auth/password-recovery/reset` | `role`, `newPassword` | `204`; removes reset cookie, revokes all old sessions, and disconnects live sockets |
+
+Use the existing Resend account-mail configuration. The server does not return codes or reset grants in JSON and does not log email addresses, codes, tokens, or provider response bodies. Database rate budgets are shared across instances, including for unknown addresses. Resend is capped at one issue attempt per 60 seconds and five per one-hour window; each code has five incorrect attempts and a 10-minute lifetime. Resending replaces the preceding challenge. A provider failure after the generic accepted response is recorded only as a fixed error, never as a claim that an email arrived.
+
+**Release verification:** Apply migration 029 to isolated staging and use two dedicated accounts with controlled inboxes. Complete Student and Driver resets through the actual hosted site, verify actual arrival of both emails, confirm an already signed-in session is rejected, and sign back in with the new password. Check that a blocked or wrong-role account gets the same initial response and receives no mail. Do not put codes, tokens, or passwords in release evidence. Automated tests exercise the real application and PostgreSQL with Resend HTTP intercepted; they do not prove provider delivery.
