@@ -386,7 +386,7 @@ function TrackedBusPanel({
               <dd>{selected.completed ? 'Route complete' : selected.tripActive ? selected.nextStopName ?? 'Unknown' : 'Not started'}</dd>
             </div>
             <div>
-              <dt><Icon name="clock" size={18} /> Next stop ETA</dt>
+              <dt><Icon name="clock" size={18} /> ETA</dt>
               <dd>{etaLabel(selected, statusOf(selected))}</dd>
             </div>
             <div>

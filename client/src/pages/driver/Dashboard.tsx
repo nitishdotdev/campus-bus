@@ -293,7 +293,7 @@ function GpsAndPassengers() {
             <dt>GPS</dt>
             <dd>{gpsSummary(t)}</dd>
             <dt>Connection</dt>
-            <dd role="status">{connectionText(t)}</dd>
+            <dd><span role="status">{connectionText(t)}</span></dd>
             {d.trip && <>
               <dt>Server delivery</dt>
               <dd>{t.lastSuccessAgeS === null ? 'Awaiting first accepted fix' : `Last accepted ${t.lastSuccessAgeS}s ago`}</dd>
