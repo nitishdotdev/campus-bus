@@ -1,9 +1,10 @@
 /* global self, caches */
 const offlineUrl = '/offline.html';
-const cacheName = 'campusbus-offline-v1';
+const offlineLogo = '/brand/campusbus-logo.svg';
+const cacheName = 'campusbus-offline-v2';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.add(offlineUrl)));
+  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll([offlineUrl, offlineLogo])));
 });
 
 self.addEventListener('activate', (event) => {
@@ -14,7 +15,12 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (event.request.mode !== 'navigate' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (url.origin !== self.location.origin) return;
+  if (event.request.method === 'GET' && url.pathname === offlineLogo) {
+    event.respondWith(caches.match(event.request).then((cached) => cached ?? fetch(event.request)));
+    return;
+  }
+  if (event.request.mode !== 'navigate' || url.pathname.startsWith('/api/')) return;
   event.respondWith(fetch(event.request).catch(async () => (await caches.match(offlineUrl)) ?? Response.error()));
 });
 

@@ -4,7 +4,7 @@ import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
 import { useAnnouncements, useReadAnnouncements, useRoutes, type AnnouncementDto, type RouteDto } from '../../lib/studentData';
-import studentWordmark from '../../assets/student/campusbus-wordmark.png';
+import { CampusBusLogo } from '../brand/CampusBusLogo';
 import studentIllustration from '../../assets/student/student-illustration.png';
 import { ThemeToggle } from '../auth/AuthLayout';
 import { Icon, type IconName } from './Icons';
@@ -170,7 +170,8 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
     <div className="nb">
       <header className="nb-header">
         <Link to="/student" className="nb-brand" aria-label="CampusBus home">
-          <img className="nb-student-wordmark" alt="" src={studentWordmark} />
+          <CampusBusLogo size={34} />
+          <span className="nb-wordmark">CampusBus</span>
         </Link>
         <span className="nb-divider" aria-hidden="true" />
         <span className="nb-header-label">Student Dashboard</span>

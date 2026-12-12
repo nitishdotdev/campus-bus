@@ -49,7 +49,7 @@
   letter-spacing: -.075em;
   white-space: nowrap;
 }
-.lp-brand svg { width: 1.18em; }
+.lp-brand .cb-logo { width: 1.35em; height: 1.35em; }
 .lp-nav { display: flex; align-items: center; gap: 3.6cqw; flex: 1; }
 .lp-nav ul {
   display: flex;
@@ -177,7 +177,7 @@
 }
 .lp-preview-brand, .lp-preview-account { display: inline-flex; align-items: center; gap: .35em; }
 .lp-preview-brand { font-weight: 950; font-size: 1.75em; letter-spacing: -.07em; }
-.lp-preview-brand svg { width: 1.22em; }
+.lp-preview-brand .cb-logo { width: 1.25em; height: 1.25em; }
 .lp-preview-account { gap: .9em; }
 .lp-preview-account svg { width: 2em; }
 .lp-preview-body { display: grid; grid-template-columns: 19% minmax(0, 1fr); }
@@ -455,7 +455,7 @@
 }
 @media (max-width: 480px) {
   .lp-info-header { grid-template-columns: minmax(0, 1fr); }
-  .lp-info-header > svg { display: none; }
+  .lp-info-header > .cb-logo { display: none; }
   .lp-footer-main { justify-content: center; }
 }
 

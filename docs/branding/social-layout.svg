@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+<rect width="1200" height="630" fill="#fffaf0"/><rect width="1200" height="17" fill="#20201f"/><rect y="613" width="1200" height="17" fill="#20201f"/>
+<path d="M758 17h442v596H626Z" fill="#ffcf16"/><path d="M758 17 626 613" stroke="#20201f" stroke-width="6"/>
+<g fill="#20201f" font-family="DejaVu Sans,sans-serif">
+<text x="88" y="236" font-size="79" font-weight="bold" letter-spacing="-4">CampusBus</text>
+<text x="90" y="329" font-size="39" font-weight="bold">Your campus bus, live.</text>
+<text x="91" y="389" font-size="25">Track buses and plan your ride.</text>
+</g>
+</svg>

@@ -104,18 +104,6 @@ export function Icon({ name, size = 22, className }: { name: IconName; size?: nu
   );
 }
 
-/** Yellow CampusBus vehicle used in the header logo and banner. */
-export function BusLogo({ size = 34 }: { size?: number }) {
-  return (
-    <svg aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 40 40" className="nb-logo">
-      <rect x="5" y="7" width="30" height="21" rx="5" fill="#FFDF00" stroke="#000" strokeWidth="3" />
-      <rect x="9" y="12" width="22" height="7" rx="1.5" fill="#fff" stroke="#000" strokeWidth="2.5" />
-      <circle cx="13" cy="30" r="3.5" fill="#000" />
-      <circle cx="27" cy="30" r="3.5" fill="#000" />
-    </svg>
-  );
-}
-
 /** Student with a yellow backpack on a sky-blue tile (sidebar and header avatar). */
 export function StudentPortrait({ className }: { className?: string }) {
   return (

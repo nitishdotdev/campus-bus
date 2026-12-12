@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { AuthForm } from '../components/auth/AuthLayout';
+import { BrandedLoading } from '../components/brand/CampusBusLogo';
 import { PasswordField } from '../components/auth/PasswordField';
 import { ApiError } from '../lib/api';
 import { accountDestination, prefersTracking, studentAuthPath, useAuth } from '../lib/auth';
@@ -23,7 +24,7 @@ export function ChangePassword() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (loading) return <p className="page-loading" role="status">Loading…</p>;
+  if (loading) return <BrandedLoading />;
   if (!user) return <Navigate to="/choose-role" replace />;
 
   const onSubmit = async (e: FormEvent) => {
