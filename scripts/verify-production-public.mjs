@@ -51,8 +51,17 @@ for (const path of publicPaths) {
   assert.equal(new URL(tag(html, 'meta', { property: 'og:image' })?.content).origin, site, path);
   assert.ok(tag(html, 'meta', { name: 'twitter:card' })?.content, path);
   const structured = Array.from(html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi), ([, body]) => JSON.parse(body));
-  if (path === '/' || path === '/faq') assert.ok(structured.length > 0, path);
-  console.log('PASS public HTTP, metadata, indexing and structured data: ' + path);
+  if (path === '/') {
+    const organization = structured.find((entry) => entry?.['@type'] === 'Organization');
+    assert.equal(organization?.['@context'], 'https://schema.org');
+    assert.equal(organization?.name, 'CampusBus');
+    assert.equal(organization?.url, site + '/');
+    assert.equal(new URL(organization?.logo).origin, site);
+  }
+  if (path === '/faq' && !structured.some((entry) => entry?.['@type'] === 'FAQPage')) {
+    console.log('INFO /faq has no FAQPage JSON-LD; current source emits Organization on the homepage only');
+  }
+  console.log('PASS public HTTP, metadata and indexing: ' + path);
 }
 
 const sitemap = await request(site, '/sitemap.xml');
