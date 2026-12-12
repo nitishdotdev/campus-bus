@@ -80,6 +80,55 @@ test('choose a place explicitly, add a surveyed stop, preview a road and persist
   expect((await reorderedResponse.json()).route.stops.map((s: { id: number }) => s.id)).toEqual([saved.stops[1].id, saved.stops[0].id, saved.stops[2].id]);
 });
 
+test('opt-in searches completed stop names on blur and only plots confirmed locations', async ({ page }) => {
+  const form = page.getByRole('form', { name: 'Create route' });
+  const origin = form.getByRole('group', { name: 'Starting point' });
+  const field = origin.getByLabel('Stop name or place');
+  const requests: string[] = [];
+  await page.route('**/api/admin/route-builder/geocode', (route) => {
+    const { query } = route.request().postDataJSON() as { query: string };
+    requests.push(query);
+    if (query === 'Depot') return route.abort('connectionreset');
+    return route.fulfill({ json: { matches: [
+      { label: 'Main Gate, East Entrance', ...start },
+      { label: 'Main Gate, West Entrance', ...end }
+    ] } });
+  });
+  await field.fill('Not shared');
+  await field.press('Tab');
+  expect(requests).toEqual([]);
+  const autoLookup = form.getByRole('checkbox', { name: 'Search places automatically' });
+  await autoLookup.check();
+  await field.fill('Main Gate');
+  expect(requests).toEqual([]);
+  // Go past the in-field controls by focusing the next stop rather than pressing Find places.
+  const destination = form.getByRole('group', { name: 'Ending point' }).getByLabel('Stop name or place');
+  await destination.focus();
+  await expect(origin.getByRole('button', { name: /East Entrance/ })).toBeVisible();
+  expect(requests).toEqual(['Main Gate']);
+  await expect(form.locator('.leaflet-container')).toHaveCount(0);
+  await origin.getByRole('button', { name: /East Entrance/ }).click();
+  await expect(origin.getByText(/^Selected: Main Gate, East Entrance/)).toBeVisible();
+  await expect(form.locator('.leaflet-overlay-pane svg path')).toHaveCount(1);
+  await destination.fill('Depot');
+  await field.focus();
+  expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+  await expect(form.getByRole('alert')).toContainText('Could not reach CampusBus');
+  await expect(form.getByRole('alert')).not.toContainText('offline');
+  await destination.focus();
+  await field.focus();
+  expect(requests).toEqual(['Main Gate', 'Depot']);
+  await expect(form.locator('.leaflet-overlay-pane svg path')).toHaveCount(1);
+  await destination.fill('Withheld after opt-out');
+  // Focus leaves the stop before the checkbox change event. This must not disclose the draft.
+  await autoLookup.uncheck();
+  await destination.focus();
+  await field.focus();
+  await origin.getByRole('button', { name: 'Find places' }).click();
+  await expect(origin.getByRole('button', { name: /East Entrance/ })).toBeVisible();
+  expect(requests).toEqual(['Main Gate', 'Depot', 'Main Gate']);
+});
+
 test('provider failure and missing coordinates never look like a road route; mobile manual fallback is usable', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   const form = page.getByRole('form', { name: 'Create route' });

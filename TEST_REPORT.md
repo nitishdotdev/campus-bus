@@ -1,5 +1,11 @@
 # Test report
 
+## Route builder stop lookup
+
+Local checks against the increment based on `073db18`: lint, full typecheck (including E2E), and production build passed. All 17 route-builder provider tests and all 6 route-builder Chromium E2E tests passed with Node 22.23.5, PostgreSQL 16.16 and Chromium 156.0.8078.4. The browser tests use signed-in disposable data and controlled map provider responses. They verify provider errors preserve manual entry, selecting an ambiguous match—not merely searching—places the pin, toggling off automatic search does not send the unconfirmed draft, and a failed online request does not falsely report the browser as offline. A separate signed-in visual check found no page overflow at 320 or 1280 px; before/after captures were inspected.
+
+Not verified: live provider credentials, licensing or regional accuracy, and the full hosted browser matrix. No provider was called and no production configuration was changed.
+
 ## Student sign-up simplification (branch `feat/simplify-student-signup`)
 
 - Synced with `main` at `d6bafc4` (PR #44 and PR #47 merged). Local gates on the synced head: lint, typecheck, build, `npm audit --audit-level=high` (0 vulnerabilities), shared 47 of 47, server 458 of 458, full Chromium suite 170 of 170 (exit 0). Preview-specific checks against the Vercel preview are not yet run; see the release brief status.

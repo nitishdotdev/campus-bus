@@ -1731,6 +1731,14 @@
   gap: 12px;
 }
 .route-builder-form { margin-block-start: 12px; }
+.route-builder-auto { justify-self: start; text-align: start; }
+.route-builder-auto input {
+  flex: none;
+  inline-size: 1em;
+  block-size: 1em;
+  min-block-size: 0;
+  padding: 0;
+}
 .route-builder-stop {
   margin: 0;
   min-inline-size: 0;

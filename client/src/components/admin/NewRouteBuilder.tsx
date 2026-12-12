@@ -11,8 +11,8 @@ interface Match { label: string; lat: number; lng: number }
 const blank = (key: number): NewStop => ({ key, name: '', lat: '', lng: '' });
 type Search = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'results'; matches: Match[] };
 
-function StopEntry({ stop, label, disabled, update, intermediate }: {
-  stop: NewStop; label: string; disabled: boolean; update: (stop: NewStop) => void;
+function StopEntry({ stop, label, disabled, autoLookup, update, intermediate }: {
+  stop: NewStop; label: string; disabled: boolean; autoLookup: boolean; update: (stop: NewStop) => void;
   intermediate?: { remove: () => void; up?: () => void; down?: () => void };
 }) {
   const id = useId();
@@ -38,7 +38,13 @@ function StopEntry({ stop, label, disabled, update, intermediate }: {
       if (pending.current === controller) pending.current = null;
     }
   };
-  return <fieldset className="route-builder-stop" disabled={disabled}>
+  return <fieldset className="route-builder-stop" disabled={disabled} onBlur={(event) => {
+    // Search a finished entry only after opt-in; never send a keystroke or overwrite coordinates.
+    if (!autoLookup || manual || search !== null || stop.lat || stop.lng ||
+        !event.relatedTarget || event.currentTarget.contains(event.relatedTarget) ||
+        event.relatedTarget.closest('[data-auto-place-lookup]')) return;
+    void find();
+  }}>
     <legend>{label}</legend>
     <div className="admin-toolbar">
       <div className="admin-field route-builder-query">
@@ -91,9 +97,11 @@ export function NewRouteBuilder({ busy, creating, editorDirty, onDirtyChange, on
   busy: boolean; creating: boolean; editorDirty: boolean; onDirtyChange: (dirty: boolean) => void;
   onCreate: (name: string, stops: PositionedStop[]) => Promise<boolean>;
 }) {
+  const autoLookupDescription = useId();
   const next = useRef(2);
   const submitting = useRef(false);
   const [name, setName] = useState('');
+  const [autoLookup, setAutoLookup] = useState(false);
   const [stops, setStops] = useState<NewStop[]>(() => [blank(0), blank(1)]);
   const [error, setError] = useState('');
   const dirty = name !== '' || stops.length !== 2 || stops.some((s) => s.name || s.lat || s.lng);
@@ -131,8 +139,13 @@ export function NewRouteBuilder({ busy, creating, editorDirty, onDirtyChange, on
       <input id="route-name" required maxLength={120} value={name} disabled={busy} onChange={(e) => { setName(e.target.value); setError(''); }} />
     </div>
     <p className="admin-muted">Your route code is assigned when you save. Choose a place or enter verified coordinates for each stop.</p>
+    <label className="admin-btn route-builder-auto">
+      <input type="checkbox" data-auto-place-lookup aria-describedby={autoLookupDescription} checked={autoLookup} disabled={busy} onChange={(e) => setAutoLookup(e.target.checked)} />
+      Search places automatically
+    </label>
+    <p className="admin-muted" id={autoLookupDescription}>When enabled, leaving a stop entry sends that name to the map provider. Choose a match to place its pin.</p>
     {stops.map((stop, i) => <StopEntry key={stop.key} stop={stop}
-      label={i === 0 ? 'Starting point' : i === stops.length - 1 ? 'Ending point' : `Intermediate stop ${i}`} disabled={busy} update={update}
+      label={i === 0 ? 'Starting point' : i === stops.length - 1 ? 'Ending point' : `Intermediate stop ${i}`} disabled={busy} autoLookup={autoLookup} update={update}
       intermediate={i === 0 || i === stops.length - 1 ? undefined : {
         up: i > 1 ? () => moveIntermediate(stop.key, -1) : undefined,
         down: i < stops.length - 2 ? () => moveIntermediate(stop.key, 1) : undefined,
