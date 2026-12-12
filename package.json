@@ -20,7 +20,7 @@
     "start": "npm run start -w @campusbus/server",
     "lint": "eslint .",
     "typecheck": "npm run build -w @campusbus/shared && npm run typecheck -ws --if-present && npm run typecheck:e2e -w @campusbus/client",
-    "test": "npm run test -w @campusbus/shared && npm run test -w @campusbus/server && node --test scripts/wait-for-render.test.mjs",
+    "test": "npm run test -w @campusbus/shared && npm run test -w @campusbus/server && node --test scripts/wait-for-render.test.mjs scripts/source-map-policy.test.mjs",
     "test:e2e": "npm run test:e2e -w @campusbus/client",
     "db:up": "docker compose up -d db",
     "db:migrate": "npm run db:migrate -w @campusbus/server",
