@@ -1,3 +1,4 @@
+import { DriverPortrait } from '../../components/driver/DriverPortrait';
 import { ServiceNotices } from '../../components/ServiceNotices';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -50,9 +51,13 @@ export function DriverDashboard() {
       <h1 className="sr-only">Dashboard</h1>
       <ServiceNotices />
 
-      <p className="nb-ops-greeting">
-        Welcome back, {firstName}. <span className="nb-muted">Your trip, your bus, your location.</span>
-      </p>
+      <section className="nb-welcome nb-welcome-driver" aria-labelledby="driver-welcome-heading">
+        <div className="nb-welcome-text">
+          <h2 id="driver-welcome-heading">Welcome back, {firstName}!</h2>
+          <p>Your trip, your bus, your location.</p>
+        </div>
+        <DriverPortrait className="nb-banner-art" />
+      </section>
 
       {d.loadError && (
         <div className="nb-alert nb-alert-error" role="alert">
