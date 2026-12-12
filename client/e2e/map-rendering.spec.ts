@@ -196,15 +196,21 @@ test.describe('map rendering', () => {
     await signIn(page, 'student', 'student@campusbus.test');
     const response = await page.request.get('/api/routes');
     expect(response.ok()).toBe(true);
-    const { routes } = await response.json() as { routes: { id: number; code: string; name: string }[] };
-    const route = routes[0]!;
+    const { routes } = await response.json() as {
+      routes: { id: number; code: string; name: string; stops: { name: string; lat: number; lng: number }[] }[];
+    };
+    const route = routes.find(({ stops }) => stops.some(({ lat, lng }) =>
+      Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)));
+    const stop = route?.stops.find(({ lat, lng }) =>
+      Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0));
+    if (!route || !stop) throw new Error('The test college needs a route with a mapped stop.');
     await page.route(`**/api/routes/${route.id}/live`, (request) => request.fulfill({ json: {
       serverTime: timestamp,
       buses: [1, 2].map((id) => ({
         busId: id, busCode: `OVERLAP-${id}`, busStatus: 'active', routeId: route.id, routeCode: route.code,
-        tripId: id, tripActive: true, source: 'gps', nextStopIndex: 0, stopCount: 2, nextStopName: 'Main Gate',
+        tripId: id, tripActive: true, source: 'gps', nextStopIndex: 0, stopCount: route.stops.length, nextStopName: stop.name,
         completed: false, etaToNextStopS: null, etaUncertaintyS: null, version: 10, serverTime: timestamp,
-        position: { lat: 28.67, lng: 77.45, accuracyM: 5, headingDeg: null, speedMps: 0,
+        position: { lat: stop.lat, lng: stop.lng, accuracyM: 5, headingDeg: null, speedMps: 0,
           recordedAt: timestamp, receivedAt: timestamp }
       }))
     } }));
@@ -213,10 +219,9 @@ test.describe('map rendering', () => {
     const map = page.getByRole('region', { name: `Live map for ${route.name}` });
     const markers = map.locator('.bus-marker-wrap');
     await expect(markers).toHaveCount(2);
-    await markers.first().scrollIntoViewIfNeeded();
-    const box = await markers.first().boundingBox();
-    if (!box) throw new Error('Fleet marker is outside the rendered map.');
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    // The second marker is painted above the first at the shared stop. A locator click waits
+    // for browser hit testing after scrolling and still sends a real pointer click to the map.
+    await markers.last().click({ timeout: 10_000 });
     await map.getByRole('button', { name: 'OVERLAP-2', exact: true }).click();
     await expect(map.locator('.bus-marker.bus-selected')).toHaveText('OVERLAP-2');
 
