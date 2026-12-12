@@ -26,8 +26,15 @@ describe('client error reporter', () => {
     expect(reportClientError('client_error', 'TypeError', 100_000)).toBe(true);
     await new Promise((r) => setTimeout(r, 0));
     expect(posted[0]!.url).toBe('/api/client-events');
-    expect(posted[0]!.body).toEqual({ kind: 'client_error', route: '/driver/trips/4217', errorName: 'TypeError', revision: '33b1104' });
+    expect(posted[0]!.body).toEqual({ kind: 'client_error', route: '/driver', errorName: 'TypeError', revision: '33b1104' });
     expect(Object.keys(posted[0]!.body).sort()).toEqual(['errorName', 'kind', 'revision', 'route']);
+  });
+
+  it('does not transmit an identifier on an unrecognized route', async () => {
+    vi.stubGlobal('window', { location: { pathname: '/unknown/record-id' } });
+    const { reportClientError } = await import('../../client/src/lib/clientMonitor');
+    expect(reportClientError('client_error', 'TypeError', 100_000)).toBe(true);
+    expect(posted[0]!.body.route).toBe('/other');
   });
 
   it('maps unknown names and non-Error values to "other", and never reads a message', async () => {

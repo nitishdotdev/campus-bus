@@ -1,3 +1,4 @@
+import { clientDiagnosticRouteArea } from '@campusbus/shared';
 import { api } from './api';
 
 // Reports unexpected client errors so they appear in the server logs. A report carries only fixed fields: the event
@@ -43,7 +44,7 @@ export function reportClientError(kind: ReportKind, errorName: string, now: numb
   // Signed-out visitors get 401 and nothing is logged.
   api('POST', '/api/client-events', {
     kind,
-    route: window.location.pathname,
+    route: clientDiagnosticRouteArea(window.location.pathname),
     errorName: name,
     revision: releaseRevision()
   })
