@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../lib/api';
 import { platformApi, type Overview } from '../../lib/platform';
@@ -6,10 +6,12 @@ import { usePlatformAuth } from '../../lib/platformAuth';
 import { Wordmark } from '../../components/landing/Wordmark';
 import { BrandedLoading, CampusBusLogo } from '../../components/brand/CampusBusLogo';
 import { CollegesSection } from './PlatformColleges';
-import { FleetSection } from './PlatformFleet';
-import { OperationsSection, type OperationsView } from './PlatformOperations';
+import type { OperationsView } from './PlatformOperations';
 import { PlatformSettingsSection, SystemHealthSection } from './PlatformSystem';
 import { AccountsSection } from './PlatformAccounts';
+
+const FleetSection = lazy(() => import('./PlatformFleet').then((m) => ({ default: m.FleetSection })));
+const OperationsSection = lazy(() => import('./PlatformOperations').then((m) => ({ default: m.OperationsSection })));
 
 type View = 'overview' | 'colleges' | 'accounts' | 'fleet' | 'system-health' | 'settings' | OperationsView;
 const VIEWS: { id: View; label: string }[] = [
@@ -102,7 +104,9 @@ export function PlatformDashboard() {
       </nav>
 
       <main className="sa-main" id="main">
-        <DashboardSection view={view} />
+        <Suspense key={view} fallback={<p className="page-loading" role="status">Loading section…</p>}>
+          <DashboardSection view={view} />
+        </Suspense>
       </main>
     </div>
   );

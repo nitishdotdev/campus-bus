@@ -25,6 +25,12 @@ async function mockDashboard(page: Page) {
       user: { id: 1, email: 'owner@campusbus.test', fullName: 'Platform Owner', role: 'admin' },
       scope: 'platform', csrfToken: 'csrf-fixture', platformAccess: true
     });
+    if (url.pathname === '/api/super-admin/overview') return send({
+      counts: { students: 0, drivers: 0, college_admins: 0, buses_active: 0, buses_total: 0,
+        trips_live: 0, trips_completed: 0, trips_ended_administratively: 0, incidents_open: 0 },
+      recentColleges: [], recentActivity: []
+    });
+    if (url.pathname === '/api/super-admin/trips') return send({ items: [], total: 0, limit: 20, offset: 0 });
     if (url.pathname === '/api/super-admin/colleges') return send({ items: [college], total: 1 });
     if (url.pathname === '/api/super-admin/users') return send({ items: [account], total: 1 });
     if (url.pathname === '/api/super-admin/users/22') return send({
@@ -53,6 +59,48 @@ async function mockDashboard(page: Page) {
   });
   return { requests, mutationCount: () => mutations };
 }
+
+test('Overview defers Fleet and Operations code until their sections are opened', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockDashboard(page);
+  const heavySection = /\/(?:src\/(?:pages\/platform\/Platform(?:Fleet|Operations)\.tsx|lib\/(?:live|mapGeometry)\.ts)|assets\/(?:Platform(?:Fleet|Operations)|live|mapGeometry)-[^/]+\.js)(?:\?.*)?$/;
+  const requested: string[] = [];
+  let releaseFleet = () => {};
+  const fleetGate = new Promise<void>((resolve) => { releaseFleet = resolve; });
+  await page.route(heavySection, async (route) => {
+    const url = route.request().url();
+    requested.push(url);
+    if (url.includes('PlatformFleet')) await fleetGate;
+    await route.continue();
+  });
+
+  try {
+    await page.goto('/super-admin/dashboard');
+    await expect(page.getByRole('heading', { name: 'Platform totals' })).toBeVisible();
+    expect(requested).toEqual([]);
+
+    const nav = page.getByRole('navigation', { name: 'Super Admin sections' });
+    await nav.getByRole('button', { name: 'Fleet', exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText('Loading section…');
+    await expect(nav).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Platform totals' })).toHaveCount(0);
+    releaseFleet();
+    await expect(page.getByRole('heading', { name: 'Global live map' })).toBeVisible();
+    expect(requested.some((url) => url.includes('PlatformFleet'))).toBe(true);
+    expect(requested.some((url) => url.includes('PlatformOperations'))).toBe(false);
+
+    await nav.getByRole('button', { name: 'Trips', exact: true }).click();
+    await expect(page).toHaveURL(/view=trips$/);
+    await expect(page.getByRole('heading', { name: 'Trips', exact: true })).toBeVisible();
+    expect(requested.some((url) => url.includes('PlatformOperations'))).toBe(true);
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Global live map' })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Platform totals' })).toBeVisible();
+  } finally {
+    releaseFleet();
+  }
+});
 
 test('Accounts applies filters and retries session revocation after step-up', async ({ page }) => {
   test.setTimeout(25_000);
