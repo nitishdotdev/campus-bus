@@ -3,9 +3,9 @@ import { useBeforeUnload, useBlocker, useLocation, useSearchParams } from 'react
 import { NewRouteBuilder } from '../../components/admin/NewRouteBuilder';
 import { RoutePreview } from '../../components/admin/RoutePreview';
 import { checkStops, type StopDraft, type PositionedStop } from '../../lib/routeStops';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, errText, useFocusTarget } from '../../components/admin/adminShared';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, useFocusTarget, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
-import { ApiError, api } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 
 interface ScheduleDto {
@@ -25,28 +25,11 @@ interface RouteRow {
   schedules: ScheduleDto[];
 }
 
-interface Msg {
-  tone: 'success' | 'error';
-  text: string;
-}
-
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MONDAY_TO_FRIDAY = [1, 2, 3, 4, 5];
 
 function toDrafts(stops: PositionedStop[]): StopDraft[] {
   return stops.map((s) => ({ ...(s.id == null ? {} : { id: s.id }), name: s.name, lat: String(s.lat), lng: String(s.lng) }));
-}
-
-/** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
-function failureText(err: unknown): string {
-  if (!(err instanceof ApiError)) return errText(err);
-  const reasons: string[] = [];
-  if (Array.isArray(err.details)) {
-    for (const d of err.details as { path?: unknown; message?: unknown }[]) {
-      if (d && typeof d.message === 'string') reasons.push(typeof d.path === 'string' && d.path ? `${d.path}: ${d.message}` : d.message);
-    }
-  }
-  return reasons.length > 0 ? reasons.join(' ') : err.message;
 }
 
 /** Routes, their ordered stops, departure times, and enable or disable. */
@@ -57,7 +40,7 @@ export function RoutesPage() {
 
   const [offset, setOffset] = useState(0);
   const list = useApiData<{ routes: RouteRow[]; total: number }>(`/api/admin/routes?limit=${PAGE_SIZE}&offset=${offset}`);
-  const [msg, setMsg] = useState<Msg | null>(null);
+  const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
   const [newRouteDirty, setNewRouteDirty] = useState(false);
 
   // The route being edited, always the latest copy the server returned.
@@ -67,7 +50,7 @@ export function RoutesPage() {
   const [drafts, setDrafts] = useState<StopDraft[]>([]);
   const [departureSettings, setDepartureSettings] = useState<Record<string, Pick<ScheduleDto, 'days' | 'arrivalTime' | 'direction'>>>({});
   const [timesDraft, setTimesDraft] = useState('');
-  const [editorMsg, setEditorMsg] = useState<Msg | null>(null);
+  const [editorMsg, setEditorMsg] = useState<AdminNoticeMessage | null>(null);
   const [pendingDisable, setPendingDisable] = useState<RouteRow | null>(null);
   const [switchTo, setSwitchTo] = useState<RouteRow | null>(null);
   const [saving, setSaving] = useState<'create' | 'name' | 'stops' | 'times' | 'status' | null>(null);

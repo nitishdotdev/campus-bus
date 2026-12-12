@@ -1,11 +1,11 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, errText, etaText, useFocusTarget, whenText } from '../../components/admin/adminShared';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, failureText, etaText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useOperationUpdates } from '../../lib/live';
-import { ApiError, api } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 
 interface TripRow {
@@ -33,23 +33,6 @@ interface AssignmentRow {
   routeCode: string;
 }
 
-interface Msg {
-  tone: 'success' | 'error';
-  text: string;
-}
-
-/** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
-function failureText(err: unknown): string {
-  if (!(err instanceof ApiError)) return errText(err);
-  const reasons: string[] = [];
-  if (Array.isArray(err.details)) {
-    for (const d of err.details as { path?: unknown; message?: unknown }[]) {
-      if (d && typeof d.message === 'string') reasons.push(typeof d.path === 'string' && d.path ? `${d.path}: ${d.message}` : d.message);
-    }
-  }
-  return reasons.length > 0 ? reasons.join(' ') : err.message;
-}
-
 /** Trips running now and recent history, assignment of drivers to buses and routes, and assignment endings. */
 export function TripsPage() {
   const live = useAdminLive();
@@ -57,7 +40,7 @@ export function TripsPage() {
   const location = useLocation();
   useFocusTarget('assign', searchParams.get('new') === '1' || location.hash === '#assign');
 
-  const [msg, setMsg] = useState<Msg | null>(null);
+  const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
 
   const ongoing = useApiData<{ items: TripRow[]; total: number }>('/api/admin/trips?status=active&limit=100&offset=0');
   const [recentOffset, setRecentOffset] = useState(0);
