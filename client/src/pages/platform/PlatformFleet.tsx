@@ -83,6 +83,7 @@ export function FleetSection() {
   const totals = [
     ['Registered', buses.length], ['Active', buses.filter(inService).length],
     ['Inactive', buses.filter((bus) => !inService(bus)).length],
+    ['Live ETAs', buses.filter(bus => bus.forecast).length],
     ['Trips running', buses.filter((bus) => bus.tripActive).length],
     ['Live', buses.filter((bus) => tracking(bus) === 'LIVE').length],
     ['Degraded', buses.filter((bus) => tracking(bus) === 'DEGRADED').length],
@@ -158,6 +159,7 @@ export function FleetSection() {
           <div><dt>Capacity</dt><dd>{details.capacity}</dd></div>
           <div><dt>Assigned driver</dt><dd>{details.driverName ?? 'Unassigned'}</dd></div>
           <div><dt>Current route</dt><dd>{details.routeCode ?? 'Unassigned'}</dd></div>
+          <div><dt>ETA</dt><dd>{details.etaToNextStopS === null ? 'Unavailable' : `~${Math.max(1, Math.round(details.etaToNextStopS / 60))} min · Low confidence`}</dd></div>
           <div><dt>Next stop</dt><dd>{details.nextStopName ?? (details.completed ? 'Route complete' : 'Unavailable')}</dd></div>
           <div><dt>Trip</dt><dd>{details.tripActive ? 'Running' : 'No active trip'}</dd></div>
           <div><dt>Last reported speed</dt><dd>{hasPosition(details) && details.position?.speedMps != null

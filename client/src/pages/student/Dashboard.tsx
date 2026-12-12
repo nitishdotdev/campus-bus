@@ -363,6 +363,11 @@ function TrackedBusPanel({
             <StatusBadge status={statusOf(selected)} />
           </div>
           <p className="nb-muted nb-status-sentence">{statusSentence(selected, statusOf(selected))}</p>
+          <p className="nb-muted">
+            {selected.driverName && <>Driver · {selected.driverName} </>}
+            {statusOf(selected) === 'LIVE' && selected.position?.speedMps != null &&
+              <> · {Math.round(selected.position.speedMps * 3.6)} km/h</>}
+          </p>
           <dl className="nb-facts">
             <div>
               <dt><Icon name="pin" size={18} /> Next stop</dt>
@@ -385,13 +390,17 @@ function TrackedBusPanel({
             <Link className="nb-btn" to={`/student/chat?trip=${selected.tripId}`}>Open Bus Chat</Link>
           )}
           <h3>Route stop timeline</h3>
+          {selected.forecast && <p className="nb-muted">Approximate times follow stops in order. Road conditions may change them.</p>}
           <ol className="nb-trip-route">
             {route.stops.map((stop) => {
               const passed = selected.tripId !== null && stop.position < selected.nextStopIndex;
               const approaching = !passed && selected.tripActive && stop.position === selected.nextStopIndex
                 && statusOf(selected) === 'LIVE' && selected.position
                 && haversineMeters(stop, selected.position) <= 500;
-              return <li key={stop.position}>{stop.name}{stop.id === boardingStopId && <strong> · Your boarding stop</strong>} <span>{passed ? 'Passed' : approaching ? 'Approaching' : 'Upcoming'}</span></li>;
+              const prediction = selected.forecast?.stops[stop.position - selected.nextStopIndex];
+              return <li key={stop.position}>{stop.name}{stop.id === boardingStopId && <strong> · Your boarding stop</strong>} <span>{passed ? 'Passed' : approaching ? 'Approaching' : 'Upcoming'}
+                {!passed && prediction?.position === stop.position && <strong> · {prediction.etaS < 60 ? 'Under 1 min' : `~${Math.round(prediction.etaS / 60)} min`}</strong>}
+              </span></li>;
             })}
           </ol>
           <Link className="nb-btn nb-btn-yellow nb-btn-wide" to={`/student/routes/${route.id}`}>

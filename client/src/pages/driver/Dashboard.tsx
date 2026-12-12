@@ -103,7 +103,7 @@ export function DriverDashboard() {
             </div>
             <div>
               <dt>ETA</dt>
-              <dd>{eta}</dd>
+              <dd>{eta}{ownStatus === 'LIVE' && currentBus?.forecast && ' · Low confidence'}</dd>
             </div>
             <div>
               <dt>Today&apos;s Trips</dt>

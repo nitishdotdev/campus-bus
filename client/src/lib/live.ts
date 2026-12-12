@@ -1,3 +1,4 @@
+import { currentForecast } from './currentForecast';
 import { useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { computeTrackingStatus, LiveBusView, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
@@ -332,7 +333,7 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
     });
 
   const visible = Object.values(buses).filter((b) => !(scope.kind === 'route' && scope.hideDisabled === true && b.busStatus === 'disabled'));
-  return { buses: visible.sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, loaded, error, statusOf, nowMs };
+  return { buses: visible.map(bus => currentForecast(bus, statusOf(bus), nowMs)).sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, loaded, error, statusOf, nowMs };
 }
 
 

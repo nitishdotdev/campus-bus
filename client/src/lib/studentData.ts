@@ -1,3 +1,4 @@
+import { currentForecast } from './currentForecast';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { computeTrackingStatus, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { api } from './api';
@@ -96,7 +97,7 @@ export function etaLabel(
 ): string {
   if (!bus.tripActive) return 'Available when a trip starts';
   if (status !== 'LIVE' && status !== 'DEGRADED') return 'Not available: location is not current';
-  return formatEtaMinutes(bus.etaToNextStopS, bus.etaUncertaintyS);
+  return bus.etaToNextStopS === null ? 'Unavailable' : formatEtaMinutes(bus.etaToNextStopS, bus.etaUncertaintyS) + ' · Low confidence';
 }
 
 export function formatEtaMinutes(etaS: number | null, uncertaintyS: number | null): string {
@@ -249,6 +250,7 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
           thresholds
         })
       }))
+      .map(bus => currentForecast(bus, bus.status, nowMs))
       .sort((a, b) => a.busCode.localeCompare(b.busCode));
   }, [snapshot, routes, nowMs, thresholds]);
 

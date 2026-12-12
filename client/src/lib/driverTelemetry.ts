@@ -211,10 +211,15 @@ export function useDriverTelemetry({
       sending = true;
       setConnection('sending');
       try {
-        await api('POST', `/api/driver/trips/${tripId}/telemetry`, pending.body,
+        const result = await api<{ accepted: boolean }>('POST', `/api/driver/trips/${tripId}/telemetry`, pending.body,
           AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
         if (controller.signal.aborted) return;
         pendingRef.current = null;
+        if (!result.accepted) {
+          setConnection('idle');
+          setNotice('Duplicate update. Waiting for a new GPS fix.');
+          return;
+        }
         setLastSuccess(Date.now());
         setConnection('idle');
         setNotice(null);

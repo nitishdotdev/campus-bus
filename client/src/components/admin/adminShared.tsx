@@ -26,7 +26,7 @@ export function relativeText(iso: string, nowMs: number = Date.now()): string {
 export function etaText(seconds: number | null, uncertainty: number | null): string {
   if (seconds === null) return 'Unavailable';
   const minutes = Math.max(1, Math.round(seconds / 60));
-  return uncertainty !== null && uncertainty > 0 ? `~${minutes} min ±${Math.ceil(uncertainty / 60)}` : `~${minutes} min`;
+  return `~${minutes} min ±${Math.ceil((uncertainty ?? 60) / 60)} · Low confidence`;
 }
 
 /** Inline status line. Use role="alert" for failures and role="status" for confirmations. */

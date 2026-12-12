@@ -3,7 +3,7 @@ import { accessibilityScan } from './support/accessibility';
 import { operationalCollege } from './support/operational-college';
 import { apiCall, busMarker, confirmEndTrip, geo, markerTransform, newSession, PASSWORD, ROUTE_A, signIn } from './support/trip';
 
-type Bus = { busId: number; busCode: string; routeId: number; tripActive: boolean; tripId: number | null;
+type Bus = { forecast: { stops: { position: number; arrivalAt: string }[] } | null; busId: number; busCode: string; routeId: number; tripActive: boolean; tripId: number | null;
   position: null | {lat: number; lng: number} };
 async function checked<T>(page: Page, method: Parameters<typeof apiCall>[1], path: string, status: number, body?: unknown) {
   const res = await apiCall(page, method, path, body);
@@ -114,6 +114,10 @@ test('a newly enabled college runs one complete four-role transport service', as
     });
 
     const tripId = await test.step('geolocation fixture sends an accepted fix; authorized maps agree', async () => {
+      // Playwright supplies coordinates but no velocity. Supply only that sensor field.
+      await D.addInitScript(() => {
+        Object.defineProperty(GeolocationCoordinates.prototype, 'speed', { get: () => 6 });
+      });
       await D.goto('/driver');
       const accepted = D.waitForResponse(async r => /\/api\/driver\/trips\/\d+\/telemetry$/.test(r.url()) &&
         r.status() === 200 && (await r.json()).accepted === true);
@@ -127,6 +131,11 @@ test('a newly enabled college runs one complete four-role transport service', as
       expect((await fleet(S,'/api/buses'))[0]).toMatchObject({busId:bus.id,tripActive:true,tripId:live[0]!.tripId,position:stop});
       await expect(busMarker(A,busCode)).toBeVisible();
       await expect(busMarker(S,busCode)).toBeVisible();
+      expect(live[0]!.forecast?.stops.map(s => s.position)).toEqual([0, 1]);
+      const studentBus = (await fleet(S, '/api/buses'))[0]!;
+      expect(studentBus.forecast?.stops.map(s => s.position)).toEqual([0, 1]);
+      await expect(S.locator('.nb-trip-route')).toContainText('min');
+      await expect(D.getByText(/Low confidence/).first()).toBeVisible();
       const blocked = await checked<{error:{code:string}}>(A,'DELETE','/api/admin/buses/' + bus.id,409);
       expect(blocked.error.code).toBe('TRIP_ACTIVE');
       expect(live[0]!.tripId).not.toBeNull();
@@ -157,6 +166,8 @@ test('a newly enabled college runs one complete four-role transport service', as
       await confirmEndTrip(D);
       await expect(D.getByText(/Trip ended/)).toBeVisible();
       await expect(S.locator('.nb-tracked-head .badge')).toHaveText('Scheduled');
+      expect((await fleet(A, '/api/admin/fleet'))[0]!.forecast).toBeNull();
+      expect((await fleet(S, '/api/buses'))[0]!.forecast).toBeNull();
       const history = await checked<{items:unknown[]}>(D,'GET','/api/driver/trips?status=ended',200);
       expect(history.items).toContainEqual(expect.objectContaining({id:tripId, status:'ended', busCode, routeName, endedAt:expect.any(String)}));
       await Promise.all([S.goto('/student/announcements'), D.goto('/driver/announcements')]);

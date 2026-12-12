@@ -1,8 +1,9 @@
-import { estimateEta, haversineMeters, type BusLive, type BusPosition } from '@campusbus/shared';
+import { predictArrivals, type PredictionInputs } from './arrivals.js';
+import { type BusLive, type BusPosition } from '@campusbus/shared';
 import type { Queryable } from '../db.js';
 
 /** Row shape of the live-bus query. Timestamps arrive as Date objects from pg. */
-export interface LiveRow {
+export interface LiveRow extends PredictionInputs {
   bus_id: number;
   bus_code: string;
   bus_status: 'active' | 'disabled';
@@ -39,6 +40,16 @@ const liveSelect = (platform: boolean) => `
          bl.lat, bl.lng, bl.accuracy_m, bl.heading_deg, bl.speed_mps, bl.recorded_at, bl.received_at,
          COALESCE(bl.next_stop_index, 0) AS next_stop_index, COALESCE(bl.version, 0) AS version,
          ns.name AS next_stop_name, ns.lat AS next_lat, ns.lng AS next_lng,
+         CASE WHEN bl.trip_active AND bl.received_at IS NOT NULL THEN
+           (SELECT json_agg(json_build_object('lat', s.lat, 'lng', s.lng, 'position', s.position) ORDER BY s.position)
+              FROM stops s WHERE s.route_id = bl.route_id AND s.position >= bl.next_stop_index)
+         END AS upcoming,
+         CASE WHEN bl.trip_active AND bl.received_at IS NOT NULL THEN
+           (SELECT json_agg(sample ORDER BY sample.time DESC) FROM (
+              SELECT lat, lng, speed_mps AS speed, accuracy_m AS accuracy, extract(epoch FROM recorded_at)*1000 AS time
+              FROM telemetry_samples WHERE trip_id = bl.trip_id ORDER BY seq DESC LIMIT 9
+           ) sample)
+         END AS recent,
          (SELECT count(*)::int FROM stops s WHERE s.route_id = bl.route_id) AS stop_count
     FROM (SELECT * FROM buses WHERE archived_at IS NULL) b
     ${platform ? 'LEFT JOIN' : 'JOIN'} bus_live bl ON bl.bus_id = b.id
@@ -69,12 +80,8 @@ export function toBusLive(row: LiveRow, nowMs: number = Date.now()): BusLive {
       : null;
   const stopCount = row.stop_count;
   const completed = stopCount > 0 && row.next_stop_index >= stopCount;
-  let eta: { etaS: number; uncertaintyS: number } | null = null;
-  if (position && row.trip_active && !completed && row.next_lat !== null && row.next_lng !== null) {
-    const remainingM = haversineMeters(position, { lat: row.next_lat, lng: row.next_lng });
-    const speedAgeS = (nowMs - Date.parse(position.receivedAt)) / 1000;
-    eta = estimateEta(remainingM, position.speedMps, speedAgeS);
-  }
+  const forecast = position && row.trip_active && !completed ? predictArrivals(position, row, nowMs) : null;
+  const eta = forecast?.stops[0];
   return {
     busId: row.bus_id,
     busCode: row.bus_code,
@@ -92,6 +99,7 @@ export function toBusLive(row: LiveRow, nowMs: number = Date.now()): BusLive {
     stopCount,
     nextStopName: row.next_stop_name,
     completed,
+    forecast,
     etaToNextStopS: eta?.etaS ?? null,
     etaUncertaintyS: eta?.uncertaintyS ?? null,
     position,
