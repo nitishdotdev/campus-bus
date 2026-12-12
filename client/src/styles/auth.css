@@ -177,6 +177,13 @@
 .cb-form-content :is(input, select) { border: var(--cb-stroke); }
 .cb-form-content select { width: 100%; max-width: 100%; min-height: 44px; }
 .cb-form-content .cb-auth-action { margin-top: 14px; }
+.cb-form-content .join-method { border: 0; padding: 0; margin: 0 0 16px; min-width: 0; display: grid; gap: 6px; }
+.cb-form-content .join-method legend { font-weight: 800; padding: 0; margin-bottom: 4px; }
+.cb-form-content :is(.field, .join-method) .choice { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; cursor: pointer; }
+/* app.css gives every input a 44px minimum height and padding; a native radio or checkbox must opt out of both. */
+.cb-form-content :is(.field, .join-method) .choice input { width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0; flex: none; }
+.cb-form-content .choice a { text-decoration: underline; }
+.field-error { margin: 0; color: var(--color-danger); font-size: 13px; line-height: 18px; font-weight: 600; }
 .cb-password-row { display: flex; gap: 6px; }
 .cb-password-row input { flex: 1; width: 0; }
 .cb-password-toggle {

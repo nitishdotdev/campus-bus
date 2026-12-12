@@ -73,6 +73,10 @@ test('registration is student-only and opens the student dashboard', async ({ pa
   await page.getByLabel('Email').fill('auth-registration@campusbus.test');
   await page.getByLabel('Password (10+ characters)').fill('demo-password-change-me');
   await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByText('Accept the Terms of Service and Privacy Policy to continue.')).toBeVisible();
+  await expect(page).toHaveURL(/\/signup$/);
+  await page.getByLabel(/I agree to the/).check();
+  await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page).toHaveURL(/\/student$/);
 });
 

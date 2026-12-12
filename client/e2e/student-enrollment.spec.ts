@@ -19,12 +19,64 @@ test('public college search works without a session, with keyboard, and at small
   await expect(page.getByRole('status')).toContainText('No colleges match');
   await expect(select).toBeDisabled();
   await expect(submit).toBeDisabled();
-  await page.getByRole('button',{name:'Use a private invitation instead'}).click();
+  await page.getByLabel('I have an invitation code').check();
   await expect(page.getByLabel('College invitation code')).toBeVisible();
   await expect(search).toHaveCount(0);
-  await page.getByRole('button',{name:'Search public colleges instead'}).click();
+  await page.getByLabel('Select my college').check();
   await expect(search).toBeVisible();
   await expect(select).toHaveValue('');
+});
+
+test('signup shows inline errors next to each field and focuses the first invalid one', async ({page}) => {
+  await page.goto('/signup');
+  await page.getByLabel('I have an invitation code').check();
+  await page.getByRole('button',{name:'Create account'}).click();
+  await expect(page.getByText('Enter your full name.')).toBeVisible();
+  await expect(page.getByText('Enter a valid email address.')).toBeVisible();
+  await expect(page.getByText('Enter your complete college invitation code.')).toBeVisible();
+  await expect(page.getByText('Password must be at least 10 characters.')).toBeVisible();
+  await expect(page.getByText('Accept the Terms of Service and Privacy Policy to continue.')).toBeVisible();
+  await expect(page.getByLabel('Full name')).toBeFocused();
+  await expect(page.getByLabel('Full name')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByLabel('Full name')).toHaveAttribute('aria-describedby', 'fullName-error');
+  await expect(page.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', '/terms');
+  await expect(page.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
+  await expect(page.getByRole('link', { name: 'Log in' })).toBeVisible();
+  expect((await accessibilityScan(page).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations.map(v=>v.id)).toEqual([]);
+});
+
+test('the joining method cannot change while signup is pending, and the invitation error stays visible when it returns', async ({page}) => {
+  await page.route('**/api/auth/signup', async route => {
+    await new Promise(resolve => setTimeout(resolve, 800));
+    await route.fulfill({status:400,contentType:'application/json',
+      body:JSON.stringify({error:{code:'INVALID_INVITATION',message:'This invitation is invalid or has expired.'}})});
+  });
+  await page.goto('/signup#invitation=' + 'A'.repeat(43));
+  await page.getByLabel('Full name').fill('Asha Student');
+  await page.getByLabel('Email').fill('asha@gmail.com');
+  await page.getByLabel('Password (10+ characters)').fill('correct horse 1');
+  await page.getByLabel(/I agree to the/).check();
+  await page.getByRole('button',{name:'Create account'}).click();
+  await expect(page.getByLabel('Select my college')).toBeDisabled();
+  await expect(page.getByLabel('I have an invitation code')).toBeDisabled();
+  await expect(page.locator('#invitation-error')).toHaveText('This invitation is invalid or has expired.');
+  await expect(page.getByLabel('I have an invitation code')).toBeEnabled();
+  await expect(page.getByLabel('Select my college')).toBeEnabled();
+});
+
+test('a duplicate email is reported on the email field, not as a generic banner', async ({page}) => {
+  await page.route('**/api/auth/signup', route=>route.fulfill({status:409,contentType:'application/json',
+    body:JSON.stringify({error:{code:'EMAIL_TAKEN',message:'An account with this email already exists.'}})}));
+  await page.goto('/signup#invitation=' + 'A'.repeat(43));
+  await page.getByLabel('Full name').fill('Asha Student');
+  await page.getByLabel('Email').fill('asha@gmail.com');
+  await page.getByLabel('Password (10+ characters)').fill('correct horse 1');
+  await page.getByLabel(/I agree to the/).check();
+  await page.getByRole('button',{name:'Create account'}).click();
+  await expect(page.getByLabel('Email')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#email-error')).toHaveText('An account with this email already exists.');
+  await expect(page.getByLabel('Email')).toBeFocused();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('directory failure shows a retry, not a fabricated empty list or automatic enrollment', async ({page}) => {
