@@ -22,7 +22,7 @@ interface AuthState {
   mustChangePassword: boolean;
   loading: boolean;
   signIn: (email: string, password: string, role: Role) => Promise<{ user: SessionUser; mustChangePassword: boolean }>;
-  signUp: (email: string, fullName: string, password: string, invitation?: string) => Promise<SessionUser>;
+  signUp: (email: string, fullName: string, password: string, enrollment: { invitation: string } | { collegeSlug: string }) => Promise<SessionUser>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -70,9 +70,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { user: r.user, mustChangePassword: Boolean(r.mustChangePassword) };
   }, []);
 
-  const signUp = useCallback(async (email: string, fullName: string, password: string, invitation?: string) => {
+  const signUp = useCallback(async (email: string, fullName: string, password: string, enrollment: { invitation: string } | { collegeSlug: string }) => {
     sessionEpoch.current += 1;
-    const r = await api<SessionResponse>('POST', '/api/auth/signup', { email, fullName, password, invitation });
+    const r = await api<SessionResponse>('POST', '/api/auth/signup', { email, fullName, password, ...enrollment });
     sessionEpoch.current += 1;
     setCsrfToken(r.csrfToken);
     setUser(r.user);

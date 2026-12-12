@@ -8,12 +8,13 @@ import { fail, parseBody } from '../lib/http.js';
 import { collegeDb, withTransaction } from '../db.js';
 import { PASSWORD_MAX, PASSWORD_MIN, burnPasswordTime, hashPassword, verifyPassword } from '../lib/passwords.js';
 import { audit } from '../lib/audit.js';
-import { clearSessionCookie, createSession, revokeAllUserSessions, revokeSessionByToken, setSessionCookie, sha256, SESSION_COOKIE } from '../lib/sessions.js';
+import { clearSessionCookie, createSession, revokeAllUserSessions, revokeSessionByToken, setSessionCookie, SESSION_COOKIE } from '../lib/sessions.js';
 import { requireAuth, requireSession } from '../middleware/auth.js';
 import { issueSocketTicket } from '../lib/socketTickets.js';
 import { rateLimitAddress } from '../lib/rateLimitAddress.js';
 import type { LiveHub } from '../realtime/hub.js';
 import { beginEmailVerification, consumeAccountLink, deliverAccountLink, requireAccountMail } from '../services/accountLinks.js';
+import { publicColleges, signupCollege } from '../services/studentEnrollment.js';
 import type { RateLimits } from '../app.js';
 
 const loginEmail = z.string().trim().toLowerCase().max(254);
@@ -23,12 +24,14 @@ function loginAccountKey(req: Request): string {
   return loginEmail.safeParse(req.body?.email).data ?? '';
 }
 
+const directorySlug = z.string().min(1).max(60).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 const signupSchema = z.strictObject({
+  collegeSlug: directorySlug.optional(),
   email,
   fullName: z.string().trim().min(1).max(120),
   invitation: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
   password: z.string().min(PASSWORD_MIN).max(PASSWORD_MAX)
-});
+}).refine(b => !(b.collegeSlug && b.invitation), 'Choose a public college or use an invitation, not both.');
 
 const loginSchema = z.strictObject({
   email: loginEmail,
@@ -146,29 +149,21 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     res.status(204).end();
   });
 
+  router.get('/student-colleges', async (req, res) => {
+    const query = parseBody(z.strictObject({ q: z.string().trim().max(80).optional(), after: directorySlug.optional() }), req.query);
+    res.set('Cache-Control', 'no-store').json(await publicColleges(db, query.q ?? '', query.after ?? ''));
+  });
+
   router.post('/signup', signupPerIp, async (req, res) => {
     const body = parseBody(signupSchema, req.body);
-    if (!body.invitation && config.env === 'production') {
-      throw fail(400, 'INVITATION_REQUIRED', 'Ask your college administrator for a student invitation.');
-    }
     const passwordHash = await hashPassword(body.password);
     const { user, session } = await withTransaction(db, async (client) => {
-      let collegeId: number | null = null;
-      if (body.invitation) {
-        const { rows } = await client.query<{ college_id: number }>(
-          `DELETE FROM student_invitations
-           WHERE token_hash = $1 AND email = $2 AND expires_at > now()
-           RETURNING college_id`,
-          [sha256(body.invitation), body.email]
-        );
-        collegeId = rows[0]?.college_id ?? null;
-        if (collegeId === null) throw fail(400, 'INVALID_INVITATION', 'This invitation is invalid or has expired.');
-      }
+      const { collegeId, method } = await signupCollege(client, body, config.env === 'production');
       const { rows } = await client.query<PublicUser>(
-        `INSERT INTO users (email, full_name, role, password_hash, college_id)
-         VALUES ($1, $2, 'student', $3, COALESCE($4, campus_tenant.write_college_id()))
+        `INSERT INTO users (email, full_name, role, password_hash, college_id, student_enrollment_method)
+         VALUES ($1, $2, 'student', $3, $4, $5)
          RETURNING id, email, full_name AS "fullName", role`,
-        [body.email, body.fullName, passwordHash, collegeId]
+        [body.email, body.fullName, passwordHash, collegeId, method]
       ).catch((err: { code?: string }) => {
         if (err.code === '23505') throw fail(409, 'EMAIL_TAKEN', 'An account with this email already exists.');
         throw err;

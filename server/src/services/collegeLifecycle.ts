@@ -34,6 +34,7 @@ export interface CollegeRow {
   slug: string;
   name: string;
   status: CollegeStatus;
+  public_student_enrollment: boolean;
   status_reason: string | null;
   status_changed_at: Date;
   suspended_at: Date | null;
@@ -41,7 +42,7 @@ export interface CollegeRow {
   created_at: Date;
 }
 
-const COLLEGE_COLUMNS = 'id, slug, name, status, status_reason, status_changed_at, suspended_at, archived_at, created_at';
+const COLLEGE_COLUMNS = 'id, slug, name, status, public_student_enrollment, status_reason, status_changed_at, suspended_at, archived_at, created_at';
 
 export async function loadCollege(db: Queryable, id: number): Promise<CollegeRow> {
   const { rows } = await db.query<CollegeRow>(`SELECT ${COLLEGE_COLUMNS} FROM colleges WHERE id = $1`, [id]);
@@ -175,6 +176,7 @@ export async function transitionCollege(
     const { rows: [updated] } = await c.query<CollegeRow>(
       `UPDATE colleges
           SET status = $2,
+              public_student_enrollment = CASE WHEN $2 <> 'active' THEN false ELSE public_student_enrollment END,
               status_reason = CASE WHEN $2 = 'active' THEN NULL ELSE COALESCE($3, status_reason) END,
               status_changed_at = now(),
               suspended_at = CASE WHEN $2 = 'suspended' AND $4 = 'active' THEN now() ELSE suspended_at END,
@@ -184,6 +186,9 @@ export async function transitionCollege(
       [collegeId, rule.to, reason, current.status]
     );
 
+    if (rule.closes && current.public_student_enrollment) {
+      await auditPlatform(c, actorId, 'college.public_enrollment_disabled', 'college', collegeId, { from: true, to: false });
+    }
     await auditPlatform(c, actorId, rule.audit, 'college', collegeId, {
       from: current.status,
       to: rule.to,
@@ -219,7 +224,7 @@ export async function listColleges(db: Queryable, query: CollegeListQuery) {
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   params.push(query.limit, query.offset);
   const { rows } = await db.query<CollegeRow & { member_count: number; bus_count: number; active_trips: number; total: number }>(
-    `SELECT c.id, c.slug, c.name, c.status, c.status_reason, c.status_changed_at, c.suspended_at, c.archived_at, c.created_at,
+    `SELECT c.id, c.slug, c.name, c.status, c.public_student_enrollment, c.status_reason, c.status_changed_at, c.suspended_at, c.archived_at, c.created_at,
             (SELECT count(*)::int FROM users u WHERE u.college_id = c.id) AS member_count,
             (SELECT count(*)::int FROM buses b WHERE b.college_id = c.id AND b.archived_at IS NULL) AS bus_count,
             (SELECT count(*)::int FROM trips t WHERE t.college_id = c.id AND t.status = 'active') AS active_trips,
@@ -244,6 +249,7 @@ function toListItem(r: CollegeRow & { member_count: number; bus_count: number; a
     slug: r.slug,
     name: r.name,
     status: r.status,
+    publicStudentEnrollment: r.public_student_enrollment,
     statusReason: r.status_reason,
     statusChangedAt: r.status_changed_at,
     suspendedAt: r.suspended_at,

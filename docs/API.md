@@ -307,8 +307,9 @@ subscriptions use the same college boundary.
 
 - `POST /api/admin/student-invitations` issues a one-time code for a verified
   student email. Send the code to that address privately. It expires after 48 hours.
-- `POST /api/auth/signup` accepts the code in `invitation`. Production registration
-  requires a valid invite for the submitted email.
+- `GET /api/auth/student-colleges?q=…&after=…` exposes only opted-in active colleges (name/slug, 25 per page).
+- `POST /api/auth/signup` accepts either an eligible `collegeSlug` for self-declared student enrollment or an email-bound private `invitation`. Production never assigns a default college.
+- `PUT /api/super-admin/colleges/:id/public-enrollment` accepts `{ "enabled": true|false }`; a recent platform session and CSRF token are required. See [enrollment and rollback](STUDENT_ENROLLMENT.md).
 - `PUT /api/driver/trips/:id/occupancy` accepts `{ "passengers": 12 }` for the
   driver's own active trip. The server validates the value against bus capacity
   and broadcasts the updated live snapshot after commit.

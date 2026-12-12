@@ -207,6 +207,7 @@ function CollegeDialog({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [form, setForm] = useState<LifecycleAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [endTrips, setEndTrips] = useState(false);
   const [ackIncidents, setAckIncidents] = useState(false);
@@ -246,6 +247,19 @@ function CollegeDialog({
     setBusy(false);
   }
 
+  async function changeEnrollment(enabled: boolean) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    await guard(async () => {
+      setDetail(await platformApi.setPublicEnrollment(collegeId, enabled));
+      setConfirmOpen(false);
+      setNotice(enabled ? 'Public student enrollment enabled.' : 'Public student enrollment disabled. Existing accounts are unchanged.');
+      onChanged();
+    }, setError);
+    setBusy(false);
+  }
+
   const college = detail?.college;
   const counts = detail?.counts;
 
@@ -275,6 +289,16 @@ function CollegeDialog({
               {counts.openIncidents} emergency incident(s) are unresolved. They stay on record and remain visible to platform operators.
             </p>
           )}
+
+          <h3>Student enrollment</h3>
+          <p>{college.publicStudentEnrollment ? 'Public sign-ups are open.' : 'Invitation only. This college is not publicly listed.'}</p>
+          {college.status === 'active' && (college.publicStudentEnrollment
+            ? <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => void changeEnrollment(false)}>Close public enrollment</button>
+            : confirmOpen
+              ? <div className="card"><p>Anyone who selects this college can create a student account and access its student transport information, including live buses. CampusBus will not verify their affiliation. Enable this only with the institution’s approval.</p>
+                <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void changeEnrollment(true)}>Confirm public enrollment</button>{' '}
+                <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => setConfirmOpen(false)}>Keep invitation only</button></div>
+              : <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => setConfirmOpen(true)}>Open public enrollment</button>)}
 
           <h3>Actions</h3>
           <div className="sa-actions">

@@ -18,4 +18,10 @@ export default async function globalSetup(): Promise<void> {
   await migrate(url, false, () => undefined);
   const { seedDemo } = await import('../../server/src/cli/seed.ts');
   await seedDemo({ ...process.env, DATABASE_URL: url, NODE_ENV: 'development', DEMO_PASSWORD: 'demo-password-change-me' });
+  // Only this reset, synthetic E2E database has an opted-in public enrollment fixture. Not part of migrations or demo seeding.
+  const fixture = new pg.Client({ connectionString: url });
+  await fixture.connect();
+  try { await fixture.query("UPDATE colleges SET public_student_enrollment = true WHERE slug = 'existing-campus'"); }
+  finally { await fixture.end(); }
+
 }

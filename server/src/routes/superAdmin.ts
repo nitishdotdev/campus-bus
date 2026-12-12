@@ -40,6 +40,7 @@ import {
   type CollegeStatus,
   type LifecycleAction
 } from '../services/collegeLifecycle.js';
+import { setPublicEnrollment } from '../services/studentEnrollment.js';
 import type { LiveHub } from '../realtime/hub.js';
 import type { RateLimits } from '../app.js';
 
@@ -309,6 +310,13 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
 
   router.get('/colleges/:id', requirePlatform(), async (req, res) => {
     res.json(await collegeDetail(db, idParam(req.params.id)));
+  });
+
+  router.put('/colleges/:id/public-enrollment', requirePlatform(), requireRecentAuth(), async (req, res) => {
+    const id = idParam(req.params.id);
+    const { enabled } = parseBody(z.strictObject({ enabled: z.boolean() }), req.body);
+    await setPublicEnrollment(db, id, enabled, req.user!.id);
+    res.json(await collegeDetail(db, id));
   });
 
   // One endpoint for every transition, so the rules live in one place (services/collegeLifecycle.ts).
