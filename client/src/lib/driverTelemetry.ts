@@ -210,17 +210,25 @@ export function useDriverTelemetry({
       const pending = pendingRef.current;
       sending = true;
       setConnection('sending');
+      const sendStartedAt = Date.now();
       try {
-        const result = await api<{ accepted: boolean }>('POST', `/api/driver/trips/${tripId}/telemetry`, pending.body,
+        const result = await api<{ accepted: boolean; acceptedAt?: string; serverTime?: string }>('POST', `/api/driver/trips/${tripId}/telemetry`, pending.body,
           AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
         if (controller.signal.aborted) return;
         pendingRef.current = null;
-        if (!result.accepted) {
+        const receiptTime = Date.parse(result.acceptedAt ?? '');
+        const serverTime = Date.parse(result.serverTime ?? '');
+        if (Number.isFinite(receiptTime) && Number.isFinite(serverTime)) {
+          // Use the send time as a conservative bound; response delay cannot make a fix fresher.
+          const localReceipt = sendStartedAt - Math.max(0, serverTime - receiptTime);
+          setLastSuccess((previous) => Math.max(previous ?? 0, localReceipt));
+        } else if (result.accepted) {
+          setLastSuccess(Date.now());
+        } else {
           setConnection('idle');
           setNotice('Duplicate update. Waiting for a new GPS fix.');
           return;
         }
-        setLastSuccess(Date.now());
         setConnection('idle');
         setNotice(null);
       } catch (err) {

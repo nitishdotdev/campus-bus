@@ -464,12 +464,19 @@ describe('trips, telemetry and concurrency', () => {
 
   it('accepts a fix, treats a repeated seq as an idempotent duplicate, and rejects out-of-order samples', async () => {
     const send = (body: unknown) => call('POST', `/api/driver/trips/${tripId}/telemetry`, { ...writeAs(d1), body });
-    const first = await send(sample(1, 28.6692, t0));
+    const recordedAt = new Date(t0).toISOString().replace(/Z$/, '123Z');
+    const exact = sample(1, 28.6692, t0, { recordedAt });
+    const first = await send(exact);
     expect(first.status).toBe(200);
     expect(first.body.accepted).toBe(true);
-    const dup = await send(sample(1, 28.6692, t0));
+    expect(Number.isFinite(Date.parse(first.body.acceptedAt))).toBe(true);
+    const dup = await send(exact);
     expect(dup.status).toBe(200);
-    expect(dup.body).toMatchObject({ accepted: false, reason: 'DUPLICATE' });
+    expect(dup.body).toMatchObject({ accepted: false, reason: 'DUPLICATE', acceptedAt: first.body.acceptedAt });
+    const collision = await send({ ...exact, lat: 28.66922 });
+    expect(collision.status).toBe(200);
+    expect(collision.body).toMatchObject({ accepted: false, reason: 'DUPLICATE' });
+    expect(collision.body.acceptedAt).toBeUndefined();
     const older = await send(sample(2, 28.6692, t0 - 1000));
     expect(older.body.error.code).toBe('OUT_OF_ORDER');
   });

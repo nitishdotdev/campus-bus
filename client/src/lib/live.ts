@@ -327,6 +327,7 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       tripActive: b.tripActive,
       viewerConnected: connected,
       lastAcceptedAtMs: b.position ? Date.parse(b.position.receivedAt) : null,
+      lastCapturedAtMs: b.position ? Date.parse(b.position.recordedAt) : undefined,
       accuracyM: b.position?.accuracyM ?? null,
       nowMs,
       thresholds

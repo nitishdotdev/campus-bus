@@ -73,7 +73,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     if (changed.length === 0) return;
     const db = collegeDb(pool, collegeId);
     for (const { busId, driverId, previousRouteId } of changed) {
-      const live = await getBusLive(db, busId);
+      const live = await getBusLive(db, busId, config.thresholds);
       if (live) hub.publishBus(live, collegeId, driverId ?? undefined, previousRouteId ?? null);
     }
     // Students refetch their fleet from this signal, so they do not depend only on polling.
@@ -112,7 +112,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const openIncidents = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM incidents WHERE status = 'open'");
     res.json({
       buses: rows.map((r) => ({
-        ...toBusLive(r, now),
+        ...toBusLive(r, now, config.thresholds),
         busStatus: r.bus_status,
         capacity: r.capacity,
         driverName: r.driver_name
@@ -489,13 +489,18 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const db = collegeDb(pool, req.user!.collegeId);
     const { limit, offset } = pagination(req.query, 100);
     const archived = req.query.archived === '1';
+    const id = req.query.id;
+    if (id !== undefined && (typeof id !== 'string' || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) {
+      throw fail(400, 'VALIDATION_FAILED', 'Bus ID must be a positive integer.');
+    }
     const { rows } = await db.query(
       `SELECT b.id, b.code, b.capacity, b.status, b.registration_number AS "registrationNumber",
               (SELECT u.full_name FROM assignments a JOIN users u ON u.id = a.driver_id WHERE a.bus_id = b.id AND a.active) AS "driverName",
               (SELECT r.code FROM assignments a JOIN routes r ON r.id = a.route_id WHERE a.bus_id = b.id AND a.active) AS "routeCode",
               count(*) OVER() AS total
-         FROM buses b WHERE (b.archived_at IS NOT NULL) = $3 ORDER BY b.code, b.id LIMIT $1 OFFSET $2`,
-      [limit, offset, archived]
+         FROM buses b WHERE (b.archived_at IS NOT NULL) = $3 AND ($4::bigint IS NULL OR b.id = $4)
+        ORDER BY b.code, b.id LIMIT $1 OFFSET $2`,
+      [limit, offset, archived, id === undefined ? null : Number(id)]
     );
     res.json(page(rows, limit, offset));
   });

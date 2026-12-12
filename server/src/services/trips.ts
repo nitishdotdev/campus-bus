@@ -54,6 +54,8 @@ export function toTripSummary(t: TripRow): TripSummary {
 
 export interface TelemetryResult {
   accepted: boolean;
+  /** Original server receipt time, only for a new fix or an exact replay of a stored fix. */
+  acceptedAt?: string;
   reason?: RejectReason;
   nextStopIndex: number;
   completed: boolean;
@@ -138,7 +140,7 @@ export async function startTrip(deps: TripServiceDeps, driverId: number, source:
     );
     return t;
   });
-  const live = await getBusLive(deps.db, trip.bus_id);
+  const live = await getBusLive(deps.db, trip.bus_id, deps.config.thresholds);
   if (live) deps.publish(live);
   return toTripSummary(trip);
 }
@@ -195,17 +197,29 @@ export async function recordTelemetry(
       prev,
       nowMs
     );
+    const recordedAt = new Date(Date.parse(s.recordedAt));
     if (!verdict.ok) {
       if (verdict.reason === 'DUPLICATE') {
-        return { accepted: false, reason: 'DUPLICATE' as const, nextStopIndex: t.next_stop_index, completed: false };
+        // A different sender can collide on seq. Confirm the persisted payload before
+        // reporting its original receipt; a retry must not make an old fix newly live.
+        const { rows: [receipt] } = await c.query<{ received_at: Date }>(
+          `SELECT received_at FROM telemetry_samples
+            WHERE trip_id = $1 AND seq = $2 AND recorded_at = $3
+              AND lat = $4 AND lng = $5 AND accuracy_m = $6
+              AND heading_deg IS NOT DISTINCT FROM $7 AND speed_mps IS NOT DISTINCT FROM $8 AND source = $9`,
+          [t.id, s.seq, recordedAt, s.lat, s.lng, s.accuracyM, s.headingDeg ?? null, s.speedMps ?? null, s.source]
+        );
+        return {
+          accepted: false, reason: 'DUPLICATE' as const, nextStopIndex: t.next_stop_index, completed: false,
+          ...(receipt ? { acceptedAt: receipt.received_at.toISOString() } : {})
+        };
       }
       throw fail(422, verdict.reason, `Telemetry rejected: ${verdict.reason}.`);
     }
 
-    const recordedAt = new Date(Date.parse(s.recordedAt));
-    await c.query(
+    const { rows: [receipt] } = await c.query<{ received_at: Date }>(
       `INSERT INTO telemetry_samples (trip_id, seq, lat, lng, accuracy_m, heading_deg, speed_mps, recorded_at, source)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING received_at`,
       [t.id, s.seq, s.lat, s.lng, s.accuracyM, s.headingDeg ?? null, s.speedMps ?? null, recordedAt, s.source]
     );
 
@@ -255,6 +269,7 @@ export async function recordTelemetry(
 
     return {
       accepted: true,
+      acceptedAt: receipt!.received_at.toISOString(),
       nextStopIndex: next.nextIndex,
       completed: stopRows.rows.length > 0 && next.nextIndex >= stopRows.rows.length,
       busId: t.bus_id
@@ -262,7 +277,7 @@ export async function recordTelemetry(
   });
 
   if (outcome.accepted && outcome.busId !== undefined) {
-    const live = await getBusLive(deps.db, outcome.busId);
+    const live = await getBusLive(deps.db, outcome.busId, deps.config.thresholds);
     if (live) deps.publish(live);
   }
   return outcome;
@@ -282,7 +297,7 @@ export async function endTrip(deps: TripServiceDeps, driverId: number, tripId: n
     return { trip: updated.rows[0]!, changed: true };
   });
   if (result.changed) {
-    const live = await getBusLive(deps.db, result.trip.bus_id);
+    const live = await getBusLive(deps.db, result.trip.bus_id, deps.config.thresholds);
     if (live) deps.publish(live);
   }
   return toTripSummary(result.trip);

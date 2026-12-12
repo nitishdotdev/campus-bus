@@ -1,5 +1,5 @@
 import { predictArrivals, type PredictionInputs } from './arrivals.js';
-import { type BusLive, type BusPosition } from '@campusbus/shared';
+import { type BusLive, type BusPosition, type FreshnessThresholds } from '@campusbus/shared';
 import type { Queryable } from '../db.js';
 
 /** Row shape of the live-bus query. Timestamps arrive as Date objects from pg. */
@@ -59,13 +59,13 @@ const liveSelect = (platform: boolean) => `
 
 export const LIVE_SELECT = liveSelect(false);
 
-export async function platformFleetSnapshot(db: Queryable) {
+export async function platformFleetSnapshot(db: Queryable, thresholds?: FreshnessThresholds) {
   const { rows } = await db.query<LiveRow>(`${liveSelect(true)} ORDER BY b.code, b.id`);
   const now = Date.now();
-  return { buses: rows.map((row) => toBusLive(row, now)), serverTime: new Date(now).toISOString() };
+  return { buses: rows.map((row) => toBusLive(row, now, thresholds)), serverTime: new Date(now).toISOString() };
 }
 
-export function toBusLive(row: LiveRow, nowMs: number = Date.now()): BusLive {
+export function toBusLive(row: LiveRow, nowMs: number = Date.now(), thresholds?: FreshnessThresholds): BusLive {
   const position: BusPosition | null =
     row.lat !== null && row.lng !== null && row.received_at
       ? {
@@ -80,7 +80,7 @@ export function toBusLive(row: LiveRow, nowMs: number = Date.now()): BusLive {
       : null;
   const stopCount = row.stop_count;
   const completed = stopCount > 0 && row.next_stop_index >= stopCount;
-  const forecast = position && row.trip_active && !completed ? predictArrivals(position, row, nowMs) : null;
+  const forecast = position && row.trip_active && !completed ? predictArrivals(position, row, nowMs, thresholds) : null;
   const eta = forecast?.stops[0];
   return {
     busId: row.bus_id,
@@ -108,26 +108,26 @@ export function toBusLive(row: LiveRow, nowMs: number = Date.now()): BusLive {
   };
 }
 
-export async function getBusLive(db: Queryable, busId: number): Promise<BusLive | null> {
+export async function getBusLive(db: Queryable, busId: number, thresholds?: FreshnessThresholds): Promise<BusLive | null> {
   const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE b.id = $1`, [busId]);
   const row = rows[0];
-  return row ? toBusLive(row) : null;
+  return row ? toBusLive(row, undefined, thresholds) : null;
 }
 
 /** Latest state of every bus on a route, for the first paint and for resubscription. Administrators only: it includes
  * disabled buses. Student views use studentRouteSnapshot. */
-export async function routeSnapshot(db: Queryable, routeId: number): Promise<BusLive[]> {
+export async function routeSnapshot(db: Queryable, routeId: number, thresholds?: FreshnessThresholds): Promise<BusLive[]> {
   const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE bl.route_id = $1 ORDER BY b.code`, [routeId]);
-  return rows.map((r) => toBusLive(r));
+  return rows.map((r) => toBusLive(r, undefined, thresholds));
 }
 
 /** A driver can observe live data only for the bus on their own active assignment. */
-export async function driverRouteSnapshot(db: Queryable, routeId: number, driverId: number): Promise<BusLive[] | null> {
+export async function driverRouteSnapshot(db: Queryable, routeId: number, driverId: number, thresholds?: FreshnessThresholds): Promise<BusLive[] | null> {
   const { rows } = await db.query<LiveRow>(`${LIVE_SELECT}
     WHERE bl.route_id = $1 AND r.status = 'active' AND EXISTS (
       SELECT 1 FROM assignments a WHERE a.bus_id = b.id AND a.route_id = $1 AND a.driver_id = $2 AND a.active
     )`, [routeId, driverId]);
-  return rows.length ? rows.map((row) => toBusLive(row)) : null;
+  return rows.length ? rows.map((row) => toBusLive(row, undefined, thresholds)) : null;
 }
 
 /**
@@ -150,12 +150,12 @@ export async function studentFleetRows(db: Queryable): Promise<LiveRow[]> {
 }
 
 /** Buses a student may see on one route. Same availability rule as the fleet list, scoped to the route. */
-export async function studentRouteSnapshot(db: Queryable, routeId: number): Promise<BusLive[]> {
+export async function studentRouteSnapshot(db: Queryable, routeId: number, thresholds?: FreshnessThresholds): Promise<BusLive[]> {
   const { rows } = await db.query<LiveRow>(
     `${LIVE_SELECT} WHERE bl.route_id = $1 AND ${STUDENT_AVAILABILITY} ORDER BY b.code`,
     [routeId]
   );
-  return rows.map((r) => toBusLive(r));
+  return rows.map((r) => toBusLive(r, undefined, thresholds));
 }
 
 export async function fleetRows(db: Queryable): Promise<LiveRow[]> {

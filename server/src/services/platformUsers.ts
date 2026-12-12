@@ -1,3 +1,4 @@
+import type { FreshnessThresholds } from '@campusbus/shared';
 import type { Db, Queryable } from '../db.js';
 import { collegeDb, withTransaction } from '../db.js';
 import { fail, page } from '../lib/http.js';
@@ -273,12 +274,13 @@ export async function publishBusChanges(
   db: Db,
   hub: LiveHub,
   collegeId: number,
-  changed: { busId: number; driverId?: number | null; previousRouteId?: number | null }[]
+  changed: { busId: number; driverId?: number | null; previousRouteId?: number | null }[],
+  thresholds: FreshnessThresholds
 ): Promise<void> {
   if (changed.length === 0) return;
   const scoped = collegeDb(db, collegeId);
   for (const { busId, driverId, previousRouteId } of changed) {
-    const live = await getBusLive(scoped, busId);
+    const live = await getBusLive(scoped, busId, thresholds);
     if (live) hub.publishBus(live, collegeId, driverId ?? undefined, previousRouteId ?? null);
   }
   hub.invalidateStudentFleet(collegeId);
@@ -303,7 +305,7 @@ export interface StatusInput {
  * the operator confirms it (recorded as administrative, never as a completed journey), releases the assignment,
  * notifies the driver and disconnects live sockets. Reactivation restores only the status. Nothing ended is restored.
  */
-export async function setAccountStatus(db: Db, hub: LiveHub, input: StatusInput): Promise<StatusResult> {
+export async function setAccountStatus(db: Db, hub: LiveHub, input: StatusInput, thresholds: FreshnessThresholds): Promise<StatusResult> {
   if (input.userId === input.actorId && input.status === 'disabled') {
     throw fail(422, 'CANNOT_SUSPEND_SELF', 'You cannot suspend your own account.');
   }
@@ -376,7 +378,7 @@ export async function setAccountStatus(db: Db, hub: LiveHub, input: StatusInput)
   });
 
   if (input.status === 'disabled') hub.disconnectUser(input.userId);
-  await publishBusChanges(db, hub, result.collegeId, affectedBusIds.map((busId) => ({ busId, previousRouteId: previousByBus.get(busId) ?? null })));
+  await publishBusChanges(db, hub, result.collegeId, affectedBusIds.map((busId) => ({ busId, previousRouteId: previousByBus.get(busId) ?? null })), thresholds);
   return { endedTrips: result.endedTrips, releasedAssignments: result.releasedAssignments, revokedSessions: result.revokedSessions };
 }
 

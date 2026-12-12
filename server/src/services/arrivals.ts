@@ -1,4 +1,4 @@
-import { DEFAULT_THRESHOLDS, haversineMeters, type BusLive, type BusPosition, type LatLng } from '@campusbus/shared';
+import { DEFAULT_THRESHOLDS, haversineMeters, type BusLive, type BusPosition, type FreshnessThresholds, type LatLng } from '@campusbus/shared';
 
 type Sample = LatLng & { time: number; speed: number | null; accuracy: number };
 export type PredictionInputs = {
@@ -8,16 +8,24 @@ export type PredictionInputs = {
 
 // No verified road geometry is stored. Follow the persistent cursor, never nearest-stop
 // matching (a loop can visit the same coordinates twice). Distances are lower bounds.
-export function predictArrivals(position: BusPosition, inputs: PredictionInputs, now: number): NonNullable<BusLive['forecast']> | null {
+export function predictArrivals(
+  position: BusPosition,
+  inputs: PredictionInputs,
+  now: number,
+  thresholds: FreshnessThresholds = DEFAULT_THRESHOLDS
+): NonNullable<BusLive['forecast']> | null {
   const generated = Date.parse(position.receivedAt);
   const recorded = Date.parse(position.recordedAt);
-  const liveWindowMs = DEFAULT_THRESHOLDS.liveMaxAgeS * 1000;
+  const liveWindowMs = thresholds.liveMaxAgeS * 1000;
   const expires = Math.min(generated, recorded) + liveWindowMs;
-  if (now >= expires || position.accuracyM > DEFAULT_THRESHOLDS.poorAccuracyM) return null;
+  if (now >= expires || position.accuracyM > thresholds.poorAccuracyM) return null;
   // live.ts returns the nine newest accepted fixes, newest first. A fresh
-  // reading must not revive motion evidence from before a GPS outage.
-  const samples = (inputs.recent ?? []).filter(s => s.accuracy <= DEFAULT_THRESHOLDS.poorAccuracyM &&
-    s.time <= recorded && recorded - s.time <= liveWindowMs);
+  // reading must not revive motion evidence from before a GPS outage. Keep
+  // the motion evidence window independent of how long viewers see an ETA,
+  // so a shorter live window still permits a ten-second stationary check.
+  const motionWindowMs = 15_000;
+  const samples = (inputs.recent ?? []).filter(s => s.accuracy <= thresholds.poorAccuracyM &&
+    s.time <= recorded && recorded - s.time <= motionWindowMs);
   const next = inputs.upcoming?.[0];
   if (!next) return null;
   // If reliable fixes show the bus receding, don't predict an arrival or

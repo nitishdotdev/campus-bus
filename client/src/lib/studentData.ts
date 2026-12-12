@@ -244,6 +244,7 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
           tripActive: b.tripActive,
           viewerConnected: snapshot.ok,
           lastAcceptedAtMs: b.position ? Date.parse(b.position.receivedAt) : null,
+          lastCapturedAtMs: b.position ? Date.parse(b.position.recordedAt) : undefined,
           accuracyM: b.position?.accuracyM ?? null,
           nowMs,
           thresholds

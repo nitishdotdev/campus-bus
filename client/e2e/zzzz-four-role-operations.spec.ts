@@ -160,6 +160,53 @@ test('a newly enabled college runs one complete four-role transport service', as
       return live[0]!.tripId!;
     });
 
+    await test.step('Overview opens bus details even when that bus is not on the first management page', async () => {
+      const fillers: number[] = [];
+      try {
+        for (let n = 0; n < 20; n++) {
+          const filler = await checked<{bus: {id:number}}>(A, 'POST', '/api/admin/buses', 201,
+            {code: 'A-LINK-' + String(n).padStart(2, '0'), capacity: 20});
+          fillers.push(filler.bus.id);
+        }
+        const pageOne = await checked<{items: {id:number}[]; total:number}>(A, 'GET', '/api/admin/buses?limit=20', 200);
+        expect(pageOne.total).toBe(21);
+        expect(pageOne.items.map(b => b.id)).not.toContain(bus.id);
+
+        await A.goto('/admin');
+        await A.getByRole('button', {name: 'Select bus ' + busCode}).click();
+        await A.getByRole('button', {name:'View bus details'}).click();
+        expect(new URL(A.url()).searchParams.get('bus')).toBe(String(bus.id));
+        await expect(A.getByRole('heading', {name:'Bus details', exact:true})).toBeVisible();
+        const linkedBus = A.getByRole('row', {name:new RegExp(busCode)});
+        await expect(linkedBus).toContainText('32');
+        await expect(linkedBus.getByRole('button', {name:'Edit bus ' + busCode})).toBeVisible();
+        await expect(A.getByRole('rowheader', {name:/^A-LINK-/})).toHaveCount(0);
+
+        await A.getByRole('link', {name:'Show all buses'}).click();
+        await expect(A.getByRole('heading', {name:'Buses', exact:true})).toBeVisible();
+        await expect(A.getByRole('rowheader', {name:/^A-LINK-/})).toHaveCount(20);
+        await expect(A.getByRole('rowheader', {name:busCode})).toHaveCount(0);
+
+        await A.goto('/admin/buses?bus=' + Number.MAX_SAFE_INTEGER);
+        await expect(A.getByText('This bus is not available in your college. It may have been deleted.')).toBeVisible();
+        await A.goto('/admin/buses?bus=invalid');
+        await expect(A.getByRole('alert')).toHaveText('This bus link is invalid.');
+        await checked(A, 'GET', '/api/admin/buses?id=invalid', 400);
+
+        const outsideAdmin = await newSession(browser);
+        try {
+          await signIn(outsideAdmin.page, 'admin', 'admin@campusbus.test');
+          const external = await checked<{items:unknown[];total:number}>(outsideAdmin.page, 'GET',
+            '/api/admin/buses?id=' + bus.id, 200);
+          expect(external).toMatchObject({items: [], total: 0});
+        } finally {
+          await outsideAdmin.context.close();
+        }
+      } finally {
+        for (const id of fillers) await checked(A, 'DELETE', '/api/admin/buses/' + id, 200);
+      }
+    });
+
     await test.step('a disconnected student resubscribes to the same trip and catches up', async () => {
       const connection = S.locator('#live-panel .nb-conn');
       await expect(connection).toHaveText('Connected');

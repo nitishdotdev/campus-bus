@@ -36,6 +36,7 @@ export async function start(): Promise<void> {
   const hub = attachRealtime(httpServer, {
     db,
     allowedOrigins: config.appOrigins,
+    thresholds: config.thresholds,
     listener: () => openListenerClient(config)
   });
   const app = createApp({

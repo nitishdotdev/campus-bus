@@ -193,11 +193,11 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
     if (created.replaced) {
       const previous = created.replaced;
       if (previous.bus_id !== body.busId) {
-        await publishBusChanges(db, hub, collegeId, [{ busId: previous.bus_id, previousRouteId: previous.previousRouteId }]);
+        await publishBusChanges(db, hub, collegeId, [{ busId: previous.bus_id, previousRouteId: previous.previousRouteId }], config.thresholds);
       }
       if (previous.driver_id !== body.driverId || previous.route_id !== body.routeId) hub.releaseDriverRoute(previous.driver_id, previous.route_id);
     }
-    await publishBusChanges(db, hub, collegeId, changes);
+    await publishBusChanges(db, hub, collegeId, changes, config.thresholds);
     hub.notifyUser(body.driverId, 'assignment:assigned', { busId: body.busId, routeId: body.routeId });
     hub.publishOperation(collegeId, 'transport');
     res.status(201).json({ assignmentId: created.id });
@@ -217,7 +217,7 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
       return trip;
     });
     if (ended) {
-      await publishBusChanges(db, hub, ended.college_id, [{ busId: ended.bus_id, driverId: ended.driver_id }]);
+      await publishBusChanges(db, hub, ended.college_id, [{ busId: ended.bus_id, driverId: ended.driver_id }], config.thresholds);
       hub.publishOperation(ended.college_id, 'transport');
       hub.notifyUser(ended.driver_id, 'trip:ended', {});
     }
@@ -243,7 +243,7 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
     if (result) {
       hub.publishOperation(result.college_id, 'transport');
       hub.releaseDriverRoute(result.driver_id, result.route_id);
-      await publishBusChanges(db, hub, result.college_id, [{ busId: result.bus_id, previousRouteId: result.previousRouteId }]);
+      await publishBusChanges(db, hub, result.college_id, [{ busId: result.bus_id, previousRouteId: result.previousRouteId }], config.thresholds);
     }
     res.status(204).end();
   });

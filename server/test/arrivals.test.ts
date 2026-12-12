@@ -1,5 +1,7 @@
+import { DEFAULT_THRESHOLDS } from '@campusbus/shared';
 import { expect, it } from 'vitest';
 import { predictArrivals } from '../src/services/arrivals.js';
+import { toBusLive, type LiveRow } from '../src/services/live.js';
 
 const now = Date.UTC(2026, 0, 1);
 const time = new Date(now).toISOString();
@@ -13,6 +15,22 @@ it('keeps loop order, ignores a speed spike and allows time for dwell', () => {
   expect(result.stops.map(s => s.etaS)).toEqual([185,391]);
   expect(result.stops[1]!.remainingM).toBeCloseTo(2224, 0);
   expect(predictArrivals({ ...fix, speedMps: 55 }, { upcoming, recent }, now + 5000)).toEqual(result);
+});
+
+it('uses deployment freshness for fleet projection without changing the motion evidence window', () => {
+  const row = {
+    trip_active: true, stop_count: 2, next_stop_index: 0,
+    lat: fix.lat, lng: fix.lng, accuracy_m: fix.accuracyM, speed_mps: fix.speedMps,
+    received_at: new Date(now), recorded_at: new Date(now), upcoming, recent
+  } as LiveRow;
+  const short = { ...DEFAULT_THRESHOLDS, liveMaxAgeS: 8 };
+  const long = { ...DEFAULT_THRESHOLDS, liveMaxAgeS: 25 };
+  expect(toBusLive(row, now + 7000, short).forecast?.expiresAt).toBe(new Date(now + 8000).toISOString());
+  expect(toBusLive(row, now + 9000, short).forecast).toBeNull();
+  expect(toBusLive(row, now + 20000, long).forecast?.expiresAt).toBe(new Date(now + 25000).toISOString());
+
+  const stationary = [{ ...recent[0]!, lat: fix.lat, time: now - 12000 }];
+  expect(predictArrivals(fix, { upcoming, recent: stationary }, now, short)).toBeNull();
 });
 
 it('derives movement from accurate observations without a device velocity', () => {
