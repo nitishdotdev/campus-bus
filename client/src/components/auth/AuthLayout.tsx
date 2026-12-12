@@ -3,7 +3,8 @@ import { useState, type ReactNode } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import type { Role } from '@campusbus/shared';
 import { accountDestination, prefersTracking, useAuth } from '../../lib/auth';
-import { Accent, BusMark, RolePortrait } from '../landing/Artwork';
+import { Accent, RolePortrait } from '../landing/Artwork';
+import { CampusBusLogo } from '../brand/CampusBusLogo';
 
 export const roleNames = { student: 'Student', driver: 'Driver', admin: 'Admin' } as const;
 
@@ -32,7 +33,7 @@ export function ThemeToggle() {
 }
 
 function AuthBrand() {
-  return <Link to="/" className="cb-auth-brand" aria-label="CampusBus"><BusMark front /><span className="cb-auth-brand-name"><Wordmark /></span></Link>;
+  return <Link to="/" className="cb-auth-brand" aria-label="CampusBus"><CampusBusLogo size={48} /><span className="cb-auth-brand-name"><Wordmark /></span></Link>;
 }
 
 export function AuthLayout({ children, selection = false }: { children: ReactNode; selection?: boolean }) {

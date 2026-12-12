@@ -11,6 +11,7 @@ async function signInStudent(page: import('@playwright/test').Page) {
   await page.locator('input[type=password]').fill('demo-password-change-me');
   await page.getByRole('button', { name: /sign in/i }).click();
   await expect(page.getByRole('heading', { name: /Welcome,/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'CampusBus home' }).locator('img.cb-logo')).toHaveAttribute('src', '/brand/campusbus-logo.svg');
 }
 
 test('student theme toggle is hidden on phones and visible on desktop', async ({ page }) => {

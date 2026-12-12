@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { BusMark, Icon, RolePortrait } from '../components/landing/Artwork';
+import { Icon, RolePortrait } from '../components/landing/Artwork';
+import { CampusBusLogo } from '../components/brand/CampusBusLogo';
 import { AccountLink } from '../components/public/PublicLayout';
 import { FaqAnswers } from '../components/public/FaqAnswers';
 import { campusRoles, externalRel, socialLinks, supportEmail } from '../lib/publicSite';
@@ -9,7 +10,7 @@ function PageHeader({ title, intro }: { title: string; intro: string }) {
   return (
     <header className="lp-info-header">
       <div><h1>{title}</h1><p>{intro}</p></div>
-      <BusMark />
+      <CampusBusLogo size={68} />
     </header>
   );
 }

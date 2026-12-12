@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { AuthForm } from '../components/auth/AuthLayout';
+import { BrandedLoading } from '../components/brand/CampusBusLogo';
 import { PasswordField } from '../components/auth/PasswordField';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -80,7 +81,7 @@ export function VerifyRecoveryEmail() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  if (loading) return <p role="status">Checking your session…</p>;
+  if (loading) return <BrandedLoading>Checking your session…</BrandedLoading>;
   if (!user) return <Navigate to="/choose-role" replace />;
 
   async function submit(event: FormEvent) {

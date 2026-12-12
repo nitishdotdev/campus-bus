@@ -85,8 +85,6 @@ export function Landing() {
         <h2 id="faq-title" className="lp-sticker lp-primary">FAQ</h2>
         <div className="lp-faq-list">
           <FaqAnswers />
-          <Link className="lp-text-link" to="/faq">Visit the FAQ page</Link>
-          <Link className="lp-text-link" to="/contact">Contact Us</Link>
         </div>
       </section>
     </>

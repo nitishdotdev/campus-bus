@@ -1,1 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="2" y="2" width="28" height="28" rx="6" fill="#ffd84d" stroke="#111" stroke-width="2"/><rect x="8" y="8" width="16" height="13" rx="2" fill="#111"/><circle cx="12" cy="24" r="2.5" fill="#111"/><circle cx="20" cy="24" r="2.5" fill="#111"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="177 177 900 900" role="img" aria-labelledby="bus-title">
+<title id="bus-title">CampusBus</title>
+<defs>
+  <linearGradient id="bus-yellow" x2="0" y2="1"><stop stop-color="#ffd327"/><stop offset=".22" stop-color="#ffca06"/><stop offset="1" stop-color="#ffcf0a"/></linearGradient>
+  <linearGradient id="bus-glass" x2="1" y2="1"><stop stop-color="#76cef1"/><stop offset="1" stop-color="#67c5ed"/></linearGradient>
+  <clipPath id="bus-windshield"><rect x="392" y="432" width="468" height="200" rx="35"/></clipPath>
+</defs>
+<path fill="#20201f" d="M456 233h345c90 0 158 67 158 156v59q0 4 5 4h20c39 0 68 24 68 63l1 88c0 24-16 41-39 41s-41-17-41-41v-66c0-17 4-29 12-37q-5-3-15-3h-7q-4 0-4 4v324c0 37-15 67-40 90v48c0 30-19 52-47 52h-61c-28 0-46-22-46-50v-21q0-5-5-5H494q-5 0-5 5v21c0 28-18 50-46 50h-61c-28 0-47-22-47-52v-51c-25-22-40-53-40-90V501q0-4-4-4h-8q-7 0-10 4c5 8 8 20 8 36v66c0 25-17 41-39 41-23 0-41-17-41-41l1-87c0-38 28-64 66-64h23q4 0 4-4v-58c0-89 70-157 161-157Z"/>
+<path fill="url(#bus-yellow)" d="M454 282h345c65 0 115 48 115 112v430c0 39-29 69-69 69H409c-40 0-69-30-69-69V394c0-63 51-112 114-112Z"/>
+<path fill="#ffdb43" d="M454 282h345c27 0 52 8 73 25q-17-3-38-3H416q-22 0-36 5c22-18 46-27 74-27Z"/>
+<rect x="355" y="386" width="544" height="291" rx="66" fill="#20201f"/>
+<rect x="392" y="432" width="468" height="200" rx="35" fill="url(#bus-glass)"/>
+<path clip-path="url(#bus-windshield)" fill="#d0f2ff" opacity=".39" d="M570 429h99L487 633H389Zm135 0h45L565 633h-47Z"/>
+<g fill="#20201f"><rect x="365" y="737" width="136" height="89" rx="44.5"/><rect x="752" y="737" width="137" height="89" rx="44.5"/><path d="M562 783c38 29 91 30 129-1 10-8 24-1 19 10-14 28-57 43-84 43-35 0-66-17-80-36-9-12 4-24 16-16Z"/></g>
+<g fill="#fffdfb"><rect x="386" y="756" width="94" height="51" rx="25.5"/><rect x="774" y="756" width="94" height="51" rx="25.5"/></g>
+</svg>
