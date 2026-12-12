@@ -17,7 +17,6 @@
     "platform-admin": "node --env-file-if-exists=../.env --import tsx src/cli/platform-admin.ts"
   },
   "dependencies": {
-    "cookie": "^1.1.1",
     "cookie-parser": "^1.4.7",
     "express": "^5.1.0",
     "express-rate-limit": "^8.1.0",
