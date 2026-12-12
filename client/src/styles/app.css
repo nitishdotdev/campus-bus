@@ -232,7 +232,9 @@ textarea { min-height: 80px; resize: vertical; }
 .sa-brand, .sa-session { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .sa-badge { padding: 2px var(--space-3); border: 2px solid var(--color-border); border-radius: 999px; background: var(--color-raised); font-size: 12px; font-weight: 700; }
 .sa-user { font-weight: 600; }
-.sa-nav { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-4) var(--space-6) 0; }
+.sa-nav { padding: var(--space-4) var(--space-6) 0; }
+.sa-nav-buttons { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.sa-nav-picker { display: none; }
 .sa-tab { box-shadow: var(--shadow-1); }
 .sa-tab-active { background: var(--color-raised); }
 .sa-main { padding: var(--space-6); display: grid; gap: var(--space-6); }
@@ -275,6 +277,11 @@ textarea { min-height: 80px; resize: vertical; }
 @media (max-width: 640px) {
   .sa-main { padding: var(--space-4); }
   .sa-header { padding: var(--space-4); }
+  .sa-nav { padding-inline: var(--space-4); }
+  .sa-nav-buttons { display: none; }
+  .sa-nav-picker { display: flex; align-items: center; gap: var(--space-3); font-weight: 700; }
+  .sa-nav-picker label { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--space-3); }
+  .sa-nav-picker select { flex: 1; min-width: 0; box-shadow: var(--shadow-1); }
   .sa-college { align-items: stretch; }
 }
 

@@ -32,6 +32,7 @@ export function PlatformDashboard() {
   const [params, setParams] = useSearchParams();
   const requested = params.get('view');
   const view: View = VIEWS.find(({ id }) => id === requested)?.id ?? 'overview';
+  const selectView = (id: string) => setParams(id === 'overview' ? {} : { view: id });
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
 
@@ -72,17 +73,32 @@ export function PlatformDashboard() {
       {switchError && <p className="alert alert-error" role="alert">{switchError}</p>}
 
       <nav className="sa-nav" aria-label="Super Admin sections">
-        {VIEWS.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            className={`btn sa-tab${view === v.id ? ' sa-tab-active' : ''}`}
-            aria-current={view === v.id ? 'page' : undefined}
-            onClick={() => setParams(v.id === 'overview' ? {} : { view: v.id })}
-          >
-            {v.label}
-          </button>
-        ))}
+        <div className="sa-nav-buttons">
+          {VIEWS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              className={`btn sa-tab${view === id ? ' sa-tab-active' : ''}`}
+              aria-current={view === id ? 'page' : undefined}
+              onClick={() => selectView(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <form className="sa-nav-picker" onSubmit={(event) => {
+          event.preventDefault();
+          const nextView = new FormData(event.currentTarget).get('section');
+          if (typeof nextView === 'string' && nextView !== view) selectView(nextView);
+        }}>
+          <label>
+            Section
+            <select key={view} name="section" defaultValue={view}>
+              {VIEWS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <button className="btn" type="submit">Go</button>
+        </form>
       </nav>
 
       <main className="sa-main" id="main">
