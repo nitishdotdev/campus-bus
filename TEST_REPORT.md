@@ -4,6 +4,8 @@
 
 Local checks against the increment based on `073db18`: lint, full typecheck (including E2E), and production build passed. All 17 route-builder provider tests and all 6 route-builder Chromium E2E tests passed with Node 22.23.5, PostgreSQL 16.16 and Chromium 156.0.8078.4. The browser tests use signed-in disposable data and controlled map provider responses. They verify provider errors preserve manual entry, selecting an ambiguous match—not merely searching—places the pin, toggling off automatic search does not send the unconfirmed draft, and a failed online request does not falsely report the browser as offline. A separate signed-in visual check found no page overflow at 320 or 1280 px; before/after captures were inspected.
 
+Saved-route editor follow-up on `0cfadc0`: all 7 route-builder Chromium E2E cases passed. The added browser regression verifies that reordering a stop cancels its stale lookup, selection changes the draft pin count without saving, candidate buttons are disabled during the write, and saved stop IDs survive. Run shared-package builds before starting Vite E2E: the initial parallel run produced a same-URL reload mid-form at the time `shared/dist` was rebuilt; the sequential run passed without weakening the test.
+
 Not verified: live provider credentials, licensing or regional accuracy, and the full hosted browser matrix. No provider was called and no production configuration was changed.
 
 ## Student sign-up simplification (branch `feat/simplify-student-signup`)

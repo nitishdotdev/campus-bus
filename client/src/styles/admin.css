@@ -1747,6 +1747,7 @@
   border-block-start: var(--a-border);
 }
 .route-builder-stop legend { padding-inline-end: 8px; font-weight: 800; }
+.route-builder-stop-lookup { grid-column: 1 / -1; min-width: 0; }
 .route-builder-stop > button,
 .route-builder-preview > button { justify-self: start; }
 .route-builder-query { flex: 1 1 16rem; }

@@ -1,15 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { api } from '../../lib/api';
 import { checkStops, type StopDraft, type PositionedStop } from '../../lib/routeStops';
-import { isValidPoint } from '../../lib/mapGeometry';
-import { isReadTimeout, readSignal } from '../../lib/requestTimeout';
-import { errText, Notice } from './adminShared';
+import { Notice } from './adminShared';
+import { FindPlaces, PlaceMatches, usePlaceLookup } from './StopPlaceLookup';
 import { RoutePreview } from './RoutePreview';
 
 interface NewStop extends StopDraft { key: number; selectedPlace?: string }
-interface Match { label: string; lat: number; lng: number }
 const blank = (key: number): NewStop => ({ key, name: '', lat: '', lng: '' });
-type Search = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'results'; matches: Match[] };
 
 function StopEntry({ stop, label, disabled, autoLookup, update, intermediate }: {
   stop: NewStop; label: string; disabled: boolean; autoLookup: boolean; update: (stop: NewStop) => void;
@@ -18,26 +14,8 @@ function StopEntry({ stop, label, disabled, autoLookup, update, intermediate }: 
   const id = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   const [manual, setManual] = useState(false);
-  const [search, setSearch] = useState<Search | null>(null);
-  const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
-  const clearSearch = () => { pending.current?.abort(); pending.current = null; setSearch(null); };
-  const find = async () => {
-    if (disabled || pending.current || stop.name.trim().length < 2) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setSearch({ kind: 'loading' });
-    try {
-      const data = await api<{ matches: Match[] }>('POST', '/api/admin/route-builder/geocode', { query: stop.name.trim() }, readSignal(controller.signal));
-      if (controller.signal.aborted) return;
-      if (!Array.isArray(data?.matches)) { setSearch({ kind: 'error', text: 'The service returned an unusable place list.' }); return; }
-      setSearch({ kind: 'results', matches: data.matches.filter((m) => m && typeof m.label === 'string' && m.label.trim() && isValidPoint(m.lat, m.lng)) });
-    } catch (error) {
-      if (!controller.signal.aborted) setSearch({ kind: 'error', text: isReadTimeout(error) ? 'The request timed out.' : errText(error) });
-    } finally {
-      if (pending.current === controller) pending.current = null;
-    }
-  };
+  const lookup = usePlaceLookup(stop.name, disabled);
+  const { search, find, clearSearch } = lookup;
   return <fieldset className="route-builder-stop" disabled={disabled} onBlur={(event) => {
     // Search a finished entry only after opt-in; never send a keystroke or overwrite coordinates.
     if (!autoLookup || manual || search !== null || stop.lat || stop.lng ||
@@ -55,21 +33,13 @@ function StopEntry({ stop, label, disabled, autoLookup, update, intermediate }: 
           update({ ...stop, name: e.target.value, ...(stop.selectedPlace ? { lat: '', lng: '', selectedPlace: undefined } : {}) });
         }} />
       </div>
-      <button type="button" className="admin-btn" onClick={() => void find()} disabled={disabled || stop.name.trim().length < 2 || search?.kind === 'loading'}>
-        {search?.kind === 'loading' ? 'Finding places…' : 'Find places'}
-      </button>
+      <FindPlaces query={stop.name} disabled={disabled} lookup={lookup} />
     </div>
-    {search?.kind === 'error' && <Notice tone="error">Place search unavailable. {search.text} Enter verified coordinates instead.</Notice>}
-    {search?.kind === 'results' && <>
-      <p role="status">{search.matches.length ? 'Choose the correct place from the matches.' : 'No matching places. Refine the name or enter verified coordinates.'}</p>
-      {search.matches.length > 0 && <ul className="route-builder-matches" aria-label={`${label} place matches`}>
-        {search.matches.map((match, i) => <li key={i}><button className="admin-btn" type="button" onClick={() => {
-          clearSearch(); setManual(false);
-          update({ ...stop, lat: String(match.lat), lng: String(match.lng), selectedPlace: match.label });
-          nameInput.current?.focus();
-        }}>{match.label} <span>({match.lat}, {match.lng})</span></button></li>)}
-      </ul>}
-    </>}
+    <PlaceMatches search={search} label={label} disabled={disabled} onSelect={(match) => {
+      clearSearch(); setManual(false);
+      update({ ...stop, lat: String(match.lat), lng: String(match.lng), selectedPlace: match.label });
+      nameInput.current?.focus();
+    }} />
     {stop.selectedPlace && <p role="status">Selected: {stop.selectedPlace} ({stop.lat}, {stop.lng}).</p>}
     {!manual && !stop.selectedPlace && stop.lat && stop.lng && <p>Manually entered coordinates: {stop.lat}, {stop.lng}.</p>}
     <button className="admin-btn" type="button" aria-expanded={manual} aria-controls={`${id}-coords`} onClick={() => setManual(!manual)}>

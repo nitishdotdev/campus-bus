@@ -129,6 +129,74 @@ test('opt-in searches completed stop names on blur and only plots confirmed loca
   expect(requests).toEqual(['Main Gate', 'Depot', 'Main Gate']);
 });
 
+test('saved route editor resolves a new stop without applying a stale result after reordering', async ({ page }) => {
+  const name = `Editor ${randomUUID().slice(0, 8)}`;
+  const created = await apiCall(page, 'POST', '/api/admin/routes', {
+    name, stops: [{ position: 0, name: 'North Gate', ...start }, { position: 1, name: 'Depot', ...end }]
+  });
+  expect(created.status).toBe(201);
+  const route = (created.json as { route: { id: number; stops: { id: number }[] } }).route;
+  await page.reload();
+  await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+  const section = page.getByRole('region', { name: `Edit ${name}` });
+  const row = (n: number) => section.getByRole('group', { name: `Stop ${n}`, exact: true });
+  await section.getByRole('button', { name: 'Add stop', exact: true }).click();
+  await row(3).getByRole('textbox', { name: 'Stop 3 name' }).fill('Workshop');
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let attempts = 0;
+  await page.route('**/api/admin/route-builder/geocode', async (request) => {
+    expect(request.request().postDataJSON()).toEqual({ query: 'Workshop' });
+    const attempt = ++attempts;
+    if (attempt === 1) await gate;
+    await request.fulfill({ json: { matches: [{
+      label: attempt === 1 ? 'Old Workshop' : 'Workshop Entrance', ...middle
+    }] } });
+  });
+
+  try {
+    await row(3).getByRole('button', { name: 'Find places' }).click();
+    await expect.poll(() => attempts).toBe(1);
+    await row(3).getByRole('button', { name: 'Move stop 3 up' }).click();
+    await expect(row(2).getByRole('textbox', { name: 'Stop 2 name' })).toHaveValue('Workshop');
+    release();
+    await row(2).getByRole('button', { name: 'Find places' }).click();
+    await expect(row(2).getByRole('button', { name: /Workshop Entrance/ })).toBeVisible();
+    await expect(section.getByRole('button', { name: /Old Workshop/ })).toHaveCount(0);
+    await expect(row(2).getByLabel('Latitude')).toHaveValue('');
+    const pins = section.locator('.leaflet-overlay-pane svg path[fill]:not([fill="none"])');
+    await expect(pins).toHaveCount(2);
+    await row(2).getByRole('button', { name: /Workshop Entrance/ }).click();
+    await expect(row(2).getByRole('textbox', { name: 'Stop 2 name' })).toBeFocused();
+    await expect(row(2).getByLabel('Latitude')).toHaveValue(String(middle.lat));
+    await expect(pins).toHaveCount(3);
+    await expect(section.locator('.map-route-schematic')).toHaveCount(1);
+    await expect(section.getByText(/Unsaved route changes/)).toBeVisible();
+    await row(2).getByRole('button', { name: 'Find places' }).click();
+    const candidate = row(2).getByRole('button', { name: /Workshop Entrance/ });
+    await expect(candidate).toBeEnabled();
+    let allowSave!: () => void;
+    const saveGate = new Promise<void>((resolve) => { allowSave = resolve; });
+    await page.route(`**/api/admin/routes/${route.id}/stops`, async (request) => {
+      await saveGate;
+      await request.continue();
+    });
+    const stored = page.waitForResponse((response) => response.url().endsWith(`/routes/${route.id}/stops`) && response.request().method() === 'PUT');
+    try {
+      await section.getByRole('button', { name: 'Save stops' }).click();
+      await expect(candidate).toBeDisabled();
+    } finally { allowSave(); }
+    const response = await stored;
+    expect(response.status()).toBe(200);
+    const saved = (await response.json()).route.stops;
+    expect(saved.map((stop: { name: string }) => stop.name)).toEqual(['North Gate', 'Workshop', 'Depot']);
+    expect(saved[0].id).toBe(route.stops[0]!.id);
+    expect(saved[1]).toMatchObject(middle);
+    expect(saved[2].id).toBe(route.stops[1]!.id);
+  } finally { release(); }
+});
+
 test('provider failure and missing coordinates never look like a road route; mobile manual fallback is usable', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   const form = page.getByRole('form', { name: 'Create route' });
