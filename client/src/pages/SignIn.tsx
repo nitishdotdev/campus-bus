@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { lazy, useState, type FormEvent } from 'react';
 import { Link, Navigate, useSearchParams, useNavigate } from 'react-router-dom';
 import { ROLES } from '@campusbus/shared';
 import { AuthForm } from '../components/auth/AuthLayout';
 import { PasswordField } from '../components/auth/PasswordField';
 import { ApiError } from '../lib/api';
 import { accountDestination, prefersTracking, studentAuthPath, useAuth } from '../lib/auth';
+
+const PlatformLogin = lazy(() => import('./platform/PlatformLogin').then((m) => ({ default: m.PlatformLogin })));
 
 export function SignIn() {
   const { signIn } = useAuth();
@@ -19,14 +21,16 @@ export function SignIn() {
   const [busy, setBusy] = useState(false);
 
   if (!role) return <Navigate to="/choose-role" replace />;
+  if (role === 'admin') return <PlatformLogin unified />;
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const { user, mustChangePassword } = await signIn(email, password, role);
-      navigate(accountDestination(user.role, mustChangePassword, tracking), { replace: true });
+      const result = await signIn(email, password, role);
+      if ('mfa' in result) throw new Error('Unexpected sign-in response.');
+      navigate(accountDestination(result.user.role, result.mustChangePassword, tracking), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Sign-in failed. Try again.');
     } finally {
@@ -49,9 +53,7 @@ export function SignIn() {
       {role === 'driver' && <p>Your campus transport administrator provides your driver account.</p>}
       <details>
         <summary>Need help signing in?</summary>
-        <p>{role === 'admin'
-          ? 'Contact your CampusBus service operator for administrator account help.'
-          : 'Contact your campus transport office. An administrator can issue a temporary password for a student or driver account.'}</p>
+        <p>Contact your campus transport office. An administrator can issue a temporary password for a student or driver account.</p>
       </details>
     </AuthForm>
   );

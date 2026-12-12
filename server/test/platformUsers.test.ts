@@ -10,7 +10,7 @@ import { createPool } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
 import { migrate } from '../src/cli/migrate.js';
-import { createPlatformSession, SESSION_COOKIE, sha256 } from '../src/lib/sessions.js';
+import { createPlatformSession, createSession, SESSION_COOKIE, sha256 } from '../src/lib/sessions.js';
 import { getBusLive } from '../src/services/live.js';
 import { hashPassword } from '../src/lib/passwords.js';
 import { createCollege, transitionCollege } from '../src/services/collegeLifecycle.js';
@@ -87,6 +87,12 @@ const userIdOf = async (email: string) => (await sql<{ id: number }>('SELECT id 
  */
 async function platformSession(email: string, reauthAt: Date | null = new Date()): Promise<Session> {
   const s = await createPlatformSession(db, await userIdOf(email), reauthAt);
+  return { cookie: `${SESSION_COOKIE}=${s.token}`, csrf: s.csrfToken };
+}
+
+// Represents the already college-scoped session obtained after switching from a platform session.
+async function ownerCollegeSession(): Promise<Session> {
+  const s = await createSession(db, await userIdOf(OWNER), config.sessionTtlMs, 'college');
   return { cookie: `${SESSION_COOKIE}=${s.token}`, csrf: s.csrfToken };
 }
 
@@ -661,7 +667,7 @@ describe('platform fleet authorization and realtime', () => {
 
   it('includes registered buses without a live row and rejects college access to the platform room', async () => {
     const owner = await platformSession(OWNER);
-    const ordinary = await collegeLogin(OWNER, 'admin');
+    const ordinary = await ownerCollegeSession();
     await sql("INSERT INTO buses (code, capacity, college_id) VALUES ('N-UNTRACKED', 55, $1)", [collegeIds.north]);
     expect((await call('GET', path + '/fleet', ordinary)).status).toBe(403);
     expect((await call('POST', path + '/socket-ticket', ordinary)).status).toBe(403);
@@ -867,7 +873,7 @@ describe('Phase 5 public student enrollment (synthetic colleges)', () => {
   it('keeps the migration and new colleges private by default, enforces platform scope/CSRF/step-up, and audits a single opt-in', async () => {
     expect((await directory('Directory Fixture')).body).toEqual({items:[],next:null});
     expect((await control(true)).status).toBe(401);
-    expect((await control(true,await collegeLogin(OWNER,'admin'))).status).toBe(403);
+    expect((await control(true,await ownerCollegeSession())).status).toBe(403);
     expect((await control(true,{cookie:owner.cookie})).status).toBe(403);
     expect((await control(true,await platformSession(OWNER,null))).body.error.code).toBe('REAUTH_REQUIRED');
     expect((await control(true,owner)).body.college.publicStudentEnrollment).toBe(true);

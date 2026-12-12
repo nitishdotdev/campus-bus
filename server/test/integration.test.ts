@@ -15,6 +15,7 @@ import { hashPassword } from '../src/lib/passwords.js';
 import proxy from '../../client/api/proxy.js';
 import { purgeExpired } from '../src/services/retention.js';
 import { platformAdmin } from '../src/cli/platform-admin.js';
+import { provisionPlatformOwner } from '../src/services/platformOwner.js';
 import { recordTelemetry, startTrip } from '../src/services/trips.js';
 import { base32Decode, base32Encode, stepAt, totpAt } from '../src/lib/totp.js';
 
@@ -185,11 +186,14 @@ describe('sign-up and sign-in', () => {
     expect(r.status).toBe(400);
     expect(r.body.error.details[0].message).toMatch(/Unrecognized key/);
   });
-  it('locks an account after repeated wrong passwords, even for the right one', async () => {
+  it('shares the password failure budget across both entry points and locks the account', async () => {
     await call('POST', '/api/auth/signup', { body: { email: 'lock@test.dev', fullName: 'L', password: PASSWORD } });
     const statuses: number[] = [];
     for (let i = 0; i < 6; i++) {
-      statuses.push((await call('POST', '/api/auth/login', { body: { email: 'lock@test.dev', password: 'wrong-password-1', role: 'student' } })).status);
+      const college = i % 2 === 0;
+      statuses.push((await call('POST', college ? '/api/auth/login' : '/api/super-admin/login', {
+        body: { email: 'lock@test.dev', password: 'wrong-password-1', ...(college && { role: 'student' }) }
+      })).status);
     }
     expect(statuses.slice(0, 5).every((s) => s === 401)).toBe(true);
     expect(statuses[5]).toBe(429);
@@ -1569,6 +1573,12 @@ describe('platform administration (Option A)', () => {
     return { cookie: `${SESSION_COOKIE}=${s.token}`, csrf: s.csrfToken };
   }
 
+  async function collegeSessionAfterSwitch() {
+    const switched = await call('POST', '/api/super-admin/switch-to-college', writeAs(await platformSession(OWNER)));
+    expect(switched.status).toBe(200);
+    return { cookie: switched.cookie!, csrf: switched.body.csrfToken };
+  }
+
   /** The current code for a secret, optionally offset by whole steps. */
   const codeFor = (secret: Buffer, offset = 0) => totpAt(secret, stepAt(Date.now()) + offset);
   const secretFromEnrollment = (manualKey: string) => base32Decode(manualKey);
@@ -1640,7 +1650,6 @@ describe('platform administration (Option A)', () => {
     expect(audit[0]!.college_id).toBeNull();
     expect(JSON.stringify(audit[0]!.meta)).not.toMatch(/password|hash|token/i);
     expect(await cli(['grant', '--email', OWNER])).toMatch(/already has active platform access/);
-    expect((await login(OWNER, 'admin')).cookie).toBeTruthy();
   });
 
   it('refuses to start enrollment from a password alone, and creates no challenge, factor or session', async () => {
@@ -1668,7 +1677,9 @@ describe('platform administration (Option A)', () => {
   it('a correct password and an operator-issued code start enrollment, with no session until the authenticator is verified', async () => {
     const wrong = await passwordStep(OWNER, 'wrong-password-123', await enrollmentCode(OWNER));
     expect(wrong.status).toBe(401);
-    const r = await passwordStep(OWNER, PASSWORD, await enrollmentCode(OWNER));
+    const r = await call('POST', '/api/auth/login', {
+      body: { email: `  ${OWNER.toUpperCase()}  `, password: PASSWORD, role: 'admin', enrollmentToken: await enrollmentCode(OWNER) }
+    });
     expect(r.status).toBe(200);
     expect(r.cookie).toBeUndefined();
     expect(r.body.scope).toBeUndefined();
@@ -1705,8 +1716,9 @@ describe('platform administration (Option A)', () => {
     for (const row of hashes) expect(row.code_hash).toMatch(/^[a-f0-9]{64}$/);
     expect(hashes.map((h) => h.code_hash)).not.toContain(ok.body.recoveryCodes[0]);
 
-    // Enrollment revoked the account's older sessions, including the college session above.
-    expect((await call('GET', '/api/auth/me', { cookie: (await login(OWNER, 'admin')).cookie })).status).toBe(200);
+    const unified = await call('POST', '/api/auth/login', { body: { email: OWNER, password: PASSWORD, role: 'admin' } });
+    expect(unified.body.mfa.purpose).toBe('verify');
+    expect(unified.cookie).toBeUndefined();
     expect(await sql("SELECT count(*)::int AS n FROM audit_events WHERE action = 'platform.mfa_enrolled'")).toEqual([{ n: 1 }]);
     // The operator code was spent by this enrollment, in the same transaction as the verified factor.
     expect(await sql('SELECT count(*)::int AS n FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [ownerId])).toEqual([{ n: 0 }]);
@@ -1881,7 +1893,7 @@ describe('platform administration (Option A)', () => {
   });
 
   it('a password change does not create a platform session, and the next sign-in still requires the second factor', async () => {
-    const college = await login(OWNER, 'admin');
+    const college = await collegeSessionAfterSwitch();
     const change = await call('POST', '/api/auth/change-password', {
       body: { currentPassword: PASSWORD, newPassword: 'rotated-owner-password-1' },
       cookie: college.cookie,
@@ -1980,8 +1992,8 @@ describe('platform administration (Option A)', () => {
     const held = await platformSession(OWNER);
     expect(await cli(['revoke', '--email', OWNER, '--confirm', OWNER])).toMatch(/revoked/);
     expect((await call('GET', '/api/super-admin/overview', { cookie: held.cookie })).status).toBe(401);
-    expect((await passwordStep(OWNER)).status).toBe(401);
     expect((await call('GET', '/api/admin/stats', { cookie: (await login(OWNER, 'admin')).cookie })).status).toBe(200);
+    expect((await passwordStep(OWNER)).status).toBe(401);
     const audit = await sql<{ college_id: number | null }>(
       "SELECT college_id FROM audit_events WHERE action = 'platform_admin.revoked' AND entity_id = $1",
       [String(ownerId)]
@@ -2053,7 +2065,7 @@ describe('platform administration (Option A)', () => {
 
   it('signs out every session of the account on request, after recent step-up', async () => {
     const s = await platformSession(OWNER);
-    const extra = await login(OWNER, 'admin');
+    const extra = await collegeSessionAfterSwitch();
     expect((await call('GET', '/api/auth/me', { cookie: extra.cookie })).status).toBe(200);
     await sql('UPDATE sessions SET reauthenticated_at = NULL WHERE token_hash = $1', [sha256(tokenOf(s.cookie))]);
     const stale = await call('POST', '/api/super-admin/sessions/revoke-all', { cookie: s.cookie, csrf: s.csrf });
@@ -2081,7 +2093,7 @@ describe('platform administration (Option A)', () => {
     expect(r.status).toBe(409);
     expect(r.body.error.code).toBe('PLATFORM_ADMIN_PROTECTED');
     expect(await sql('SELECT status FROM users WHERE id = $1', [ownerId])).toEqual([{ status: 'active' }]);
-    expect((await call('GET', '/api/auth/me', { cookie: (await login(OWNER, 'admin')).cookie })).status).toBe(200);
+    expect((await call('GET', '/api/auth/me', { cookie: (await collegeSessionAfterSwitch()).cookie })).status).toBe(200);
   });
 
   it('keeps historical records, foreign keys and college membership intact', async () => {
@@ -2173,6 +2185,7 @@ describe('college lifecycle (Priority 2)', () => {
   const PLATFORM = 'lc-platform@t.test';
   const SLUG = 'lifecycle-college';
   const XA = 'xa@lc.test';
+  const COLLEGE_ADMIN = 'ordinary-admin@lc.test';
   const XS = 'xs@lc.test';
   const XD = 'xd@lc.test';
   const cliEnvLc = () => ({ NODE_ENV: 'test', DATABASE_URL: TEST_DB, APP_ORIGINS: ORIGIN, API_PROXY_SECRET: proxyKey });
@@ -2195,6 +2208,12 @@ describe('college lifecycle (Priority 2)', () => {
     return { cookie: `${SESSION_COOKIE}=${s.token}`, csrf: s.csrfToken };
   }
 
+  async function switchXaToCollege(): Promise<Session> {
+    const response = await call('POST', '/api/super-admin/switch-to-college', writeAs(await freshPlatform(xaId)));
+    expect(response.status).toBe(200);
+    return { cookie: response.cookie!, csrf: response.body.csrfToken, user: response.body.user };
+  }
+
   beforeAll(async () => {
     const hash = await hashPassword(PASSWORD);
     const platformId = (await sql<{ id: number }>(
@@ -2213,6 +2232,7 @@ describe('college lifecycle (Priority 2)', () => {
       'INSERT INTO users (email, full_name, role, password_hash, college_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
       [XA, 'LC admin', 'admin', hash, collegeId]
     ))[0]!.id;
+    await sql('INSERT INTO users (email, full_name, role, password_hash, college_id) VALUES ($1, $2, $3, $4, $5)', [COLLEGE_ADMIN, 'Ordinary LC admin', 'admin', hash, collegeId]);
     await sql('INSERT INTO users (email, full_name, role, password_hash, college_id) VALUES ($1, $2, $3, $4, $5)', [XS, 'LC student', 'student', hash, collegeId]);
     xdId = (await sql<{ id: number }>(
       'INSERT INTO users (email, full_name, role, password_hash, college_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
@@ -2226,7 +2246,7 @@ describe('college lifecycle (Priority 2)', () => {
     await sql("UPDATE users SET college_id = $1 WHERE id = $2", [collegeId, xaId]);
     await platformAdmin(['grant', '--email', XA], cliEnvLc(), { readPassword: async () => PASSWORD });
     xaPlatformCookie = (await freshPlatform(xaId)).cookie;
-    xaSession = await login(XA, 'admin');
+    xaSession = await switchXaToCollege();
     xsSession = await login(XS, 'student');
     xdSession = await login(XD, 'driver');
   });
@@ -2249,7 +2269,7 @@ describe('college lifecycle (Priority 2)', () => {
     expect((await call('GET', '/api/super-admin/colleges?status=deleted', { cookie: platformSessionCookie })).status).toBe(400);
     const detail = await call('GET', `/api/super-admin/colleges/${collegeId}`, { cookie: platformSessionCookie });
     expect(detail.status).toBe(200);
-    expect(detail.body.counts).toMatchObject({ members: 3, admins: 1, drivers: 1, students: 1, buses: 1, activeTrips: 0 });
+    expect(detail.body.counts).toMatchObject({ members: 4, admins: 2, drivers: 1, students: 1, buses: 1, activeTrips: 0 });
     expect((await call('GET', '/api/super-admin/colleges/99999999', { cookie: platformSessionCookie })).status).toBe(404);
   });
 
@@ -2327,7 +2347,7 @@ describe('college lifecycle (Priority 2)', () => {
     expect((await call('GET', '/api/auth/me', { cookie: xsSession.cookie })).status).toBe(401);
     expect((await call('POST', '/api/auth/socket-ticket', writeAs(xsSession))).status).toBe(401);
 
-    const admin = await call('POST', '/api/auth/login', { body: { email: XA, password: PASSWORD, role: 'admin' } });
+    const admin = await call('POST', '/api/auth/login', { body: { email: COLLEGE_ADMIN, password: PASSWORD, role: 'admin' } });
     expect(admin.status).toBe(403);
     expect(admin.body.error.code).toBe('COLLEGE_SUSPENDED');
     expect(admin.cookie).toBeUndefined();
@@ -2369,14 +2389,14 @@ describe('college lifecycle (Priority 2)', () => {
     expect((await call('GET', '/api/admin/stats', { cookie: xaSession.cookie })).status).toBe(401);
     expect(await sql("SELECT count(*)::int AS n FROM trips WHERE college_id = $1 AND status = 'active'", [collegeId])).toEqual([{ n: 0 }]);
     expect(await sql('SELECT count(*)::int AS n FROM assignments WHERE college_id = $1 AND active', [collegeId])).toEqual([{ n: 0 }]);
-    xaSession = await login(XA, 'admin');
+    xaSession = await switchXaToCollege();
     expect((await call('GET', '/api/admin/stats', { cookie: xaSession.cookie })).status).toBe(200);
   });
 
   it('archives, closes access with the archived reason, refuses direct reactivation, and unarchives to suspended first', async () => {
     const archived = await call('POST', `/api/super-admin/colleges/${collegeId}/lifecycle`, { body: { action: 'archive', reason: 'Campus closed', acknowledgeOpenIncidents: true }, cookie: platformSessionCookie, csrf: platformSessionCsrf });
     expect(archived.body.college.status).toBe('archived');
-    const blocked = await call('POST', '/api/auth/login', { body: { email: XA, password: PASSWORD, role: 'admin' } });
+    const blocked = await call('POST', '/api/auth/login', { body: { email: COLLEGE_ADMIN, password: PASSWORD, role: 'admin' } });
     expect(blocked.body.error.code).toBe('COLLEGE_ARCHIVED');
     expect((await call('GET', '/api/admin/stats', { cookie: xaSession.cookie })).status).toBe(401);
 
@@ -2388,7 +2408,7 @@ describe('college lifecycle (Priority 2)', () => {
     expect(unarchived.body.college.status).toBe('suspended');
     const again = await call('POST', `/api/super-admin/colleges/${collegeId}/lifecycle`, { body: { action: 'reactivate' }, cookie: platformSessionCookie, csrf: platformSessionCsrf });
     expect(again.body.college.status).toBe('active');
-    xaSession = await login(XA, 'admin');
+    xaSession = await switchXaToCollege();
   });
 
   it('keeps every historical record and foreign key, and records each transition in the college history', async () => {
@@ -2404,3 +2424,101 @@ describe('college lifecycle (Priority 2)', () => {
   });
 });
 
+
+describe('initial platform owner provisioning', () => {
+  const ownerEmail = 'owner.provision.fixture@gmail.com';
+  const ownerPassword = 'a-disposable-owner-password';
+  const enrollmentCode = randomBytes(32).toString('base64url');
+  const input = {
+    email: ownerEmail.toUpperCase(),
+    confirmEmail: `  ${ownerEmail}  `,
+    collegeSlug: 'existing-campus',
+    confirmCollegeName: 'Existing campus',
+    password: ownerPassword,
+    enrollmentCode,
+    operation: 'provision' as const
+  };
+
+  it('rejects mismatched identity, college confirmation, and an existing Gmail alias', async () => {
+    await expect(provisionPlatformOwner(db, { ...input, confirmEmail: 'other@t.test' })).rejects.toThrow(/authorized owner/);
+    await expect(provisionPlatformOwner(db, { ...input, confirmCollegeName: 'Other college' })).rejects.toThrow(/did not match/);
+    const [alias] = await sql<{ id: number }>(
+      `INSERT INTO users (email, full_name, role, password_hash, college_id)
+       SELECT 'ownerprovision.fixture+other@gmail.com', 'Existing user', 'admin', $1, id
+       FROM colleges WHERE slug = 'existing-campus' RETURNING id`, [await hashPassword(PASSWORD)]
+    );
+    try {
+      await expect(provisionPlatformOwner(db, input)).rejects.toThrow(/existing account/);
+      expect(await sql('SELECT user_id FROM platform_admins WHERE user_id = $1', [alias!.id])).toEqual([]);
+    } finally {
+      await sql("UPDATE users SET email = 'retired-alias-fixture@t.test' WHERE id = $1", [alias!.id]);
+    }
+  });
+
+  it('rolls back account and grant when enrollment authorization cannot be saved', async () => {
+    const [operator] = await sql<{ id: number }>("SELECT id FROM users WHERE email = 'admin@t.test'");
+    await sql(`INSERT INTO platform_enrollment_authorizations (token_hash, user_id, expires_at)
+               VALUES ($1, $2, now() + interval '10 minutes')`, [sha256(enrollmentCode), operator!.id]);
+    try {
+      await expect(provisionPlatformOwner(db, input)).rejects.toThrow();
+      expect(await sql('SELECT id FROM users WHERE email = $1', [ownerEmail])).toEqual([]);
+      expect(await sql("SELECT id FROM audit_events WHERE action = 'platform_owner.provisioned'")).toEqual([]);
+    } finally {
+      await sql('DELETE FROM platform_enrollment_authorizations WHERE token_hash = $1', [sha256(enrollmentCode)]);
+    }
+  });
+
+  it('creates exactly one owner, hashes credentials, and leaves the same enrollment authorization on a duplicate run', async () => {
+    const outcomes = await Promise.all([provisionPlatformOwner(db, input), provisionPlatformOwner(db, input)]);
+    expect(outcomes.sort()).toEqual(['already-provisioned', 'created']);
+    const [owner] = await sql<{ id: number; password_hash: string; full_name: string }>(
+      'SELECT id, password_hash, full_name FROM users WHERE email = $1', [ownerEmail]
+    );
+    expect(owner?.full_name).toBeTruthy();
+    expect(owner?.password_hash).toMatch(/^scrypt\$/);
+    await expect(provisionPlatformOwner(db, { ...input, password: 'different-password-should-not-overwrite' })).resolves.toBe('already-provisioned');
+    expect(await sql('SELECT password_hash FROM users WHERE id = $1', [owner!.id])).toEqual([{ password_hash: owner!.password_hash }]);
+    expect(await sql('SELECT token_hash FROM platform_enrollment_authorizations WHERE user_id = $1', [owner!.id]))
+      .toEqual([{ token_hash: sha256(enrollmentCode) }]);
+    expect(await sql('SELECT user_id FROM platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [owner!.id]))
+      .toEqual([{ user_id: owner!.id }]);
+  });
+
+  it('requires the actual password and one-use enrollment before the unified sign-in issues a platform session', async () => {
+    const sign = (password: string, token?: string) => call('POST', '/api/auth/login', {
+      body: { email: ` ${ownerEmail.toUpperCase()} `, password, role: 'admin', ...(token && { enrollmentToken: token }) }
+    });
+    const wrong = await sign('incorrect-owner-password', enrollmentCode);
+    expect(wrong.status).toBe(401);
+    expect(wrong.body.mfa).toBeUndefined();
+    expect(wrong.cookie).toBeUndefined();
+    const naked = await sign(ownerPassword);
+    expect(naked.body.error.code).toBe('ENROLLMENT_AUTHORIZATION_REQUIRED');
+    expect(naked.cookie).toBeUndefined();
+
+    const replacement = randomBytes(32).toString('base64url');
+    const renew = { ...input, operation: 'renew-enrollment' as const, enrollmentCode: replacement };
+    await expect(provisionPlatformOwner(db, { ...renew, password: 'incorrect-owner-password' })).rejects.toThrow(/could not be verified/);
+    await expect(provisionPlatformOwner(db, renew)).rejects.toThrow(/Wait for the existing/);
+    await sql("UPDATE platform_enrollment_authorizations SET created_at = now() - interval '16 minutes', expires_at = now() - interval '1 minute' WHERE token_hash = $1", [sha256(enrollmentCode)]);
+    await expect(provisionPlatformOwner(db, renew)).resolves.toBe('enrollment-renewed');
+    expect((await sign(ownerPassword, enrollmentCode)).status).toBe(403);
+
+    const challenge = await sign(ownerPassword, replacement);
+    expect(challenge.status).toBe(200);
+    expect(challenge.cookie).toBeUndefined();
+    expect(challenge.headers?.['cache-control']).toContain('no-store');
+    expect((await call('GET', '/api/super-admin/overview')).status).toBe(401);
+    const factor = base32Decode(challenge.body.mfa.enrollment.manualKey);
+    const completion = await call('POST', '/api/super-admin/login/mfa', {
+      body: { challenge: challenge.body.mfa.challenge, code: totpAt(factor, stepAt(Date.now())) }
+    });
+    expect(completion.body.scope).toBe('platform');
+    expect(completion.body.recoveryCodes).toHaveLength(10);
+    expect((await call('GET', '/api/admin/stats', { cookie: completion.cookie })).status).toBe(403);
+    expect((await call('GET', '/api/super-admin/overview', { cookie: completion.cookie })).status).toBe(200);
+    await expect(provisionPlatformOwner(db, { ...renew, enrollmentCode: randomBytes(32).toString('base64url') }))
+      .rejects.toThrow(/already completed/);
+    expect((await sign(ownerPassword, replacement)).body.mfa.purpose).toBe('verify');
+  });
+});

@@ -1,0 +1,67 @@
+name: Provision the CampusBus platform owner
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Create the owner or replace an expired first-enrollment code
+        type: choice
+        options: [provision, renew-enrollment]
+        required: true
+      confirm_email:
+        description: Confirm the full authorized owner email
+        type: string
+        required: true
+      college_slug:
+        description: Slug of the owner's existing active college
+        type: string
+        required: true
+      confirm_college_name:
+        description: Exact displayed name of the same college
+        type: string
+        required: true
+      confirm_production:
+        description: Explicitly authorize this operation on the production database
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: campusbus-production
+  cancel-in-progress: false
+
+jobs:
+  owner:
+    if: >-
+      github.repository == 'nitishdotdev/campus-bus' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      inputs.confirm_production
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - name: Apply confirmed owner operation
+        env:
+          SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL }}
+          SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD }}
+          SUPER_ADMIN_ENROLLMENT_CODE: ${{ secrets.SUPER_ADMIN_ENROLLMENT_CODE }}
+          PROVISION_DATABASE_URL: ${{ secrets.CAMPUSBUS_OWNER_PROVISION_DATABASE_URL }}
+          PROVISION_OPERATION: ${{ inputs.operation }}
+          PROVISION_CONFIRM_EMAIL: ${{ inputs.confirm_email }}
+          PROVISION_COLLEGE_SLUG: ${{ inputs.college_slug }}
+          PROVISION_COLLEGE_NAME: ${{ inputs.confirm_college_name }}
+          PROVISION_CONFIRMED: ${{ inputs.confirm_production }}
+          PROVISION_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: node --import tsx server/src/cli/provision-platform-owner.ts

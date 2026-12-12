@@ -5,6 +5,7 @@ import { verifyPassword } from '../lib/passwords.js';
 import { auditPlatform } from '../lib/audit.js';
 import { revokeAllUserSessions } from '../lib/sessions.js';
 import { issueEnrollmentAuthorization, resetFactor } from '../lib/platformMfa.js';
+import { grantPlatformAccess, GRANT_LOCK_KEY, invalidatePendingEnrollment } from '../services/platformGrants.js';
 import { isEntrypoint } from '../lib/entry.js';
 
 /**
@@ -22,19 +23,11 @@ import { isEntrypoint } from '../lib/entry.js';
  * nothing is granted from an email match alone.
  */
 
-/** Transaction-scoped lock that serializes every grant and revocation. */
-const GRANT_LOCK_KEY = 'campusbus.platform_admins';
-
 async function lockVerifiedAdministrator(client: Queryable, id: number, passwordHash: string) {
   const { rowCount } = await client.query(
     `SELECT id FROM users WHERE id = $1 AND password_hash = $2 AND role = 'admin'
       AND status = 'active' AND NOT must_change_password FOR UPDATE`, [id, passwordHash]);
   if (!rowCount) throw new Error('The account changed or cannot sign in. Nothing was changed.');
-}
-
-async function invalidatePendingEnrollment(client: Queryable, userId: number) {
-  await client.query('DELETE FROM platform_mfa_challenges WHERE user_id = $1 AND consumed_at IS NULL', [userId]);
-  await client.query('DELETE FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [userId]);
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -85,17 +78,8 @@ export async function platformAdmin(
       return await withTransaction(db, async (client) => {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [GRANT_LOCK_KEY]);
         await lockVerifiedAdministrator(client, target.id, target.password_hash);
-        const granted = await client.query<{ user_id: number }>(
-          `INSERT INTO platform_admins (user_id) VALUES ($1)
-           ON CONFLICT (user_id) DO UPDATE SET revoked_at = NULL, granted_at = now()
-             WHERE platform_admins.revoked_at IS NOT NULL
-           RETURNING user_id`,
-          [target.id]
-        );
-        if (granted.rowCount === 0) return `${email} already has active platform access. Nothing was changed.`;
-        await invalidatePendingEnrollment(client, target.id);
-        const revoked = await revokeAllUserSessions(client, target.id);
-        await auditPlatform(client, null, 'platform_admin.granted', 'user', target.id, { operator: 'cli', revokedSessions: revoked });
+        const revoked = await grantPlatformAccess(client, target.id, 'cli');
+        if (revoked === null) return `${email} already has active platform access. Nothing was changed.`;
         return `Platform access granted to ${email}. ${revoked} existing session(s) were signed out.`;
       });
     }

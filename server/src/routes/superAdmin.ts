@@ -1,8 +1,8 @@
-import { Router, type Request } from 'express';
+import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import type { Config } from '../config.js';
-import type { Db, Queryable } from '../db.js';
+import type { Db } from '../db.js';
 import { fail, idParam, pagination, parseBody } from '../lib/http.js';
 import { withTransaction } from '../db.js';
 import { PASSWORD_MAX, burnPasswordTime, verifyPassword } from '../lib/passwords.js';
@@ -21,10 +21,10 @@ import {
   sha256,
   SESSION_COOKIE
 } from '../lib/sessions.js';
+import { loginEmail } from '../middleware/passwordLogin.js';
 import { requirePlatform, requireRecentAuth, requireSession } from '../middleware/auth.js';
 import { rateLimitAddress } from '../lib/rateLimitAddress.js';
 import {
-  beginChallenge,
   completeWithCode,
   completeWithRecoveryCode,
   consumeEnrollmentAuthorization,
@@ -40,15 +40,10 @@ import {
   type CollegeStatus,
   type LifecycleAction
 } from '../services/collegeLifecycle.js';
+import { assertStillPlatform, platformPasswordChallenge } from '../services/platformSignIn.js';
 import { setPublicEnrollment } from '../services/studentEnrollment.js';
 import type { LiveHub } from '../realtime/hub.js';
 import type { RateLimits } from '../app.js';
-
-const loginEmail = z.string().trim().toLowerCase().max(254);
-
-function loginAccountKey(req: Request): string {
-  return loginEmail.safeParse(req.body?.email).data ?? '';
-}
 
 const opaqueToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
@@ -109,32 +104,6 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     next();
   });
 
-  const loginPerIp = rateLimit({
-    windowMs: limits.windowMs,
-    limit: limits.loginPerIp,
-    keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret),
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    skipSuccessfulRequests: true,
-    message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts from this network. Try again later.' } }
-  });
-  const passwordStepPerAccount = rateLimit({
-    windowMs: limits.windowMs,
-    limit: limits.loginFailuresPerAccount,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    skipSuccessfulRequests: true,
-    keyGenerator: (req) => `platform-acct:${loginAccountKey(req)}`,
-    message: { error: { code: 'RATE_LIMITED', message: 'Too many failed sign-in attempts. Try again later.' } }
-  });
-  const passwordStepIssuePerAccount = rateLimit({
-    windowMs: limits.windowMs,
-    limit: limits.sessionIssuePerAccount,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    keyGenerator: (req) => `platform-issue:${loginAccountKey(req)}`,
-    message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts for this account. Try again later.' } }
-  });
   // Every second factor attempt counts against the challenge (five attempts) and against the network.
   const secondFactorPerIp = rateLimit({
     windowMs: limits.windowMs,
@@ -171,21 +140,8 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     throw fail(401, reason, messages[reason] ?? 'Sign-in could not be completed.', attemptsLeft === undefined ? undefined : { attemptsLeft });
   }
 
-  /** Confirms, inside a transaction, that the account still holds an active grant and is active. */
-  async function assertStillPlatform(client: Queryable, userId: number, checkedHash?: string) {
-    const { rows: [user] } = await client.query<{ id: number; email: string; full_name: string; role: string; password_hash: string }>(
-      `SELECT id, email, full_name, role, password_hash FROM users
-        WHERE id = $1 AND role = 'admin' AND status = 'active' AND NOT must_change_password FOR UPDATE`,
-      [userId]
-    );
-    if (!user || (checkedHash !== undefined && user.password_hash !== checkedHash)) throw fail(401, 'INVALID_CREDENTIALS', INVALID);
-    const grant = await client.query('SELECT 1 FROM platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
-    if (!grant.rowCount) throw fail(401, 'INVALID_CREDENTIALS', INVALID);
-    return user;
-  }
-
   // Step 1: the password. Success returns a challenge, never a session.
-  router.post('/login', loginPerIp, passwordStepIssuePerAccount, passwordStepPerAccount, async (req, res) => {
+  router.post('/login', async (req, res) => {
     const key = requireMfaKey();
     const body = parseBody(passwordStepSchema, req.body);
     const { rows } = await db.query<{
@@ -215,22 +171,7 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     if (found.must_change_password) {
       throw fail(403, 'PASSWORD_CHANGE_REQUIRED', 'Change your temporary password in the college dashboard first.');
     }
-    const challenge = await withTransaction(db, async (client) => {
-      const user = await assertStillPlatform(client, found.id, found.password_hash);
-      return beginChallenge(client, key, user, new Date(), body.enrollmentToken);
-    });
-    if ('refused' in challenge) {
-      await auditPlatform(db, found.id, 'platform.enrollment_refused', 'user', found.id, { reason: challenge.refused }, 'refused');
-      throw fail(403, challenge.refused, 'Authenticator setup needs a one-time enrollment code from the platform operator.');
-    }
-    res.json({
-      mfa: {
-        purpose: challenge.purpose,
-        challenge: challenge.token,
-        expiresAt: challenge.expiresAt,
-        ...(challenge.enrollment ? { enrollment: challenge.enrollment } : {})
-      }
-    });
+    res.json(await platformPasswordChallenge(db, key, found, body.enrollmentToken));
   });
 
   // Step 2: an authenticator code. Enrollment is completed here the first time.
