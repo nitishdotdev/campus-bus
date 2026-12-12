@@ -1,5 +1,27 @@
 # Test report
 
+## Student sign-up simplification (branch `feat/simplify-student-signup`)
+
+- Synced with `main` at `d6bafc4` (PR #44 and PR #47 merged). Local gates on the synced head: lint, typecheck, build, `npm audit --audit-level=high` (0 vulnerabilities), shared 47 of 47, server 458 of 458, full Chromium suite 170 of 170 (exit 0). Preview-specific checks against the Vercel preview are not yet run; see the release brief status.
+
+Scope: the student sign-up page now has one compact form. It asks for full name, email, a choice between an invitation code and a college selected from the directory, password with a show toggle, a required Terms and Privacy checkbox, and a log-in link. Field-level errors appear inline. Server-side rules are unchanged: only opted-in colleges are offered, invitations are email-bound and single-use, and the role is never taken from the request body. No migration and no data change. The Terms checkbox is enforced in the client only, and no acceptance record is stored.
+
+Gates, run locally on PostgreSQL 16 with the CI environment variables, on the branch head after these changes:
+
+- `npm run lint` and `npm run typecheck`: pass.
+- `npm test`: shared 47 of 47; server 458 of 458 (was 457, plus the new expired-invitation test). The CI helper tests also pass.
+- `npm run build` and the Vercel-style web build (`VERCEL_ENV=production`): pass. No source maps are emitted, and the built page contains the production socket origin.
+- `npm audit --omit=dev` and `npm audit`: 0 vulnerabilities.
+- `npm run verify:recovery`: pass, including the repeatable restore.
+- Playwright Chromium, full suite: 168 of 168 pass locally. The enrollment spec (5 of 5) includes an axe WCAG 2.x AA scan of the inline-error state, the 320 px layout check, and a regression test that the joining method is locked while a signup is pending.
+- New real-stack Super Admin test: through the dashboard, a Super Admin creates six named local colleges in the disposable E2E database, opens each for enrollment, and students see only those. A closed college stays out of the directory and is refused by the API.
+- Sign-in suites (`live-connection`, `auth-session-race`), three independent runs: 6 of 6 each run.
+- Hosted CI on head `f72f9fc`: `verify`, `browsers (firefox)` and `browsers (webkit)` all succeeded. Chromium 168 of 168, Firefox 168 of 168, WebKit 168 of 168. Server 458 of 458, shared 47 of 47. No tests skipped (`# skipped 0`). Run: https://github.com/nitishdotdev/campus-bus/actions/runs/48965768346
+- The Playwright browser CDN is blocked in this sandbox. Firefox and WebKit ran only in CI.
+- Screenshots (inspected by eye at 320 px and 1280 px): [`docs/verification/signup-redesign/`](docs/verification/signup-redesign/).
+
+Not claimed: hosted deployment, physical-device GPS, and production readiness. No deploy was run.
+
 ## Combined dashboard acceptance: four roles, one new college
 
 The isolated [four-role operational spec](client/e2e/zzzz-four-role-operations.spec.ts) passed on Chromium with the application from integration head `c67ca7365b5f81c389a968cd1ff9d134f41b6bcd` (1/1, 23.2 s test; 26.4 s including startup). The same spec passed twice consecutively on the preceding integration tree (2/2, 48.6 s). These are local runs on PostgreSQL 16 and the pinned Chromium binary, not GitHub Actions or production evidence.

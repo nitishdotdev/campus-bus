@@ -4,7 +4,7 @@ import { api, ApiError } from '../../lib/api';
 type Page = { items: { slug: string; name: string }[]; next: string | null };
 
 /** Two native, keyboard-accessible controls rather than a custom combobox. No option is preselected. */
-export function CollegeDirectory({ selected, onSelect }: { selected: string; onSelect: (slug: string) => void }) {
+export function CollegeDirectory({ selected, onSelect, selectionError }: { selected: string; onSelect: (slug: string) => void; selectionError?: string }) {
   const [q, setQ] = useState('');
   const [cursors, setCursors] = useState<string[]>(['']);
   const after = cursors.at(-1) ?? '';
@@ -34,11 +34,12 @@ export function CollegeDirectory({ selected, onSelect }: { selected: string; onS
     <div className="field">
       <label htmlFor="college-selection">Your college</label>
       <select id="college-selection" required value={selected} onChange={event => onSelect(event.target.value)}
-        disabled={!page?.items.length} aria-describedby="college-help">
+        disabled={!page?.items.length} aria-invalid={Boolean(selectionError)} aria-describedby={selectionError ? 'college-help college-error' : 'college-help'}>
         <option value="">Select a college</option>
         {page?.items.map(college => <option key={college.slug} value={college.slug}>{college.name} ({college.slug})</option>)}
       </select>
       <p className="fineprint" id="college-help">Choose the college you attend. This selection is self-declared, not verified by the institution.</p>
+      {selectionError && <p id="college-error" className="field-error">{selectionError}</p>}
     </div>
     {error ? <div><p className="alert alert-error" role="alert">{error}</p><button type="button" className="btn btn-ghost" onClick={() => { clearResults(); setRetry(v => v + 1); }}>Retry college search</button></div> :
       !page ? <p role="status">Loading colleges…</p> :
