@@ -9,7 +9,8 @@ import { useDriverNotifications, type DriverNotifications } from '../../lib/driv
 import { useApiData } from '../../lib/useApiData';
 import { useAnnouncements, useReadAnnouncements, type AnnouncementDto, type RouteDto, type RouteStop } from '../../lib/studentData';
 import { ThemeToggle } from '../auth/AuthLayout';
-import { BusLogo, Icon, type IconName } from '../student/Icons';
+import { CampusBusLogo } from '../brand/CampusBusLogo';
+import { Icon, type IconName } from '../student/Icons';
 import '../student/student.css';
 import './driver.css';
 import { DriverPortrait } from './DriverPortrait';
@@ -272,7 +273,7 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
     <div className="nb nb-driver">
       <header className="nb-header">
         <Link to="/driver" className="nb-brand" aria-label="CampusBus driver home">
-          <BusLogo />
+          <CampusBusLogo size={34} />
           <span className="nb-wordmark">CampusBus</span>
         </Link>
         <span className="nb-divider" aria-hidden="true" />

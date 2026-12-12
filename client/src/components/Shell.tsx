@@ -2,6 +2,7 @@ import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { useState, type ReactNode } from 'react';
 import { useAuth } from '../lib/auth';
 import { ThemeToggle } from './auth/AuthLayout';
+import { CampusBusLogo } from './brand/CampusBusLogo';
 
 export interface NavItem {
   to: string;
@@ -31,7 +32,7 @@ export function Shell({ title, nav, children }: { title: string; nav: NavItem[];
     <div className="shell">
       <header className="topbar">
         <Link to="/" className="brand">
-          <span className="brand-mark" aria-hidden="true">CB</span>
+          <CampusBusLogo size={32} />
           <span>CampusBus</span>
         </Link>
         <nav aria-label="Primary" className="topnav">

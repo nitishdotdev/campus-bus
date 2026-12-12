@@ -22,6 +22,7 @@ async function signIn(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/driver$/);
+  await expect(page.getByRole('link', { name: 'CampusBus driver home' }).locator('img.cb-logo')).toHaveAttribute('src', '/brand/campusbus-logo.svg');
 }
 
 async function audit(page: Page) {

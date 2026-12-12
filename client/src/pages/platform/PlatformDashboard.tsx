@@ -4,7 +4,7 @@ import { ApiError } from '../../lib/api';
 import { platformApi, type Overview } from '../../lib/platform';
 import { usePlatformAuth } from '../../lib/platformAuth';
 import { Wordmark } from '../../components/landing/Wordmark';
-import { BusMark } from '../../components/landing/Artwork';
+import { BrandedLoading, CampusBusLogo } from '../../components/brand/CampusBusLogo';
 import { CollegesSection } from './PlatformColleges';
 import { FleetSection } from './PlatformFleet';
 import { OperationsSection, type OperationsView } from './PlatformOperations';
@@ -35,7 +35,7 @@ export function PlatformDashboard() {
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
 
-  if (status === 'checking') return <p className="page-loading" role="status">Checking your session…</p>;
+  if (status === 'checking') return <BrandedLoading>Checking your session…</BrandedLoading>;
   if (status === 'signedOut') return <Navigate to="/signin?role=admin" replace />;
 
   async function switchToCollegeAdmin() {
@@ -56,7 +56,7 @@ export function PlatformDashboard() {
     <div className="sa-shell">
       <header className="sa-header">
         <div className="sa-brand">
-          <BusMark front />
+          <CampusBusLogo size={40} />
           <span className="cb-auth-brand-name"><Wordmark /></span>
           <span className="sa-badge">Super Admin</span>
         </div>

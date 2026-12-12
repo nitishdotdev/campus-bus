@@ -13,7 +13,7 @@ const origin = 'https://transit.example';
 
 it.each([true, false])('serves domain-aware metadata only when configured (%s)', async (configured) => {
   const dir = await mkdtemp(join(tmpdir(), 'campusbus-seo-'));
-  await writeFile(join(dir, 'index.html'), '<html><head><meta property="og:image" content="/campusbus-social.png" /></head></html>');
+  await writeFile(join(dir, 'index.html'), '<html><head><meta property="og:image" content="/brand/social-preview.png" /></head></html>');
   await writeFile(join(dir, 'robots.txt'), 'User-agent: *\nDisallow:\n');
   const config = loadConfig({
     NODE_ENV: 'production',
@@ -35,7 +35,7 @@ it.each([true, false])('serves domain-aware metadata only when configured (%s)',
 
     if (configured) {
       expect(landing).toContain(`rel="canonical" href="${origin}/"`);
-      expect(landing).toContain(`content="${origin}/campusbus-social.png"`);
+      expect(landing).toContain(`content="${origin}/brand/social-preview.png"`);
       expect(sitemap.status).toBe(200);
       expect(await sitemap.text()).toContain(`<url><loc>${origin}/</loc></url></urlset>`);
       expect(robots).toContain(`Sitemap: ${origin}/sitemap.xml`);

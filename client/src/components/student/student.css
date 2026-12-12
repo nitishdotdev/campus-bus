@@ -60,7 +60,6 @@
   box-shadow: 0 6px 0 var(--nb-ink);
 }
 .nb-brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: #000; }
-.nb-logo { flex: none; }
 .nb-wordmark { font-family: var(--nb-display); font-size: 22px; white-space: nowrap; }
 .nb-divider { width: 3px; height: 34px; background: var(--nb-ink); flex: none; }
 .nb-header-label {
@@ -539,12 +538,6 @@
 .nb-chat-messages time { display: block; font-size: .875rem; }
 .nb-chat-messages p { white-space: pre-wrap; }
 
-.nb-student-wordmark {
-  display: block;
-  width: clamp(110px, 36vw, 185px);
-  height: auto;
-  border-radius: 6px;
-}
 .nb-sidebar-portrait, .nb-profile-btn .nb-avatar {
   display: block;
   object-fit: contain;
