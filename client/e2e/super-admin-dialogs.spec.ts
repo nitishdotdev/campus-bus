@@ -155,6 +155,7 @@ test.describe('Super Admin dialogs', () => {
 
     await page.keyboard.press('Escape');
     await expect(college).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Manage Demo College' })).toBeFocused();
   });
 
   test('keyboard focus stays inside the active re-authentication dialog', async ({ page }) => {

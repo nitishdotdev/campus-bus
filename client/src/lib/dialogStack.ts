@@ -26,6 +26,13 @@ function focusables(panel: HTMLElement): HTMLElement[] {
   return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => !el.closest('[inert]'));
 }
 
+/** Focusing a disabled or hidden control, or body after a disabled opener blurs, can be a no-op. */
+function tryFocus(element: HTMLElement | null): boolean {
+  if (!element?.isConnected || element.closest('[inert]') || element.matches(':disabled')) return false;
+  element.focus();
+  return document.activeElement === element;
+}
+
 function onKeyDown(e: KeyboardEvent) {
   const current = top();
   if (!current) return;
@@ -101,13 +108,16 @@ export function pushDialog(entry: Omit<DialogEntry, 'opener' | 'lastFocused'>): 
     const next = top();
     if (next) setInert(next, false);
     const opener = record.opener;
-    if (opener && opener.isConnected && !opener.closest('[inert]')) {
-      opener.focus();
-    } else if (next) {
-      const last = next.lastFocused;
-      if (last && last.isConnected && !last.closest('[inert]') && next.panel.contains(last)) last.focus();
-      else (focusables(next.panel)[0] ?? next.panel).focus();
+    if (!next) {
+      tryFocus(opener);
+      return;
     }
+    // Disabling the trigger during an async action can move focus to body before the nested dialog opens.
+    // Do not restore focus outside the remaining modal even when that outside target is still mounted.
+    if (opener && next.panel.contains(opener) && tryFocus(opener)) return;
+    const last = next.lastFocused;
+    if (last && next.panel.contains(last) && tryFocus(last)) return;
+    if (!focusables(next.panel).some(tryFocus)) tryFocus(next.panel);
   };
 }
 
