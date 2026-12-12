@@ -11,9 +11,11 @@ Gates, run locally on PostgreSQL 16 with the CI environment variables, on the br
 - `npm run build` and the Vercel-style web build (`VERCEL_ENV=production`): pass. No source maps are emitted, and the built page contains the production socket origin.
 - `npm audit --omit=dev` and `npm audit`: 0 vulnerabilities.
 - `npm run verify:recovery`: pass, including the repeatable restore.
-- Playwright Chromium, full suite: 166 of 166 pass. The enrollment spec (4 of 4) includes an axe WCAG 2.x AA scan of the inline-error state, and the 320 px layout check.
+- Playwright Chromium, full suite: 168 of 168 pass locally. The enrollment spec (5 of 5) includes an axe WCAG 2.x AA scan of the inline-error state, the 320 px layout check, and a regression test that the joining method is locked while a signup is pending.
+- New real-stack Super Admin test: through the dashboard, a Super Admin creates six named local colleges in the disposable E2E database, opens each for enrollment, and students see only those. A closed college stays out of the directory and is refused by the API.
 - Sign-in suites (`live-connection`, `auth-session-race`), three independent runs: 6 of 6 each run.
-- Firefox and WebKit: **not run here**. The Playwright browser CDN is blocked in this sandbox, and no local builds are installed. CI runs both projects and they still need to pass there.
+- Hosted CI on head `f72f9fc`: `verify`, `browsers (firefox)` and `browsers (webkit)` all succeeded. Chromium 168 of 168, Firefox 168 of 168, WebKit 168 of 168. Server 458 of 458, shared 47 of 47. No tests skipped (`# skipped 0`). Run: https://github.com/nitishdotdev/campus-bus/actions/runs/48965768346
+- The Playwright browser CDN is blocked in this sandbox. Firefox and WebKit ran only in CI.
 - Screenshots (inspected by eye at 320 px and 1280 px): [`docs/verification/signup-redesign/`](docs/verification/signup-redesign/).
 
 Not claimed: hosted deployment, physical-device GPS, and production readiness. No deploy was run.
