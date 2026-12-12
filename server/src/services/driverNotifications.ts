@@ -39,8 +39,8 @@ async function stopBounds(c: Queryable, routeId: number): Promise<{ first: strin
  * A repeat for the same driver, assignment and kind is ignored, which prevents duplicates from retries.
  */
 export async function recordDriverNotification(c: Queryable, input: DriverNotificationInput): Promise<void> {
-  const { rows } = await c.query<{ bus_code: string; route_id: number; route_name: string }>(
-    `SELECT b.code AS bus_code, r.id AS route_id, r.name AS route_name
+  const { rows } = await c.query<{ bus_code: string; route_id: number; route_name: string; college_id: number }>(
+    `SELECT b.code AS bus_code, r.id AS route_id, r.name AS route_name, a.college_id
        FROM assignments a JOIN buses b ON b.id = a.bus_id JOIN routes r ON r.id = a.route_id
       WHERE a.id = $1`,
     [input.assignmentId]
@@ -48,11 +48,13 @@ export async function recordDriverNotification(c: Queryable, input: DriverNotifi
   const a = rows[0];
   if (!a) throw fail(404, 'NOT_FOUND', 'Assignment not found.');
   const stops = await stopBounds(c, a.route_id);
+  // The college comes from the assignment, not from the connection's tenant context. A write outside a
+  // college-scoped connection would otherwise take the default college, and the composite key would refuse it.
   await c.query(
-    `INSERT INTO driver_notifications (driver_id, assignment_id, kind, bus_code, route_name, first_stop, last_stop)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
+    `INSERT INTO driver_notifications (college_id, driver_id, assignment_id, kind, bus_code, route_name, first_stop, last_stop)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT (driver_id, assignment_id, kind) DO NOTHING`,
-    [input.driverId, input.assignmentId, input.kind, a.bus_code, a.route_name, stops.first, stops.last]
+    [a.college_id, input.driverId, input.assignmentId, input.kind, a.bus_code, a.route_name, stops.first, stops.last]
   );
 }
 

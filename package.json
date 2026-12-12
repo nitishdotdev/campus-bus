@@ -26,6 +26,7 @@
     "db:migrate": "npm run db:migrate -w @campusbus/server",
     "db:seed": "npm run db:seed -w @campusbus/server",
     "bootstrap:admin": "npm run bootstrap:admin -w @campusbus/server",
+    "platform-admin": "npm run platform-admin -w @campusbus/server --",
     "audit": "npm audit --omit=dev",
     "db:backup": "node --env-file-if-exists=.env scripts/db-backup.mjs",
     "db:restore": "node --env-file-if-exists=.env scripts/db-restore.mjs",

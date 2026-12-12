@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { AuthForm } from '../components/auth/AuthLayout';
 import { PasswordField } from '../components/auth/PasswordField';
 import { ApiError } from '../lib/api';
@@ -64,6 +64,7 @@ export function ChangePassword() {
           <button className="cb-auth-action" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</button>
         </form>
         <p className="fineprint">Saving signs out your other devices.</p>
+        {!mustChangePassword && <Link to="/account/recovery-email">Verify recovery email</Link>}
     </AuthForm>
   );
 }

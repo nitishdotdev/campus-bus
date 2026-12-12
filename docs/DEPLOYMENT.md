@@ -22,6 +22,7 @@ Use the existing services and database. Confirm the Render GitHub repository and
 | Vercel Production | `VITE_SOCKET_URL` | `https://campus-bus-klef.onrender.com` |
 | Vercel Production | `VITE_API_BASE_URL` | Unset or empty for same-origin `/api` |
 | Vercel Production and Render | `API_PROXY_SECRET` | The same randomly generated value (at least 32 characters) |
+| Render production | `PLATFORM_MFA_KEY` | 32 random bytes, base64. Required: the server refuses to start in production without it. Set once; changing it makes existing platform authenticators unreadable. |
 | Render | Build / start | `npm ci --include=dev && npm run build:api` / `npm run db:migrate && npm start` |
 | Render | `NODE_VERSION`, `NODE_ENV` | `22.23.5`, `production` |
 | Render | `APP_ORIGINS` | `https://ccampusbus.vercel.app` |

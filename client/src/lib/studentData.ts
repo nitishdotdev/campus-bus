@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { computeTrackingStatus, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { api } from './api';
-import { listenForFleetInvalidation } from './live';
+import { listenForFleetInvalidation, useOperationUpdates } from './live';
 import { useThresholds } from './config';
 
 /** Route shape returned by GET /api/routes (students only receive active routes). */
@@ -109,6 +109,9 @@ export function formatEtaMinutes(etaS: number | null, uncertaintyS: number | nul
 /** Refresh the signed-in student’s route catalog alongside live bus data. */
 export function useRoutes() {
   const [state, setState] = useState<{ routes: RouteDto[] | null; error: string | null }>({ routes: null, error: null });
+  const [update, setUpdate] = useState(0);
+  const refresh = useCallback(() => setUpdate((n) => n + 1), []);
+  useOperationUpdates('transport', refresh);
   useEffect(() => {
     let cancelled = false;
     const load = () => api<{ routes: RouteDto[] }>('GET', '/api/routes')
@@ -120,13 +123,16 @@ export function useRoutes() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [update]);
   return state;
 }
 
 /** Published announcements. Refreshed every minute so the bell and panels stay current. */
 export function useAnnouncements() {
   const [state, setState] = useState<{ items: AnnouncementDto[] | null; error: string | null }>({ items: null, error: null });
+  const [update, setUpdate] = useState(0);
+  const refresh = useCallback(() => setUpdate((n) => n + 1), []);
+  useOperationUpdates('announcements', refresh);
   useEffect(() => {
     let cancelled = false;
     const load = () =>
@@ -139,7 +145,7 @@ export function useAnnouncements() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [update]);
   return state;
 }
 

@@ -114,4 +114,28 @@ test.describe('map rendering', () => {
     await expect(page.getByText('Route lines join stops in order').first()).toBeVisible();
     await context.close();
   });
+
+  test('fleet stop tooltips render route and stop labels as literal text', async ({ browser }) => {
+    const context = await browser.newContext(clientContextOptions());
+    try {
+      const page = await context.newPage();
+      recordTileRequests(page);
+      await page.route('**/api/routes', (route) => route.fulfill({ json: {
+        routes: [{ id: 1, code: '<R1>', stops: [
+          { name: 'Gate <A>', lat: 28.67, lng: 77.45 },
+          { name: 'Library', lat: 28.68, lng: 77.46 }
+        ] }]
+      } }));
+      await signIn(page, 'admin', 'admin@campusbus.test');
+      await page.goto('/admin');
+      const map = page.locator('.fleet-map');
+      const marker = map.locator('path.leaflet-interactive:not(.fleet-route)').first();
+      await expect(marker).toBeVisible();
+      await marker.dispatchEvent('mouseover');
+      await expect(map.locator('.leaflet-tooltip')).toHaveText('<R1> 1. Gate <A>');
+    } finally {
+      await context.close();
+    }
+  });
+
 });

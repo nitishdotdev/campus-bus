@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import { migrate, migrationsDir } from '../src/cli/migrate.js';
-import { createSession, randomToken, sha256 } from '../src/lib/sessions.js';
+import { randomToken, sha256 } from '../src/lib/sessions.js';
 import { consumeSocketTicket, issueSocketTicket, validSocketTicket } from '../src/lib/socketTickets.js';
 
 // Disposable database only. Never point this suite at production.
@@ -69,7 +69,15 @@ async function newUser(email: string, college: number): Promise<{ id: number; ha
       [email, college]
     )
   ).rows[0]!.id;
-  const { token } = await createSession(pool, id, 60 * 60 * 1000);
+  // Written the way the previous backend wrote sessions. This schema predates migration 017, so the
+  // current createSession (which inserts the scope column) must not be used here.
+  const token = randomToken();
+  await pool.query('INSERT INTO sessions (token_hash, csrf_token, user_id, expires_at) VALUES ($1, $2, $3, $4)', [
+    sha256(token),
+    randomToken(),
+    id,
+    new Date(Date.now() + 60 * 60 * 1000)
+  ]);
   return { id, hash: sha256(token) };
 }
 
@@ -112,7 +120,21 @@ describe('rollback compatibility for migration 015', () => {
   });
 
   it('3: migrations 015 and 016 apply; 015 adds a nullable college_id and clears pre-cutover tickets; 016 adds an additive table', async () => {
-    expect(await migrate(DATABASE_URL, false, () => undefined)).toEqual(['015_socket_ticket_college.sql', '016_driver_notifications.sql']);
+    // 017 and 018 are additive: sessions default to college scope, and the MFA tables are never named by the previous backend.
+    // 020 is additive: new college status columns default to 'active', and the tenant colleges view gains those columns.
+    expect(await migrate(DATABASE_URL, false, () => undefined)).toEqual([
+      '015_socket_ticket_college.sql',
+      '016_driver_notifications.sql',
+      '017_platform_admins.sql',
+      '018_platform_mfa.sql',
+      '019_platform_enrollment_authorizations.sql',
+      '020_college_lifecycle.sql',
+      '021_trip_end_reason.sql',
+      '022_platform_session_timeouts.sql',
+      '023_audit_entity_history.sql',
+      '024_platform_operation_attribution.sql',
+      '025_account_password_links.sql'
+    ]);
     // 016 is additive: the table exists and the previous backend, which never names it, is unaffected.
     const table = await pool.query("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'driver_notifications' AND table_type = 'BASE TABLE'");
     expect(table.rowCount).toBe(1);

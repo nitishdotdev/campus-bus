@@ -9,10 +9,11 @@ import { collegeDb, withTransaction } from '../db.js';
 import { PASSWORD_MAX, PASSWORD_MIN, burnPasswordTime, hashPassword, verifyPassword } from '../lib/passwords.js';
 import { audit } from '../lib/audit.js';
 import { clearSessionCookie, createSession, revokeAllUserSessions, revokeSessionByToken, setSessionCookie, sha256, SESSION_COOKIE } from '../lib/sessions.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireSession } from '../middleware/auth.js';
 import { issueSocketTicket } from '../lib/socketTickets.js';
 import { rateLimitAddress } from '../lib/rateLimitAddress.js';
 import type { LiveHub } from '../realtime/hub.js';
+import { beginEmailVerification, consumeAccountLink, deliverAccountLink, requireAccountMail } from '../services/accountLinks.js';
 import type { RateLimits } from '../app.js';
 
 const loginEmail = z.string().trim().toLowerCase().max(254);
@@ -117,6 +118,34 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     res.status(201).json({ ticket });
   });
 
+  const accountLinkLimits = rateLimit({
+    windowMs: 60_000,
+    limit: 10,
+    keyGenerator: (req) => rateLimitAddress(req, config.apiProxySecret)
+  });
+  const verifyEmailSchema = z.strictObject({ currentPassword: z.string().min(1).max(PASSWORD_MAX) });
+  const linkToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+  const consumeLinkSchema = z.discriminatedUnion('purpose', [
+    z.strictObject({ token: linkToken, purpose: z.literal('verify') }),
+    z.strictObject({ token: linkToken, purpose: z.enum(['setup', 'reset']), newPassword: z.string().min(PASSWORD_MIN).max(PASSWORD_MAX) })
+  ]);
+  router.post('/recovery-email', requireAuth(), accountLinkLimits, changePasswordFailures, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const body = parseBody(verifyEmailSchema, req.body);
+    const mail = requireAccountMail(config);
+    const link = await beginEmailVerification(db, req.user!.id, body.currentPassword);
+    if (link) await deliverAccountLink(db, mail, link);
+    res.json({ alreadyVerified: link === null });
+  });
+
+  router.post('/account-link', accountLinkLimits, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const body = parseBody(consumeLinkSchema, req.body);
+    const userId = await consumeAccountLink(db, body.token, body.purpose, body.purpose === 'verify' ? undefined : body.newPassword);
+    if (userId !== null) hub.disconnectUser(userId);
+    res.status(204).end();
+  });
+
   router.post('/signup', signupPerIp, async (req, res) => {
     const body = parseBody(signupSchema, req.body);
     if (!body.invitation && config.env === 'production') {
@@ -167,13 +196,22 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     }
     // Serialize issuance with account updates, without holding the lock during password hashing.
     const { session, mustChangePassword } = await withTransaction(db, async (client) => {
-      const { rows: [current] } = await client.query<{ status: string; must_change_password: boolean }>(
-        'SELECT status, must_change_password FROM users WHERE id = $1 AND role = $2 AND password_hash = $3 FOR SHARE',
+      const { rows: [current] } = await client.query<{ status: string; must_change_password: boolean; college_status: string }>(
+        `SELECT u.status, u.must_change_password, c.status AS college_status
+           FROM users u JOIN colleges c ON c.id = u.college_id
+          WHERE u.id = $1 AND u.role = $2 AND u.password_hash = $3 FOR SHARE OF u`,
         [found.id, body.role, found.password_hash]
       );
       if (!current) throw fail(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect for this sign-in role.');
       if (current.status !== 'active') {
         throw fail(403, 'ACCOUNT_DISABLED', 'This account is disabled. Contact the transport office.');
+      }
+      // Checked after the password, so the answer does not reveal anything to someone without it.
+      if (current.college_status !== 'active') {
+        const blocked = current.college_status === 'archived'
+          ? { code: 'COLLEGE_ARCHIVED', message: 'This college has been archived. Its CampusBus access is closed.' }
+          : { code: 'COLLEGE_SUSPENDED', message: 'CampusBus access for this college is suspended. Contact the platform operator.' };
+        throw fail(403, blocked.code, blocked.message);
       }
       const session = await createSession(client, found.id, config.sessionTtlMs);
       return { session, mustChangePassword: current.must_change_password };
@@ -186,19 +224,22 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     });
   });
 
-  router.get('/me', requireAuth(), (req, res) => {
+  router.get('/me', requireSession(), (req, res) => {
     const u = req.user!;
     res.json({
       user: { id: u.id, email: u.email, fullName: u.fullName, role: u.role },
       mustChangePassword: u.mustChangePassword,
-      csrfToken: req.csrfToken
+      csrfToken: req.csrfToken,
+      collegeStatus: u.collegeStatus,
+      scope: u.scope,
+      platformAccess: u.scope === 'platform' && u.platformGranted
     });
   });
 
   // Required after an administrator issues a temporary password, and available to any
   // signed-in user. Every session for the account is revoked, then a fresh session is
   // issued to the caller, so a stolen session cannot survive the change.
-  router.post('/change-password', requireAuth(), changePasswordFailures, async (req, res) => {
+  router.post('/change-password', requireSession(), changePasswordFailures, async (req, res) => {
     const body = parseBody(changePasswordSchema, req.body);
     const me = req.user!;
     const { rows } = await db.query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [me.id]);
@@ -211,17 +252,22 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
       throw fail(422, 'SAME_PASSWORD', 'Choose a password that is different from the current one.');
     }
     const passwordHash = await hashPassword(body.newPassword);
-    const revoked = await withTransaction(db, async (c) => {
-      await c.query(
-        'UPDATE users SET password_hash = $2, must_change_password = false, password_changed_at = now(), updated_at = now() WHERE id = $1',
-        [me.id, passwordHash]
+    const { revoked, session } = await withTransaction(db, async (c) => {
+      const changed = await c.query(
+        "UPDATE users SET password_hash = $2, must_change_password = false, password_changed_at = now(), updated_at = now() WHERE id = $1 AND password_hash = $3 AND status = 'active'",
+        [me.id, passwordHash, current.password_hash]
       );
-      return revokeAllUserSessions(c, me.id);
+      if (!changed.rowCount) throw fail(401, 'INVALID_CREDENTIALS', 'The current password is incorrect.');
+      const live = await c.query('SELECT 1 FROM sessions WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > clock_timestamp() FOR UPDATE', [me.sessionTokenHash]);
+      if (!live.rowCount) throw fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+      await c.query('DELETE FROM platform_mfa_challenges WHERE user_id = $1 AND consumed_at IS NULL', [me.id]);
+      await c.query('DELETE FROM platform_enrollment_authorizations WHERE user_id = $1 AND consumed_at IS NULL', [me.id]);
+      const revoked = await revokeAllUserSessions(c, me.id);
+      return { revoked, session: await createSession(c, me.id, config.sessionTtlMs) };
     });
     hub.disconnectUser(me.id);
     // Audit rows take their college from the tenant scope. Write through it, never through the raw pool.
     await audit(collegeDb(db, me.collegeId), me.id, 'user.password_changed', 'user', me.id, { revokedSessions: revoked, selfService: true });
-    const session = await createSession(db, me.id, config.sessionTtlMs);
     setSessionCookie(res, session.token, config.cookieSecure, config.sessionTtlMs);
     res.json({
       user: { id: me.id, email: me.email, fullName: me.fullName, role: me.role },
@@ -230,7 +276,7 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
     });
   });
 
-  router.post('/logout', requireAuth(), async (req, res) => {
+  router.post('/logout', requireSession(), async (req, res) => {
     const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
     if (token) await revokeSessionByToken(db, token);
     hub.disconnectSession(req.user!.sessionTokenHash);

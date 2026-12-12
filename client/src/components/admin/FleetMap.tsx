@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { keepPressOffMap } from '../../lib/markerPress';
 import 'leaflet/dist/leaflet.css';
+import '../../styles/admin.css';
 import { formatKolkataDateTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { etaText } from './adminShared';
 import { SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, routeColorMap, stopsSignature } from '../../lib/mapGeometry';
@@ -186,7 +187,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         .addTo(layer);
       stops.forEach((s, i) => {
         L.circleMarker([s.lat, s.lng], { radius: 7, color, weight: 3, fillColor: '#fffdf8', fillOpacity: 1 })
-          .bindTooltip(`${route.routeCode} ${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
+          .bindTooltip(`${escapeHtml(route.routeCode)} ${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
           .addTo(layer);
       });
     }

@@ -223,3 +223,70 @@ textarea { min-height: 80px; resize: vertical; }
 .leaflet-container {
   isolation: isolate;
 }
+
+/* ---- Super Admin ------------------------------------------------------------------------------------------
+   Same tokens and neubrutalist surfaces as the other dashboards. Platform-only layout lives here. */
+.sa-shell { min-height: 100dvh; background: var(--color-page); }
+.sa-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-bottom: 2px solid var(--color-border); background: var(--color-surface); }
+.sa-brand, .sa-session { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.sa-brand > svg { width: 2.5rem; height: auto; flex: 0 0 auto; }
+.sa-badge { padding: 2px var(--space-3); border: 2px solid var(--color-border); border-radius: 999px; background: var(--color-raised); font-size: 12px; font-weight: 700; }
+.sa-user { font-weight: 600; }
+.sa-nav { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-4) var(--space-6) 0; }
+.sa-tab { box-shadow: var(--shadow-1); }
+.sa-tab-active { background: var(--color-raised); }
+.sa-main { padding: var(--space-6); display: grid; gap: var(--space-6); }
+.sa-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.sa-section-head h2 { margin: 0; }
+.sa-tiles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.sa-tile { display: grid; gap: var(--space-1); }
+.sa-tile-value { font-size: 28px; font-weight: 800; }
+.sa-tile-label { font-weight: 600; }
+.sa-two-col { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.sa-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.sa-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); }
+.sa-search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); flex: 1; min-width: 240px; }
+.sa-search .field { flex: 1; margin: 0; }
+.sa-toolbar > .field { margin: 0; min-width: 180px; }
+.sa-college-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
+.sa-college { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.sa-college-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
+.sa-status-active { background: var(--lp-green); }
+.sa-status-suspended { background: var(--lp-pink); }
+.sa-status-archived { background: var(--lp-blue); }
+.sa-pager { display: flex; align-items: center; justify-content: center; gap: var(--space-4); }
+.sa-create, .sa-lifecycle { display: grid; gap: var(--space-2); }
+.sa-create { max-width: 560px; }
+.sa-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.sa-check { display: flex; align-items: flex-start; gap: var(--space-3); margin: var(--space-2) 0; font-weight: 600; }
+.sa-check input { width: auto; min-height: 0; margin-top: 3px; }
+.sa-counts { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); margin: 0; }
+.sa-counts > div { border: 2px solid var(--color-border); border-radius: var(--radius-sm); padding: var(--space-3); }
+.sa-counts dt { font-size: 12px; font-weight: 700; }
+.sa-counts dd { margin: 0; font-size: 22px; font-weight: 800; }
+.sa-history { padding-left: var(--space-6); display: grid; gap: var(--space-2); }
+.sa-enroll { border: 2px dashed var(--color-border); border-radius: var(--radius-sm); padding: var(--space-4); margin-bottom: var(--space-4); }
+.sa-secret { display: inline-block; word-break: break-all; padding: var(--space-2) var(--space-3); border: 2px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); }
+.sa-codes { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); padding-left: var(--space-6); }
+.sa-modal-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: var(--space-4); background: rgb(0 0 0 / 0.45); }
+.sa-modal { width: min(720px, 100%); max-height: 90dvh; overflow-y: auto; display: grid; gap: var(--space-3); }
+.sa-modal-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.sa-modal-head h2 { margin: 0; font-size: 20px; }
+@media (max-width: 640px) {
+  .sa-main { padding: var(--space-4); }
+  .sa-header { padding: var(--space-4); }
+  .sa-college { align-items: stretch; }
+}
+
+.sa-platform-fleet { display: grid; gap: var(--space-4); min-width: 0; }
+.sa-platform-fleet > .card { min-width: 0; }
+.sa-platform-fleet .sa-pager { flex-wrap: wrap; margin-top: var(--space-4); }
+.sa-record { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); }
+.sa-record dt { font-weight: 700; }
+.sa-record dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sa-platform-fleet .fleet-map {
+  isolation: isolate;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-1);
+}

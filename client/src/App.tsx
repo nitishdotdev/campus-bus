@@ -1,6 +1,10 @@
 import { lazy, Suspense } from 'react';
-import { createBrowserRouter, createRoutesFromElements, Outlet, Route, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider } from 'react-router-dom';
 import { AuthProvider } from './lib/auth';
+import { PlatformAuthProvider } from './lib/platformAuth';
+import { SessionTimeoutDialog } from './components/platform/SessionTimeoutDialog';
+import { PlatformLogin } from './pages/platform/PlatformLogin';
+import { PlatformDashboard } from './pages/platform/PlatformDashboard';
 import { RequireRole } from './components/RequireRole';
 import { Landing } from './pages/Landing';
 import { PublicLayout } from './components/public/PublicLayout';
@@ -10,6 +14,7 @@ import { ChooseRole } from './pages/ChooseRole';
 import { PublicAuth } from './components/auth/AuthLayout';
 import { SignIn } from './pages/SignIn';
 import { SignUp } from './pages/SignUp';
+import { AccountEmailLink, VerifyRecoveryEmail } from './pages/AccountEmailLink';
 import { ChangePassword } from './pages/ChangePassword';
 
 const BusChat = lazy(() => import('./pages/student/BusChat').then((m) => ({ default: m.BusChat })));
@@ -62,6 +67,13 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="/signin" element={<PublicAuth><SignIn /></PublicAuth>} />
     <Route path="/signup" element={<PublicAuth><SignUp /></PublicAuth>} />
     <Route path="/account/password" element={<ChangePassword />} />
+    <Route path="/account/email-link" element={<AccountEmailLink />} />
+    <Route path="/account/recovery-email" element={<VerifyRecoveryEmail />} />
+    <Route path="/super-admin" element={<PlatformAuthProvider><SessionTimeoutDialog /><Outlet /></PlatformAuthProvider>}>
+      <Route index element={<Navigate to="/super-admin/dashboard" replace />} />
+      <Route path="login" element={<PlatformLogin />} />
+      <Route path="dashboard" element={<PlatformDashboard />} />
+    </Route>
     <Route path="/student" element={<RequireRole role="student"><StudentRoot /></RequireRole>}>
       <Route index element={<StudentDashboard />} />
       <Route path="buses" element={<AvailableBusesPage />} />

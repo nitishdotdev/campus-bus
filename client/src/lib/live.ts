@@ -8,7 +8,7 @@ import { useThresholds } from './config';
 /** Window event fired when the server reports that this user's assignment changed. */
 export const ASSIGNMENT_CHANGED_EVENT = 'campusbus:assignment-changed';
 
-export type LiveScope = { kind: 'route'; routeId: number; hideDisabled?: boolean } | { kind: 'fleet' };
+export type LiveScope = { kind: 'route'; routeId: number; hideDisabled?: boolean } | { kind: 'fleet' } | { kind: 'platformFleet' };
 
 interface Snapshot {
   buses: BusLive[];
@@ -25,7 +25,10 @@ const RETRY_MAX_MS = 20_000;
 const RELEASE_GRACE_MS = 250;
 
 /** One consumer of the shared connection: a mounted hook instance. */
+type OperationChange = 'announcements' | 'incidents' | 'transport';
+
 interface Subscriber {
+  onOperation?: (change: OperationChange) => void;
   subscribe: () => void;
   onUpdate: (bus: BusLive) => void;
   /** The bus left a route this subscriber watches; version orders it against other updates. */
@@ -45,6 +48,7 @@ interface Subscriber {
  * reports the error to every subscriber, so a revoked session stops reconnecting.
  */
 class LiveConnection {
+  constructor(private readonly ticketPath = '/api/auth/socket-ticket') {}
   private socket: Socket | null = null;
   private subscribers = new Set<Subscriber>();
   private connected = false;
@@ -105,6 +109,10 @@ class LiveConnection {
     const assignmentChanged = () => window.dispatchEvent(new Event(ASSIGNMENT_CHANGED_EVENT));
     socket.on('assignment:released', assignmentChanged);
     socket.on('assignment:assigned', assignmentChanged);
+    socket.on('trip:ended', assignmentChanged);
+    socket.on('operations:changed', (change: OperationChange) => {
+      for (const subscriber of this.subscribers) subscriber.onOperation?.(change);
+    });
     socket.on('chat:changed', (tripId: number) => {
       for (const subscriber of this.subscribers) subscriber.onChatChange?.(tripId);
     });
@@ -117,7 +125,7 @@ class LiveConnection {
     this.attempting = true;
     try {
       // Each attempt exchanges the same-origin session for a fresh one-use ticket.
-      const { ticket } = await api<{ ticket: string }>('POST', '/api/auth/socket-ticket');
+      const { ticket } = await api<{ ticket: string }>('POST', this.ticketPath);
       if (this.socket !== socket) return;
       socket.auth = { ticket };
       socket.connect();
@@ -187,6 +195,7 @@ class LiveConnection {
 }
 
 const liveConnection = new LiveConnection();
+const platformConnection = new LiveConnection('/api/super-admin/socket-ticket');
 
 /**
  * Live bus state for a route or the whole fleet.
@@ -205,7 +214,7 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
   const [error, setError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const offsetRef = useRef(0);
-  const scopeKey = scope.kind === 'route' ? `route:${scope.routeId}` : 'fleet';
+  const scopeKey = scope.kind === 'route' ? `route:${scope.routeId}` : scope.kind;
 
   useEffect(() => {
     const tick = setInterval(() => setNowMs(Date.now() + offsetRef.current), 1000);
@@ -215,7 +224,8 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
   useEffect(() => {
     let active = true;
     // The ordering rules (removals, tombstones, snapshot checkpoints) live in LiveBusView, which is tested directly.
-    const view = new LiveBusView((b) => scope.kind === 'fleet' || b.routeId === scope.routeId);
+    const view = new LiveBusView((b) => scope.kind !== 'route' || b.routeId === scope.routeId);
+    const connection = scope.kind === 'platformFleet' ? platformConnection : liveConnection;
     const show = (changed: boolean) => {
       if (active && changed) setBuses(view.state());
     };
@@ -225,7 +235,7 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
         const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', `/api/routes/${scope.routeId}/live`);
         return { buses: r.buses, serverTime: r.serverTime };
       }
-      const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', '/api/admin/fleet');
+      const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', scope.kind === 'platformFleet' ? '/api/super-admin/fleet' : '/api/admin/fleet');
       return { buses: r.buses, serverTime: r.serverTime };
     };
 
@@ -240,22 +250,26 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
 
     const subscriber: Subscriber = {
       subscribe: () => {
-        const event = scope.kind === 'route' ? 'route:subscribe' : 'fleet:subscribe';
+        const event = scope.kind === 'route' ? 'route:subscribe' : scope.kind === 'platformFleet' ? 'platform:fleet:subscribe' : 'fleet:subscribe';
         const payload = scope.kind === 'route' ? { routeId: scope.routeId } : {};
         const checkpoint = view.checkpoint();
-        liveConnection.emit(event, payload, (ack) => {
+        connection.emit(event, payload, (ack) => {
           if (!active) return;
-          if (ack.ok && ack.buses && ack.serverTime) applySnapshot(ack.buses, ack.serverTime, checkpoint);
+          if (ack.ok && ack.buses && ack.serverTime) {
+            if (scope.kind === 'platformFleet') setConnected(connection.isConnected());
+            applySnapshot(ack.buses, ack.serverTime, checkpoint);
+          }
           else if (ack.error) setError(ack.error.message);
         });
       },
       onUpdate: (b) => show(view.update(b)),
+      onFleetInvalidated: scope.kind === 'platformFleet' ? () => load() : undefined,
       onRemove: (busId, routeId, version) => {
         if (scope.kind === 'route' && routeId !== scope.routeId) return;
         show(view.remove(busId, version));
       },
       onConnection: (isConnected) => {
-        if (active) setConnected(isConnected);
+        if (active && (scope.kind !== 'platformFleet' || !isConnected)) setConnected(isConnected);
       },
       onAuthError: (message) => {
         if (!active) return;
@@ -272,10 +286,10 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
         .catch((e: Error) => active && setError(e.message));
     };
     load();
-    liveConnection.add(subscriber);
+    connection.add(subscriber);
 
     const poll = setInterval(() => {
-      if (liveConnection.isConnected()) return;
+      if (scope.kind !== 'platformFleet' && connection.isConnected()) return;
       const checkpoint = view.checkpoint();
       fetchSnapshot()
         .then((s) => applySnapshot(s.buses, s.serverTime, checkpoint))
@@ -285,8 +299,8 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
     return () => {
       active = false;
       clearInterval(poll);
-      if (scope.kind === 'route') liveConnection.emit('route:unsubscribe', { routeId: scope.routeId }, () => undefined);
-      liveConnection.remove(subscriber);
+      if (scope.kind === 'route') connection.emit('route:unsubscribe', { routeId: scope.routeId }, () => undefined);
+      connection.remove(subscriber);
       setConnected(false);
       setBuses({});
       setLoaded(false);
@@ -366,4 +380,23 @@ export function useChatUpdates(tripId: number, reload: () => void) {
     };
   }, [tripId, reload]);
   return connected;
+}
+
+/** Observes invalidations over the existing scoped connection. This carries no records. */
+export function useOperationUpdates(change: OperationChange | 'all', reload: () => void, platform = false) {
+  useEffect(() => {
+    const connection = platform ? platformConnection : liveConnection;
+    const subscriber: Subscriber = {
+      subscribe() {
+        if (platform) connection.emit('platform:operations:subscribe', {}, (ack) => { if (ack.ok) reload(); });
+        else reload();
+      },
+      onOperation(kind) { if (change === 'all' || change === kind) reload(); },
+      onUpdate: () => undefined,
+      onConnection: () => undefined,
+      onAuthError: () => undefined
+    };
+    connection.add(subscriber);
+    return () => connection.remove(subscriber);
+  }, [change, reload, platform]);
 }

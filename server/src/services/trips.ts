@@ -5,6 +5,7 @@ import type { Config } from '../config.js';
 import { withTransaction, type Db } from '../db.js';
 import { fail } from '../lib/http.js';
 import { getBusLive } from './live.js';
+import { assertUserCollegeActive } from './collegeLifecycle.js';
 
 export interface TripSummary {
   id: number;
@@ -71,6 +72,7 @@ export interface TripServiceDeps {
  */
 export async function startTrip(deps: TripServiceDeps, driverId: number, source: TelemetrySource, scheduleId?: number): Promise<TripSummary> {
   const trip = await withTransaction(deps.db, async (c) => {
+    await assertUserCollegeActive(c, driverId);
     const { rows } = await c.query<{ id: number; bus_id: number; route_id: number; bus_status: string; route_status: string }>(
       `SELECT a.id, a.bus_id, a.route_id, b.status AS bus_status, r.status AS route_status
          FROM assignments a
@@ -165,6 +167,7 @@ export async function recordTelemetry(
   nowMs: number = Date.now()
 ): Promise<TelemetryResult & { busId?: number }> {
   const outcome = await withTransaction(deps.db, async (c) => {
+    await assertUserCollegeActive(c, driverId);
     const t = await ownTripForUpdate(c, driverId, tripId);
     if (t.status !== 'active') throw fail(409, 'TRIP_NOT_ACTIVE', 'This trip has ended. Start a new trip to share location.');
     if (s.source !== t.source) throw fail(422, 'SOURCE_MISMATCH', 'Telemetry source does not match this trip.');
@@ -262,7 +265,7 @@ export async function endTrip(deps: TripServiceDeps, driverId: number, tripId: n
   const result = await withTransaction(deps.db, async (c) => {
     const t = await ownTripForUpdate(c, driverId, tripId);
     if (t.status === 'ended') return { trip: t, changed: false };
-    const updated = await c.query<TripRow>("UPDATE trips SET status = 'ended', ended_at = now() WHERE id = $1 RETURNING *", [t.id]);
+    const updated = await c.query<TripRow>("UPDATE trips SET status = 'ended', ended_at = now(), end_reason = 'completed' WHERE id = $1 RETURNING *", [t.id]);
     await c.query(
       `UPDATE bus_live SET trip_active = false, version = version + 1, updated_at = now()
         WHERE bus_id = $1 AND trip_id = $2`,

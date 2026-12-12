@@ -1,17 +1,24 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { Role } from '@campusbus/shared';
 import type { Db } from '../db.js';
-import { csrfMatches, findSession, SESSION_COOKIE } from '../lib/sessions.js';
+import { csrfMatches, findSession, SESSION_COOKIE, type SessionScope } from '../lib/sessions.js';
 import { fail } from '../lib/http.js';
 
 export interface AuthUser {
   id: number;
+  /** The account's college. Always set: college_id is NOT NULL. Platform authority never depends on it. */
   collegeId: number;
   email: string;
   fullName: string;
   role: Role;
   mustChangePassword: boolean;
   sessionTokenHash: string;
+  scope: SessionScope;
+  /** Derived per request from platform_admins. Never taken from the client. */
+  platformGranted: boolean;
+  /** The college's lifecycle status, read per request. Platform sessions do not depend on it. */
+  collegeStatus: 'active' | 'suspended' | 'archived';
+  reauthenticatedAt: Date | null;
 }
 
 declare module 'express-serve-static-core' {
@@ -37,7 +44,11 @@ export function loadSession(db: Db) {
         fullName: s.fullName,
         role: s.role,
         mustChangePassword: s.mustChangePassword,
-        sessionTokenHash: s.tokenHash
+        sessionTokenHash: s.tokenHash,
+        scope: s.scope,
+        platformGranted: s.platformGranted,
+        collegeStatus: s.collegeStatus,
+        reauthenticatedAt: s.reauthenticatedAt
       };
       req.csrfToken = s.csrfToken;
     }
@@ -64,11 +75,65 @@ export function csrfGuard(allowedOrigins: ReadonlySet<string>) {
   };
 }
 
+/** Any valid session, whatever its scope. Use only for account-level routes (sign-out, own profile, password). */
+export function requireSession() {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.user) return next(fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'));
+    next();
+  };
+}
+
+/**
+ * College-scoped access. Only a college session passes, and the optional roles narrow it further.
+ * A platform session is refused here even for an administrator, so platform authority never
+ * reaches tenant endpoints implicitly. A college session always carries a college ID.
+ */
 export function requireAuth(...roles: Role[]) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.user) return next(fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'));
+    if (req.user.scope !== 'college') {
+      return next(fail(403, 'FORBIDDEN_SCOPE', 'Use the college dashboard for this action.'));
+    }
+    // A suspended or archived college closes its college sessions. Platform sessions are unaffected.
+    if (req.user.collegeStatus !== 'active') {
+      const blocked = req.user.collegeStatus === 'archived'
+        ? { code: 'COLLEGE_ARCHIVED', message: 'This college has been archived. Its CampusBus access is closed.' }
+        : { code: 'COLLEGE_SUSPENDED', message: 'CampusBus access for this college is suspended. Contact the platform operator.' };
+      return next(fail(403, blocked.code, blocked.message));
+    }
     if (roles.length > 0 && !roles.includes(req.user.role)) {
       return next(fail(403, 'FORBIDDEN', 'You do not have access to this resource.'));
+    }
+    next();
+  };
+}
+
+/**
+ * Platform access. Requires a platform-scoped session AND an active, unrevoked platform grant on an
+ * active administrator. Both are read on every request, so revocation takes effect immediately.
+ * There is no bypass: a college session is refused even when its account holds a grant.
+ */
+export function requirePlatform() {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.user) return next(fail(401, 'UNAUTHENTICATED', 'Sign in to continue.'));
+    if (req.user.scope !== 'platform') {
+      return next(fail(403, 'FORBIDDEN_SCOPE', 'Sign in through the Super Admin login to continue.'));
+    }
+    if (!req.user.platformGranted) {
+      return next(fail(403, 'PLATFORM_ACCESS_REVOKED', 'Platform access is not active for this account.'));
+    }
+    next();
+  };
+}
+
+export const RECENT_AUTH_MS = 5 * 60_000;
+
+/** Step-up: the session must have re-entered its password within the given window. */
+export function requireRecentAuth(maxAgeMs: number = RECENT_AUTH_MS, now: () => number = Date.now) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    const at = req.user?.reauthenticatedAt?.getTime() ?? 0;
+    if (!at || now() - at > maxAgeMs) {
+      return next(fail(403, 'REAUTH_REQUIRED', 'Confirm your password to continue.'));
     }
     next();
   };

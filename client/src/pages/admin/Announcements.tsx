@@ -3,6 +3,7 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { AsyncStatus, Notice, PageHeader, Unsupported, errText, useFocusTarget, whenText } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { ApiError, api } from '../../lib/api';
+import { useOperationUpdates } from '../../lib/live';
 import { useApiData } from '../../lib/useApiData';
 
 interface AnnouncementRow {
@@ -39,6 +40,7 @@ export function AnnouncementsPage() {
 
   const [offset, setOffset] = useState(0);
   const list = useApiData<{ items: AnnouncementRow[]; total: number }>(`/api/admin/announcements?limit=${PAGE_SIZE}&offset=${offset}`);
+  useOperationUpdates('announcements', list.reload);
   const [msg, setMsg] = useState<Msg | null>(null);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');

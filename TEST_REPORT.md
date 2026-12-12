@@ -951,3 +951,19 @@ Run from the `endpoint-probe` workflow because the build sandbox cannot reach th
 | Feature-branch Preview | any path | 302 to Vercel deployment protection, so the probe cannot reach it |
 
 Finding: production Vercel-to-Render proxying works at the time of the probe. The PR #21 staging backend and the feature-branch Preview used different `API_PROXY_SECRET` values, which is a likely source of the Preview `503 BACKEND_UNAVAILABLE`. Both were rotated to one new value on 2026-12-10. The Vercel Preview rebuild after rotation was not confirmed from this environment; verify it in a browser before treating the Preview as fixed.
+
+## Super Admin, draft PR #28
+
+The starting checkpoint was `27b87ac290a777f4c6410be2c99ab9244ac7e3a5`. Its Actions run recorded successful lint, typecheck, build, integration and restore steps before it was superseded. [Checkpoint Actions run](https://github.com/nitishdotdev/campus-bus/actions/runs/48765004332)
+
+Local PostgreSQL 16 passed the account-link and fleet regression suite. The full suite at the account/operations increment passed 47 shared, 384 server and 5 release helper tests. The Chromium Accounts and Fleet tests passed, including the 320 px viewport and WCAG axe scan. Fresh, staged-data, and repeated backup/restore checks passed locally. Production and full dependency audits both reported zero vulnerabilities. Firefox and WebKit verification uses GitHub Actions because the local Firefox profile initialization and WebKit system dependencies blocked those launches.
+
+The final local shared, PostgreSQL server and release-helper totals were 47, 388 and 5. Server cases exercised password link expiry and concurrent use, cross-college access, socket authorization and revocation, audit correlation, and realtime notification delivery across the four roles.
+
+The full Chromium suite passed 126 tests on a stable checkout. GitHub Actions passed 126 tests in Firefox and 126 in WebKit and completed its Chromium browser step at `8c0f6bc`. The later audit-correlation increment passed the two focused Chromium tests, all eight platform fleet viewport checks in that suite, lint, typecheck, build, the Vercel source-map and release metadata checks, and both dependency audits. [Cross-browser Actions run](https://github.com/nitishdotdev/campus-bus/actions/runs/48770059371)
+
+## Independent Super Admin release audit
+
+The exact requested baseline passed the full GitHub verify job and 126 browser tests in each of Chromium, Firefox and WebKit. An independent Chromium workflow exercised real HTTP, WebSockets and PostgreSQL 16, with a stub only for mail transport and synthetic campus records. All 12 platform sections were inspected at eight viewport widths and scanned at 390 px. [Baseline Actions](https://github.com/nitishdotdev/campus-bus/actions/runs/48772846676) · [Audit and screenshot index](docs/SUPER_ADMIN_RELEASE_AUDIT.md)
+
+The follow-up local suite passed 47 shared, 392 server, and 5 release-helper tests. The isolated backup and restore drill passed. Production and full dependency audits reported zero vulnerabilities. The PR checks track CI for the published follow-up head.
