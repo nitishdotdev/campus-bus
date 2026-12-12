@@ -1,3 +1,4 @@
+import { useThresholds } from '../../lib/config';
 import { DriverPortrait } from '../../components/driver/DriverPortrait';
 import { ServiceNotices } from '../../components/ServiceNotices';
 import { useMemo, useState } from 'react';
@@ -267,6 +268,8 @@ function GpsAndPassengers() {
   const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
   const reported = d.trip && ownBus?.tripId === d.trip.id ? ownBus.passengerCount : null;
   const t = d.telemetry;
+  const thresholds = useThresholds();
+  const deliveryLate = t.lastSuccessAgeS !== null && t.lastSuccessAgeS > thresholds.liveMaxAgeS;
   const blocked = t.permission === 'denied' || t.permission === 'unsupported' || t.permission === 'insecure';
   return (
     <section className="nb-panel nb-ops-gps" aria-labelledby="gps-heading">
@@ -278,17 +281,22 @@ function GpsAndPassengers() {
           </p>
         )}
         {d.trip && t.notice && <p className="nb-alert nb-alert-warn" role="status">{t.notice}</p>}
-        <div className="telemetry" aria-live="polite">
+        {d.trip && !blocked && !t.notice && (deliveryLate || !t.online) && (
+          <p className="nb-alert nb-alert-warn" role="status">
+            Delivery interrupted. Park safely before checking signal and location permission. Keep this tab visible.
+          </p>
+        )}
+        <div className="telemetry">
           <dl className="nb-gps-facts">
             <dt>Permission</dt>
             <dd>{permissionText(t)}</dd>
             <dt>GPS</dt>
             <dd>{gpsSummary(t)}</dd>
             <dt>Connection</dt>
-            <dd>{connectionText(t)}</dd>
+            <dd role="status">{connectionText(t)}</dd>
             {d.trip && <>
               <dt>Server delivery</dt>
-              <dd>{t.lastSuccessAgeS === null ? 'Awaiting first accepted fix' : `Accepted ${t.lastSuccessAgeS}s ago`}</dd>
+              <dd>{t.lastSuccessAgeS === null ? 'Awaiting first accepted fix' : `Last accepted ${t.lastSuccessAgeS}s ago`}</dd>
             </>}
           </dl>
         </div>

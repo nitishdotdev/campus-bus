@@ -819,30 +819,15 @@
   background: #000;
 }
 
-.admin-live-link-wrap {
-  margin: 0;
-}
-
-.admin-livelink.stat {
-  min-height: 0;
+.admin-live-controls .admin-live-pill.stat {
   flex-direction: row;
-  gap: 8px;
-  padding: 6px 10px;
-  box-shadow: 3px 3px 0 #000;
-  border-width: 2px;
-}
-
-.admin-livelink.stat dt,
-.admin-livelink.stat dd {
-  font-weight: 700;
-  font-size: 13px;
+  min-height: 0;
+  box-shadow: none;
   color: var(--a-on);
 }
 
-[data-theme='dark'] .admin-livelink.stat dt,
-[data-theme='dark'] .admin-livelink.stat dd {
-  color: var(--a-text);
-}
+.admin-live summary { cursor: pointer; font-weight: 800; padding-block: 8px; }
+.admin-live details li { margin-block: 8px; }
 
 .admin-campus-chip {
   display: flex;

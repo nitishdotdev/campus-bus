@@ -2,6 +2,16 @@
 
 Short, dated records of the choices that shape the code, followed by the limitations that remain. Update this file when a decision changes. Do not delete old decisions; mark them superseded.
 
+## Trace a live bus from a fix to a dashboard
+
+1. `client/src/lib/driverTelemetry.ts` collects device fixes. Only an accepted response counts as a new server delivery. Distinguish permission, GPS acquisition, request state and server receipt.
+2. `server/src/services/trips.ts` validates the assignment, trip source and ordered samples under lock. `shared/src/stops.ts` advances the persisted cursor after dwell. Do not infer arrivals from ETA or skip a missed stop.
+3. `server/src/services/live.ts` reads the current trip, ordered stops and nine newest samples. `arrivals.ts` owns live ETA. `shared/src/domain.ts` defines the additive BusLive forecast. The older single-speed estimateEta helper is not the live predictor.
+4. `server/src/realtime/hub.ts` publishes authorized updates. Keep college queries scoped and platform tickets separate. `shared/src/liveView.ts` reconciles versioned snapshots and removals. `client/src/lib/currentForecast.ts` projects countdowns on the server clock and hides non-live or expired estimates. Never mutate the socket store from a timer.
+5. From the repository root after building shared, run `npm test -w server -- test/arrivals.test.ts` for deterministic traces. For real PostgreSQL and sockets use `cd client && npx playwright test zzzz-four-role-operations --project=chromium --trace off` with local disposable campusbus_e2e only. The harness resets its database. Never use a production URL.
+
+Stop chords and a 20-second intermediate dwell are low-confidence heuristics. For calibration, first obtain verified direction-specific polylines, version them with ordered stops, and compare predicted versus confirmed arrivals by segment on held-out trips. Measure availability, absolute error and bias before changing confidence. Keep identifiers and raw GPS out of aggregate reports.
+
 ## System overview
 
 ```
@@ -79,7 +89,7 @@ Clock skew is handled by treating a `receivedAt` in the future as age zero.
 - The cursor only moves forward, one stop per confirmation.
 - Jitter around a stop is covered by property tests: no sequence of jittered fixes without a dwell advances the cursor.
 
-### ADR-011 ETA is conservative
+### ADR-011 ETA is conservative (superseded by the live forecast contract below)
 ETA uses remaining distance and recent reliable speed, with a speed floor and ceiling, and is shown with an uncertainty. It is `null` when speed is unknown or stale. The UI never shows a precise ETA from a guessed speed.
 
 ### ADR-012 Leaflet directly, not `react-leaflet`

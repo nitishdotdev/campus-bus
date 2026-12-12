@@ -1,3 +1,4 @@
+import { arrivalLabel } from '../../lib/currentForecast';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { formatKolkataDateTime } from '@campusbus/shared';
 import { ApiError } from '../../lib/api';
@@ -24,9 +25,7 @@ export function relativeText(iso: string, nowMs: number = Date.now()): string {
 
 /** Estimated time to the next stop, or "Unavailable" when the server could not estimate it. */
 export function etaText(seconds: number | null, uncertainty: number | null): string {
-  if (seconds === null) return 'Unavailable';
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  return `~${minutes} min ±${Math.ceil((uncertainty ?? 60) / 60)} · Low confidence`;
+  return arrivalLabel(seconds, uncertainty);
 }
 
 /** Inline status line. Use role="alert" for failures and role="status" for confirmations. */

@@ -1,4 +1,4 @@
-import { currentForecast } from './currentForecast';
+import { arrivalLabel, currentForecast } from './currentForecast';
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { computeTrackingStatus, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { api } from './api';
@@ -97,14 +97,7 @@ export function etaLabel(
 ): string {
   if (!bus.tripActive) return 'Available when a trip starts';
   if (status !== 'LIVE' && status !== 'DEGRADED') return 'Not available: location is not current';
-  return bus.etaToNextStopS === null ? 'Unavailable' : formatEtaMinutes(bus.etaToNextStopS, bus.etaUncertaintyS) + ' · Low confidence';
-}
-
-export function formatEtaMinutes(etaS: number | null, uncertaintyS: number | null): string {
-  if (etaS === null) return 'Unavailable';
-  const minutes = Math.max(1, Math.round(etaS / 60));
-  const spread = Math.max(1, Math.round((uncertaintyS ?? 0) / 60));
-  return `About ${minutes} min (±${spread} min)`;
+  return arrivalLabel(bus.etaToNextStopS, bus.etaUncertaintyS);
 }
 
 /** Refresh the signed-in student’s route catalog alongside live bus data. */

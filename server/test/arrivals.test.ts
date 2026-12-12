@@ -33,3 +33,29 @@ it('withholds an ETA when moving away from a missed stop without advancing to a 
   const receding = recent.map(s => ({ ...s, lat: 40 - s.lat }));
   expect(predictArrivals({ ...fix, lat: 19.999 }, { upcoming, recent: receding }, now)).toBeNull();
 });
+
+it('detects a stop after motion even with a stale nonzero sensor speed and GPS jitter', () => {
+  const samples = [0, 2, -1, 3, -60, -120].map((metres, i) => ({
+    lat: fix.lat + metres / 111_195, lng: fix.lng, time: now - 4000 * i, accuracy: 5, speed: 6
+  }));
+  expect(predictArrivals(fix, { upcoming, recent: samples }, now)).toBeNull();
+});
+
+it('detects gradual divergence when no individual five-second step exceeds the threshold', () => {
+  const samples = [0, 20, 40, 60].map((metres, i) => ({
+    lat: fix.lat + metres / 111_195, lng: fix.lng, time: now - 5000 * i, accuracy: 5, speed: 4
+  }));
+  expect(predictArrivals({ ...fix, speedMps: 4 }, { upcoming, recent: samples }, now)).toBeNull();
+});
+
+it('does not reuse a prior speed across a gap in live fixes', () => {
+  const prior = { ...recent[1]!, time: now - 30000 };
+  expect(predictArrivals({ ...fix, speedMps: null }, { upcoming, recent: [prior] }, now)).toBeNull();
+});
+
+it('resumes after confirmed departure without carrying the dwell into the speed median', () => {
+  const samples = [0, -30, -60, -60, -60].map((metres, i) => ({
+    lat: fix.lat + metres / 111_195, lng: fix.lng, time: now - 3000 * i, accuracy: 5, speed: i < 2 ? 10 : 0
+  }));
+  expect(predictArrivals({ ...fix, speedMps: 10 }, { upcoming, recent: samples }, now)?.stops[0]?.etaS).toBe(111);
+});

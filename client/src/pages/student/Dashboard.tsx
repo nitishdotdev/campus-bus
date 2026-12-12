@@ -1,3 +1,4 @@
+import { arrivalLabel } from '../../lib/currentForecast';
 import { TransportNotifications } from '../../components/student/TransportNotifications';
 import { ServiceNotices, useServiceNotices } from '../../components/ServiceNotices';
 import { useEffect, useMemo, useState } from 'react';
@@ -330,6 +331,8 @@ function TrackedBusPanel({
   onPick: (id: number) => void;
   onClear: () => void;
 }) {
+  const boarding = route.stops.find(stop => stop.id === boardingStopId);
+  const forecast = selected?.forecast?.stops.find(stop => stop.position === boarding?.position);
   return (
     <section className="nb-panel nb-tracked" aria-labelledby="tracked-heading">
       <header className="nb-panel-head nb-yellow">
@@ -362,6 +365,15 @@ function TrackedBusPanel({
             <p className="nb-bus-code">{selected.busCode}</p>
             <StatusBadge status={statusOf(selected)} />
           </div>
+          {boarding && (
+            <div className="nb-boarding-summary">
+              <strong>Boarding at {boarding.name}</strong>
+              <span>{!selected.tripActive ? 'No active trip · Check the timetable'
+                : boarding.position < selected.nextStopIndex ? 'Already passed · Check the next departure'
+                : forecast ? arrivalLabel(forecast.etaS, forecast.uncertaintyS)
+                : 'No reliable ETA yet · Check service notices'}</span>
+            </div>
+          )}
           <p className="nb-muted nb-status-sentence">{statusSentence(selected, statusOf(selected))}</p>
           <p className="nb-muted">
             {selected.driverName && <>Driver · {selected.driverName} </>}
@@ -374,7 +386,7 @@ function TrackedBusPanel({
               <dd>{selected.completed ? 'Route complete' : selected.tripActive ? selected.nextStopName ?? 'Unknown' : 'Not started'}</dd>
             </div>
             <div>
-              <dt><Icon name="clock" size={18} /> ETA</dt>
+              <dt><Icon name="clock" size={18} /> Next stop ETA</dt>
               <dd>{etaLabel(selected, statusOf(selected))}</dd>
             </div>
             <div>
@@ -399,7 +411,7 @@ function TrackedBusPanel({
                 && haversineMeters(stop, selected.position) <= 500;
               const prediction = selected.forecast?.stops[stop.position - selected.nextStopIndex];
               return <li key={stop.position}>{stop.name}{stop.id === boardingStopId && <strong> · Your boarding stop</strong>} <span>{passed ? 'Passed' : approaching ? 'Approaching' : 'Upcoming'}
-                {!passed && prediction?.position === stop.position && <strong> · {prediction.etaS < 60 ? 'Under 1 min' : `~${Math.round(prediction.etaS / 60)} min`}</strong>}
+                {!passed && prediction?.position === stop.position && <strong> · {arrivalLabel(prediction.etaS)}</strong>}
               </span></li>;
             })}
           </ol>
@@ -456,7 +468,7 @@ function SelectBusPrompt({
 function statusSentence(bus: BusLive, status: TrackingStatus): string {
   switch (status) {
     case 'LIVE':
-      return 'Position received within the last 15 seconds.';
+      return 'Live position received.';
     case 'DEGRADED':
       return 'Position is older or less precise than usual.';
     case 'STALE':

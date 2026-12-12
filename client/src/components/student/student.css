@@ -349,6 +349,13 @@
 .nb-dash-grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr); gap: 20px; align-items: start; }
 .nb-dash-grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
 .nb-dash-grid .nb-map-panel { grid-column: 1; }
+.nb-boarding-summary {
+  display: grid;
+  gap: var(--space-2);
+  border-inline-start: 5px solid var(--nb-yellow);
+  padding-inline: var(--space-3);
+  overflow-wrap: anywhere;
+}
 .nb-tracked-body { padding: 16px; display: grid; gap: 12px; }
 .nb-tracked-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .nb-bus-code { margin: 0; font-family: var(--nb-display); font-size: 30px; line-height: 1; }

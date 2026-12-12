@@ -240,6 +240,12 @@ textarea { min-height: 80px; resize: vertical; }
 .sa-section-head h2 { margin: 0; }
 .sa-tiles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 .sa-tile { display: grid; gap: var(--space-1); }
+.sa-platform-fleet .sa-tiles {
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(130px, 18%)), 1fr));
+}
+.sa-platform-fleet .sa-tile { padding: var(--space-3); }
+.sa-platform-fleet .sa-toolbar > .field { flex: 1 1 200px; min-width: 0; }
 .sa-tile-value { font-size: 28px; font-weight: 800; }
 .sa-tile-label { font-weight: 600; }
 .sa-two-col { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }

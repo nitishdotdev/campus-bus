@@ -96,6 +96,10 @@ test('a newly enabled college runs one complete four-role transport service', as
       expect(assignment.id).toBe(assignmentId);
       expect(Date.parse(assignment.acknowledgedAt)).toBeGreaterThan(0);
       expect(activeTrip).toBeNull();
+      await S.goto('/student/routes/' + route.id);
+      await S.getByLabel('Preferred boarding stop').selectOption({ label: 'Test library' });
+      await S.getByRole('button', { name: 'Set as preferred route' }).click();
+      await expect(S.getByText('Boarding preference saved.')).toBeVisible();
       await S.goto('/student');
       await S.getByRole('button', {name:'Track ' + busCode}).click();
       await expect(S.getByText('Live location is unavailable for this bus')).toBeVisible();
@@ -143,8 +147,11 @@ test('a newly enabled college runs one complete four-role transport service', as
       const studentBus = (await fleet(S, '/api/buses'))[0]!;
       expect(studentBus.forecast?.stops.map(s => s.position)).toEqual([0, 1]);
       await expect(S.locator('.nb-trip-route')).toContainText('min');
+      await expect(S.locator('.nb-boarding-summary')).toContainText('Boarding at Test library');
+      await expect(S.locator('.nb-boarding-summary')).toContainText('Low confidence');
       await expect(D.getByText(/Low confidence/).first()).toBeVisible();
       await expect(P.getByRole('dialog')).toContainText('Low confidence');
+      await expect(P.locator(".sa-tile").filter({hasText: "Live ETAs"}).locator(".sa-tile-value")).toHaveText("1");
       await expect(P.getByRole('dialog')).toContainText('Running');
       expect(await P.locator('.sa-bus-facts dd').evaluateAll(nodes => nodes.filter(n => n.scrollWidth > n.clientWidth).length)).toBe(0);
       const blocked = await checked<{error:{code:string}}>(A,'DELETE','/api/admin/buses/' + bus.id,409);
@@ -162,6 +169,7 @@ test('a newly enabled college runs one complete four-role transport service', as
       await student.context.setOffline(true);
       for (const ws of sockets) ws.close();
       await expect(connection).toHaveText(/Reconnecting/);
+      await expect(S.locator('.nb-boarding-summary')).toContainText('No reliable ETA');
       const moved = {lat:stop.lat + 0.00012, lng:stop.lng};
       await driver.context.setGeolocation(geo(moved));
       await expect.poll(async () => (await fleet(A,'/api/admin/fleet'))[0]?.position?.lat).toBeCloseTo(moved.lat,6);

@@ -155,7 +155,8 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
   const [fitToken, setFitToken] = useState(0);
   const placed = useMemo(() => live.buses.filter((b) => b.position), [live.buses]);
   const liveLabel = live.connected ? 'Connected' : live.loaded ? 'Disconnected' : 'Connecting…';
-  const tracked = live.buses.filter((bus) => ['LIVE', 'DEGRADED'].includes(live.statusOf(bus))).length;
+  const running = live.buses.filter(bus => bus.tripActive);
+  const exceptions = running.filter(bus => live.statusOf(bus) !== 'LIVE');
   const campus = useApiData<{ campus: { name: string } }>('/api/campus');
   return (
     <section className="admin-panel admin-live" aria-labelledby="live-fleet-title">
@@ -165,15 +166,9 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
           <h2 id="live-fleet-title">Live Fleet Tracking</h2>
         </div>
         <div className="admin-live-controls">
-          <span className={`admin-live-pill ${live.connected ? 'is-live' : 'is-paused'}`} role="status">
-            {live.connected ? 'LIVE' : 'NOT LIVE'}
+          <span className={`stat admin-live-pill ${live.connected ? 'is-live' : 'is-paused'}`} role="status">
+            <span className="sr-only">Live link</span>{liveLabel}
           </span>
-          <dl className="admin-live-link-wrap">
-            <div className="stat admin-livelink">
-              <dt>Live link</dt>
-              <dd>{liveLabel}</dd>
-            </div>
-          </dl>
           <button type="button" className="admin-btn" onClick={() => setFitToken((t) => t + 1)}>
             <AdminIcon name="locate" size={18} /> Fit fleet
           </button>
@@ -182,9 +177,19 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
 
       <div className="admin-campus-chip" role="note">
         <span className="admin-campus-chip-name">{campus.data?.campus.name ?? 'Your college'}</span>
-        {live.loaded && <span>{tracked} of {live.buses.filter((bus) => bus.tripActive).length} trips reporting current GPS</span>}
+        {live.loaded && <span>{running.length - exceptions.length} of {running.length} active trips with live GPS</span>}
       </div>
 
+      {live.loaded && live.connected && exceptions.length > 0 && (
+        <details className="admin-notice admin-notice-warn">
+          <summary>Check GPS · {exceptions.length} {exceptions.length === 1 ? 'bus' : 'buses'}</summary>
+          <ul>{exceptions.map(bus => (
+            <li key={bus.busId}>
+              <Link to={`/admin/buses?bus=${bus.busId}`}>{bus.busCode}</Link> · {bus.driverName ?? 'Unassigned'} · <StatusBadge status={live.statusOf(bus)} />
+            </li>
+          ))}</ul>
+        </details>
+      )}
       {live.error && <p className="admin-notice admin-notice-warn" role="status">Live updates are unavailable ({live.error}). Positions refresh when the connection returns.</p>}
 
       <FleetMap

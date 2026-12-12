@@ -1,3 +1,4 @@
+import { arrivalLabel } from '../../lib/currentForecast';
 import { type ReactNode } from 'react';
 import { formatKolkataTime, type TrackingStatus } from '@campusbus/shared';
 import { Icon, type IconName } from '../student/Icons';
@@ -87,8 +88,7 @@ export function gpsSummary(t: TelemetryState): string {
 }
 
 export function shortEta(etaS: number | null | undefined): string {
-  if (etaS === null || etaS === undefined) return 'Unavailable';
-  return `${Math.max(1, Math.round(etaS / 60))} min`;
+  return arrivalLabel(etaS);
 }
 
 export function formatDuration(startIso: string, endIso: string | null, nowMs: number): string {

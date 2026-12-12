@@ -97,6 +97,7 @@ test('Fleet keeps an untracked bus in the directory and off the map', async ({ p
   await expect(details.getByText('No accepted GPS fix')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByLabel('Search fleet').fill('unmatched');
+  await expect(page.locator(".sa-tile").filter({hasText: "Registered"}).locator(".sa-tile-value")).toHaveText("0");
   await expect(page.getByText('No registered buses match these filters.')).toBeVisible();
   for (const width of [320, 375, 390, 768, 1024, 1280, 1440, 1920]) {
     await page.setViewportSize({ width, height: 780 });
