@@ -19,6 +19,8 @@ const schema = z.object({
     (value) => value === '' ? undefined : value,
     z.string().regex(/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, 'PUBLIC_SITE_ORIGIN must be a public HTTPS origin without a trailing slash').optional()
   ),
+  ROUTE_BUILDER_GEOCODER_ORIGIN: z.string().optional(),
+  ROUTE_BUILDER_ROUTER_ORIGIN: z.string().optional(),
   SERVE_CLIENT: bool('false'),
   API_PROXY_SECRET: z.preprocess((value) => value === '' ? undefined : value, z.string().min(32).optional()),
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
@@ -69,11 +71,26 @@ export interface Config {
   demoPassword: string | undefined;
   /** 32-byte key for platform MFA. Undefined means platform sign-in is refused with a configuration error. */
   platformMfaKey: Buffer | undefined;
+  routeBuilder?: { geocoderOrigin?: string; routerOrigin?: string };
   accountMail?: { apiKey: string; from: string; origin: string };
 }
 
 const CAMPUSBUS_PRODUCTION_ORIGIN = 'https://campus-bus-klef.onrender.com';
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+// Only an operator can select these destinations. A licensed gateway can front a provider requiring a key.
+function routeProviderOrigin(value: string | undefined, key: string, production: boolean): string | undefined {
+  if (!value?.trim()) return undefined;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    const publicDemos = ['nominatim.openstreetmap.org', 'router.project-osrm.org'];
+    if ((url.protocol === 'https:' || (!production && url.protocol === 'http:' && LOOPBACK.has(host))) &&
+        /^https?:\/\/(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::[0-9]+)?\/?$/i.test(value) &&
+        !publicDemos.some((demo) => host === demo || host.endsWith(`.${demo}`))) return url.origin;
+  } catch { /* Do not include the supplied value: it could contain a credential. */ }
+  throw new Error(`Invalid configuration: ${key} must be a private or licensed provider origin without credentials, path, query or fragment; HTTPS is required except for local development.`);
+}
 
 function hostOf(url: string): string | null {
   try {
@@ -171,6 +188,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     simulatedGpsAllowed: !production && e.ALLOW_SIMULATED_GPS,
     demoPassword: e.DEMO_PASSWORD,
     platformMfaKey: parseMfaKey(e.PLATFORM_MFA_KEY),
+    routeBuilder: {
+      geocoderOrigin: routeProviderOrigin(e.ROUTE_BUILDER_GEOCODER_ORIGIN, 'ROUTE_BUILDER_GEOCODER_ORIGIN', production),
+      routerOrigin: routeProviderOrigin(e.ROUTE_BUILDER_ROUTER_ORIGIN, 'ROUTE_BUILDER_ROUTER_ORIGIN', production)
+    },
     accountMail: e.ACCOUNT_MAIL_API_KEY && e.ACCOUNT_MAIL_FROM && e.ACCOUNT_MAIL_ORIGIN
       ? { apiKey: e.ACCOUNT_MAIL_API_KEY, from: e.ACCOUNT_MAIL_FROM, origin: e.ACCOUNT_MAIL_ORIGIN }
       : undefined

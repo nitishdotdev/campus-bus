@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto';
+import rateLimit from 'express-rate-limit';
+import { createRouteRequest, placeQuery, previewRequest, RouteBuilderProvider } from '../services/routeBuilder.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { ACCOUNT_STATUSES, INCIDENT_TYPES } from '@campusbus/shared';
@@ -34,7 +37,6 @@ const schemas = {
       status: z.enum(ACCOUNT_STATUSES).optional()
     })
     .refine((v) => Object.keys(v).length > 0, 'Nothing to update'),
-  routeCreate: z.strictObject({ code: trimmed(1, 30), name: trimmed(1, 120) }),
   routePatch: z
     .strictObject({ name: trimmed(1, 120).optional(), status: z.enum(ACCOUNT_STATUSES).optional() })
     .refine((v) => Object.keys(v).length > 0, 'Nothing to update'),
@@ -601,19 +603,38 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     res.json({ routes, total, limit, offset });
   });
 
+  const builder = new RouteBuilderProvider(config.routeBuilder);
+  const lookupBudget = rateLimit({
+    windowMs: 60_000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
+    keyGenerator: (req) => `route-builder:${req.user!.id}`,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many map requests. Try again in a minute.' } }
+  });
+  router.post('/route-builder/geocode', lookupBudget, async (req, res) => {
+    const { query } = parseBody(placeQuery, req.body);
+    res.json(await builder.geocode(query));
+  });
+  router.post('/route-builder/preview', lookupBudget, async (req, res) => {
+    const { stops } = parseBody(previewRequest, req.body);
+    res.json(await builder.preview(stops));
+  });
+
   router.post('/routes', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
-    const body = parseBody(schemas.routeCreate, req.body);
-    const { rows } = await db.query<{ id: number }>(
-      'INSERT INTO routes (code, name) VALUES ($1, $2) RETURNING id',
-      [body.code, body.name]
-    ).catch((err: { code?: string }) => {
-      if (err.code === '23505') throw fail(409, 'CODE_TAKEN', 'A route with this code already exists.');
-      throw err;
+    const body = parseBody(createRouteRequest, req.body);
+    const code = 'code' in body ? body.code : `R-${randomBytes(10).toString('hex').toUpperCase()}`;
+    const route = await withTransaction(db, async (c) => {
+      const { rows } = await c.query<{ id: number }>('INSERT INTO routes (code, name) VALUES ($1, $2) RETURNING id', [code, body.name])
+        .catch((err: { code?: string }) => {
+          if (err.code === '23505') throw fail(409, 'CODE_TAKEN', 'A route with this code already exists.');
+          throw err;
+        });
+      const id = rows[0]!.id;
+      if ('stops' in body) await replaceRouteStops(c, id, body);
+      await audit(c, actor(req), 'route.created', 'route', id, { code });
+      return getRoute(c, id, true);
     });
-    await audit(db, actor(req), 'route.created', 'route', rows[0]!.id, { code: body.code });
     hub.publishOperation(req.user!.collegeId, 'transport');
-    res.status(201).json({ route: await getRoute(db, rows[0]!.id, true) });
+    res.status(201).json({ route });
   });
 
   router.get('/routes/:id', async (req, res) => {
@@ -671,10 +692,13 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     const body = parseBody(stopsReplace, req.body);
-    await withTransaction(db, (c) => replaceRouteStops(c, id, body));
-    await audit(db, actor(req), 'route.stops_replaced', 'route', id, { stopCount: body.stops.length });
+    const route = await withTransaction(db, async (c) => {
+      await replaceRouteStops(c, id, body);
+      await audit(c, actor(req), 'route.stops_replaced', 'route', id, { stopCount: body.stops.length });
+      return getRoute(c, id, true);
+    });
     hub.publishOperation(req.user!.collegeId, 'transport');
-    res.json({ route: await getRoute(db, id, true) });
+    res.json({ route });
   });
 
   router.put('/routes/:id/schedules', async (req, res) => {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { keepPressOffMap } from '../../lib/markerPress';
+import { chooseBusMarker, enableBusMarkerKeys } from '../../lib/mapMarkerSelection';
 import 'leaflet/dist/leaflet.css';
 import '../../styles/admin.css';
 import { formatKolkataDateTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
@@ -22,6 +23,7 @@ export interface FleetMapProps {
   selectedId: number | null;
   onSelect: (busId: number | null) => void;
   onOpenDetails: (busId: number) => void;
+  describeBus?: (bus: BusLive) => string;
   /** Increment to fit the view to every bus and route. Fitting never happens on GPS updates. */
   fitToken: number;
   label: string;
@@ -78,6 +80,7 @@ function restyleMarker(marker: L.Marker, code: string, status: TrackingStatus, s
   if (state.textContent !== STATUS_TEXT[status]) state.textContent = STATUS_TEXT[status];
   if (codeEl.textContent !== code) codeEl.textContent = code;
   if (root.title !== title) root.title = title;
+  if (root.getAttribute('aria-label') !== title) root.setAttribute('aria-label', title);
 }
 
 function popupHtml(bus: BusLive, status: TrackingStatus, nowMs: number): string {
@@ -108,19 +111,19 @@ function popupHtml(bus: BusLive, status: TrackingStatus, nowMs: number): string 
 
 /**
  * Admin fleet map. Markers are created once per bus and moved with setLatLng, so the view never
- * resets on a GPS update. Selecting a marker opens a popup; the same bus can be chosen from the
- * table beside the map, which is the keyboard route. The view is fitted only on first load and
+ * resets on a GPS update. Selecting a marker opens its details or a picker for overlapping buses.
+ * The same buses can be chosen from the table beside the map. The view is fitted only on first load and
  * when fitToken changes.
  */
-export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpenDetails, fitToken, label }: FleetMapProps) {
+export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpenDetails, describeBus, fitToken, label }: FleetMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const markersRef = useRef<Map<number, { marker: L.Marker; signature: string; map: L.Map }>>(new Map());
   const popupRef = useRef<L.Popup | null>(null);
   const fittedRef = useRef(false);
-  const handlersRef = useRef({ onSelect, onOpenDetails });
-  handlersRef.current = { onSelect, onOpenDetails };
+  const handlersRef = useRef({ onSelect, onOpenDetails, describeBus });
+  handlersRef.current = { onSelect, onOpenDetails, describeBus };
   const [tileState, setTileState] = useState<'ok' | 'failed'>('ok');
   const [mapReady, setMapReady] = useState(false);
   const routesRef = useRef(routes);
@@ -182,9 +185,10 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       if (stops.length < 2) continue;
       const color = routeColors.get(route.routeCode) ?? '#111';
       const latlngs = stops.map((s): [number, number] => [s.lat, s.lng]);
-      L.polyline(latlngs, { className: 'fleet-route', color, weight: 5, dashArray: '10 8', opacity: 0.9 })
+      const line = L.polyline(latlngs, { className: 'fleet-route', color, weight: 5, dashArray: '10 8', opacity: 0.9 })
         .bindTooltip(`Route ${escapeHtml(route.routeCode)} (schematic, straight legs)`, { sticky: true })
         .addTo(layer);
+      line.getElement()?.setAttribute('data-route-id', String(route.routeId));
       stops.forEach((s, i) => {
         L.circleMarker([s.lat, s.lng], { radius: 7, color, weight: 3, fillColor: '#fffdf8', fillOpacity: 1 })
           .bindTooltip(`${escapeHtml(route.routeCode)} ${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
@@ -220,14 +224,26 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
           entry.signature = signature;
         }
       } else {
-        const marker = L.marker(latlng, { icon: markerIcon(bus.busCode, status, selected), title: `Bus ${bus.busCode}, ${status}`, alt: `Bus ${bus.busCode}, ${status}`, keyboard: false });
+        const title = `Bus ${bus.busCode}, ${status}`;
+        const marker = L.marker(latlng, { icon: markerIcon(bus.busCode, status, selected), title, alt: title, autoPanOnFocus: false });
         // A press on a bus must not move focus to the map container (see keepPressOffMap).
         keepPressOffMap(marker);
+        const select = () => {
+          const choices = busesRef.current.flatMap((candidate) => {
+            const entry = markersRef.current.get(candidate.busId);
+            return entry ? [{ id: candidate.busId, label: handlersRef.current.describeBus?.(candidate) ?? candidate.busCode,
+              marker: entry.marker }] : [];
+          });
+          chooseBusMarker(map, { id: bus.busId, label: bus.busCode, marker }, choices, (id) => {
+            if (markersRef.current.has(id)) handlersRef.current.onSelect(id);
+          });
+        };
         marker.on('click', (e: L.LeafletMouseEvent) => {
           L.DomEvent.stopPropagation(e);
-          handlersRef.current.onSelect(bus.busId);
+          select();
         });
         marker.addTo(map);
+        enableBusMarkerKeys(marker, title, select);
         markersRef.current.set(bus.busId, { marker, signature, map });
       }
     }

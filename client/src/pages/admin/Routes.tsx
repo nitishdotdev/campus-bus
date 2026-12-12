@@ -1,17 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useBeforeUnload, useBlocker, useLocation, useSearchParams } from 'react-router-dom';
-import { LiveMap, type MapStop } from '../../components/LiveMap';
+import { NewRouteBuilder } from '../../components/admin/NewRouteBuilder';
+import { RoutePreview } from '../../components/admin/RoutePreview';
+import { checkStops, type StopDraft, type PositionedStop } from '../../lib/routeStops';
 import { AsyncStatus, ConfirmDialog, Notice, PageHeader, errText, useFocusTarget } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { ApiError, api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
-
-interface StopDto {
-  position: number;
-  name: string;
-  lat: number;
-  lng: number;
-}
 
 interface ScheduleDto {
   id: number;
@@ -26,15 +21,8 @@ interface RouteRow {
   code: string;
   name: string;
   status: string;
-  stops: StopDto[];
+  stops: PositionedStop[];
   schedules: ScheduleDto[];
-}
-
-/** One stop as typed. Coordinates stay text until they are checked, so a blank field is never sent as 0. */
-interface StopDraft {
-  name: string;
-  lat: string;
-  lng: string;
 }
 
 interface Msg {
@@ -42,37 +30,11 @@ interface Msg {
   text: string;
 }
 
-type StopCheck = { ok: true; stops: { position: number; name: string; lat: number; lng: number }[] } | { ok: false; message: string };
-
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MONDAY_TO_FRIDAY = [1, 2, 3, 4, 5];
 
-/** Parses a typed coordinate. Blank, non-numeric or out-of-range input is null. */
-function parseCoord(raw: string, min: number, max: number): number | null {
-  const t = raw.trim();
-  if (t === '') return null;
-  const n = Number(t);
-  return Number.isFinite(n) && n >= min && n <= max ? n : null;
-}
-
-function toDrafts(stops: StopDto[]): StopDraft[] {
-  return stops.map((s) => ({ name: s.name, lat: String(s.lat), lng: String(s.lng) }));
-}
-
-function checkStops(drafts: StopDraft[]): StopCheck {
-  if (drafts.length < 2) return { ok: false, message: 'A route needs at least two stops.' };
-  const stops: { position: number; name: string; lat: number; lng: number }[] = [];
-  for (let i = 0; i < drafts.length; i += 1) {
-    const s = drafts[i]!;
-    const name = s.name.trim();
-    if (!name) return { ok: false, message: `Stop ${i + 1} needs a name.` };
-    const lat = parseCoord(s.lat, -90, 90);
-    if (lat === null) return { ok: false, message: `Stop ${i + 1} needs a latitude from -90 to 90.` };
-    const lng = parseCoord(s.lng, -180, 180);
-    if (lng === null) return { ok: false, message: `Stop ${i + 1} needs a longitude from -180 to 180.` };
-    stops.push({ position: i, name, lat, lng });
-  }
-  return { ok: true, stops };
+function toDrafts(stops: PositionedStop[]): StopDraft[] {
+  return stops.map((s) => ({ ...(s.id == null ? {} : { id: s.id }), name: s.name, lat: String(s.lat), lng: String(s.lng) }));
 }
 
 /** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
@@ -96,8 +58,7 @@ export function RoutesPage() {
   const [offset, setOffset] = useState(0);
   const list = useApiData<{ routes: RouteRow[]; total: number }>(`/api/admin/routes?limit=${PAGE_SIZE}&offset=${offset}`);
   const [msg, setMsg] = useState<Msg | null>(null);
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
+  const [newRouteDirty, setNewRouteDirty] = useState(false);
 
   // The route being edited, always the latest copy the server returned.
   const [route, setRoute] = useState<RouteRow | null>(null);
@@ -121,7 +82,7 @@ export function RoutesPage() {
         [...draft.days].sort().join(',') !== [...days].sort().join(','));
     })
   );
-  const dirty = editorDirty || code !== '' || name !== '';
+  const dirty = editorDirty || newRouteDirty;
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
     (dirty || saving !== null) && currentLocation.pathname !== nextLocation.pathname
   );
@@ -140,17 +101,6 @@ export function RoutesPage() {
     if (routeId !== null) headingRef.current?.focus();
   }, [routeId]);
 
-  // Stops with valid coordinates only. Memoised so the map does not refit on every keystroke elsewhere.
-  const previewStops = useMemo<MapStop[]>(
-    () =>
-      drafts.flatMap((s) => {
-        const lat = parseCoord(s.lat, -90, 90);
-        const lng = parseCoord(s.lng, -180, 180);
-        return lat !== null && lng !== null ? [{ name: s.name.trim() || 'Unnamed stop', lat, lng }] : [];
-      }),
-    [drafts]
-  );
-
   const openEditor = (r: RouteRow) => {
     setRoute(r);
     setRenameDraft(r.name);
@@ -160,20 +110,19 @@ export function RoutesPage() {
     setEditorMsg(null);
   };
 
-  const create = async (e: FormEvent) => {
-    e.preventDefault();
-    if (saving || editorDirty) return;
+  const create = async (name: string, stops: PositionedStop[]) => {
+    if (saving || editorDirty) return false;
     setSaving('create');
     setMsg(null);
     try {
-      const r = await api<{ route: RouteRow }>('POST', '/api/admin/routes', { code: code.trim(), name: name.trim() });
-      setCode('');
-      setName('');
-      setMsg({ tone: 'success', text: 'Route created. Add stops, then departure times.' });
+      const r = await api<{ route: RouteRow }>('POST', '/api/admin/routes', { name, stops });
+      setMsg({ tone: 'success', text: `Route ${r.route.code} created with ${r.route.stops.length} stops. You can now add departure times.` });
       openEditor(r.route);
       list.reload();
+      return true;
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+      return false;
     } finally {
       setSaving(null);
     }
@@ -284,7 +233,7 @@ export function RoutesPage() {
       return next;
     });
   };
-  const updateStop = (i: number, field: keyof StopDraft, value: string) =>
+  const updateStop = (i: number, field: 'name' | 'lat' | 'lng', value: string) =>
     setDrafts((prev) => prev.map((s, j) => (j === i ? { ...s, [field]: value } : s)));
   const removeStop = (i: number) => setDrafts((prev) => prev.filter((_, j) => j !== i));
   const addStop = () => setDrafts((prev) => [...prev, { name: '', lat: '', lng: '' }]);
@@ -299,17 +248,8 @@ export function RoutesPage() {
 
       <section className="admin-card" aria-labelledby="create-route-heading">
         <h2 id="create-route-heading">Create a route</h2>
-        <form id="new-route" className="admin-form admin-toolbar" aria-label="Create route" onSubmit={create}>
-          <div className="admin-field">
-            <label htmlFor="route-code">Route code</label>
-            <input id="route-code" disabled={saving !== null} required maxLength={30} value={code} onChange={(e) => setCode(e.target.value)} />
-          </div>
-          <div className="admin-field">
-            <label htmlFor="route-name">Name</label>
-            <input id="route-name" disabled={saving !== null} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <button className="admin-btn admin-btn-primary" type="submit" disabled={saving !== null || editorDirty}>{saving === 'create' ? 'Creating…' : 'Create route'}</button>
-        </form>
+        <NewRouteBuilder busy={saving !== null} creating={saving === 'create'} editorDirty={editorDirty}
+          onDirtyChange={setNewRouteDirty} onCreate={create} />
       </section>
 
       <AsyncStatus
@@ -380,7 +320,7 @@ export function RoutesPage() {
           <div className="admin-split">
             <div>
               <h3>Stops in order</h3>
-              <p className="admin-muted">Coordinates must come from a field survey. Type them in. Placeholder demo values are unverified.</p>
+              <p className="admin-muted">Use verified stop coordinates. Placeholder demo values are unverified.</p>
               <ol className="admin-stop-list">
                 {drafts.map((s, i) => (
                   <li key={i} className="admin-stop-row">
@@ -441,8 +381,7 @@ export function RoutesPage() {
 
             <div>
               <h3>Route preview</h3>
-              <LiveMap stops={previewStops} buses={[]} label="Route preview" />
-              <p className="admin-muted">Only stops with valid coordinates are shown.</p>
+              <RoutePreview key={route.id} drafts={drafts} label="Route preview" disabled={saving !== null} />
             </div>
           </div>
         </section>

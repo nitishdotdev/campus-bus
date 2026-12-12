@@ -21,6 +21,7 @@ export function StudentDashboard() {
   const savedPreference = useApiData<BoardingPreference>('/api/boarding-preference');
   const preference = savedPreference.data?.preference;
   const [params, setParams] = useSearchParams();
+  const [trackedRouteId, setTrackedRouteId] = useState<number | null>(null);
   const location = useLocation();
   const routeList = routes ?? [];
 
@@ -40,8 +41,13 @@ export function StudentDashboard() {
   const urlBusId = Number(params.get('bus')) || null;
   const remembered = user && urlBusId === null && !requestedRoute ? readTrackedBus(user.id) : null;
   const rememberedRoute = remembered ? routeList.find((r) => r.id === remembered.routeId) ?? null : null;
+  const trackedRoute = routeList.find((r) => r.id === trackedRouteId);
+  // A newly created route has no bus until the college assigns one. Do not make an
+  // unserved, lower-sorting route the default in place of an available service.
+  const servedRoutes = new Set(fleet.buses.filter((b) => b.busStatus !== 'disabled').map((b) => b.routeId));
+  const servedRoute = routeList.find((r) => servedRoutes.has(r.id));
   const activeRoute = requestedRoute ? routeList.find((r) => r.id === requestedRoute) ?? null
-    : rememberedRoute ?? preferredRoute ?? routeList[0] ?? null;
+    : rememberedRoute ?? trackedRoute ?? preferredRoute ?? servedRoute ?? routeList[0] ?? null;
   const initialBusId = urlBusId ?? (remembered && activeRoute && remembered.routeId === activeRoute.id ? remembered.busId : null);
 
   const savedRouteList = routeList.filter((route) => savedRoutes?.includes(route.id));
@@ -129,7 +135,13 @@ export function StudentDashboard() {
 
       {activeRoute && (
         <div className="nb-dash-grid">
-          <LiveRoutePanel key={`${activeRoute.id}:${urlBusId ?? 'none'}`} route={activeRoute} userId={user?.id} boardingStopId={activeRoute.id === preferredRoute?.id ? preferredStop?.id : undefined} routes={routeList} initialBusId={initialBusId} onRouteChange={(id) => setParams({ route: String(id) })} />
+          <LiveRoutePanel
+            key={`${activeRoute.id}:${urlBusId ?? 'none'}`}
+            route={activeRoute} routes={routeList} userId={user?.id} initialBusId={initialBusId}
+            boardingStopId={activeRoute.id === preferredRoute?.id ? preferredStop?.id : undefined}
+            onRouteChange={(id) => setParams({ route: String(id) })}
+            onTrackRoute={setTrackedRouteId}
+          />
         </div>
       )}
 
@@ -190,7 +202,8 @@ function LiveRoutePanel({
   userId,
   initialBusId,
   boardingStopId,
-  onRouteChange
+  onRouteChange,
+  onTrackRoute
 }: {
   route: RouteDto;
   routes: RouteDto[];
@@ -198,6 +211,7 @@ function LiveRoutePanel({
   initialBusId: number | null;
   boardingStopId?: number;
   onRouteChange: (id: number) => void;
+  onTrackRoute: (routeId: number) => void;
 }) {
   const live = useLiveBuses({ kind: 'route', routeId: route.id, hideDisabled: true });
   const everConnected = useEverConnected(live.connected);
@@ -211,6 +225,8 @@ function LiveRoutePanel({
   // deleted, disabled or reassigned is cleared and the student is asked to choose again. Nothing replaces it.
   useEffect(() => {
     if (!live.loaded || chosenId === null) return;
+    // Keep the student's route open even if its last bus is removed from the fleet.
+    onTrackRoute(route.id);
     if (buses.some((b) => b.busId === chosenId)) {
       if (userId !== undefined) saveTrackedBus(userId, { busId: chosenId, routeId: route.id });
       return;
@@ -218,9 +234,10 @@ function LiveRoutePanel({
     setChosenId(null);
     setUnavailable(true);
     if (userId !== undefined) clearTrackedBus(userId);
-  }, [live.loaded, buses, chosenId, route.id, userId]);
+  }, [live.loaded, buses, chosenId, route.id, userId, onTrackRoute]);
 
   const pick = (id: number) => {
+    onTrackRoute(route.id);
     setUnavailable(false);
     setChosenId(id);
     if (userId !== undefined) saveTrackedBus(userId, { busId: id, routeId: route.id });

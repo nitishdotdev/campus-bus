@@ -1720,3 +1720,27 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Named route endpoints and ordered intermediate stops share the administrator form controls. */
+.route-builder-form,
+.route-builder-stop,
+.route-builder-preview,
+.route-builder-matches {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.route-builder-form { margin-block-start: 12px; }
+.route-builder-stop {
+  margin: 0;
+  min-inline-size: 0;
+  padding: 8px 0 12px;
+  border: 0;
+  border-block-start: var(--a-border);
+}
+.route-builder-stop legend { padding-inline-end: 8px; font-weight: 800; }
+.route-builder-stop > button,
+.route-builder-preview > button { justify-self: start; }
+.route-builder-query { flex: 1 1 16rem; }
+.route-builder-matches { list-style: none; padding: 0; margin: 0; }
+.route-builder-matches button { white-space: normal; text-align: start; overflow-wrap: anywhere; }

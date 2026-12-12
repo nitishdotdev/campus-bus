@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { keepPressOffMap } from '../lib/markerPress';
+import { chooseBusMarker, enableBusMarkerKeys } from '../lib/mapMarkerSelection';
 import type { TrackingStatus } from '@campusbus/shared';
-import { SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, stopsSignature } from '../lib/mapGeometry';
+import { ROUTE_COLORS, SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, stopsSignature, type GeoPoint } from '../lib/mapGeometry';
 
 export interface MapStop {
+  position?: number;
   name: string;
   lat: number;
   lng: number;
@@ -48,12 +50,19 @@ function restyleBusMarker(marker: L.Marker, label: string, status: TrackingStatu
   if (body.className !== className) body.className = className;
   if (text.textContent !== label) text.textContent = label;
   if (root.title !== title) root.title = title;
+  if (marker.options.keyboard && root.getAttribute('aria-label') !== title) root.setAttribute('aria-label', title);
 }
 
 export interface LiveMapOptions {
+  /** Optional provider-computed route; never draw an incomplete provider response as road geometry. */
+  roadGeometry?: readonly GeoPoint[];
+  /** A draft with missing stops may display individual markers, but must not draw a line across that gap. */
+  hideSchematic?: boolean;
+  /** Editable route previews fit deliberate coordinate edits; operational tracking maps keep their viewport. */
+  fitStopEdits?: boolean;
   /** Bus currently chosen by the viewer; drawn with a selection outline. */
   selectedId?: number | null;
-  /** Called with the bus id when a marker is clicked. Markers stay mouse-operated; keyboard users pick buses from lists. */
+  /** Called with the bus id selected through a marker or its overlap picker. */
   onSelect?: (id: number) => void;
   /** Adds a "Recenter on selected bus" control. */
   recenterControl?: boolean;
@@ -65,7 +74,7 @@ export interface LiveMapOptions {
  * setLatLng, so zoom and pan are never reset and markers never duplicate.
  * The view is fitted to the route only once, on first load.
  */
-export function LiveMap({ stops, buses, label, selectedId = null, onSelect, recenterControl = false, trackingControls = false }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
+export function LiveMap({ stops, buses, label, selectedId = null, onSelect, recenterControl = false, trackingControls = false, roadGeometry, hideSchematic = false, fitStopEdits = false }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState(false);
@@ -84,7 +93,10 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
   stopsRef.current = stops;
 
   // Stops are redrawn only when their content changes, not whenever the parent passes a new array.
-  const stopsKey = stopsSignature(stops);
+  const stopsKey = stopsSignature(stops) + ':' + stops.map((s) => s.position ?? '').join(',');
+  const road = useMemo(() => roadGeometry && roadGeometry.length > 1 &&
+    roadGeometry.every((p) => isValidPoint(p.lat, p.lng)) ? roadGeometry : undefined, [roadGeometry]);
+  const lastDraftExtent = useRef('');
   const hasMapData = useMemo(
     () => stops.some((s) => isValidPoint(s.lat, s.lng)) || buses.some((b) => isValidPoint(b.lat, b.lng)),
     [stops, buses]
@@ -130,19 +142,25 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     const valid = stopsRef.current;
     if (!valid.some((s) => isValidPoint(s.lat, s.lng))) return;
     const latlngs = valid.filter((s) => isValidPoint(s.lat, s.lng)).map((s): [number, number] => [s.lat, s.lng]);
-    if (latlngs.length > 1) {
+    if (road) {
+      L.polyline(road.map((p): [number, number] => [p.lat, p.lng]), { className: 'map-route-road', color: ROUTE_COLORS[0], weight: 5, opacity: 0.9 }).addTo(layer);
+    } else if (!hideSchematic && latlngs.length > 1) {
       // Schematic route: straight legs between stops, not road directions.
       L.polyline(latlngs, { className: 'map-route-schematic', color: '#111', weight: 5, dashArray: '10 8', opacity: 0.8 }).addTo(layer);
     }
     valid.forEach((s, i) => {
       if (!isValidPoint(s.lat, s.lng)) return;
       L.circleMarker([s.lat, s.lng], { radius: 7, color: '#111', weight: 3, fillColor: '#fffdf8', fillOpacity: 1 })
-        .bindTooltip(`${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
+        .bindTooltip(`${(s.position ?? i) + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
         .addTo(layer);
     });
-    if (!fittedRef.current) fittedRef.current = fitInitialView(map, [...stopsRef.current, ...busesRef.current]);
+    const extent = fitStopEdits ? JSON.stringify([latlngs, road]) : '';
+    if (!fittedRef.current || (fitStopEdits && extent !== lastDraftExtent.current)) {
+      fittedRef.current = fitInitialView(map, [...valid, ...(road ?? []), ...busesRef.current]);
+      lastDraftExtent.current = extent;
+    }
     // Keyed on content: a new array with the same stops must not rebuild the layer or move the view.
-  }, [stopsKey]);
+  }, [stopsKey, road, hideSchematic, fitStopEdits]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -163,11 +181,24 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
           existing.signature = signature;
         }
       } else {
-        const marker = L.marker(latlng, { icon: busIcon(b.label, b.status, selected), keyboard: false, title: `${b.label}, ${b.status}` });
+        const title = `${b.label}, ${b.status}`;
+        const selectable = Boolean(onSelectRef.current);
+        const marker = L.marker(latlng, { icon: busIcon(b.label, b.status, selected), keyboard: selectable, autoPanOnFocus: false, title });
         // A press on a bus must not move focus to the map container (see keepPressOffMap).
         keepPressOffMap(marker);
-        marker.on('click', () => onSelectRef.current?.(b.id));
+        const select = () => {
+          if (!onSelectRef.current) return;
+          const choices = busesRef.current.flatMap((candidate) => {
+            const entry = markersRef.current.get(candidate.id);
+            return entry ? [{ id: candidate.id, label: candidate.label, marker: entry.marker }] : [];
+          });
+          chooseBusMarker(map, { id: b.id, label: b.label, marker }, choices, (id) => {
+            if (markersRef.current.has(id)) onSelectRef.current?.(id);
+          });
+        };
+        marker.on('click', select);
         marker.addTo(map);
+        if (selectable) enableBusMarkerKeys(marker, title, select);
         markersRef.current.set(b.id, { marker, signature });
       }
     }
@@ -239,7 +270,9 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
           </button>
         )}
       </div>
-      {stops.length > 1 && <p className="map-legend">{SCHEMATIC_NOTE}</p>}
+      {road ? <p className="map-legend">Solid line: estimated road route through the selected stops.</p> :
+        hideSchematic ? <p className="map-legend">Only stops with coordinates are marked. No connecting line is drawn for an incomplete route.</p> :
+        stops.length > 1 && <p className="map-legend">{SCHEMATIC_NOTE}</p>}
     </>
   );
 }

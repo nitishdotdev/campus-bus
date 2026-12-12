@@ -126,6 +126,7 @@ export function FleetSection() {
           <button type="button" className="btn" disabled={!mapped.length} onClick={() => setFitToken((value) => value + 1)}>Fit buses on map</button>
           <Suspense fallback={<p role="status">Loading map…</p>}>
             <FleetMap buses={mapped} statusOf={tracking} routes={[]} selectedId={selectedId} onSelect={setSelectedId}
+              describeBus={(bus) => `${bus.busCode} · ${collegeOf(bus)?.name ?? `Bus ID ${bus.busId}`}`}
               onOpenDetails={setDetailsId} fitToken={fitToken} label="Platform fleet map" />
           </Suspense>
         </section>
