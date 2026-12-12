@@ -20,7 +20,7 @@ The production database must already have migration 028. Render must already hav
 ## Run the owner operation and enroll
 
 1. In [Provision the CampusBus platform owner](https://github.com/nitishdotdev/campus-bus/actions/workflows/provision-platform-owner.yml), select **Run workflow** on `main` and operation **provision**. Confirm the owner email, the slug and exact display name of the existing active college, and the production confirmation. Run as the repository owner.
-2. Open the [Admin sign-in](https://ccampusbus.vercel.app/signin?role=admin). Enter the owner email and password. When asked, re-enter the password and enter the separate enrollment code. The authorization expires 15 minutes after it is issued and is consumed when MFA enrollment succeeds.
+2. Open the [Admin sign-in](https://mycampusbus.vercel.app/signin?role=admin). Enter the owner email and password. When asked, re-enter the password and enter the separate enrollment code. The authorization expires 15 minutes after it is issued and is consumed when MFA enrollment succeeds.
 3. Enter the displayed setup key into your authenticator, submit its current code, and save the recovery codes in your password manager. The next Admin sign-in uses the same password and your authenticator or an unused recovery code.
 4. After enrollment, delete `SUPER_ADMIN_PASSWORD` and `SUPER_ADMIN_ENROLLMENT_CODE` from GitHub. Revoke the temporary DB credential and delete `CAMPUSBUS_OWNER_PROVISION_DATABASE_URL`. Subsequent logins use the database password hash and enrolled authenticator.
 

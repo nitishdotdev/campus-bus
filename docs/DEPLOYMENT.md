@@ -4,7 +4,7 @@
 
 | Host | Production endpoint | Responsibility |
 | --- | --- | --- |
-| Vercel | https://ccampusbus.vercel.app | React/Vite SPA, static assets, SEO and the same-origin HTTP API proxy |
+| Vercel | https://mycampusbus.vercel.app | React/Vite SPA, static assets, SEO and the same-origin HTTP API proxy |
 | Render | https://campus-bus-klef.onrender.com | Express API, direct Socket.IO, migrations and health checks |
 | Neon | Existing PostgreSQL database behind Render | Users, sessions, fleet, trips, telemetry and short-lived socket tickets |
 
@@ -25,7 +25,7 @@ Use the existing services and database. Confirm the Render GitHub repository and
 | Render production | `PLATFORM_MFA_KEY` | 32 random bytes, base64. Required: the server refuses to start in production without it. Set once; changing it makes existing platform authenticators unreadable. |
 | Render | Build / start | `npm ci --include=dev && npm run build:api` / `npm run db:migrate && npm start` |
 | Render | `NODE_VERSION`, `NODE_ENV` | `22.23.5`, `production` |
-| Render | `APP_ORIGINS` | `https://ccampusbus.vercel.app` |
+| Render | `APP_ORIGINS` | `https://mycampusbus.vercel.app` |
 | Render | `COOKIE_SECURE`, `SERVE_CLIENT`, `TRUST_PROXY` | `true`, `false`, `1` |
 | Render | `DATABASE_URL`, `DATABASE_SSL` | Existing Neon connection / `require` |
 | Render | `ALLOW_SIMULATED_GPS`, `DEMO_PASSWORD` | `false`, unset |
@@ -65,7 +65,7 @@ To roll back staging, select a previous compatible staging API deploy and promot
 
 1. Confirm provider access, scoped variables, repository/project bindings and the existing production database. Verify Neon recovery is available. Take a backup with the existing `db:backup` command using the backend-only binding. Keep the encrypted backup outside Git and use a separate target for recovery tests.
 2. Verify the release locally and in CI. Migration `003_socket_tickets.sql` creates a table and indexes and leaves the existing users, trips and telemetry intact. It can be applied before the traffic switch. The migration runner uses a PostgreSQL advisory lock and starts Render only after migrations succeed.
-3. Enable Render's checks-gated auto-deployment. Vercel Git deploys previews and skips production `main` deploys. The GitHub workflow **Production release** (`.github/workflows/production.yml`) starts after a successful `main` CI run and only when `CAMPUSBUS_DEPLOY_ENABLED` is `true`. Before any deploy it requires that the release SHA is still the tip of `main`, that CI passed for that SHA, that the Vercel project is named `campus-bus-yjtp` and owns `ccampusbus.vercel.app`, and that Render reports the SHA ready. It then deploys to Vercel production with the Vercel CLI, checks the frontend revision meta tag and Render's `/api/ready` revision against the SHA, and runs the three-role smoke suite with every role required. Any failed gate fails the run. Keep the existing Vercel project root set to `client`. Allow files outside that root in the build so npm can resolve the shared workspace.
+3. Enable Render's checks-gated auto-deployment. Vercel Git deploys previews and skips production `main` deploys. The GitHub workflow **Production release** (`.github/workflows/production.yml`) starts after a successful `main` CI run and only when `CAMPUSBUS_DEPLOY_ENABLED` is `true`. Before any deploy it requires that the release SHA is still the tip of `main`, that CI passed for that SHA, that the Vercel project is named `campus-bus-yjtp` and owns `mycampusbus.vercel.app`, and that Render reports the SHA ready. It then deploys to Vercel production with the Vercel CLI, checks the frontend revision meta tag and Render's `/api/ready` revision against the SHA, and runs the three-role smoke suite with every role required. Any failed gate fails the run. Keep the existing Vercel project root set to `client`. Allow files outside that root in the build so npm can resolve the shared workspace.
 
 Manual operations on `main` from the same workflow: `deploy-release` redeploys the current tip under the same gates; `verify-deployment` checks the live frontend, Render and the three roles without deploying; `diagnose-bindings` reports, without printing values, whether each smoke credential matches an active account of the expected role in the production database.
 4. Verify the frontend, proxy and direct sockets. Run the smoke command with the designated administrator, student, and driver using secure bindings. The CI integration suite covers student, driver and administrator role combinations. Validate physical-device GPS separately.
@@ -75,7 +75,7 @@ If the cutover fails, restore the previous Render release with its previous orig
 ## Verification
 
 ```bash
-BASE_URL=https://ccampusbus.vercel.app \
+BASE_URL=https://mycampusbus.vercel.app \
 SOCKET_URL=https://campus-bus-klef.onrender.com npm run smoke
 ```
 

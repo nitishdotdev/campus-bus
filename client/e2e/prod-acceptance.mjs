@@ -7,7 +7,7 @@ import { chromium } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const FRONTEND = process.env.FRONTEND_ORIGIN ?? 'https://ccampusbus.vercel.app';
+const FRONTEND = process.env.FRONTEND_ORIGIN ?? 'https://mycampusbus.vercel.app';
 const BACKEND = process.env.RENDER_ORIGIN ?? 'https://campus-bus-klef.onrender.com';
 const RELEASE_SHA = process.env.RELEASE_SHA ?? '';
 const OUT = process.env.ACCEPTANCE_OUT ?? 'acceptance-out';

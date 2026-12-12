@@ -30,7 +30,7 @@ services:
         sync: false
       # Exact Vercel frontend origin. Keep the current database binding on Render.
       - key: APP_ORIGINS
-        value: https://ccampusbus.vercel.app
+        value: https://mycampusbus.vercel.app
       - key: API_PROXY_SECRET
         sync: false
       - key: ALLOW_SIMULATED_GPS
