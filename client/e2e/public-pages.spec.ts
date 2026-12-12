@@ -77,7 +77,8 @@ test('footer and social links use the public destinations and verified profiles'
     'Can my college use CampusBus?',
     'How can I report an issue or suggest a feature?',
   ]);
-  await page.getByRole('link', { name: 'Contact Us' }).click();
+  await expect(page.locator('#faq').getByRole('link', { name: 'Contact Us', exact: true })).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Footer navigation' }).getByRole('link', { name: 'Contact', exact: true }).click();
   await expect(page).toHaveURL(/\/contact$/);
 });
 
@@ -86,7 +87,8 @@ test('dedicated FAQ matches the homepage and exposes keyboard-operable answers',
   const homeQuestions = page.locator('#faq summary');
   await expect(homeQuestions).toHaveCount(7);
   const questions = await homeQuestions.allTextContents();
-  await page.getByRole('link', { name: 'Visit the FAQ page' }).click();
+  await expect(page.locator('#faq').getByRole('link', { name: 'Visit the FAQ page', exact: true })).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Footer navigation' }).getByRole('link', { name: 'FAQ', exact: true }).click();
   await expect(page).toHaveURL(/\/faq$/);
   const question = page.locator('summary').filter({ hasText: 'How do I track my campus bus?' });
   await expect(page.locator('main summary')).toHaveText(questions);
