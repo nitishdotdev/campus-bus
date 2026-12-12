@@ -1,0 +1,27 @@
+name: Production public and CORS verification
+
+# Credential-free, branch-scoped acceptance. Never deploys.
+on:
+  push:
+    branches: [verify/production-pwa-acceptance]
+    paths:
+      - .github/workflows/verify-production-public.yml
+      - scripts/verify-production-public.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  verify-public:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      RELEASE_SHA: fc9b2fe46fcd496adb215b4f60325cc0bdd9c938
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/verify-production-public.mjs
