@@ -2,7 +2,8 @@ import { Link } from 'react-router-dom';
 import { Accent, CampusBuilding, Icon, RolePortrait, StreetBus, type IconName } from '../components/landing/Artwork';
 import { TrackingPreview } from '../components/landing/TrackingPreview';
 import { AccountLink } from '../components/public/PublicLayout';
-import { campusRoles, faqs } from '../lib/publicSite';
+import { campusRoles } from '../lib/publicSite';
+import { FaqAnswers } from '../components/public/FaqAnswers';
 
 const features: { icon: IconName; name: string; secondLine?: string; color: string; description: string }[] = [
   { icon: 'pin', name: 'Live', secondLine: 'Tracking', color: 'cream', description: 'See your campus buses move in real time on the map with GPS.' },
@@ -83,12 +84,8 @@ export function Landing() {
       <section className="lp-section lp-faq" id="faq" tabIndex={-1} aria-labelledby="faq-title">
         <h2 id="faq-title" className="lp-sticker lp-primary">FAQ</h2>
         <div className="lp-faq-list">
-          {faqs.map(([question, answer]) => (
-            <details key={question}>
-              <summary>{question}</summary>
-              <p>{answer}</p>
-            </details>
-          ))}
+          <FaqAnswers />
+          <Link className="lp-text-link" to="/faq">Visit the FAQ page</Link>
           <Link className="lp-text-link" to="/contact">Contact Us</Link>
         </div>
       </section>
