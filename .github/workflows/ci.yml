@@ -39,7 +39,11 @@ jobs:
           cache: npm
 
       - name: PostgreSQL client tools (psql, pg_dump, pg_restore)
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+        run: |
+          # PostgreSQL comes from Ubuntu. Runner image third-party mirrors are unnecessary here.
+          sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${sources[@]}" update
+          sudo apt-get "${sources[@]}" install -y postgresql-client
 
       - name: Create test databases
         env:
@@ -137,14 +141,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - name: PostgreSQL client tools
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
-
-      - name: Create the end-to-end database
-        env:
-          PGPASSWORD: postgres
-        run: psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE campusbus_e2e;"
-
+      # Playwright global setup creates the database through node-postgres.
       - name: Install from lockfile
         run: npm ci
 
