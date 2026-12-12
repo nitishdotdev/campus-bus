@@ -230,3 +230,21 @@
   .cb-role-content li { font-size: 14px; }
   .cb-heading-accent { display: none; }
 }
+
+.cb-form-content .cb-recovery-secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 4px 14px 0 0;
+  padding: 0 2px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 750;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.cb-form-content .cb-recovery-secondary:disabled { opacity: .75; cursor: not-allowed; }
+.cb-form-content .cb-recovery-secondary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
