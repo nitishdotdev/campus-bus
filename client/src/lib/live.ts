@@ -223,6 +223,8 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
 
   useEffect(() => {
     let active = true;
+    let nextSnapshot = 0;
+    let appliedSnapshot = 0;
     // The ordering rules (removals, tombstones, snapshot checkpoints) live in LiveBusView, which is tested directly.
     const view = new LiveBusView((b) => scope.kind !== 'route' || b.routeId === scope.routeId);
     const connection = scope.kind === 'platformFleet' ? platformConnection : liveConnection;
@@ -239,8 +241,9 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       return { buses: r.buses, serverTime: r.serverTime };
     };
 
-    const applySnapshot = (incoming: BusLive[], serverTime: string, checkpoint: number) => {
-      if (!active) return;
+    const applySnapshot = (incoming: BusLive[], serverTime: string, checkpoint: number, requestId: number) => {
+      if (!active || requestId < appliedSnapshot) return;
+      appliedSnapshot = requestId;
       const parsed = Date.parse(serverTime);
       if (Number.isFinite(parsed)) offsetRef.current = parsed - Date.now();
       show(view.snapshot(incoming, checkpoint));
@@ -253,17 +256,23 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
         const event = scope.kind === 'route' ? 'route:subscribe' : scope.kind === 'platformFleet' ? 'platform:fleet:subscribe' : 'fleet:subscribe';
         const payload = scope.kind === 'route' ? { routeId: scope.routeId } : {};
         const checkpoint = view.checkpoint();
+        const requestId = ++nextSnapshot;
         connection.emit(event, payload, (ack) => {
           if (!active) return;
           if (ack.ok && ack.buses && ack.serverTime) {
             if (scope.kind === 'platformFleet') setConnected(connection.isConnected());
-            applySnapshot(ack.buses, ack.serverTime, checkpoint);
+            applySnapshot(ack.buses, ack.serverTime, checkpoint, requestId);
           }
-          else if (ack.error) setError(ack.error.message);
+          else if (ack.error && requestId >= appliedSnapshot) setError(ack.error.message);
         });
       },
       onUpdate: (b) => show(view.update(b)),
       onFleetInvalidated: scope.kind === 'platformFleet' ? () => load() : undefined,
+      // Archive/restore can remove or add a bus without a bus:update payload.
+      // Refetch the college admin fleet using the existing tenant-scoped transport signal.
+      onOperation: (change) => {
+        if (scope.kind === 'fleet' && change === 'transport') load();
+      },
       onRemove: (busId, routeId, version) => {
         if (scope.kind === 'route' && routeId !== scope.routeId) return;
         show(view.remove(busId, version));
@@ -281,9 +290,10 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
 
     const load = () => {
       const checkpoint = view.checkpoint();
+      const requestId = ++nextSnapshot;
       fetchSnapshot()
-        .then((s) => applySnapshot(s.buses, s.serverTime, checkpoint))
-        .catch((e: Error) => active && setError(e.message));
+        .then((s) => applySnapshot(s.buses, s.serverTime, checkpoint, requestId))
+        .catch((e: Error) => active && requestId >= appliedSnapshot && setError(e.message));
     };
     load();
     connection.add(subscriber);
@@ -291,8 +301,9 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
     const poll = setInterval(() => {
       if (scope.kind !== 'platformFleet' && connection.isConnected()) return;
       const checkpoint = view.checkpoint();
+      const requestId = ++nextSnapshot;
       fetchSnapshot()
-        .then((s) => applySnapshot(s.buses, s.serverTime, checkpoint))
+        .then((s) => applySnapshot(s.buses, s.serverTime, checkpoint, requestId))
         .catch(() => undefined);
     }, POLL_MS);
 

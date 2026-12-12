@@ -157,7 +157,7 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
     const { rows } = await db.query(
       `SELECT id, title, body, severity, created_at AS "createdAt"
          FROM announcements
-        WHERE published AND (expires_at IS NULL OR expires_at > now())
+        WHERE published AND archived_at IS NULL AND (expires_at IS NULL OR expires_at > now())
         ORDER BY created_at DESC LIMIT 50`
     );
     res.json({ items: rows });
@@ -168,7 +168,7 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
     const db = collegeDb(pool, user.collegeId);
     const { rows } = await db.query<{ announcement_id: number }>(
       `SELECT ar.announcement_id FROM announcement_reads ar JOIN announcements a ON a.id = ar.announcement_id
-       WHERE ar.user_id = $1 AND a.published AND (a.expires_at IS NULL OR a.expires_at > now())`, [user.id]
+       WHERE ar.user_id = $1 AND a.published AND a.archived_at IS NULL AND (a.expires_at IS NULL OR a.expires_at > now())`, [user.id]
     );
     res.json({ ids: rows.map((row) => row.announcement_id) });
   });
@@ -181,7 +181,7 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
       await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [user.id]);
       await client.query(
         `INSERT INTO announcement_reads (user_id, announcement_id)
-         SELECT $1, a.id FROM announcements a WHERE a.id = ANY($2::bigint[]) AND a.published
+         SELECT $1, a.id FROM announcements a WHERE a.id = ANY($2::bigint[]) AND a.published AND a.archived_at IS NULL
            AND (a.expires_at IS NULL OR a.expires_at > now())
            AND NOT EXISTS (SELECT 1 FROM announcement_reads ar WHERE ar.user_id = $1 AND ar.announcement_id = a.id)`,
         [user.id, ids]

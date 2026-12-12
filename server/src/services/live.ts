@@ -40,7 +40,7 @@ const liveSelect = (platform: boolean) => `
          COALESCE(bl.next_stop_index, 0) AS next_stop_index, COALESCE(bl.version, 0) AS version,
          ns.name AS next_stop_name, ns.lat AS next_lat, ns.lng AS next_lng,
          (SELECT count(*)::int FROM stops s WHERE s.route_id = bl.route_id) AS stop_count
-    FROM buses b
+    FROM (SELECT * FROM buses WHERE archived_at IS NULL) b
     ${platform ? 'LEFT JOIN' : 'JOIN'} bus_live bl ON bl.bus_id = b.id
     LEFT JOIN trips t ON t.id = bl.trip_id
     LEFT JOIN routes r ON r.id = bl.route_id

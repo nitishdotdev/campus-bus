@@ -80,8 +80,9 @@ export async function assignVehicle(c: PoolClient, body: z.infer<typeof assignme
   const driver = await c.query<{ role: string; status: string }>('SELECT role, status FROM users WHERE id = $1', [body.driverId]);
   if (driver.rows[0]?.role !== 'driver') throw fail(422, 'INVALID_DRIVER', 'Selected user is not a driver.');
   if (driver.rows[0].status !== 'active') throw fail(409, 'DRIVER_DISABLED', 'Selected driver is disabled.');
-  const bus = await c.query<{ status: string }>('SELECT status FROM buses WHERE id = $1', [body.busId]);
+  const bus = await c.query<{ status: string; archived: boolean }>('SELECT status, archived_at IS NOT NULL AS archived FROM buses WHERE id = $1', [body.busId]);
   if (!bus.rows[0]) throw fail(404, 'NOT_FOUND', 'Bus not found.');
+  if (bus.rows[0].archived) throw fail(409, 'BUS_ARCHIVED', 'Selected bus has been deleted.');
   if (bus.rows[0].status !== 'active') throw fail(409, 'BUS_DISABLED', 'Selected bus is disabled.');
   const route = await c.query<{ status: string }>('SELECT status FROM routes WHERE id = $1 FOR SHARE', [body.routeId]);
   if (!route.rows[0]) throw fail(404, 'NOT_FOUND', 'Route not found.');

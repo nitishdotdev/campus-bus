@@ -21,6 +21,7 @@ export function useApiData<T>(path: string | null) {
   const [slow, setSlow] = useState(false);
   const [version, setVersion] = useState(0);
   const pending = useRef<number | null>(null);
+  const queuedInvalidation = useRef(false);
   const requestSeq = useRef(0);
 
   useEffect(() => {
@@ -35,7 +36,12 @@ export function useApiData<T>(path: string | null) {
     }, SLOW_NOTICE_MS);
     const settle = () => {
       window.clearTimeout(slowTimer);
-      if (pending.current === id) pending.current = null;
+      if (pending.current !== id) return;
+      pending.current = null;
+      if (queuedInvalidation.current) {
+        queuedInvalidation.current = false;
+        if (!cancelled) setVersion((v) => v + 1);
+      }
     };
     api<T>('GET', path)
       .then((r) => {
@@ -66,5 +72,11 @@ export function useApiData<T>(path: string | null) {
     if (pending.current !== null) return;
     setVersion((v) => v + 1);
   }, []);
-  return { data, error, errorCode, loading, slow, reload, setData };
+  // A socket signal may arrive after the server took its snapshot but before
+  // the client received it. Coalesce these signals into a single trailing read.
+  const invalidate = useCallback(() => {
+    if (pending.current !== null) queuedInvalidation.current = true;
+    else setVersion((v) => v + 1);
+  }, []);
+  return { data, error, errorCode, loading, slow, reload, invalidate, setData };
 }

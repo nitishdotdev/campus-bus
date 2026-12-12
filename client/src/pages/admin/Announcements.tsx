@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import { AsyncStatus, Notice, PageHeader, Unsupported, errText, useFocusTarget, whenText } from '../../components/admin/adminShared';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, errText, useFocusTarget, whenText } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { ApiError, api } from '../../lib/api';
 import { useOperationUpdates } from '../../lib/live';
@@ -12,6 +12,7 @@ interface AnnouncementRow {
   body: string;
   severity: string;
   published: boolean;
+  platformIssued: boolean;
   createdAt: string;
 }
 
@@ -39,8 +40,11 @@ export function AnnouncementsPage() {
   useFocusTarget('new-announcement', searchParams.get('new') === '1' || location.hash === '#new-announcement');
 
   const [offset, setOffset] = useState(0);
-  const list = useApiData<{ items: AnnouncementRow[]; total: number }>(`/api/admin/announcements?limit=${PAGE_SIZE}&offset=${offset}`);
-  useOperationUpdates('announcements', list.reload);
+  const [showArchived, setShowArchived] = useState(false);
+  const [pendingArchive, setPendingArchive] = useState<AnnouncementRow | null>(null);
+  const cancelArchive = useCallback(() => setPendingArchive(null), []);
+  const list = useApiData<{ items: AnnouncementRow[]; total: number }>(`/api/admin/announcements?limit=${PAGE_SIZE}&offset=${offset}&archived=${showArchived ? 1 : 0}`);
+  useOperationUpdates('announcements', list.invalidate);
   const [msg, setMsg] = useState<Msg | null>(null);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -72,11 +76,33 @@ export function AnnouncementsPage() {
     }
   };
 
+  const archiveAnnouncement = async (a: AnnouncementRow) => {
+    setMsg(null);
+    try {
+      await api('DELETE', `/api/admin/announcements/${a.id}`);
+      setMsg({ tone: 'success', text: `"${a.title}" deleted. It can be restored from Deleted announcements.` });
+      list.reload();
+    } catch (err) {
+      setMsg({ tone: 'error', text: failureText(err) });
+    }
+  };
+
+  const restoreAnnouncement = async (a: AnnouncementRow) => {
+    setMsg(null);
+    try {
+      await api('POST', `/api/admin/announcements/${a.id}/restore`);
+      setMsg({ tone: 'success', text: `"${a.title}" restored.` });
+      list.reload();
+    } catch (err) {
+      setMsg({ tone: 'error', text: failureText(err) });
+    }
+  };
+
   return (
     <div className="admin-page">
       <PageHeader
         title="Announcements"
-        lead="Announcements go to every student and driver. Hiding one removes it from their view but keeps it in this list."
+        lead="Announcements go to every student and driver. Hiding one removes it from their view but keeps it in this list. Delete archives it for everyone and keeps it in the audit trail, where it can be restored."
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
@@ -105,6 +131,11 @@ export function AnnouncementsPage() {
         </form>
       </section>
 
+      <p>
+        <button className="admin-btn" type="button" aria-pressed={showArchived} onClick={() => { setShowArchived((v) => !v); setOffset(0); }}>
+          {showArchived ? 'Show live announcements' : 'Show deleted announcements'}
+        </button>
+      </p>
       <AsyncStatus
         loading={list.loading || (list.data === null && list.error === null)}
         error={list.error}
@@ -137,9 +168,22 @@ export function AnnouncementsPage() {
                   <td><span className="admin-badge">{a.published ? 'Published' : 'Hidden'}</span></td>
                   <td>{whenText(a.createdAt)}</td>
                   <td>
-                    <button className="admin-btn" type="button" onClick={() => void togglePublish(a)}>
-                      {a.published ? 'Hide' : 'Publish'}<span className="sr-only"> {a.title}</span>
-                    </button>
+                    {a.platformIssued ? (
+                      <span className="admin-muted">Managed by the platform team</span>
+                    ) : showArchived ? (
+                      <button className="admin-btn" type="button" onClick={() => void restoreAnnouncement(a)}>
+                        Restore<span className="sr-only"> {a.title}</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button className="admin-btn" type="button" onClick={() => void togglePublish(a)}>
+                          {a.published ? 'Hide' : 'Publish'}<span className="sr-only"> {a.title}</span>
+                        </button>
+                        <button className="admin-btn admin-btn-danger" type="button" onClick={() => setPendingArchive(a)}>
+                          Delete<span className="sr-only"> {a.title}</span>
+                        </button>
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -147,14 +191,22 @@ export function AnnouncementsPage() {
           </table>
         </div>
       )}
+      {pendingArchive && (
+        <ConfirmDialog
+          title="Delete this announcement?"
+          message="It is removed from students' and drivers' views and from this list. The record and audit trail are kept, and you can restore it from Deleted announcements."
+          confirmLabel="Delete announcement"
+          danger
+          onCancel={cancelArchive}
+          onConfirm={() => {
+            const target = pendingArchive;
+            setPendingArchive(null);
+            void archiveAnnouncement(target);
+          }}
+        />
+      )}
       {list.data && <Pager label="announcements" total={list.data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} />}
 
-      <Unsupported title="Edit announcement text">
-        There is no edit endpoint. Hide the announcement and post a corrected one.
-      </Unsupported>
-      <Unsupported title="Delete announcement">
-        There is no delete endpoint. Hide the announcement instead; it stays in this list.
-      </Unsupported>
       <Unsupported title="Target an audience">
         Every announcement goes to students and drivers. Audience targeting is not available.
       </Unsupported>
