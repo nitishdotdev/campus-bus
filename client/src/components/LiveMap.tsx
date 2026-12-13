@@ -312,7 +312,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
           </button>
         )}
       </div>
-      {road ? <p className="map-legend">Solid line: estimated road route through the selected stops.</p> :
+      {road ? <p className="map-legend">{demo ? 'Solid line: straight-line demo legs, not road directions.' : 'Solid line: estimated road route through the selected stops.'}</p> :
         hideSchematic ? <p className="map-legend">Only stops with coordinates are marked. No connecting line is drawn for an incomplete route.</p> :
         stops.length > 1 && <p className="map-legend">{SCHEMATIC_NOTE}</p>}
     </>

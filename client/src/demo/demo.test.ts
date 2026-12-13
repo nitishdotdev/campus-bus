@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { currentForecast } from '../lib/currentForecast';
 import { api, ApiError, isDemoTransportActive, setDemoTransport } from '../lib/api';
 import { handleDemoRequest } from './adapter';
 import { DEMO_ROUTES } from './fixtures';
@@ -85,8 +86,8 @@ describe('demo requests validate input', () => {
   });
 
   it('rejects a boarding stop that is not on the chosen route', async () => {
-    const otherRouteStop = DEMO_ROUTES[1].stops[0].id;
-    await expect(handleDemoRequest('PUT', '/api/boarding-preference', { routeId: DEMO_ROUTES[0].id, stopId: otherRouteStop }))
+    const otherRouteStop = DEMO_ROUTES[1]!.stops[0]!.id;
+    await expect(handleDemoRequest('PUT', '/api/boarding-preference', { routeId: DEMO_ROUTES[0]!.id, stopId: otherRouteStop }))
       .rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 
@@ -100,9 +101,35 @@ describe('demo requests validate input', () => {
   });
 });
 
+describe('shared College Admin demo workspace', () => {
+  beforeEach(() => { startDemoWorkspace(); });
+  afterEach(endDemoWorkspace);
+
+  it('publishes and archives a demo announcement for Dashboard readers', async () => {
+    const created = await handleDemoRequest('POST', '/api/admin/announcements', {
+      title: 'Library stop notice', body: 'A simulated service notice.'
+    }) as { announcement: { id: number } };
+    const announcement = { id: created.announcement.id, title: 'Library stop notice' };
+    await expect(handleDemoRequest('GET', '/api/announcements')).resolves.toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining(announcement)])
+    });
+    await handleDemoRequest('DELETE', `/api/admin/announcements/${announcement.id}`);
+    const visible = await handleDemoRequest('GET', '/api/announcements') as { items: { id: number }[] };
+    expect(visible.items.map(row => row.id)).not.toContain(announcement.id);
+  });
+
+  it('does not destroy the Driver assignment when a replacement is refused', async () => {
+    const original = await handleDemoRequest('GET', '/api/driver/assignment');
+    await expect(handleDemoRequest('POST', '/api/admin/assignments', {
+      replacesAssignmentId: 1, driverId: 1, busId: 5, routeId: DEMO_ROUTES[0]!.id
+    })).rejects.toMatchObject({ code: 'DRIVER_ASSIGNED' });
+    await expect(handleDemoRequest('GET', '/api/driver/assignment')).resolves.toEqual(original);
+  });
+});
+
 describe('simulated GPS', () => {
   it('moves a bus along its route and keeps it on the loop', () => {
-    const route = DEMO_ROUTES[0];
+    const route = DEMO_ROUTES[0]!;
     const a = pointAlongRoute(route, 0);
     const b = pointAlongRoute(route, 400);
     expect(a.lat === b.lat && a.lng === b.lng).toBe(false);
@@ -128,7 +155,17 @@ describe('simulated GPS', () => {
     const ws = startDemoWorkspace(started);
     const early = demoBusStates(ws, started + 2_000, 1)[0];
     const later = demoBusStates(ws, started + 9_000, 1)[0];
-    expect(later.version).toBeGreaterThan(early.version);
+    expect(later?.version).toBeGreaterThan(early!.version);
+  });
+
+  it('keeps low-confidence synthetic ETAs until their deadline', () => {
+    const now = Date.now();
+    const bus = demoBusStates(startDemoWorkspace(now), now).find(row => row.tripActive)!;
+    const forecast = bus.forecast!;
+    expect(forecast).toMatchObject({ confidence: 'low', method: 'ordered-stops' });
+    expect(forecast.stops[0]?.position).toBe(bus.nextStopIndex);
+    expect(currentForecast(bus, 'LIVE', now).etaToNextStopS).toBe(forecast.stops[0]?.etaS);
+    expect(currentForecast(bus, 'LIVE', Date.parse(forecast.expiresAt)).forecast).toBeNull();
   });
 
   it('labels every active bus as simulated', () => {

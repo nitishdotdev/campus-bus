@@ -1,4 +1,4 @@
-import { haversineMeters, type BusLive, type BusPosition } from '@campusbus/shared';
+import { DEFAULT_THRESHOLDS, haversineMeters, type BusLive, type BusPosition } from '@campusbus/shared';
 import { assignedDriverName } from './adminModel';
 import type { DemoRouteFixture } from './fixtures';
 import type { DemoWorkspace } from './store';
@@ -12,40 +12,45 @@ interface RouteGeometry {
   cumulative: number[];
 }
 
-// Keyed by the route record itself, so an Admin stop edit (which replaces the record) is never served stale geometry.
-const geometryCache = new WeakMap<DemoRouteFixture, RouteGeometry>();
+// Only stop geometry matters; Admin schedules can have nullable fields. Stop edits replace the array.
+type RouteStops = Pick<DemoRouteFixture, 'stops'>;
+const geometryCache = new WeakMap<RouteStops['stops'], RouteGeometry>();
 
-function geometryFor(route: DemoRouteFixture): RouteGeometry {
-  const cached = geometryCache.get(route);
+function geometryFor({ stops }: RouteStops): RouteGeometry {
+  const cached = geometryCache.get(stops);
   if (cached) return cached;
-  const { stops } = route;
   const cumulative = [0];
   for (let i = 0; i < stops.length; i++) {
-    const a = stops[i];
-    const b = stops[(i + 1) % stops.length];
-    cumulative.push(cumulative[i] + haversineMeters(a, b));
+    const a = stops[i]!;
+    const b = stops[(i + 1) % stops.length]!;
+    cumulative.push(cumulative[i]! + haversineMeters(a, b));
   }
   const geometry = { cumulative };
-  geometryCache.set(route, geometry);
+  geometryCache.set(stops, geometry);
   return geometry;
 }
 
 /** Point along the loop after `distance` metres, plus the next stop index and metres remaining to it. */
-export function pointAlongRoute(route: DemoRouteFixture, distance: number): { lat: number; lng: number; nextIndex: number; metersToNext: number } {
+export function pointAlongRoute(route: RouteStops, distance: number): { lat: number; lng: number; nextIndex: number; metersToNext: number } {
   const { cumulative } = geometryFor(route);
-  const total = cumulative[cumulative.length - 1];
+  const first = route.stops[0];
+  if (!first) throw new Error('Cannot simulate a route with no stops.');
+  const total = cumulative.at(-1) ?? 0;
+  if (total <= 0) return { lat: first.lat, lng: first.lng, nextIndex: 0, metersToNext: 0 };
   const s = ((distance % total) + total) % total;
   let i = 0;
-  while (i < route.stops.length - 1 && cumulative[i + 1] <= s) i++;
-  const a = route.stops[i];
-  const b = route.stops[(i + 1) % route.stops.length];
-  const span = cumulative[i + 1] - cumulative[i];
-  const t = span === 0 ? 0 : (s - cumulative[i]) / span;
+  while (i < route.stops.length - 1 && cumulative[i + 1]! <= s) i++;
+  const a = route.stops[i]!;
+  const b = route.stops[(i + 1) % route.stops.length]!;
+  const startM = cumulative[i]!;
+  const endM = cumulative[i + 1]!;
+  const span = endM - startM;
+  const t = span === 0 ? 0 : (s - startM) / span;
   return {
     lat: a.lat + (b.lat - a.lat) * t,
     lng: a.lng + (b.lng - a.lng) * t,
     nextIndex: (i + 1) % route.stops.length,
-    metersToNext: cumulative[i + 1] - s
+    metersToNext: endM - s
   };
 }
 
@@ -67,7 +72,7 @@ export function demoBusStates(ws: DemoWorkspace, nowMs: number, routeId?: number
       const route = admin.routes.find((candidate) => candidate.id === bus.routeId && !candidate.archived);
       const runtime = ws.runtimes.get(bus.id);
       // A bus can run only with an active route and an active bus. Otherwise it stays in the fleet with no position.
-      const canRun = route?.status === 'active' && bus.status === 'active';
+      const canRun = route?.status === 'active' && route.stops.length >= 2 && bus.status === 'active';
       const tripId = canRun ? (runtime?.tripId ?? null) : null;
       const base = {
         busId: bus.id,
@@ -111,6 +116,22 @@ export function demoBusStates(ws: DemoWorkspace, nowMs: number, routeId?: number
         recordedAt: nowIso,
         receivedAt: nowIso
       };
+      // Estimates use only the synthetic loop and current simulated speed, not road data.
+      // Keep stops in increasing index order until the loop wraps, as the dashboard expects.
+      const { cumulative } = geometryFor(route);
+      const uncertaintyS = 60;
+      const forecast: NonNullable<BusLive['forecast']> = {
+        generatedAt: nowIso,
+        expiresAt: new Date(nowMs + DEFAULT_THRESHOLDS.liveMaxAgeS * 1000).toISOString(),
+        method: 'ordered-stops',
+        confidence: 'low',
+        stops: route.stops.slice(point.nextIndex).map((_stop, index) => {
+          const position = point.nextIndex + index;
+          const remainingM = Math.max(0, point.metersToNext + cumulative[position]! - cumulative[point.nextIndex]!);
+          const etaS = Math.round(remainingM / Math.max(speed, 1));
+          return { position, remainingM: Math.round(remainingM), etaS, arrivalAt: new Date(nowMs + etaS * 1000).toISOString(), uncertaintyS };
+        })
+      };
       const occupancy = ws.driver.occupancyByTrip.get(tripId);
       return {
         ...base,
@@ -119,11 +140,12 @@ export function demoBusStates(ws: DemoWorkspace, nowMs: number, routeId?: number
         tripActive: true,
         source: 'simulated',
         nextStopIndex: point.nextIndex,
-        nextStopName: route.stops[point.nextIndex].name,
+        stopCount: route.stops.length,
+        nextStopName: route.stops[point.nextIndex]?.name ?? null,
         completed: false,
-        forecast: null,
-        etaToNextStopS: Math.round(point.metersToNext / Math.max(speed, 1)),
-        etaUncertaintyS: 30,
+        forecast,
+        etaToNextStopS: forecast.stops[0]?.etaS ?? null,
+        etaUncertaintyS: forecast.stops[0]?.uncertaintyS ?? null,
         position,
         version: runtime.versionBase + Math.floor(elapsedS)
       };

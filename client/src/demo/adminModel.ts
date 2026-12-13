@@ -172,7 +172,7 @@ export function seedAdminState(startedAt: number): DemoAdminState {
       id: 1,
       driverId: VISITOR_DRIVER_ID,
       busId: VISITOR_BUS_ID,
-      routeId: visitorBus?.routeId ?? DEMO_ROUTES[0].id,
+      routeId: visitorBus?.routeId ?? DEMO_ROUTES[0]!.id,
       active: true,
       createdAtMs: startedAt - 3 * 3_600_000,
       endedAtMs: null

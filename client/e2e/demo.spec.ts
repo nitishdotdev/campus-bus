@@ -7,7 +7,7 @@ function recordDemoTraffic(page: Page) {
   const calls: string[] = [];
   page.on('request', (request) => {
     const { pathname } = new URL(request.url());
-    if (servicePath(pathname)) calls.push(`${request.method()} ${pathname}`);
+    if (servicePath(pathname) || new URL(request.url()).hostname.endsWith('.openstreetmap.org')) calls.push(`${request.method()} ${pathname}`);
   });
   page.on('websocket', (socket) => {
     const { pathname } = new URL(socket.url());
@@ -49,6 +49,13 @@ test('public demo opens all three isolated dashboards and links back to real sig
 
 test('simulated Driver trips survive role navigation but not reset or refresh', async ({ page }) => {
   const calls = recordDemoTraffic(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.geolocation, 'watchPosition', {
+      value: () => { throw new Error('Demo may not access device GPS'); }
+    });
+  });
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
   await page.goto('/demo/driver');
   const start = page.getByRole('button', { name: 'Start trip and share location' });
   const end = page.getByRole('button', { name: 'End Trip', exact: true });
@@ -70,6 +77,7 @@ test('simulated Driver trips survive role navigation but not reset or refresh', 
   await page.reload();
   await expect(start).toBeEnabled();
   expect(calls).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test('demo selection and controls have no mobile overflow and remain keyboard accessible', async ({ page }) => {

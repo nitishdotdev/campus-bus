@@ -517,7 +517,7 @@ const ROUTES: Route[] = [
   }
 ];
 
-function match(method: Method, path: string): { handler: Handler; params: string[] } | null {
+function match(method: Route['method'], path: string): { handler: Route['handler']; params: string[] } | null {
   for (const route of ROUTES) {
     if (route.method !== method) continue;
     const found = route.pattern.exec(path);
@@ -528,7 +528,7 @@ function match(method: Method, path: string): { handler: Handler; params: string
 
 /** Demo transport for `api()`. Resolves synchronously computed data; rejects for anything outside the demo. */
 export const handleDemoRequest: DemoTransport = async (method, rawPath, body) => {
-  const [path, search = ''] = rawPath.split('?');
+  const [path = '', search = ''] = rawPath.split('?');
   const nowMs = Date.now();
   if (isDemoExpired(nowMs)) fail(401, 'DEMO_EXPIRED', 'This demo session has ended. Start a new demo to continue.');
   const workspace = currentWorkspace();

@@ -148,6 +148,7 @@ function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
 }
 
 function Welcome() {
+  const path = usePath();
   const { user } = useAuth();
   const name = user?.fullName?.trim();
   return (

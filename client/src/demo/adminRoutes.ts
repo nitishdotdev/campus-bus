@@ -232,7 +232,7 @@ const CAMPUS_PLACES: { label: string; lat: number; lng: number }[] = (() => {
 
 function previewRoute(stops: StopInput[]) {
   let distanceM = 0;
-  for (let i = 1; i < stops.length; i++) distanceM += haversineMeters(stops[i - 1], stops[i]);
+  for (let i = 1; i < stops.length; i++) distanceM += haversineMeters(stops[i - 1]!, stops[i]!);
   return {
     geometry: stops.map((stop) => ({ lat: stop.lat, lng: stop.lng })),
     distanceM: Math.round(distanceM),
