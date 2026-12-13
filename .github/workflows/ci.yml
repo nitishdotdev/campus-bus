@@ -76,6 +76,9 @@ jobs:
           test -z "$(find client/dist -name '*.map' -print -quit)"
           grep -F 'wss://campus-bus-klef.onrender.com' client/dist/index.html
           grep -F "name=\"campusbus-revision\" content=\"$GITHUB_SHA\"" client/dist/index.html
+      - name: SEO audit of the production client build
+        run: npm run seo:audit
+
       - name: Unit, property and integration tests
         run: npm test
 

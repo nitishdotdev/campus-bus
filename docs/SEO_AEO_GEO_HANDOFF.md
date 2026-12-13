@@ -81,7 +81,24 @@ Files changed in this milestone:
 - **Preview deployments are not blocked from indexing by this change.** Preview hosts need a `noindex` policy decided by the owner.
 - **README wording.** `README.md` describes a single campus. Align it with the multi-college statements before launch.
 - **Lighthouse and accessibility baselines were not measured.**
-- **Automated SEO checks are not wired into CI.** `seo:audit` exists but is not in `.github/workflows/ci.yml`.
+- **CI:** `npm run seo:audit` runs in `.github/workflows/ci.yml` after the Vercel production build. The step has not been run.
+- **Baselines not recorded.** Lighthouse, accessibility and Core Web Vitals baselines need a live run and are deferred to the owner.
+- **Keyword research not performed.** The mapping below uses the brief's own keyword lists. No external search data was collected, so no volumes or difficulty scores exist.
+- **Prerendering of public bodies not done.** See the first limitation above.
+
+## Keyword-to-page mapping
+
+Source: the keyword clusters listed in the brief. Nothing here is a measured search volume.
+
+| Page | Brief keywords and questions it targets |
+|---|---|
+| `/` | College bus tracking system, campus bus tracking, real-time college bus tracking, GPS bus tracking for colleges |
+| `/features` | College transport management system, campus transportation software, college fleet management software, college transport automation |
+| `/live-bus-tracking` | College bus live location, college bus arrival time, "How does GPS tracking work for college buses?" |
+| `/for-students` | Student bus tracking app, college bus tracking app, campus shuttle tracking, "How can I track my college bus live?", "How can students check their college bus arrival time?" |
+| `/for-drivers` | "How can drivers share their live bus location?" |
+| `/for-colleges` | College transport management system, university transportation management system, student transportation management, college bus route management, "How can colleges manage their bus fleets?", "Can multiple colleges use one bus tracking platform?" |
+| `/faq` | "How does a college bus tracking system work?", "What is the best way to manage college transportation?". Not covered: "How can colleges reduce bus waiting times?" (no supported answer yet, so no page addresses it) |
 
 ## Decisions requiring owner approval
 
