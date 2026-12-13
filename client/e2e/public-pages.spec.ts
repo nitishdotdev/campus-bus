@@ -109,7 +109,7 @@ test('footer and social links use the public destinations and verified profiles'
   await expect(page).toHaveURL(/\/contact$/);
 });
 
-test('dedicated FAQ matches the homepage and exposes keyboard-operable answers', async ({ page }) => {
+test('dedicated FAQ expands the homepage questions and exposes keyboard-operable answers', async ({ page }) => {
   await page.goto('/');
   const homeQuestions = page.locator('#faq summary');
   await expect(homeQuestions).toHaveCount(7);
@@ -118,7 +118,23 @@ test('dedicated FAQ matches the homepage and exposes keyboard-operable answers',
   await page.getByRole('navigation', { name: 'Footer navigation' }).getByRole('link', { name: 'FAQ', exact: true }).click();
   await expect(page).toHaveURL(/\/faq$/);
   const question = page.locator('summary').filter({ hasText: 'How do I track my campus bus?' });
-  await expect(page.locator('main summary')).toHaveText(questions);
+  await expect(page.locator('main summary')).toHaveText([
+    ...questions,
+    'How does CampusBus work?',
+    'How does live GPS tracking work?',
+    'How do drivers share their location?',
+    'How are estimated arrival times calculated?',
+    'How do colleges manage buses and routes?',
+    'Can CampusBus support multiple colleges?',
+    'How does CampusBus protect student information?',
+    'Can students access another college’s transport data?',
+    'What happens when a driver’s internet connection fails?',
+    'What happens when GPS information becomes outdated?',
+    'How can a college register or request access?',
+    'What if my college is not listed?',
+    'Why is my bus not showing live?',
+    'Does CampusBus work on mobile devices?',
+  ]);
   const answer = page.locator('main details').filter({ has: question }).locator('p');
   await expect(answer).toBeHidden();
   await question.press('Enter');

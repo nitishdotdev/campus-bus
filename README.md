@@ -1,10 +1,10 @@
 # CampusBus
 
-CampusBus is a web app for RKGIT (Ghaziabad). Students see campus buses on a map. Drivers share GPS during trips. Administrators manage buses, drivers, routes, schedules, assignments, alerts and announcements.
+CampusBus is a multi-college bus tracking and transport management web app. Students see their own college’s buses on a map. Drivers share GPS during trips. College administrators manage their fleet, routes and service updates; platform administrators onboard and manage colleges. Student enrollment uses an invitation or an eligible college’s opt-in registration.
 
 The product requirements are in [PRD.md](PRD.md). See [Contributing](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md), [Security](SECURITY.md), and the [Operations Runbook](docs/OPERATIONS_RUNBOOK.md) before contributing or releasing. Engineering rules for contributors and agents are in [CLAUDE.md](CLAUDE.md) and [AGENTS.md](AGENTS.md). Verification results are in [TEST_REPORT.md](TEST_REPORT.md).
 
-**Status:** Automated verification passes locally and in CI. The production smoke suite passed 48 of 48 checks at `1a68765` (see TEST_REPORT.md). Physical-device GPS testing is **not run**, so GPS-dependent production readiness is **not verified**. Forgotten passwords are handled by an administrator; there is no email reset.
+**Status:** Automated verification passes locally and in CI. The production smoke suite passed 48 of 48 checks at `1a68765` (see TEST_REPORT.md). Physical-device GPS testing is **not run**, so GPS-dependent production readiness is **not verified**. Student and driver self-service recovery uses a verified email address. Administrator recovery is managed separately.
 
 ## Stack
 
