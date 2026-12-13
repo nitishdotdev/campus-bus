@@ -1,5 +1,5 @@
 # Release gate. Every pull request and every push to main runs all of these steps against
-# PostgreSQL 16 and Chromium. The production workflow starts only after this passes on main.
+# PostgreSQL 16 and all three browsers. Production can start only after this passes on main.
 name: CI
 
 on:
@@ -95,6 +95,9 @@ jobs:
         working-directory: client
         run: npx playwright install --with-deps chromium
 
+      - name: Test the required browser result gate
+        run: node --test scripts/require-browser-results.test.mjs
+
       - name: Browser smoke for prerendered production HTML
         run: node client/scripts/seo-smoke.mjs
 
@@ -104,7 +107,10 @@ jobs:
         run: |
           for run in 1 2 3; do
             echo "Independent run $run of 3"
-            npm run test:e2e -w @campusbus/client -- e2e/live-connection.spec.ts e2e/auth-session-race.spec.ts
+            report="$RUNNER_TEMP/signin-$run.json"
+            PLAYWRIGHT_JSON_OUTPUT_FILE="$report" npm run test:e2e -w @campusbus/client -- \
+              --forbid-only --reporter=list,json e2e/live-connection.spec.ts e2e/auth-session-race.spec.ts
+            node scripts/require-browser-results.mjs "$report"
           done
 
       - name: Production dependency audit
@@ -208,7 +214,12 @@ jobs:
         working-directory: client
         env:
           CAMPUSBUS_CAPTURE: ${{ matrix.browser == 'chromium' && '1' || '' }}
-        run: npx playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/2
+        run: |
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/campusbus-browser-shard.json" \
+            npx playwright test --forbid-only --reporter=list,json --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/2
+
+      - name: Require a complete browser test result
+        run: node scripts/require-browser-results.mjs "$RUNNER_TEMP/campusbus-browser-shard.json"
 
       - name: Store synthetic dashboard screenshots
         if: always() && github.event_name == 'pull_request' && matrix.browser == 'chromium'
