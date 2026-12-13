@@ -29,7 +29,7 @@ Out of scope: third-party services such as OpenStreetMap, Vercel, Render and Neo
 
 ## Supported versions
 
-Only the current `main` branch receives security fixes. CampusBus has no versioned releases yet.
+Until CampusBus publishes its first official versioned release, only the current `main` branch receives security fixes. After that release, this section will list the supported versions.
 
 ## How the maintainer responds
 

@@ -147,21 +147,21 @@ exact device and OS version. Do not describe background tracking as working unle
 Repeat sections 3 and 5 with battery saver on. Record whether location updates slow down or stop, and whether the app
 says so. Expected: the app reports degraded tracking rather than silently showing Live.
 
-## 10. Saved buses, schedules and bus chat
+## 10. Saved routes, schedules and bus chat
 
 **Procedure**
-1. Student: save the test bus or route, close the app, reopen it. Confirm it is still saved.
+1. Student: save the test route, close the app, reopen it. Confirm it is still saved.
 2. Student: view the schedule for the test route. Confirm the departure times match the administrator's configuration.
 3. Student and driver: open the bus chat for the trip. Send a message from each. Confirm both appear on the other's
    device within a few seconds.
 4. Student from a different college: confirm the test bus, route and chat are not visible.
 
 **Expected results**
-- Saved items persist across sessions. Schedules match configuration. Chat messages arrive on both sides, in order,
+- Saved routes persist across sessions. Schedules match configuration. Chat messages arrive on both sides, in order,
   and the other college sees nothing.
 
 **Failure criteria**
-- A saved item disappears after reopening, or a student from another college sees the test bus, route or chat: FAIL.
+- A saved route disappears after reopening, or a student from another college sees the test bus, route or chat: FAIL.
 
 ## 11. Trip completion and post-trip consistency
 
@@ -210,7 +210,7 @@ Section  Criterion                       Result (PASS/FAIL/BLOCKED/NOT TESTED)  
 7        Stale status after 15 s / 60 s
 8        Background behaviour disclosed
 9        Battery saver behaviour
-10       Saved items persist
+10       Saved routes persist
 10       Other college cannot see test data
 11       Trip completion consistent
 11       Trip appears once in history

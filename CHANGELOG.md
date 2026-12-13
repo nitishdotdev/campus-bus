@@ -24,7 +24,6 @@
 ### Not included, on purpose
 - Pause and resume stay visible as disabled controls. Private location links, vehicle registration and type, notification preferences, and passenger updates have labelled unavailable states.
 - Driver profile editing remains unavailable. Theme preference is saved on this device.
-- Bus Chat and Saved Routes: not in the PRD. The Quick Action slot that the reference gives to Saved Routes now opens Available Buses.
 
 ## Release candidate: round 3 final (2026-12-04)
 
