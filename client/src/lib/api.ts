@@ -32,6 +32,7 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
   let res: Response;
+  let text: string;
   try {
     res = await fetch(`${BASE}${path}`, {
       method,
@@ -40,15 +41,19 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
       headers,
       body: body === undefined ? undefined : JSON.stringify(body)
     });
+    text = await res.text();
   } catch (err) {
     // The caller cancelled on purpose: pass the AbortError through so it is not shown as a connection problem.
-    if (signal?.aborted) throw err;
-    if (isReadTimeout(err, signal)) {
+    if (signal?.aborted && signal.reason?.name !== 'TimeoutError') throw err;
+    if (signal?.reason?.name === 'TimeoutError' || isReadTimeout(err, signal)) {
       throw new ApiError(0, 'TIMEOUT', 'The request took too long. Check your connection and try again.');
     }
-    throw new ApiError(0, 'NETWORK', 'You appear to be offline. Check your connection.');
+    if (navigator.onLine === false) {
+      throw new ApiError(0, 'NETWORK', 'You appear to be offline. Check your connection.');
+    }
+    throw new ApiError(0, 'NETWORK', 'Could not reach CampusBus. Check your connection or try again shortly.');
   }
-  const text = await res.text();
+
   let data: { error?: { code?: string; message?: string; details?: unknown } } & Record<string, unknown> = {};
   try {
     data = text ? JSON.parse(text) : {};
@@ -62,7 +67,10 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
     throw new ApiError(
       res.status,
       data.error?.code ?? `HTTP_${res.status}`,
-      data.error?.message ?? 'Something went wrong. Please try again.',
+      data.error?.message ?? (res.status === 429 ? 'Too many requests. Wait a moment before trying again.'
+        : res.status === 401 ? 'Sign in again to continue.'
+        : res.status === 403 ? 'You do not have permission for this action.'
+        : 'Something went wrong. Please try again.'),
       data.error?.details
     );
   }

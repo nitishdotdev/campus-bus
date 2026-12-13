@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../../lib/api';
 
@@ -18,7 +19,9 @@ export function CollegeDirectory({ selected, onSelect, selectionError }: { selec
     if (after) params.set('after', after);
     const timer = window.setTimeout(() => {
       api<Page>('GET', '/api/auth/student-colleges?' + params, undefined, ctl.signal)
-        .then(data => { if (!ctl.signal.aborted) setPage(data); })
+        .then(data => { if (ctl.signal.aborted) return;
+          if (!Array.isArray(data?.items)) throw new Error('Invalid directory response');
+          setPage(data); })
         .catch((err: unknown) => { if (!ctl.signal.aborted) setError(err instanceof ApiError ? err.message : 'Colleges could not be loaded.'); });
     }, 180);
     return () => { window.clearTimeout(timer); ctl.abort(); };
@@ -43,7 +46,15 @@ export function CollegeDirectory({ selected, onSelect, selectionError }: { selec
     </div>
     {error ? <div><p className="alert alert-error" role="alert">{error}</p><button type="button" className="btn btn-ghost" onClick={() => { clearResults(); setRetry(v => v + 1); }}>Retry college search</button></div> :
       !page ? <p role="status">Loading colleges…</p> :
-      !page.items.length ? <p role="status">No colleges match. Try a different name or ask your transport office for an invitation.</p> :
+      !page.items.length ? <div>
+        <p role="status">{q.trim() || after
+          ? 'No colleges match. Try a different name or ask your transport office for an invitation.'
+          : 'No colleges are open for public signup right now. Ask your transport office for an invitation code.'}</p>
+        {q && <button type="button" className="btn btn-ghost" onClick={() => {
+          clearResults(); setQ(''); setCursors(['']); document.getElementById('college-search')?.focus();
+        }}>Clear search</button>}
+        <Link to="/contact">Contact CampusBus about college onboarding</Link>
+      </div> :
       <p className="fineprint" role="status">{page.items.length} {page.items.length === 1 ? 'college' : 'colleges'} on this page.</p>}
     {cursors.length > 1 && <button type="button" className="btn btn-ghost" onClick={() => { clearResults(); setCursors(v => v.slice(0, -1)); }}>Previous colleges</button>}
     {page?.next && <button type="button" className="btn btn-ghost" onClick={() => { clearResults(); setCursors([...cursors, page.next!]); }}>More colleges</button>}

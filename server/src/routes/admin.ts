@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import rateLimit from 'express-rate-limit';
-import { createRouteRequest, placeQuery, previewRequest, RouteBuilderProvider } from '../services/routeBuilder.js';
+import { createRouteRequest, placeQuery, reverseQuery, previewRequest, RouteBuilderProvider } from '../services/routeBuilder.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { ACCOUNT_STATUSES, INCIDENT_TYPES } from '@campusbus/shared';
@@ -623,9 +623,16 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     keyGenerator: (req) => `route-builder:${req.user!.id}`,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many map requests. Try again in a minute.' } }
   });
+  router.get('/route-builder/capabilities', (_req, res) => {
+    res.json(builder.capabilities());
+  });
   router.post('/route-builder/geocode', lookupBudget, async (req, res) => {
-    const { query } = parseBody(placeQuery, req.body);
-    res.json(await builder.geocode(query));
+    const { query, near } = parseBody(placeQuery, req.body);
+    res.json(await builder.geocode(query, near, req.user!.collegeId));
+  });
+  router.post('/route-builder/reverse', lookupBudget, async (req, res) => {
+    const point = parseBody(reverseQuery, req.body);
+    res.json(await builder.reverse(point, req.user!.collegeId));
   });
   router.post('/route-builder/preview', lookupBudget, async (req, res) => {
     const { stops } = parseBody(previewRequest, req.body);

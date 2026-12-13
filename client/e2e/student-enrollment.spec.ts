@@ -91,3 +91,23 @@ test('directory failure shows a retry, not a fabricated empty list or automatic 
   await expect(page.getByLabel('Your college').locator('option[value="existing-campus"]')).toHaveCount(1);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+test('closed public enrollment offers help and keeps invitation signup available', async ({ page }) => {
+  await page.route('**/api/auth/student-colleges*', route => route.fulfill({ json: { items: [], next: null } }));
+  await page.goto('/signup');
+  await expect(page.getByRole('status')).toContainText('No colleges are open');
+  await expect(page.getByRole('link', { name: /college onboarding/ })).toHaveAttribute('href', '/contact');
+  await expect(page.getByRole('button', { name: 'Create account' })).toBeDisabled();
+  await page.getByLabel('I have an invitation code').check();
+  await expect(page.getByLabel('College invitation code')).toBeVisible();
+});
+
+test('network failure with an online browser does not claim offline or no colleges', async ({ page }) => {
+  await page.route('**/api/auth/student-colleges*', route => route.abort('failed'));
+  await page.goto('/signup');
+  await expect(page.getByRole('alert')).toContainText('Could not reach CampusBus');
+  await page.unroute('**/api/auth/student-colleges*');
+  await page.getByRole('button', { name: 'Retry college search' }).click();
+  await expect(page.getByLabel('Your college')).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
