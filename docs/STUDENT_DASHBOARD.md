@@ -1,6 +1,6 @@
 # Student dashboard (neubrutalist redesign)
 
-This note records how the student dashboard maps to the reference design and to the PRD. It is the place to check what was built, what was left out, and why.
+> Historical design handoff. The table below describes the first Student dashboard, not the current feature list. Students can now save routes and use Bus Chat during an active trip. See [the current field test](FIELD_TEST.md#10-saved-routes-schedules-and-bus-chat) for the supported workflow.
 
 ## Scope
 
@@ -48,7 +48,7 @@ This note records how the student dashboard maps to the reference design and to 
 - **Read state is per browser.** The server does not record announcement reads, so read state is kept in `localStorage` for each signed-in user. Reading on another device shows the item as unread again.
 - **Schedules show the timetable only.** Timetable rows are not linked to trip records, so the schedule page shows no per-trip status. Live state is on the map.
 - **Marker text.** Bus markers show the bus code. Status is conveyed by marker style (dashed for stale, grey for offline) and by text in the Tracked Bus panel and bus lists. The marker itself has no visible status word.
-- **Fonts.** The reference's Archivo Black and Space Grotesk are named in the stylesheet but are not bundled. Headings fall back to Inter, which is bundled. Adding the two fonts would add dependencies, which CLAUDE.md asks to avoid without a reason.
+- **Fonts.** The reference's Archivo Black and Space Grotesk are named in the stylesheet but are not bundled. Headings fall back to Inter, which is bundled. Adding the two fonts would add dependencies, which AGENTS.md asks to avoid without a reason.
 - **Map tiles** come from OpenStreetMap. If tiles fail to load, the map shows a notice and keeps the buses and stops.
 - **Registration identifiers** are not returned to students, so Available Buses does not show them.
 - **Notification and profile preferences** are not offered because the server does not store them.

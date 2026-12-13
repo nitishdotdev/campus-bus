@@ -4,6 +4,8 @@
 
 When the test is run, record the actual results in the "Results" section at the end, with the date, device, browser, operator and observed values. Do not fill in expected values as if they were observed.
 
+The extended field checklist, with per-role steps and a results template, is in [FIELD_TEST.md](FIELD_TEST.md).
+
 ## Purpose
 
 Confirm that a driver's phone on a real road, in a real bus:

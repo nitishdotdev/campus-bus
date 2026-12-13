@@ -1,0 +1,24 @@
+name: Documentation
+description: Something in the docs is wrong, missing or hard to follow.
+labels: ["documentation"]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Page or section
+      placeholder: "for example docs/DEVELOPMENT.md, section 2"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested change
+  - type: markdown
+    attributes:
+      value: Do not include real credentials, personal data or production URLs in examples.

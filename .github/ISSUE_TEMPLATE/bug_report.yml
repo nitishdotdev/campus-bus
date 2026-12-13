@@ -1,0 +1,83 @@
+name: Bug report
+description: Something in CampusBus does not work as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not include** passwords, session tokens, MFA or recovery codes, personal student or driver data, or precise GPS coordinates. Describe the situation in general terms or redact it. Report security vulnerabilities through [SECURITY.md](https://github.com/nitishdotdev/campus-bus/blob/main/SECURITY.md), not here.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected dashboard or feature
+      options:
+        - Public landing page
+        - Sign-in, sign-up or password recovery
+        - Student dashboard
+        - Driver dashboard
+        - College administrator dashboard
+        - Platform administrator dashboard
+        - Live map or ETA
+        - API or realtime updates
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Sign in as a student
+        2. Open the live map
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: "for example Chrome 130, Safari 18.1, Firefox 132"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and device
+      placeholder: "for example Windows 11, Android 15 on Pixel 8, iOS 18.2 on iPhone 15"
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Your role when this happened
+      options:
+        - Student
+        - Driver
+        - College administrator
+        - Platform administrator
+        - Not signed in
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or recordings
+      description: Redact names, email addresses and location details before you attach anything.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Safe diagnostic information
+      description: The page URL without query strings, the time with time zone, and any error message text as displayed. Do not paste cookies, tokens or request bodies.

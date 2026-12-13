@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 
 test('administrator demo keeps fleet controls accessible and navigation inside the workspace', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

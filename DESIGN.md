@@ -77,7 +77,7 @@ changes. The e2e layout suite covers 320, 360, 390, 768 and 1280 px.
 - Map containers have a definite height (for example `clamp(320px, 52vh, 520px)` on the fleet map).
 - Call Leaflet's `invalidateSize` when the container changes size (sidebar open or close, orientation, panel expand).
 - Keep marker identity, the selected bus, popup state, route geometry and map position across resizes.
-- Never draw a bus at (0,0). A bus without an accepted fix has no marker position (see `CLAUDE.md` invariant 6).
+- Never draw a bus at (0,0). A bus without an accepted fix has no marker position (see `AGENTS.md` invariant 6).
 - Distinguish a schematic stop-to-stop line from a road route. Do not invent distances or travel times.
 
 ## Accessibility (WCAG 2.2 AA)

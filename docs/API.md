@@ -96,18 +96,20 @@ Returns the tracking thresholds and client settings:
 
 Creates a **student** account only. Role cannot be supplied.
 
-Body (strict): `{ "email": string, "fullName": string (1–120), "password": string (10–128) }`
+Body (strict): `email`, `fullName` (1–120 characters) and `password` (10–128 characters). Production requires exactly one additional field: `collegeSlug` for an active college accepting public signup, or `invitation` for a private code bound to the student’s email. The server rechecks eligibility when it creates the account.
 
 - `201` → `{ "user": { id, email, fullName, role: "student" }, "csrfToken": string }` and sets the session cookie.
-- `409 EMAIL_TAKEN`, `400 VALIDATION_FAILED`, `429 RATE_LIMITED` (20 per IP per 15 min).
+- `400 INVITATION_REQUIRED` if neither method is supplied in production; `400 VALIDATION_FAILED` if both are supplied or a field fails validation. A closed college returns `400 COLLEGE_UNAVAILABLE`; an unrecognized or expired code in the expected format returns `400 INVALID_INVITATION`.
+- `409 EMAIL_TAKEN`, `429 RATE_LIMITED` (20 per IP per 15 min).
 
 ### `POST /api/auth/login` (no auth, Origin required)
 
-Body (strict): `{ "email": string, "password": string, "role": "student" | "driver" | "admin" }`
+Body (strict): `{ "email": string, "password": string, "role": "student" | "driver" | "admin", "enrollmentToken"?: string }`. Only `admin` may supply `enrollmentToken`.
 
 - `200` → `{ "user": {…}, "mustChangePassword": boolean, "csrfToken": string }` and sets the cookie. When `mustChangePassword` is true, the client must send the user to change-password before anything else.
+- For platform access, sign in with `role: "admin"`. A successful password check returns an `mfa` challenge rather than a platform session. First-time setup also requires an operator-issued `enrollmentToken`.
 - `400 VALIDATION_FAILED` for a missing or invalid role. A mismatch with the account's stored role returns `401 INVALID_CREDENTIALS`. A disabled account with matching credentials and role returns `403 ACCOUNT_DISABLED`. Neither response issues a session. Repeated failures can return `429 RATE_LIMITED`.
-- After 5 failed attempts for an account within the window, that account is locked for the window, even for the correct password. Limits per IP are 60 attempts per window.
+- After 5 failed attempts for an account within the default 15-minute window, that account is locked for the window, even for the correct password. The default address limit is 200 failed attempts per window. A separate limit of 120 attempts per account includes successful sign-ins.
 
 ### `GET /api/auth/me`
 
@@ -322,7 +324,7 @@ subscriptions use the same college boundary.
 
 - `POST /api/admin/student-invitations` issues a one-time code for a verified
   student email. Send the code to that address privately. It expires after 48 hours.
-- `GET /api/auth/student-colleges?q=…&after=…` exposes only opted-in active colleges (name/slug, 25 per page).
+- `GET /api/auth/student-colleges?q=…&after=…` exposes only opted-in active colleges (name/slug, 25 per page). Only `q` and `after` are accepted, both optional. Do not forward tracking parameters from the signup page.
 - `POST /api/auth/signup` accepts either an eligible `collegeSlug` for self-declared student enrollment or an email-bound private `invitation`. Production never assigns a default college.
 - `PUT /api/super-admin/colleges/:id/public-enrollment` accepts `{ "enabled": true|false }`; a recent platform session and CSRF token are required. See [enrollment and rollback](STUDENT_ENROLLMENT.md).
 - `PUT /api/driver/trips/:id/occupancy` accepts `{ "passengers": 12 }` for the

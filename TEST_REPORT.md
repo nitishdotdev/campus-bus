@@ -177,7 +177,7 @@ Release evidence is tied to the merge revision in [PR #15](https://github.com/ni
 
 ## Administrator dashboard (feat/neubrutalist-admin-dashboard, merged in PR #11)
 
-Scope and coverage are in `ADMIN_DASHBOARD.md`. The administrator area and its server additions changed. The server additions are `GET /api/admin/stats`, `GET /api/admin/reports`, and an optional `q` search on `GET /api/admin/users`. No migrations, tables or dependencies were added. Student and driver pages were not restyled. Local PostgreSQL and the e2e database were used. Production was read through the existing release workflow only.
+Scope and coverage are in `docs/ADMIN_DASHBOARD.md`. The administrator area and its server additions changed. The server additions are `GET /api/admin/stats`, `GET /api/admin/reports`, and an optional `q` search on `GET /api/admin/users`. No migrations, tables or dependencies were added. Student and driver pages were not restyled. Local PostgreSQL and the e2e database were used. Production was read through the existing release workflow only.
 
 Merged as `96da4da` (merge of `e7b868f`) after CI passed on the PR head.
 
@@ -192,7 +192,7 @@ Merged as `96da4da` (merge of `e7b868f`) after CI passed on the PR head.
 | Live connection lifecycle (`live-connection.spec.ts`) | 4 / 4 passed |
 | `admin-dashboard.spec.ts`, 10 viewports from 320 × 640 to 1920 × 1080 | Passed. No document overflow. |
 | `npm run audit` and `npm audit` | 0 vulnerabilities |
-| The brief's 35 scenarios | 35 automated, 0 partial. See `ADMIN_DASHBOARD.md`. |
+| The brief's 35 scenarios | 35 automated, 0 partial. See `docs/ADMIN_DASHBOARD.md`. |
 | CI on the merged commit `96da4da` | Passed (run `47605762690`) |
 
 Defects found and fixed in this work, each covered by a test:

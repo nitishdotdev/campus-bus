@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 
 const widths = [320, 360, 375, 390, 425, 430, 768, 1024, 1280, 1440, 1920];
 const evidenceWidths = new Set([390, 768, 1440]);

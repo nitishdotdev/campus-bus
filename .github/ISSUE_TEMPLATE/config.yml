@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/nitishdotdev/campus-bus/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue for them.
+  - name: Help and support
+    url: https://github.com/nitishdotdev/campus-bus/blob/main/SUPPORT.md
+    about: Find the right channel for account, bus-tracking and general questions.

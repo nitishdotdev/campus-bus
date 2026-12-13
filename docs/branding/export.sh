@@ -15,5 +15,5 @@ for row in '16 favicon-16x16.png' '32 favicon-32x32.png' '180 apple-touch-icon.p
   magick "$tmp/logo.png" -strip -resize "${1}x${1}" -define png:compression-level=9 "$out/$2"
 done
 magick "$tmp/logo.png" -strip -define icon:auto-resize=16,32,48 "$out/favicon.ico"
-inkscape docs/branding/social-layout.svg --export-type=png --export-filename="$tmp/social.png"
+inkscape docs/branding/social/social-layout.svg --export-type=png --export-filename="$tmp/social.png"
 magick "$tmp/social.png" \( "$tmp/logo.png" -resize 344x344 \) -gravity east -geometry +38+0 -composite -strip -define png:compression-level=9 "$out/brand/social-preview.png"
