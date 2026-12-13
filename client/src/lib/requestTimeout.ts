@@ -15,6 +15,7 @@ export const PROXY_UPSTREAM_BUDGET_MS = 50_000;
 export const READ_TIMEOUT_MS = 65_000;
 
 let activeReadTimeoutMs = READ_TIMEOUT_MS;
+const fallbackCleanup = new WeakMap<AbortSignal, () => void>();
 
 /** Test-only: scale the budget down so timing tests run quickly. Pass null to restore the default. */
 export function overrideReadTimeoutForTests(ms: number | null): void {
@@ -27,8 +28,37 @@ export function currentReadTimeoutMs(): number {
 
 /** Signal that aborts when either the caller's signal aborts or the read budget elapses. */
 export function readSignal(parent?: AbortSignal, timeoutMs: number = activeReadTimeoutMs): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return parent ? AbortSignal.any([parent, timeout]) : timeout;
+  if (typeof AbortSignal.timeout === 'function' &&
+      (!parent || typeof AbortSignal.any === 'function')) {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    return parent ? AbortSignal.any([parent, timeout]) : timeout;
+  }
+
+  // Older mobile browsers and embedded WebViews support AbortController but
+  // not these newer static methods. Do not throw before fetch even starts.
+  const controller = new AbortController();
+  const cancel = () => controller.abort(parent?.reason ?? new DOMException('Aborted', 'AbortError'));
+  if (parent?.aborted) {
+    cancel();
+    return controller.signal;
+  }
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('The request timed out.', 'TimeoutError'));
+  }, timeoutMs);
+  const cleanup = () => {
+    clearTimeout(timer);
+    parent?.removeEventListener('abort', cancel);
+    fallbackCleanup.delete(controller.signal);
+  };
+  fallbackCleanup.set(controller.signal, cleanup);
+  controller.signal.addEventListener('abort', cleanup, { once: true });
+  parent?.addEventListener('abort', cancel, { once: true });
+  return controller.signal;
+}
+
+/** Release compatibility timers/listeners once a request has finished. */
+export function releaseReadSignal(signal?: AbortSignal): void {
+  if (signal) fallbackCleanup.get(signal)?.();
 }
 
 /** True when the abort came from the read budget rather than from the caller cancelling the request. */
