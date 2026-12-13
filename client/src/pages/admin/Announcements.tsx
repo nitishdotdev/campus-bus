@@ -1,6 +1,6 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, failureText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
+import { useEmptyPageRecovery, AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, failureText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { api } from '../../lib/api';
 import { useOperationUpdates } from '../../lib/live';
@@ -14,6 +14,7 @@ interface AnnouncementRow {
   published: boolean;
   platformIssued: boolean;
   createdAt: string;
+  expiresAt: string | null;
 }
 
 /** Post announcements and show or hide them. Students and drivers see every published announcement. */
@@ -28,16 +29,30 @@ export function AnnouncementsPage() {
   const cancelArchive = useCallback(() => setPendingArchive(null), []);
   const list = useApiData<{ items: AnnouncementRow[]; total: number }>(`/api/admin/announcements?limit=${PAGE_SIZE}&offset=${offset}&archived=${showArchived ? 1 : 0}`);
   useOperationUpdates('announcements', list.invalidate);
+  useEmptyPageRecovery(list.data?.items.length, list.loading, list.error, offset, setOffset);
   const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [severity, setSeverity] = useState<'info' | 'alert'>('info');
 
+  const [expiry, setExpiry] = useState('');
+  const [posting, setPosting] = useState(false);
   const post = async (e: FormEvent) => {
     e.preventDefault();
+    if (posting) return;
+    setPosting(true);
     setMsg(null);
     try {
-      await api('POST', '/api/admin/announcements', { title: title.trim(), body: body.trim(), severity });
+      const expiryMs = expiry ? Date.parse(expiry + '+05:30') : null;
+      if (expiryMs !== null && !(expiryMs > Date.now())) {
+        setMsg({ tone: 'error', text: 'Choose an expiry in the future (IST).' });
+        return;
+      }
+      await api('POST', '/api/admin/announcements', {
+        title: title.trim(), body: body.trim(), severity,
+        expiresAt: expiryMs !== null ? new Date(expiryMs).toISOString() : undefined
+      });
+      setExpiry('');
       setTitle('');
       setBody('');
       setSeverity('info');
@@ -45,6 +60,8 @@ export function AnnouncementsPage() {
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      setPosting(false);
     }
   };
 
@@ -82,10 +99,10 @@ export function AnnouncementsPage() {
   };
 
   return (
-    <div className="admin-page">
+    <div className="admin-page admin-management">
       <PageHeader
         title="Announcements"
-        lead="Announcements go to every student and driver. Hiding one removes it from their view but keeps it in this list. Delete archives it for everyone and keeps it in the audit trail, where it can be restored."
+        lead="Published messages reach all students and drivers in your college."
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
@@ -94,28 +111,31 @@ export function AnnouncementsPage() {
         <form id="new-announcement" className="admin-form" aria-label="New announcement" onSubmit={post}>
           <div className="admin-field">
             <label htmlFor="ann-title">Title (120 characters at most)</label>
-            <input id="ann-title" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
+            <input id="ann-title" disabled={posting} required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
           </div>
           <div className="admin-field">
             <label htmlFor="ann-body">Message (2000 characters at most)</label>
-            <textarea id="ann-body" required maxLength={2000} rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
+            <textarea id="ann-body" disabled={posting} required maxLength={2000} rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
           </div>
           <div className="admin-field">
             <label htmlFor="ann-severity">Severity</label>
-            <select id="ann-severity" value={severity} onChange={(e) => setSeverity(e.target.value as 'info' | 'alert')}>
+            <select id="ann-severity" disabled={posting} value={severity} onChange={(e) => setSeverity(e.target.value as 'info' | 'alert')}>
               <option value="info">Info</option>
               <option value="alert">Alert</option>
             </select>
             <span className="admin-muted">Alert adds a visual flag only. It does not send an emergency broadcast.</span>
           </div>
+          <label className="admin-field">Expires at (IST, optional)
+            <input type="datetime-local" disabled={posting} value={expiry} onChange={e => setExpiry(e.target.value)} />
+          </label>
           <div className="admin-row-actions">
-            <button className="admin-btn admin-btn-primary" type="submit">Post announcement</button>
+            <button className="admin-btn admin-btn-primary" type="submit" disabled={posting}>{posting ? 'Publishing…' : 'Post announcement'}</button>
           </div>
         </form>
       </section>
 
       <p>
-        <button className="admin-btn" type="button" aria-pressed={showArchived} onClick={() => { setShowArchived((v) => !v); setOffset(0); }}>
+        <button className="admin-btn" type="button" aria-pressed={showArchived} onClick={() => { list.setData(null); setShowArchived((v) => !v); setOffset(0); }}>
           {showArchived ? 'Show live announcements' : 'Show deleted announcements'}
         </button>
       </p>
@@ -148,7 +168,10 @@ export function AnnouncementsPage() {
                     <p className="admin-muted">{a.body}</p>
                   </th>
                   <td>{a.severity === 'alert' ? 'Alert' : 'Info'}</td>
-                  <td><span className="admin-badge">{a.published ? 'Published' : 'Hidden'}</span></td>
+                  <td>
+                    <span className="admin-badge">{a.expiresAt && Date.parse(a.expiresAt) <= Date.now() ? 'Expired' : a.published ? 'Published' : 'Hidden'}</span>
+                    {a.expiresAt && <p className="admin-muted">Expiry · {whenText(a.expiresAt)} IST</p>}
+                  </td>
                   <td>{whenText(a.createdAt)}</td>
                   <td>
                     {a.platformIssued ? (
@@ -159,9 +182,9 @@ export function AnnouncementsPage() {
                       </button>
                     ) : (
                       <>
-                        <button className="admin-btn" type="button" onClick={() => void togglePublish(a)}>
+                        {(!a.expiresAt || Date.parse(a.expiresAt) > Date.now()) && <button className="admin-btn" type="button" onClick={() => void togglePublish(a)}>
                           {a.published ? 'Hide' : 'Publish'}<span className="sr-only"> {a.title}</span>
-                        </button>
+                        </button>}
                         <button className="admin-btn admin-btn-danger" type="button" onClick={() => setPendingArchive(a)}>
                           Delete<span className="sr-only"> {a.title}</span>
                         </button>

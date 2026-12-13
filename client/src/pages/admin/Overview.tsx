@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { type TrackingStatus } from '@campusbus/shared';
+import { useOperationUpdates } from '../../lib/live';
+import type { RouteDto } from '../../lib/studentData';
 import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
-import { api } from '../../lib/api';
+import { DepartureBoard, FleetRail } from './FleetRail';
 import { AdminIcon, type AdminIconName } from '../../components/admin/AdminIcons';
 import { FleetMap, type FleetRouteStops } from '../../components/admin/FleetMap';
 import { useAdminLive } from '../../components/admin/adminContext';
-import { AsyncStatus, EmptyState, errText, etaText, relativeText, whenText } from '../../components/admin/adminShared';
+import { AsyncStatus, EmptyState, etaText, relativeText } from '../../components/admin/adminShared';
 import { StatusBadge } from '../../components/StatusBadge';
 import { actionLabel } from './Activity';
+import './dispatch.css';
 
 interface FleetSetup {
   enabledBuses: number;
@@ -32,15 +34,6 @@ interface DashboardCounts {
 
 type CountsState = { state: 'loading' } | { state: 'ready'; value: DashboardCounts } | { state: 'unavailable' };
 
-interface ActiveTrip {
-  id: number;
-  source: string;
-  startedAt: string;
-  busCode: string;
-  routeCode: string | null;
-  driverName: string | null;
-}
-
 interface AuditRow {
   id: number;
   action: string;
@@ -58,25 +51,33 @@ const CARDS: { key: Exclude<keyof DashboardCounts, 'fleetSetup'>; label: string;
   { key: 'users', label: 'Total users', to: '/admin/users', icon: 'users', tone: 'tone-lavender' }
 ];
 
-function useCampusCounts() {
-  const [counts, setCounts] = useState<CountsState>({ state: 'loading' });
+// Share request ordering, retries and in-flight suppression with the rest of the app.
+function useDeskData<T>(path: string, interval: number) {
+  const result = useApiData<T>(path);
+  const { reload, invalidate } = result;
+  useOperationUpdates(path === '/api/routes' ? 'transport' : 'all', invalidate);
   useEffect(() => {
-    let active = true;
-    const load = () =>
-      api<DashboardCounts>('GET', '/api/admin/stats')
-        .then((value) => active && setCounts({ state: 'ready', value }))
-        .catch(() => active && setCounts({ state: 'unavailable' }));
-    void load();
-    const id = setInterval(load, 15_000);
+    const refresh = () => { if (!document.hidden && navigator.onLine) reload(); };
+    const timer = setInterval(refresh, interval);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
     return () => {
-      active = false;
-      clearInterval(id);
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
     };
-  }, []);
-  return counts;
+  }, [interval, reload]);
+  return result;
+}
+
+function useCampusCounts(): CountsState {
+  const { data, error } = useDeskData<DashboardCounts>('/api/admin/stats', 15_000);
+  return error ? { state: 'unavailable' } : data ? { state: 'ready', value: data } : { state: 'loading' };
 }
 
 function CampusTotals({ counts }: { counts: CountsState }) {
+  const live = useAdminLive();
+  const activeTrips = live.buses.filter(bus => bus.tripActive).length;
   return (
     <dl className="stat-row admin-stats" aria-label="Campus totals" aria-busy={counts.state === 'loading'}>
       {CARDS.map((c) => (
@@ -88,7 +89,7 @@ function CampusTotals({ counts }: { counts: CountsState }) {
             </Link>
           </dt>
           <dd className="admin-stat-value">
-            {counts.state === 'ready' && counts.value[c.key]}
+            {counts.state === 'ready' && (c.key === 'activeTrips' && live.connected && live.loaded ? activeTrips : counts.value[c.key])}
             {counts.state === 'loading' && <span className="fineprint">Loading…</span>}
             {counts.state === 'unavailable' && <span className="fineprint">Unavailable</span>}
           </dd>
@@ -132,13 +133,12 @@ function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
         {headline} {enabledBuses} enabled bus{enabledBuses === 1 ? '' : 'es'},{' '}
         {enabledBusesWithoutAssignment} without an active assignment, {studentVisibleBuses} visible to students.
       </p>
-      <ol>
-        <li><Link to="/admin/buses">Manage buses</Link>: enable each authorised bus.</li>
-        <li><Link to="/admin/routes">Manage routes and stops</Link>: enable the route and add its ordered stops for progress and ETAs.</li>
-        <li><Link to="/admin/drivers">Manage drivers</Link>: enable each authorised driver.</li>
-        <li><Link to="/admin/assignments#assign">Assign a driver</Link> to the bus and route.</li>
-        <li>Sign in as a student at this college and confirm the bus appears.</li>
-      </ol>
+      <nav aria-label="Setup shortcuts">
+        <Link to="/admin/buses">Manage buses</Link>
+        <Link to="/admin/routes">Manage routes and stops</Link>
+        <Link to="/admin/drivers">Manage drivers</Link>
+        <Link to="/admin/assignments#assign">Assign a driver</Link>
+      </nav>
     </section>
   );
 }
@@ -146,10 +146,23 @@ function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
 function Welcome() {
   const { user } = useAuth();
   const name = user?.fullName?.trim();
+  const campus = useApiData<{ campus: { name: string } }>('/api/campus');
   return (
     <section className="admin-banner" aria-labelledby="admin-welcome">
+      <svg className="dispatch-art" viewBox="0 0 130 78" aria-hidden="true" stroke="#111" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round">
+        <path d="M2 66h123M6 33h16M11 41h8M7 50h18" />
+        <g transform="rotate(-5 72 42)">
+          <rect x="27" y="15" width="86" height="45" rx="8" fill="#ffdb35" />
+          <path d="M27 43h86M31 51h58" />
+          <path d="M35 23h46v13H35zM89 23h24v13H89z" fill="#a6defe" />
+          <path d="M50 24v11M66 24v11M99 24l-7 8" />
+          <path d="M106 49h7v6h-7z" fill="white" />
+          {[45, 94].map(x => <g key={x}><circle cx={x} cy="59" r="10" fill="#111" /><circle cx={x} cy="59" r="5" fill="white" /></g>)}
+        </g>
+        <path d="M19 3l3 7 7 2-7 3-3 7-3-7-7-3 7-2z" fill="#fff" />
+      </svg>
       <div className="admin-banner-copy">
-        <span className="admin-desk-label"><AdminIcon name="route" size={20} /> Transport operations</span>
+        <span className="admin-desk-label"><AdminIcon name="route" size={20} /> {campus.data?.campus.name ?? 'Transport operations'}</span>
         <h1 id="admin-welcome" className="admin-banner-title">Welcome, {name ? name : 'Admin'}!</h1>
       </div>
       <nav aria-label="Operations shortcuts" className="admin-desk-links">
@@ -161,31 +174,43 @@ function Welcome() {
 }
 
 /** Fleet map with its bus list. The bus list is the keyboard route to every marker. */
-function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
+function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
+  const mapRoutes = useMemo<FleetRouteStops[]>(() => routes.map(r => ({ routeId: r.id, routeCode: r.code, stops: r.stops })), [routes]);
   const live = useAdminLive();
   const navigate = useNavigate();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [fitToken, setFitToken] = useState(0);
+  const [focusToken, setFocusToken] = useState(0);
+  const [followTrip, setFollowTrip] = useState<number | null>(null);
   const [view, setView] = useState('all');
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const filtered = view !== 'all' || query !== '';
   const visible = filtered ? live.buses.filter(bus => {
-    if (view !== 'all' && !bus.tripActive) return false;
+    if ((view === 'attention' || view === 'running') && !bus.tripActive) return false;
+    if (view === 'idle' && bus.tripActive) return false;
+    if (view === 'unassigned' && bus.driverName) return false;
     if (view === 'attention' && live.statusOf(bus) === 'LIVE') return false;
-    return [bus.busCode, bus.routeCode, bus.driverName].some(value => value?.toLowerCase().includes(query));
+    return [bus.busCode, bus.routeCode, bus.driverName, bus.registrationNumber].some(value => value?.toLowerCase().includes(query));
   }) : live.buses;
   const placed = visible.filter(bus => bus.position);
   const shownRoutes = new Set(visible.map(bus => bus.routeId));
+  const selected = visible.find(bus => bus.busId === selectedId);
+  const follow = followTrip !== null && selected?.tripActive === true && selected.tripId === followTrip;
+  const route = routes.find(r => r.id === selected?.routeId);
+  function select(id: number | null) {
+    if (id !== null) setFocusToken(n => n + 1);
+    setFollowTrip(null);
+    setSelectedId(id);
+  }
   function changeFilter(nextView: string, nextSearch: string) {
     setView(nextView);
     setSearch(nextSearch);
-    setSelectedId(null);
+    select(null);
   }
   const liveLabel = live.connected ? 'Connected' : live.transportConnected ? 'Waiting for snapshot' : live.loaded ? 'Disconnected' : 'Connecting…';
   const running = live.buses.filter(bus => bus.tripActive);
   const exceptions = visible.filter(bus => bus.tripActive).filter(bus => live.statusOf(bus) !== 'LIVE');
-  const campus = useApiData<{ campus: { name: string } }>('/api/campus');
   return (
     <section className="admin-panel admin-live" aria-labelledby="live-fleet-title">
       <header className="admin-panel-head tone-yellow-head">
@@ -197,18 +222,20 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
           <span className={`stat admin-live-pill ${live.connected ? 'is-live' : 'is-paused'}`} role="status">
             <span className="sr-only">Live link: </span>{liveLabel}
           </span>
-          <button type="button" className="admin-btn" onClick={() => setFitToken((t) => t + 1)}>
+          {selected?.position && selected.tripActive && selected.tripId !== null && <button className="admin-btn dispatch-follow" type="button" aria-pressed={follow}
+            onClick={() => setFollowTrip(follow ? null : selected.tripId)}>
+            <AdminIcon name="locate" size={16} />{follow ? 'Stop following' : 'Follow'} {selected.busCode}
+          </button>}
+          <button type="button" className="admin-btn" onClick={() => { select(null); setFitToken((t) => t + 1); }}>
             <AdminIcon name="locate" size={18} /> Fit fleet
           </button>
         </div>
       </header>
 
-      <div className="admin-campus-chip" role="note">
-        <span className="admin-campus-chip-name">{campus.data?.campus.name ?? 'Your college'}</span>
-        {live.loaded && <span>{running.filter(bus => live.statusOf(bus) === 'LIVE').length} of {running.length} active trips with live GPS</span>}
-      </div>
-
       <div className="admin-fleet-tools">
+        {live.loaded && <span className="dispatch-signal">
+          <b>{running.filter(bus => live.statusOf(bus) === 'LIVE').length}/{running.length}</b> active trips with live GPS
+        </span>}
         <label>
           <span className="sr-only">Search fleet by bus, route or driver</span>
           <input type="search" placeholder="Bus, route or driver" value={search}
@@ -220,6 +247,8 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
             <option value="all">All buses</option>
             <option value="running">Running trips</option>
             <option value="attention">GPS needs review</option>
+            <option value="idle">No active trip</option>
+            <option value="unassigned">No driver</option>
           </select>
         </label>
         {filtered && <button type="button" className="admin-btn" onClick={() => changeFilter('all', '')}>Reset</button>}
@@ -241,55 +270,26 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
       )}
       {live.error && <p className="admin-notice admin-notice-warn" role="status">Live updates are unavailable ({live.error}). Positions refresh when the connection returns.</p>}
 
-      <FleetMap
-        buses={visible}
-        statusOf={live.statusOf}
-        routes={filtered ? routes.filter(route => shownRoutes.has(route.routeId)) : routes}
-        selectedId={selectedId}
-        onSelect={setSelectedId}
-        onOpenDetails={(id) => navigate(`/admin/buses?bus=${id}`)}
-        fitToken={fitToken}
-        label="Live fleet map of campus buses and routes"
-      />
+      <div className="dispatch-workbench">
+        <div className="dispatch-map">
+          <FleetMap
+            buses={visible}
+            statusOf={live.statusOf}
+            routes={filtered ? mapRoutes.filter(route => shownRoutes.has(route.routeId)) : mapRoutes}
+            focusToken={focusToken}
+            follow={follow}
+            nowMs={live.nowMs}
+            selectedId={selected?.busId ?? null}
+            onSelect={select}
+            onOpenDetails={(id) => navigate(`/admin/buses?bus=${id}`)}
+            fitToken={fitToken}
+            label="Live fleet map of campus buses and routes"
+          />
 
-      <div className="admin-live-list">
-        <h3 className="admin-subhead">Buses on the map</h3>
-        {!live.loaded && <p className="admin-loading" role="status">Loading positions…</p>}
-        {live.loaded && !filtered && placed.length === 0 && <EmptyState>No bus has an accepted GPS fix yet. Buses appear here once a driver's device reports a position.</EmptyState>}
-        {placed.length > 0 && (
-          <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Buses on the map">
-          <table className="admin-table">
-            <caption className="sr-only">Buses with a reported position</caption>
-            <thead>
-              <tr>
-                <th scope="col">Bus</th>
-                <th scope="col">Tracking</th>
-                <th scope="col">Last fix</th>
-                <th scope="col">Accuracy</th>
-                <th scope="col"><span className="sr-only">Select</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {placed.map((b) => {
-                const status: TrackingStatus = live.statusOf(b);
-                return (
-                  <tr key={b.busId} aria-selected={selectedId === b.busId}>
-                    <th scope="row">{b.busCode}{b.routeCode && <span className="admin-bus-route">{b.routeCode}</span>}</th>
-                    <td><StatusBadge status={status} /></td>
-                    <td>{whenText(b.position?.receivedAt)}</td>
-                    <td>{b.position ? `±${Math.round(b.position.accuracyM)} m` : '—'}</td>
-                    <td>
-                      <button type="button" className="admin-btn admin-btn-small" aria-pressed={selectedId === b.busId} onClick={() => setSelectedId(b.busId)}>
-                        Select bus {b.busCode}
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          </div>
-        )}
+          {!live.loaded && <p className="admin-loading" role="status">Loading positions…</p>}
+          {live.loaded && !filtered && placed.length === 0 && <EmptyState>No bus has an accepted GPS fix yet. Buses appear once a driver reports a position.</EmptyState>}
+        </div>
+        <FleetRail buses={visible} selected={selected} route={route} select={select} />
       </div>
     </section>
   );
@@ -299,7 +299,7 @@ const ACTIONS: { label: string; to: string; icon: AdminIconName; tone: string }[
   { label: 'Add Bus', to: '/admin/buses?new=1', icon: 'bus', tone: 'tone-yellow' },
   { label: 'Create Route', to: '/admin/routes?new=1', icon: 'route', tone: 'tone-blue' },
   { label: 'Add Driver', to: '/admin/drivers?new=1', icon: 'driver', tone: 'tone-green' },
-  { label: 'Assign Driver', to: '/admin/trips#assign', icon: 'trip', tone: 'tone-pink' },
+  { label: 'Assign Driver', to: '/admin/assignments#assign', icon: 'trip', tone: 'tone-pink' },
   { label: 'Post Notice', to: '/admin/announcements?new=1', icon: 'megaphone', tone: 'tone-lavender' },
   { label: 'View Reports', to: '/admin/reports', icon: 'chart', tone: 'tone-yellow' }
 ];
@@ -327,30 +327,11 @@ function QuickActions() {
   );
 }
 
-/** Trips that are running now, joined to the live bus data for status, next stop and ETA. */
+// Use the same versioned, college-scoped snapshot as the map. This also avoids
+// a second active-trip list lagging starts and completions by a polling interval.
 function OngoingTrips() {
   const live = useAdminLive();
-  const [trips, setTrips] = useState<{ items: ActiveTrip[] } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    const load = () =>
-      api<{ items: ActiveTrip[] }>('GET', '/api/admin/trips?status=active&limit=50')
-        .then((r) => {
-          if (active) {
-            setTrips(r);
-            setError(null);
-          }
-        })
-        .catch((e) => active && setError(errText(e)));
-    void load();
-    const id = setInterval(load, 15_000);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, []);
-  const byCode = useMemo(() => new Map(live.buses.map((b) => [b.busCode, b])), [live.buses]);
+  const running = live.buses.filter(bus => bus.tripActive);
   return (
     <section className="admin-panel admin-trips" aria-labelledby="ongoing-trips-title">
       <header className="admin-panel-head tone-green-head">
@@ -360,10 +341,10 @@ function OngoingTrips() {
         </div>
         <Link className="admin-view-all" to="/admin/trips">View All <AdminIcon name="arrow" size={16} /></Link>
       </header>
-      <AsyncStatus loading={trips === null && !error} error={error} empty={!!trips && trips.items.length === 0}>
+      <AsyncStatus loading={!live.loaded && !live.error} error={live.error} empty={live.loaded && running.length === 0}>
         No trips are running right now.
       </AsyncStatus>
-      {trips && trips.items.length > 0 && (
+      {running.length > 0 && (
         <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
           <table className="admin-table">
             <caption className="sr-only">Trips running now</caption>
@@ -373,25 +354,24 @@ function OngoingTrips() {
                 <th scope="col">Route</th>
                 <th scope="col">Driver</th>
                 <th scope="col">Status</th>
+                <th scope="col">Next stop</th>
                 <th scope="col">ETA</th>
               </tr>
             </thead>
             <tbody>
-              {trips.items.map((t) => {
-                const bus = byCode.get(t.busCode);
-                return (
-                  <tr key={t.id}>
-                    <th scope="row">
-                      {t.busCode}
-                      {t.source === 'simulated' && <span className="admin-badge admin-badge-sim">Simulated</span>}
-                    </th>
-                    <td>{t.routeCode ?? '—'}</td>
-                    <td>{t.driverName ?? '—'}</td>
-                    <td>{bus ? <StatusBadge status={live.statusOf(bus)} /> : <span className="admin-muted">Location unknown</span>}</td>
-                    <td>{bus ? etaText(bus.etaToNextStopS, bus.etaUncertaintyS) : 'Unavailable'}</td>
-                  </tr>
-                );
-              })}
+              {running.map(bus => (
+                <tr key={bus.busId}>
+                  <th scope="row">
+                    <Link to={`/admin/buses?bus=${bus.busId}`}>{bus.busCode}</Link>
+                    {bus.source === 'simulated' && <span className="admin-badge admin-badge-sim">Simulated</span>}
+                  </th>
+                  <td>{bus.routeCode ?? '—'}</td>
+                  <td>{bus.driverName ?? '—'}</td>
+                  <td><StatusBadge status={live.statusOf(bus)} /></td>
+                  <td>{bus.completed ? 'Route complete' : bus.nextStopName ?? '—'}</td>
+                  <td>{bus.completed ? '—' : etaText(bus.etaToNextStopS, bus.etaUncertaintyS)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -403,26 +383,8 @@ function OngoingTrips() {
 /** Latest administrative actions from the audit log. Metadata is never shown here. */
 function RecentActivity() {
   const live = useAdminLive();
-  const [rows, setRows] = useState<AuditRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    const load = () =>
-      api<{ items: AuditRow[] }>('GET', '/api/admin/audit?limit=6')
-        .then((r) => {
-          if (active) {
-            setRows(r.items);
-            setError(null);
-          }
-        })
-        .catch((e) => active && setError(errText(e)));
-    void load();
-    const id = setInterval(load, 30_000);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, []);
+  const { data, error } = useDeskData<{ items: AuditRow[] }>('/api/admin/audit?limit=6', 30_000);
+  const rows = data?.items ?? null;
   return (
     <section className="admin-panel admin-activity" aria-labelledby="recent-activity-title">
       <header className="admin-panel-head tone-pink-head">
@@ -458,46 +420,20 @@ function RecentActivity() {
 /** The administrator dashboard: welcome, campus totals, live fleet, quick actions, trips and activity. */
 export function AdminOverview() {
   const counts = useCampusCounts();
-  const [routes, setRoutes] = useState<FleetRouteStops[]>([]);
-  const [routeError, setRouteError] = useState(false);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    let active = true;
-    let issued = 0;
-    const load = () => {
-      const request = ++issued;
-      return api<{ routes: { id: number; code: string; stops: { name: string; lat: number; lng: number }[] }[] }>('GET', '/api/routes')
-        .then((r) => {
-          if (active && request === issued) {
-            setRouteError(false);
-            setRoutes(r.routes.map((x) => ({ routeId: x.id, routeCode: x.code, stops: x.stops.map((s) => ({ name: s.name, lat: s.lat, lng: s.lng })) })));
-          }
-        })
-        .catch(() => {
-          if (active && request === issued) setRouteError(true);
-        });
-    };
-    void load();
-    const id = setInterval(load, 60_000);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, [retry]);
+  const { data, error: routeError, reload } = useDeskData<{ routes: RouteDto[] }>('/api/routes', 60_000);
   return (
     <div className="admin-page admin-overview">
       <Welcome />
       <Readiness counts={counts} />
       {routeError && <p className="admin-notice admin-notice-warn" role="status">
         Route lines could not refresh. The map may show older routes.{' '}
-        <button type="button" className="admin-btn" onClick={() => setRetry(n => n + 1)}>Retry routes</button>
+        <button type="button" className="admin-btn" onClick={reload}>Retry routes</button>
       </p>}
-      <div className="admin-grid-main">
-        <LiveFleetPanel routes={routes} />
-        <div className="admin-desk-rail">
-          <QuickActions />
-          <CampusTotals counts={counts} />
-        </div>
+      <LiveFleetPanel routes={data?.routes ?? []} />
+      <CampusTotals counts={counts} />
+      <div className="dispatch-tools">
+        {data && <DepartureBoard routes={data.routes} />}
+        <QuickActions />
       </div>
       <div className="admin-grid-bottom">
         <OngoingTrips />

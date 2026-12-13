@@ -34,7 +34,7 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
   const [pendingDisable, setPendingDisable] = useState<UserRow | null>(null);
   const [pendingPassword, setPendingPassword] = useState<UserRow | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
-  const [invite, setInvite] = useState<string | null>(null);
+  const [invite, setInvite] = useState<{ invitation: string; expiresAt: string } | null>(null);
   const [inviting, setInviting] = useState(false);
   const [issued, setIssued] = useState<{ name: string; password: string } | null>(null);
 
@@ -86,22 +86,23 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
   const filtered = roleFilter !== '' || statusFilter !== '' || query !== '';
 
   return (
-    <div className="admin-page">
+    <div className="admin-page admin-management">
       <PageHeader
         title="Users"
-        lead="Students, drivers and administrators. Students and drivers can be enabled, disabled or given a temporary password here. Administrator accounts are shown for reference only."
+        lead="Manage student and driver access. Administrator accounts are read-only."
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {issued && <TemporaryPasswordPanel name={issued.name} password={issued.password} onClose={() => setIssued(null)} />}
 
       <form className="admin-toolbar" onSubmit={async (event) => {
         event.preventDefault();
+        if (inviting) return;
         setInvite(null);
         setMsg(null);
         setInviting(true);
         try {
-          const result = await api<{ invitation: string }>('POST', '/api/admin/student-invitations', { email: inviteEmail });
-          setInvite(result.invitation);
+          const result = await api<{ invitation: string; expiresAt: string }>('POST', '/api/admin/student-invitations', { email: inviteEmail });
+          setInvite(result);
         } catch (error) {
           setMsg({ tone: 'error', text: failureText(error) });
         } finally {
@@ -110,14 +111,14 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
       }}>
         <div className="admin-field">
           <label htmlFor="invite-email">Verified student email</label>
-          <input id="invite-email" type="email" required maxLength={254} value={inviteEmail} onChange={(event) => { setInvite(null); setInviteEmail(event.target.value); }} />
+          <input id="invite-email" disabled={inviting} type="email" required maxLength={254} value={inviteEmail} onChange={(event) => { setInvite(null); setInviteEmail(event.target.value); }} />
         </div>
-        <button className="nb-btn" type="submit" disabled={inviting}>{inviting ? 'Creating invitation…' : 'Invite student'}</button>
+        <button className="admin-btn" type="submit" disabled={inviting}>{inviting ? 'Creating invitation…' : 'Invite student'}</button>
       </form>
       {invite && <div role="status">
-        <p>Send this one-time code privately to {inviteEmail}. It expires in 48 hours.</p>
-        <label>Invitation code <input readOnly value={invite} onFocus={(event) => event.currentTarget.select()} /></label>
-        <button className="nb-btn" type="button" onClick={() => setInvite(null)}>Hide code</button>
+        <p>Send this one-time code privately to {inviteEmail}. Expires {whenText(invite.expiresAt)} IST.</p>
+        <label>Invitation code <input readOnly value={invite.invitation} onFocus={(event) => event.currentTarget.select()} /></label>
+        <button className="admin-btn" type="button" onClick={() => setInvite(null)}>Hide code</button>
       </div>}
 
       <div className="admin-toolbar">

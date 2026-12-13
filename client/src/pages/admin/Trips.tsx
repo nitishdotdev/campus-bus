@@ -1,7 +1,7 @@
-import { useCallback, useState, type FormEvent } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, failureText, etaText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
+import { useEmptyPageRecovery, AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, etaText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useOperationUpdates } from '../../lib/live';
@@ -33,6 +33,12 @@ interface AssignmentRow {
   routeCode: string;
 }
 
+interface AssignmentOptions {
+  drivers: { id: number; fullName: string; assignmentId: number | null }[];
+  buses: { id: number; code: string; assignmentId: number | null }[];
+  routes: { id: number; code: string; name: string }[];
+}
+
 /** Trips running now and recent history, assignment of drivers to buses and routes, and assignment endings. */
 export function TripsPage() {
   const live = useAdminLive();
@@ -42,7 +48,9 @@ export function TripsPage() {
 
   const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
 
-  const ongoing = useApiData<{ items: TripRow[]; total: number }>('/api/admin/trips?status=active&limit=100&offset=0');
+  const [activeOffset, setActiveOffset] = useState(0);
+  const ongoing = useApiData<{ items: TripRow[]; total: number }>(`/api/admin/trips?status=active&limit=${PAGE_SIZE}&offset=${activeOffset}`);
+  useEmptyPageRecovery(ongoing.data?.items.length, ongoing.loading, ongoing.error, activeOffset, setActiveOffset);
   const [recentOffset, setRecentOffset] = useState(0);
   const recent = useApiData<{ items: TripRow[]; total: number }>(`/api/admin/trips?status=ended&limit=${PAGE_SIZE}&offset=${recentOffset}`);
 
@@ -52,17 +60,35 @@ export function TripsPage() {
     setSelectedId(t.id);
     setSelectedSnapshot(t);
   };
-  const detail = [...(ongoing.data?.items ?? []), ...(recent.data?.items ?? [])].find((t) => t.id === selectedId) ?? selectedSnapshot;
+  const detail = [...(ongoing.data?.items ?? []), ...(recent.data?.items ?? [])].find((t) => t.id === selectedId) ?? (selectedSnapshot?.status === 'ended' ? selectedSnapshot : null);
 
-  const drivers = useApiData<{ items: { id: number; fullName: string; status: string }[] }>('/api/admin/users?role=driver&limit=100&offset=0');
-  const buses = useApiData<{ items: { id: number; code: string; status: string }[] }>('/api/admin/buses?limit=100&offset=0');
-  const routes = useApiData<{ routes: { id: number; code: string; status: string }[] }>('/api/admin/routes?limit=100&offset=0');
-
-  const [driverId, setDriverId] = useState('');
-  const [busId, setBusId] = useState('');
-  const [routeId, setRouteId] = useState('');
+  const options = useApiData<AssignmentOptions>('/api/admin/assignment-options');
+  const [driverId, setDriverId] = useState(searchParams.get('driver') ?? '');
+  const [busId, setBusId] = useState(searchParams.get('bus') ?? '');
+  const [routeId, setRouteId] = useState(searchParams.get('route') ?? '');
   const [replacement, setReplacement] = useState<AssignmentRow | null>(null);
   const [saving, setSaving] = useState<'assign' | 'end' | null>(null);
+
+  // Driver names need not be unique. Disambiguate only collisions without exposing emails.
+  const duplicates = useMemo(() => {
+    const driverNames = new Set<string>();
+    const repeated = new Set<string>();
+    for (const { fullName } of options.data?.drivers ?? []) {
+      if (driverNames.has(fullName)) repeated.add(fullName);
+      driverNames.add(fullName);
+    }
+    return repeated;
+  }, [options.data]);
+  const driver = options.data?.drivers.find(d => String(d.id) === driverId);
+  const bus = options.data?.buses.find(b => String(b.id) === busId);
+  const route = options.data?.routes.find(r => String(r.id) === routeId);
+  const conflict = driver?.assignmentId && driver.assignmentId !== replacement?.id
+    ? 'This driver already has an active assignment.'
+    : bus?.assignmentId && bus.assignmentId !== replacement?.id ? 'This bus already has an active assignment.' : null;
+
+  useEffect(() => {
+    if (selectedId !== null) document.getElementById('trip-detail-heading')?.focus();
+  }, [selectedId]);
 
   const resetAssignment = () => {
     setReplacement(null);
@@ -84,9 +110,10 @@ export function TripsPage() {
   const invalidateAssignments = assignments.invalidate;
   const invalidateOngoing = ongoing.invalidate;
   const invalidateRecent = recent.invalidate;
+  const invalidateOptions = options.invalidate;
   const refreshTransport = useCallback(() => {
-    invalidateAssignments(); invalidateOngoing(); invalidateRecent();
-  }, [invalidateAssignments, invalidateOngoing, invalidateRecent]);
+    invalidateOptions(); invalidateAssignments(); invalidateOngoing(); invalidateRecent();
+  }, [invalidateOptions, invalidateAssignments, invalidateOngoing, invalidateRecent]);
   useOperationUpdates('transport', refreshTransport);
   const [pendingEnd, setPendingEnd] = useState<AssignmentRow | null>(null);
   const cancelEnd = useCallback(() => setPendingEnd(null), []);
@@ -97,8 +124,13 @@ export function TripsPage() {
     e.preventDefault();
     if (saving) return;
     setMsg(null);
-    if (!driverId || !busId || !routeId) {
+    if (!driver || !bus || !route) {
       setMsg({ tone: 'error', text: 'Choose a driver, a bus and a route.' });
+      return;
+    }
+    if (conflict) {
+      setMsg({ tone: 'error', text: conflict + ' Choose Replace in Assignments or pick another option.' });
+      options.invalidate();
       return;
     }
     setSaving('assign');
@@ -109,7 +141,9 @@ export function TripsPage() {
       });
       resetAssignment();
       setMsg({ tone: 'success', text: replacement ? 'Assignment replaced. The driver has been notified.' : 'Assignment created.' });
-      assignments.reload();
+      setAssignOffset(0);
+      assignments.invalidate();
+      options.invalidate();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
     } finally {
@@ -125,7 +159,9 @@ export function TripsPage() {
       await api('PATCH', `/api/admin/assignments/${a.id}`, { active: false });
       if (replacement?.id === a.id) resetAssignment();
       setMsg({ tone: 'success', text: `Assignment of ${a.driverName} ended.` });
-      assignments.reload();
+      setAssignOffset(0);
+      assignments.invalidate();
+      options.invalidate();
       ongoing.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
@@ -144,10 +180,11 @@ export function TripsPage() {
   };
 
   return (
-    <div className="admin-page">
+    <div className="admin-page admin-management">
       <PageHeader
         title="Trips and assignments"
-        lead="Assign drivers to buses and routes, watch trips that are running, and review recent trips. Drivers start and end trips on their own device."
+        lead="Drivers start and end trips from their devices."
+        actions={<Link className="admin-btn" to="/admin/routes#timetable">Manage departures →</Link>}
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
@@ -158,42 +195,52 @@ export function TripsPage() {
             Replace {replacement.driverName}’s assignment for {replacement.busCode} on {replacement.routeCode}. End any running trip first.
           </p>
         )}
-        {(drivers.error || buses.error || routes.error) && (
-          <Notice tone="error">{drivers.error ?? buses.error ?? routes.error}</Notice>
+        {options.error && (
+          <Notice tone="error">{options.error} <button type="button" className="admin-btn" onClick={options.reload}>Retry</button></Notice>
         )}
         <form id="assign" className="admin-form admin-toolbar" aria-label={replacement ? 'Replace assignment' : 'Create assignment'} onSubmit={assign}>
           <div className="admin-field">
             <label htmlFor="assign-driver">Driver</label>
-            <select id="assign-driver" disabled={saving !== null || !drivers.data} required value={driverId} onChange={(e) => setDriverId(e.target.value)}>
-              <option value="">{drivers.data ? 'Choose…' : 'Loading…'}</option>
-              {drivers.data?.items.filter((d) => d.status === 'active').map((d) => (
-                <option key={d.id} value={d.id}>{d.fullName}</option>
+            <select id="assign-driver" disabled={saving !== null || !options.data} required value={driverId} onChange={(e) => setDriverId(e.target.value)}>
+              <option value="">{options.data ? 'Choose…' : 'Loading…'}</option>
+              {options.data?.drivers.map((d) => (
+                <option key={d.id} value={d.id}>{d.fullName}{duplicates.has(d.fullName) && ` · #${d.id}`}</option>
               ))}
             </select>
           </div>
           <div className="admin-field">
             <label htmlFor="assign-bus">Bus</label>
-            <select id="assign-bus" disabled={saving !== null || !buses.data} required value={busId} onChange={(e) => setBusId(e.target.value)}>
-              <option value="">{buses.data ? 'Choose…' : 'Loading…'}</option>
-              {buses.data?.items.filter((b) => b.status === 'active').map((b) => (
+            <select id="assign-bus" disabled={saving !== null || !options.data} required value={busId} onChange={(e) => setBusId(e.target.value)}>
+              <option value="">{options.data ? 'Choose…' : 'Loading…'}</option>
+              {options.data?.buses.map((b) => (
                 <option key={b.id} value={b.id}>{b.code}</option>
               ))}
             </select>
           </div>
           <div className="admin-field">
             <label htmlFor="assign-route">Route</label>
-            <select id="assign-route" disabled={saving !== null || !routes.data} required value={routeId} onChange={(e) => setRouteId(e.target.value)}>
-              <option value="">{routes.data ? 'Choose…' : 'Loading…'}</option>
-              {routes.data?.routes.filter((r) => r.status === 'active').map((r) => (
+            <select id="assign-route" disabled={saving !== null || !options.data} required value={routeId} onChange={(e) => setRouteId(e.target.value)}>
+              <option value="">{options.data ? 'Choose…' : 'Loading…'}</option>
+              {options.data?.routes.map((r) => (
                 <option key={r.id} value={r.id}>{r.code}</option>
               ))}
             </select>
           </div>
-          <button className="admin-btn admin-btn-primary" type="submit" disabled={saving !== null || !drivers.data || !buses.data || !routes.data}>
+          <button className="admin-btn admin-btn-primary" type="submit" disabled={saving !== null || !options.data || !!options.error}>
             {saving === 'assign' ? 'Saving…' : replacement ? 'Replace assignment' : 'Assign'}
           </button>
           {replacement && <button className="admin-btn" type="button" disabled={saving !== null} onClick={resetAssignment}>Cancel replacement</button>}
         </form>
+        {conflict ? <p className="dispatch-warning" role="status">{conflict} <a href="#assignments-heading">Review assignments</a></p>
+          : route && <p className="dispatch-ticket" role="status">
+            <strong>{driver?.fullName ?? 'Choose driver'}</strong><span>→</span>
+            <strong>{bus?.code ?? 'Choose bus'}</strong><span>→</span>{route.name}
+          </p>}
+        {options.data && <div className="admin-row-actions">
+          {!options.data.drivers.length && <Link to="/admin/drivers?new=1">Add a driver</Link>}
+          {!options.data.buses.length && <Link to="/admin/buses?new=1">Add a bus</Link>}
+          {!options.data.routes.length && <Link to="/admin/routes?new=1">Create a route</Link>}
+        </div>}
       </section>
 
       <section aria-labelledby="ongoing-heading">
@@ -248,11 +295,12 @@ export function TripsPage() {
             </table>
           </div>
         )}
+        {ongoing.data && <Pager label="ongoing trips" total={ongoing.data.total} limit={PAGE_SIZE} offset={activeOffset} onChange={setActiveOffset} />}
       </section>
 
       {detail && (
         <section className="admin-card" aria-labelledby="trip-detail-heading">
-          <h2 id="trip-detail-heading">Trip details</h2>
+          <h2 id="trip-detail-heading" tabIndex={-1}>Trip details</h2>
           <dl className="admin-facts">
             <div><dt>Bus</dt><dd>{detail.busCode}</dd></div>
             <div><dt>Route</dt><dd>{detail.routeCode}</dd></div>
@@ -366,9 +414,6 @@ export function TripsPage() {
         {assignments.data && <Pager label="assignments" total={assignments.data.total} limit={PAGE_SIZE} offset={assignOffset} onChange={setAssignOffset} />}
       </section>
 
-      <Unsupported title="Schedule a future trip">
-        Schedules are departure times only. A trip starts when a driver starts it on their device, so nothing can be booked in advance from this page.
-      </Unsupported>
       {pendingEnd && (
         <ConfirmDialog
           title={`End the assignment of ${pendingEnd.driverName}?`}

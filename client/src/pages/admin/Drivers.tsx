@@ -1,4 +1,5 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { useOperationUpdates } from '../../lib/live';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
 import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, failureText, useFocusTarget, type AdminNoticeMessage } from '../../components/admin/adminShared';
@@ -27,8 +28,18 @@ export function DriversPage() {
   useFocusTarget('new-driver', searchParams.get('new') === '1' || location.hash === '#new-driver');
 
   const [offset, setOffset] = useState(0);
-  const drivers = useApiData<{ items: DriverRow[]; total: number }>(`/api/admin/users?role=driver&limit=${PAGE_SIZE}&offset=${offset}`);
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearch(query.trim());
+      setOffset(0);
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const drivers = useApiData<{ items: DriverRow[]; total: number }>(`/api/admin/users?role=driver&q=${encodeURIComponent(search)}&limit=${PAGE_SIZE}&offset=${offset}`);
 
+  useOperationUpdates('transport', drivers.invalidate);
   const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -43,8 +54,11 @@ export function DriversPage() {
 
   const liveById = new Map(live.buses.map((b) => [b.busId, b] as const));
 
+  const [creating, setCreating] = useState(false);
   const create = async (e: FormEvent) => {
     e.preventDefault();
+    if (creating) return;
+    setCreating(true);
     setMsg(null);
     try {
       await api('POST', '/api/admin/drivers', { fullName: fullName.trim(), email: email.trim(), password });
@@ -55,6 +69,8 @@ export function DriversPage() {
       drivers.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -93,10 +109,10 @@ export function DriversPage() {
   };
 
   return (
-    <div className="admin-page">
+    <div className="admin-page admin-management">
       <PageHeader
         title="Drivers"
-        lead="Driver accounts are created here. Drivers cannot register themselves. Assign a driver to a bus and route on the Trips page."
+        lead="Crew accounts, assignments and current trips."
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
@@ -105,15 +121,15 @@ export function DriversPage() {
         <form id="new-driver" className="admin-form admin-toolbar" aria-label="Create driver" onSubmit={create}>
           <div className="admin-field">
             <label htmlFor="driver-name">Full name</label>
-            <input id="driver-name" required maxLength={120} value={fullName} onChange={(e) => setFullName(e.target.value)} />
+            <input disabled={creating} id="driver-name" required maxLength={120} value={fullName} onChange={(e) => setFullName(e.target.value)} />
           </div>
           <div className="admin-field">
             <label htmlFor="driver-email">Email</label>
-            <input id="driver-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input disabled={creating} id="driver-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           <div className="admin-field">
             <label htmlFor="driver-password">Initial password (10 characters or more)</label>
-            <input
+            <input disabled={creating}
               id="driver-password"
               type="password"
               minLength={10}
@@ -123,19 +139,22 @@ export function DriversPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </div>
-          <button className="admin-btn admin-btn-primary" type="submit">Create driver</button>
+          <button className="admin-btn admin-btn-primary" type="submit" disabled={creating}>Create driver</button>
         </form>
         <p className="admin-muted">The driver must change this password at first sign-in.</p>
       </section>
 
       {issued && <TemporaryPasswordPanel name={issued.name} password={issued.password} onClose={() => setIssued(null)} />}
 
+      <label className="admin-field">Search drivers
+        <input type="search" maxLength={100} value={query} placeholder="Name or email" onChange={e => setQuery(e.target.value)} />
+      </label>
       <AsyncStatus
         loading={drivers.loading || (drivers.data === null && drivers.error === null)}
         error={drivers.error}
         empty={drivers.data !== null && drivers.data.items.length === 0}
       >
-        No driver accounts yet. Create the first one above.
+        {search ? 'No matching drivers.' : 'No driver accounts yet. Create the first one above.'}
       </AsyncStatus>
 
       {drivers.data && drivers.data.items.length > 0 && (
@@ -155,7 +174,7 @@ export function DriversPage() {
             <tbody>
               {drivers.data.items.map((d) => (
                 <tr key={d.id}>
-                  <th scope="row">{d.fullName}</th>
+                  <th scope="row">{d.fullName} <small className="admin-muted">#{d.id}</small></th>
                   <td>{d.email}</td>
                   <td><span className="admin-badge">{d.status === 'active' ? 'Active' : 'Disabled'}</span></td>
                   <td>{assignmentCell(d)}</td>
@@ -173,9 +192,9 @@ export function DriversPage() {
                     <button className="admin-btn" type="button" aria-label={`Issue temporary password for ${d.fullName}`} onClick={() => setPendingPassword(d)}>
                       Temporary password
                     </button>
-                    <Link className="admin-btn" to="/admin/trips#assign">
+                    {d.status === 'active' && <Link className="admin-btn" to={`/admin/trips?driver=${d.id}#assign`}>
                       Assign bus<span className="sr-only"> to {d.fullName}</span>
-                    </Link>
+                    </Link>}
                   </td>
                 </tr>
               ))}

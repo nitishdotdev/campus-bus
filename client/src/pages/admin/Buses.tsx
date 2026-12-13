@@ -1,7 +1,7 @@
-import { Fragment, useCallback, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useCallback, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
+import { useEmptyPageRecovery, AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { StatusBadge } from '../../components/StatusBadge';
 import { api } from '../../lib/api';
@@ -38,19 +38,28 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
   const [showArchived, setShowArchived] = useState(false);
   const [pendingArchive, setPendingArchive] = useState<BusRow | null>(null);
   const cancelArchive = useCallback(() => setPendingArchive(null), []);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
+
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearch(query.trim());
+      setOffset(0);
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [query]);
   const listPath = linked
     ? (busId === null ? null : `/api/admin/buses?id=${busId}&limit=1`)
-    : `/api/admin/buses?limit=${PAGE_SIZE}&offset=${offset}&archived=${showArchived ? 1 : 0}`;
+    : `/api/admin/buses?limit=${PAGE_SIZE}&offset=${offset}&archived=${showArchived ? 1 : 0}&q=${encodeURIComponent(search)}${statusFilter === 'all' ? '' : `&status=${statusFilter}`}`;
   const list = useApiData<{ items: BusRow[]; total: number }>(listPath);
   useOperationUpdates('transport', list.invalidate);
+  useEmptyPageRecovery(list.data?.items.length, list.loading, list.error, offset, setOffset);
   const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
 
   const [code, setCode] = useState('');
   const [registration, setRegistration] = useState('');
   const [capacity, setCapacity] = useState('40');
-
-  const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draft, setDraft] = useState({ code: '', capacity: '', registration: '' });
@@ -61,13 +70,13 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
   const cancelDisable = useCallback(() => setPendingDisable(null), []);
 
   const liveById = new Map(live.buses.map((b) => [b.busId, b] as const));
-  const q = query.trim().toLowerCase();
-  const rows = (list.data?.items ?? []).filter(
-    (b) => (statusFilter === 'all' || b.status === statusFilter) && (q === '' || b.code.toLowerCase().includes(q))
-  );
+  const rows = list.data?.items ?? [];
 
+  const [creating, setCreating] = useState(false);
   const create = async (e: FormEvent) => {
     e.preventDefault();
+    if (creating) return;
+    setCreating(true);
     setMsg(null);
     try {
       await api('POST', '/api/admin/buses', { code: code.trim(), capacity: Number(capacity), registrationNumber: registration.trim() || undefined });
@@ -77,6 +86,8 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -142,16 +153,14 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
   const lastFixCell = (b: BusRow) => {
     const lb = liveById.get(b.id);
     if (!lb) return '—';
-    return lb.position ? whenText(lb.position.receivedAt) : 'No fix yet';
+    return lb.position ? whenText(lb.position.recordedAt) : 'No fix yet';
   };
 
   return (
-    <div className="admin-page">
+    <div className="admin-page admin-management">
       <PageHeader
         title={linked ? 'Bus details' : 'Buses'}
-        lead={linked
-          ? 'Manage the selected bus. Positions come only from accepted GPS fixes.'
-          : 'Add buses, correct their code or capacity, and take a bus out of service. Positions come only from accepted GPS fixes.'}
+        lead={linked ? 'Vehicle record and last accepted GPS fix.' : 'Vehicle records, crew assignments and GPS health.'}
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
@@ -161,35 +170,35 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
           <form id="new-bus" className="admin-form admin-toolbar" aria-label="Add bus" onSubmit={create}>
             <div className="admin-field">
               <label htmlFor="bus-code">Bus code</label>
-              <input id="bus-code" required maxLength={30} value={code} onChange={(e) => setCode(e.target.value)} />
+              <input disabled={creating} id="bus-code" required maxLength={30} value={code} onChange={(e) => setCode(e.target.value)} />
             </div>
             <div className="admin-field">
               <label htmlFor="bus-capacity">Capacity (1 to 200 seats)</label>
-              <input id="bus-capacity" type="number" min={1} max={200} required value={capacity} onChange={(e) => setCapacity(e.target.value)} />
+              <input disabled={creating} id="bus-capacity" type="number" min={1} max={200} required value={capacity} onChange={(e) => setCapacity(e.target.value)} />
             </div>
             <div className="admin-field">
               <label htmlFor="bus-registration">Registration number</label>
-              <input id="bus-registration" maxLength={32} value={registration} onChange={(e) => setRegistration(e.target.value)} />
+              <input disabled={creating} id="bus-registration" maxLength={32} value={registration} onChange={(e) => setRegistration(e.target.value)} />
             </div>
-            <button className="admin-btn admin-btn-primary" type="submit">Add bus</button>
+            <button className="admin-btn admin-btn-primary" type="submit" disabled={creating}>Add bus</button>
           </form>
         </section>
 
         <div className="admin-toolbar">
           <div className="admin-field">
             <label htmlFor="bus-search">Search buses</label>
-            <input id="bus-search" type="search" value={query} placeholder="Bus code" onChange={(e) => setQuery(e.target.value)} />
+            <input id="bus-search" type="search" value={query} maxLength={100} placeholder="Code, registration, driver or route" onChange={(e) => setQuery(e.target.value)} />
           </div>
           <div className="admin-field">
             <label htmlFor="bus-status-filter">Status</label>
-            <select id="bus-status-filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'disabled')}>
+            <select id="bus-status-filter" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value as 'all' | 'active' | 'disabled'); setOffset(0); }}>
               <option value="all">All</option>
               <option value="active">Active</option>
               <option value="disabled">Disabled</option>
             </select>
           </div>
+          {(query || statusFilter !== 'all') && <button className="admin-btn" type="button" onClick={() => { setQuery(''); setStatusFilter('all'); setOffset(0); }}>Clear filters</button>}
         </div>
-        <p className="admin-muted">Search and status filters apply to the buses on this page.</p>
       </>}
       {linked && busId === null && <Notice tone="error">This bus link is invalid.</Notice>}
       {!live.connected && <p className="admin-muted">The live link is paused, so GPS status may be out of date.</p>}
@@ -202,7 +211,7 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
         >
           {linked
             ? 'This bus is not available in your college. It may have been deleted.'
-            : list.data?.total === 0 ? 'No buses yet. Add the first bus above.' : 'No buses match these filters.'}
+            : search || statusFilter !== 'all' ? 'No buses match these filters.' : showArchived ? 'No deleted buses.' : 'No buses yet. Add the first bus above.'}
         </AsyncStatus>
       )}
 
@@ -228,7 +237,8 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
                   <tr>
                     <th scope="row">{b.code}{b.registrationNumber && <p className="admin-muted">{b.registrationNumber}</p>}</th>
                     <td>{b.capacity}</td>
-                    <td>{b.driverName ?? '—'}</td>
+                    <td>{b.driverName ?? (b.status === 'active' && !showArchived
+                      ? <Link to={`/admin/trips?bus=${b.id}#assign`}>Assign driver</Link> : '—')}</td>
                     <td>{b.routeCode ?? '—'}</td>
                     <td><span className="admin-badge">{b.status === 'active' ? 'Active' : 'Disabled'}</span></td>
                     <td>{gpsCell(b)}</td>
@@ -302,7 +312,7 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
 
       <p className="admin-muted">Delete hides a bus from every operational list. Its trips, GPS history and audit records stay. Disabling a bus is still the way to pause it.</p>
       {!linked && (
-        <button className="admin-btn" type="button" aria-pressed={showArchived} onClick={() => { setShowArchived((v) => !v); setOffset(0); }}>
+        <button className="admin-btn" type="button" aria-pressed={showArchived} onClick={() => { list.setData(null); setShowArchived((v) => !v); setOffset(0); }}>
           {showArchived ? 'Show active buses' : 'Show deleted buses'}
         </button>
       )}

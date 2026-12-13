@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { useBeforeUnload, useBlocker, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useBeforeUnload, useBlocker, useLocation, useSearchParams } from 'react-router-dom';
 import { NewRouteBuilder } from '../../components/admin/NewRouteBuilder';
 import { ExistingStopPlaceLookup } from '../../components/admin/StopPlaceLookup';
 import { RoutePreview } from '../../components/admin/RoutePreview';
 import { checkStops, type StopDraft, type PositionedStop } from '../../lib/routeStops';
 import { AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, useFocusTarget, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
+import { useOperationUpdates } from '../../lib/live';
 import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 
@@ -39,8 +40,15 @@ export function RoutesPage() {
   const location = useLocation();
   useFocusTarget('new-route', searchParams.get('new') === '1' || location.hash === '#new-route');
 
+  useEffect(() => {
+    if (location.hash === '#timetable') document.getElementById('timetable')?.focus();
+  }, [location.hash]);
+
   const [offset, setOffset] = useState(0);
   const list = useApiData<{ routes: RouteRow[]; total: number }>(`/api/admin/routes?limit=${PAGE_SIZE}&offset=${offset}`);
+  useOperationUpdates('transport', list.invalidate);
+  const [pin, setPin] = useState<StopDraft | null>(null);
+  const [newTime, setNewTime] = useState('');
   const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
   const [newRouteDirty, setNewRouteDirty] = useState(false);
 
@@ -49,15 +57,17 @@ export function RoutesPage() {
   const routeId = route?.id ?? null;
   const [renameDraft, setRenameDraft] = useState('');
   const [drafts, setDrafts] = useState<StopDraft[]>([]);
+  const pinIndex = pin ? drafts.indexOf(pin) : -1;
   const [departureSettings, setDepartureSettings] = useState<Record<string, Pick<ScheduleDto, 'days' | 'arrivalTime' | 'direction'>>>({});
   const [timesDraft, setTimesDraft] = useState('');
   const [editorMsg, setEditorMsg] = useState<AdminNoticeMessage | null>(null);
+  const [removedDepartures, setRemovedDepartures] = useState<string[]>([]);
   const [pendingDisable, setPendingDisable] = useState<RouteRow | null>(null);
   const [switchTo, setSwitchTo] = useState<RouteRow | null>(null);
   const [saving, setSaving] = useState<'create' | 'name' | 'stops' | 'times' | 'status' | null>(null);
   const savedTimes = route?.schedules.map((schedule) => schedule.departureTime) ?? [];
   const editorDirty = route !== null && (
-    renameDraft !== route.name ||
+    !!newTime || renameDraft !== route.name ||
     JSON.stringify(drafts) !== JSON.stringify(toDrafts(route.stops)) ||
     timesDraft !== savedTimes.join(', ') ||
     route.schedules.some(({ departureTime, days, arrivalTime, direction }) => {
@@ -87,6 +97,8 @@ export function RoutesPage() {
 
   const openEditor = (r: RouteRow) => {
     setRoute(r);
+    setNewTime('');
+    setPin(null);
     setRenameDraft(r.name);
     setDrafts(toDrafts(r.stops));
     setTimesDraft(r.schedules.map((s) => s.departureTime).join(', '));
@@ -152,7 +164,7 @@ export function RoutesPage() {
     }
   };
 
-  const saveTimes = async () => {
+  const saveTimes = async (confirmed = false) => {
     if (!route || saving) return;
     setEditorMsg(null);
     const entries = timesDraft.split(',').map((t) => t.trim()).filter(Boolean);
@@ -168,6 +180,15 @@ export function RoutesPage() {
     const missingDays = entries.find((time) => departureSettings[time]?.days.length === 0);
     if (missingDays) {
       setEditorMsg({ tone: 'error', text: `Select at least one service day for ${missingDays}.` });
+      return;
+    }
+    if (newTime) {
+      setEditorMsg({ tone: 'error', text: 'Add the new departure or clear its time before saving.' });
+      return;
+    }
+    const removed = savedTimes.filter(time => !entries.includes(time));
+    if (removed.length && !confirmed) {
+      setRemovedDepartures(removed);
       return;
     }
     setSaving('times');
@@ -223,13 +244,18 @@ export function RoutesPage() {
   const addStop = () => setDrafts((prev) => [...prev, { name: '', lat: '', lng: '' }]);
 
   return (
-    <div className="admin-page">
+    <div className="admin-page admin-management">
       <PageHeader
         title="Routes and stops"
         lead="Create routes, put their stops in order, and set departure times."
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
+      <nav className="dispatch-links" aria-label="Route tools">
+        <a href="#new-route">Create route</a>
+        <a href="#timetable">Departure board</a>
+        {route && <a href="#route-times">Edit departures · {route.code}</a>}
+      </nav>
       <section className="admin-card" aria-labelledby="create-route-heading">
         <h2 id="create-route-heading">Create a route</h2>
         <NewRouteBuilder knownStops={list.data?.routes.flatMap(r => r.stops.map(s => ({
@@ -238,6 +264,7 @@ export function RoutesPage() {
           onDirtyChange={setNewRouteDirty} onCreate={create} />
       </section>
 
+      <h2 id="timetable" tabIndex={-1}>Departure board · IST</h2>
       <AsyncStatus
         loading={list.loading || (list.data === null && list.error === null)}
         error={list.error}
@@ -255,6 +282,7 @@ export function RoutesPage() {
                 <th scope="col">Code</th>
                 <th scope="col">Name</th>
                 <th scope="col">Stops</th>
+                <th scope="col">Departures</th>
                 <th scope="col">State</th>
                 <th scope="col"><span className="sr-only">Actions</span></th>
               </tr>
@@ -265,6 +293,17 @@ export function RoutesPage() {
                   <th scope="row">{r.code}</th>
                   <td>{r.name}</td>
                   <td>{r.stops.length}</td>
+                  <td>
+                    <button className="dispatch-time" type="button" disabled={saving !== null}
+                      aria-label={`Manage departures for ${r.name}`} onClick={() => {
+                        if (routeId !== r.id && editorDirty) return setSwitchTo(r);
+                        if (routeId !== r.id) openEditor(r);
+                        requestAnimationFrame(() => document.getElementById('route-times')?.focus());
+                      }}>
+                      {r.schedules.length ? r.schedules.slice(0, 3).map(item => item.departureTime).join(' · ') : '+ Set times'}
+                      {r.schedules.length > 3 && ` +${r.schedules.length - 3}`}
+                    </button>
+                  </td>
                   <td><span className="admin-badge">{r.status === 'active' ? 'Active' : 'Disabled'}</span></td>
                   <td className="admin-row-actions">
                     <button className="admin-btn" type="button" disabled={saving !== null} onClick={() => routeId === r.id ? headingRef.current?.focus() : editorDirty ? setSwitchTo(r) : openEditor(r)}>
@@ -295,6 +334,10 @@ export function RoutesPage() {
           {editorDirty && <p className="admin-muted">Unsaved route changes. Save each section you edited.</p>}
           {editorMsg && <Notice tone={editorMsg.tone}>{editorMsg.text}</Notice>}
 
+          <nav className="dispatch-links" aria-label="Route editor">
+            <a href="#route-times">Departure settings</a>
+            {route.status === 'active' && <Link to={`/admin/trips?route=${route.id}#assign`}>Assign a bus →</Link>}
+          </nav>
           <form className="admin-toolbar" aria-label="Rename route" onSubmit={rename}>
             <div className="admin-field">
               <label htmlFor="route-rename">Route name</label>
@@ -334,6 +377,10 @@ export function RoutesPage() {
                         <input id={`stop-lng-${i}`} inputMode="decimal" required value={s.lng} onChange={(e) => updateStop(i, 'lng', e.target.value)} />
                       </div>
                       <div className="admin-row-actions">
+                        <button className="admin-btn" type="button" aria-pressed={pinIndex === i} onClick={() => {
+                          setPin(s);
+                          document.getElementById('edit-stop-map')?.focus();
+                        }}>Map pin</button>
                         <button className="admin-btn" type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move stop ${i + 1} up`}>↑</button>
                         <button className="admin-btn" type="button" onClick={() => move(i, 1)} disabled={i === drafts.length - 1} aria-label={`Move stop ${i + 1} down`}>↓</button>
                         <button className="admin-btn admin-btn-danger" type="button" onClick={() => removeStop(i)} aria-label={`Remove stop ${i + 1}`}>Remove</button>
@@ -348,6 +395,40 @@ export function RoutesPage() {
                 <button className="admin-btn admin-btn-primary" type="button" disabled={saving !== null} onClick={() => void saveStops()}>{saving === 'stops' ? 'Saving stops…' : 'Save stops'}</button>
               </div>
 
+            </div>
+            <div id="edit-stop-map" className="route-pin-panel" tabIndex={-1}>
+              <h3>Route preview</h3>
+              {pinIndex >= 0 && <p className="dispatch-warning" role="status">Tap the map to move stop {pinIndex + 1}.{' '}
+                <button type="button" className="admin-btn" onClick={() => setPin(null)}>Cancel pin</button>
+              </p>}
+              <RoutePreview key={route.id} drafts={drafts} label="Route preview" disabled={saving !== null}
+                pinEditor={{ count: drafts.length, target: pinIndex, place: (index, point) => {
+                  if (saving || !drafts[index]) return;
+                  setDrafts(prev => prev.map((stop, i) => index === i
+                    ? { ...stop, lat: point.lat.toFixed(6), lng: point.lng.toFixed(6) } : stop));
+                  setPin(null);
+                  setEditorMsg({ tone: 'success', text: `Pin moved for stop ${index + 1}. Save stops to apply.` });
+                } }} />
+            </div>
+          </div>
+          <section className="dispatch-timetable">
+              <h3>Departure settings · IST</h3>
+              <div className="admin-toolbar">
+                <label className="admin-field">New departure
+                  <input type="time" disabled={saving !== null} value={newTime} onChange={e => setNewTime(e.target.value)} />
+                </label>
+                <button type="button" className="admin-btn" disabled={saving !== null || !CLOCK.test(newTime)}
+                  onClick={() => {
+                    const entries = timesDraft.split(',').map(value => value.trim()).filter(Boolean);
+                    if (entries.includes(newTime) || entries.length >= 50) {
+                      setEditorMsg({ tone: 'error', text: 'Use up to 50 distinct departure times.' });
+                      return;
+                    }
+                    setTimesDraft([...entries, newTime].sort().join(', '));
+                    setNewTime('');
+                    setEditorMsg(null);
+                  }}>Add departure</button>
+              </div>
               <div className="admin-field">
                 <label htmlFor="route-times">Departure times (HH:MM, comma separated, Asia/Kolkata)</label>
                 <input id="route-times" disabled={saving !== null} value={timesDraft} onChange={(e) => setTimesDraft(e.target.value)} />
@@ -358,6 +439,8 @@ export function RoutesPage() {
                   ({ ...before, [time]: { ...settings, ...change } }));
                 return <fieldset key={time} disabled={saving !== null} className="admin-field">
                   <legend>{time} departure settings</legend>
+                  <button className="admin-btn" type="button" aria-label={`Remove departure ${time}`}
+                    onClick={() => setTimesDraft(timesDraft.split(',').map(t => t.trim()).filter(t => t && t !== time).join(', '))}>Remove</button>
                   <div className="admin-row-actions">
                     {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, index) => (
                       <label key={day}><input type="checkbox" checked={settings.days.includes(index + 1)} onChange={(event) =>
@@ -372,13 +455,7 @@ export function RoutesPage() {
               <button className="admin-btn admin-btn-primary" type="button" disabled={saving !== null} onClick={() => void saveTimes()}>{saving === 'times' ? 'Saving departure times…' : 'Save departure times'}</button>
 
               {route.schedules.length > 0 && <ServiceNoticeForm key={route.id} route={route} />}
-            </div>
-
-            <div>
-              <h3>Route preview</h3>
-              <RoutePreview key={route.id} drafts={drafts} label="Route preview" disabled={saving !== null} />
-            </div>
-          </div>
+          </section>
         </section>
       )}
 
@@ -402,6 +479,19 @@ export function RoutesPage() {
           onConfirm={() => {
             openEditor(switchTo);
             setSwitchTo(null);
+          }}
+        />
+      )}
+      {removedDepartures.length > 0 && route && (
+        <ConfirmDialog
+          title={`Remove departures from ${route.code}?`}
+          message={`The following departures will disappear from the timetable on all service days: ${removedDepartures.join(', ')} IST.`}
+          confirmLabel="Remove and save"
+          danger
+          onCancel={() => setRemovedDepartures([])}
+          onConfirm={() => {
+            setRemovedDepartures([]);
+            void saveTimes(true);
           }}
         />
       )}
@@ -433,6 +523,11 @@ function ServiceNoticeForm({ route }: { route: RouteRow }) {
   return (
     <form className="admin-form admin-toolbar" onSubmit={async (event) => {
       event.preventDefault();
+      if (busy) return;
+      if (!route.schedules.some(item => String(item.id) === schedule)) {
+        setFeedback('Choose a current departure.');
+        return;
+      }
       setBusy(true);
       setFeedback('');
       try {
