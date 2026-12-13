@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, setDemoTransport } from '../lib/api';
 import { AuthContext, type AuthState, type SessionUser } from '../lib/auth';
@@ -32,6 +32,8 @@ interface DemoSessionProps {
 
 export function DemoSession({ role, children }: DemoSessionProps) {
   const navigate = useNavigate();
+  const frameRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const [generation, setGeneration] = useState(0);
   const [ended, setEnded] = useState(false);
   const [transportReady, setTransportReady] = useState(false);
@@ -51,6 +53,19 @@ export function DemoSession({ role, children }: DemoSessionProps) {
     setDemoTransport(handleDemoRequest);
     setTransportReady(true);
     return () => setDemoTransport(null);
+  }, []);
+
+  // Dashboards have their own sticky headers. Use the actual height so they stay
+  // below the demo controls when actions wrap or browser text size changes.
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    const bar = barRef.current;
+    if (!frame || !bar) return;
+    const update = () => frame.style.setProperty('--demo-bar-h', `${bar.offsetHeight}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(bar);
+    return () => observer.disconnect();
   }, []);
 
   // Demo pages are for visitors to try, not for search engines to index.
@@ -89,8 +104,8 @@ export function DemoSession({ role, children }: DemoSessionProps) {
   return (
     <AuthContext.Provider value={auth}>
       <PathBaseContext.Provider value="/demo">
-        <div className="demo-frame">
-          <DemoBar onReset={reset} onExit={exitDemo} />
+        <div className="demo-frame" ref={frameRef}>
+          <DemoBar barRef={barRef} onReset={reset} onExit={exitDemo} />
           {ended ? (
             <section className="demo-ended" aria-labelledby="demo-ended-title">
               <h1 id="demo-ended-title">This demo session has ended</h1>
@@ -107,13 +122,14 @@ export function DemoSession({ role, children }: DemoSessionProps) {
 }
 
 interface DemoBarProps {
+  barRef: React.Ref<HTMLDivElement>;
   onReset: () => void;
   onExit: () => void;
 }
 
-function DemoBar({ onReset, onExit }: DemoBarProps) {
+function DemoBar({ barRef, onReset, onExit }: DemoBarProps) {
   return (
-    <div className="demo-bar" role="region" aria-label="Demo controls">
+    <div className="demo-bar" ref={barRef} role="region" aria-label="Demo controls">
       <span className="demo-bar-label">Demo Mode — Simulated Data</span>
       <nav className="demo-bar-actions" aria-label="Demo actions">
         <Link to="/demo">Switch demo role</Link>
