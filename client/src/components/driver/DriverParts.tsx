@@ -41,7 +41,7 @@ export function TripBadge({ live, label }: { live: boolean; label: string }) {
 export function trackingSentence(status: TrackingStatus): string {
   switch (status) {
     case 'LIVE':
-      return 'Position received within the last 15 seconds.';
+      return 'A recent position was received.';
     case 'DEGRADED':
       return 'Position is older or less precise than usual.';
     case 'STALE':
@@ -74,9 +74,10 @@ export function permissionText(t: TelemetryState): string {
 
 export function connectionText(t: TelemetryState): string {
   if (!t.online) return 'Offline. Location will resume when the connection returns.';
-  if (t.connection === 'offline') return 'Offline';
+  if (t.connection === 'offline') return 'Server unreachable';
   if (t.connection === 'retrying') return 'Retrying…';
-  return 'Connected';
+  if (t.connection === 'sending') return 'Sending…';
+  return t.lastSuccessAgeS === null ? 'Awaiting receipt' : 'Connected · see last delivery';
 }
 
 /** Compact GPS summary for panels where space is tight. */

@@ -72,7 +72,7 @@ export function nextDeparture(routes: RouteDto[], nowMs = Date.now(), excluded?:
     const options = routes.flatMap((route) => route.schedules
       .filter((schedule) => schedule.days.includes(weekday)
         && (offset > 0 || schedule.departureTime >= time) && !excluded?.(schedule.id, serviceDate))
-      .map((schedule) => ({ route, schedule, offset, weekday })));
+      .map((schedule) => ({ route, schedule, offset, weekday, serviceDate })));
     const [first] = options.sort((a, b) => a.schedule.departureTime.localeCompare(b.schedule.departureTime));
     if (first) return first;
   }

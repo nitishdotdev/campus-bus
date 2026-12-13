@@ -190,3 +190,58 @@ button.nb-tile { font: inherit; color: inherit; cursor: pointer; }
 @media (min-width: 1025px) {
   .nb .nb-welcome-driver { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Keep the assignment, progress and action together above the map.
+   The driver never needs a horizontal scroll to find a trip control. */
+.nb .nb-driver-ops .nb-welcome-driver {
+  min-height: 0;
+  padding: 14px 18px;
+}
+.nb .nb-driver-ops .nb-welcome-driver h2 { font-size: clamp(20px, 3vw, 28px); }
+.nb .nb-driver-ops .nb-welcome-driver p { margin-block: 4px 0; }
+.nb .nb-duty { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; min-width: 0; }
+.nb .nb-duty > * { min-width: 0; }
+.nb .nb-duty .nb-ops-actions { align-content: center; grid-template-columns: minmax(0, 1fr); }
+.nb .nb-duty .nb-ops-schedule { max-width: none; min-width: 0; }
+.nb .nb-duty select { min-width: 0; width: 100%; min-height: 48px; }
+.nb .nb-duty .nb-ops-actions-row { grid-template-columns: minmax(0, 1fr); }
+.nb .nb-duty .nb-ops-bus-link { padding-block: 8px; margin-top: 2px; }
+.nb .nb-duty .nb-btn { overflow-wrap: anywhere; white-space: normal; min-width: 0; }
+.nb .nb-duty-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  font-size: 15px;
+  font-weight: 800;
+  border-bottom: var(--nb-border);
+  overflow-wrap: anywhere;
+}
+.nb .nb-duty-line > span:last-of-type { text-align: right; }
+.nb .nb-duty-line small { display: block; font-weight: 700; color: var(--nb-muted); }
+.nb .nb-duty-count { padding: 4px 8px; border: 2px solid; border-radius: var(--nb-radius); font-size: 13px; }
+.nb .nb-duty-line progress { grid-column: 1 / -1; width: 100%; accent-color: var(--nb-ink); }
+.nb .nb-duty-signals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.nb .nb-duty-signals > div {
+  color: #000;
+  background: var(--nb-light-yellow);
+  border: 2px solid #000;
+  border-radius: var(--nb-radius);
+  padding: 10px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 600;
+}
+.nb .nb-duty-signals strong { display: block; font-size: 16px; margin-top: 4px; }
+.nb .nb-duty-signals > .is-confirmed { background: var(--nb-green); }
+@media (min-width: 1101px) {
+  .nb .nb-duty { grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); }
+}
+@media (max-width: 480px) {
+  .nb .nb-duty-line { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px; }
+  .nb .nb-duty-count { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
+  .nb .nb-duty .nb-ops-hero-top { padding: 12px; gap: 6px; }
+  .nb .nb-duty .nb-ops-facts > div { padding: 10px; }
+  .nb .nb-duty .nb-ops-bus { font-size: 40px; }
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import './overview.css';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../lib/api';
 import { platformApi, type Overview } from '../../lib/platform';
 import { usePlatformAuth } from '../../lib/platformAuth';
@@ -105,6 +106,9 @@ function DashboardSection({ view }: { view: View }) {
 }
 
 function OverviewSection() {
+  const [revision, refresh] = useState(0);
+  const [received, setReceived] = useState('');
+  const [pending, setPending] = useState(true);
   const { reportError } = usePlatformAuth();
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -113,15 +117,18 @@ function OverviewSection() {
     let active = true;
     platformApi
       .overview()
-      .then((r) => { if (active) setData(r); })
+      .then((r) => { if (active) {
+          setData(r);
+          setReceived(new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }));
+        } })
       .catch((err: unknown) => {
         if (!active || reportError(err)) return;
         setError(err instanceof ApiError ? err.message : 'The overview could not be loaded.');
-      });
+      }).finally(() => { if (active) setPending(false); });
     return () => { active = false; };
-  }, [reportError]);
+  }, [reportError, revision]);
 
-  if (error) return <p className="alert alert-error" role="alert">{error}</p>;
+  if (error) return <div role="alert" className="alert alert-error">{error} <button type="button" className="btn" onClick={() => { setError(null); setPending(true); refresh(n => n + 1); }}>Retry overview</button></div>;
   if (!data) return <p className="page-loading" role="status">Loading the overview…</p>;
 
   const c = data.counts;
@@ -138,6 +145,20 @@ function OverviewSection() {
 
   return (
     <div className="sa-overview">
+      <section className="sa-brief" aria-label="Operations snapshot">
+        <header>
+          <h2>Network operations</h2>
+          <button className="btn" type="button" disabled={pending} onClick={() => { setError(null); setPending(true); refresh(n => n + 1); }}>
+            {pending ? 'Refreshing…' : 'Refresh totals'}
+          </button>
+        </header>
+        <p role="status">Last checked {received} IST · Open Fleet for live tracking</p>
+        <div className="sa-brief-links">
+          <Link to="?view=incidents"><strong>{c.incidents_open}</strong> Review open incidents →</Link>
+          <Link to="?view=fleet"><strong>{c.trips_live}</strong> Monitor active trips →</Link>
+          <Link to="?view=colleges">Manage colleges and enrollment →</Link>
+        </div>
+      </section>
       <section aria-labelledby="sa-stats-title">
         <h2 id="sa-stats-title">Platform totals</h2>
         <ul className="sa-tiles">

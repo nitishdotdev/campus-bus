@@ -8,7 +8,7 @@ import { expect, test, type Page } from './support/test';
 const PASSWORD = 'demo-password-change-me';
 const screenshots = process.env.CAMPUSBUS_ADMIN_SCREENSHOTS;
 const viewports: ReadonlyArray<readonly [number, number]> = [
-  [320, 640], [390, 844], [430, 932], [768, 1024], [1024, 768],
+  [320, 640], [390, 844], [430, 932], [480, 844], [768, 1024], [1024, 768],
   [1280, 720], [1366, 768], [1440, 900], [1536, 1024], [1920, 1080]
 ];
 
@@ -46,4 +46,19 @@ test.describe('administrator dashboard viewports', () => {
     }
     expect(failures).toEqual([]);
   });
+});
+
+test('fleet search, trip scope and reset share one map and list filter', async ({page}) => {
+  await signIn(page);
+  await page.goto('/admin');
+  const fleet = page.getByRole('region', {name: 'Live Fleet Tracking', exact: true});
+  const search = fleet.getByRole('searchbox', {name: 'Search fleet by bus, route or driver'});
+  await search.fill('no-bus-matches-this-query');
+  await expect(fleet.getByText('No buses match.', {exact: false})).toBeVisible();
+  await expect(fleet.locator('.fleet-marker-wrap')).toHaveCount(0);
+  await fleet.getByLabel('Filter fleet').selectOption('attention');
+  await fleet.getByRole('button', {name: 'Reset', exact: true}).click();
+  await expect(search).toHaveValue('');
+  await expect(fleet.getByLabel('Filter fleet')).toHaveValue('all');
+  await expect(fleet.getByText('No buses match.', {exact: false})).toHaveCount(0);
 });

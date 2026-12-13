@@ -1,0 +1,20 @@
+.sa-brief {
+  border: 3px solid var(--color-border);
+  box-shadow: 5px 5px var(--color-border);
+  background: var(--color-raised);
+  color: #111;
+  padding: clamp(14px, 3vw, 26px);
+  border-radius: var(--radius-sm);
+  margin-bottom: var(--space-5);
+}
+.sa-brief header { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; justify-content:space-between; }
+.sa-brief h2 { margin:0; font-size:clamp(20px,3vw,28px); letter-spacing:-.03em; }
+.sa-brief p { font-weight:600; font-size:14px; }
+.sa-brief-links { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:var(--space-3); }
+.sa-brief-links a {
+  display:flex; align-items:center; gap:var(--space-3); padding:14px;
+  color:var(--color-text); background:var(--color-surface); border:2px solid var(--color-border);
+  border-radius:var(--radius-sm); font-weight:800; text-decoration:none;
+}
+.sa-brief-links strong { font-size:26px; font-variant-numeric:tabular-nums; }
+.sa-brief-links a:hover, .sa-brief-links a:focus-visible { text-decoration:underline; box-shadow:3px 3px var(--color-border); }

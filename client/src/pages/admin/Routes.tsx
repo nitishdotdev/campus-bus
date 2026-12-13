@@ -248,7 +248,9 @@ export function RoutesPage() {
 
       <section className="admin-card" aria-labelledby="create-route-heading">
         <h2 id="create-route-heading">Create a route</h2>
-        <NewRouteBuilder busy={saving !== null} creating={saving === 'create'} editorDirty={editorDirty}
+        <NewRouteBuilder knownStops={list.data?.routes.flatMap(r => r.stops.map(s => ({
+          name: s.name, lat: s.lat, lng: s.lng, route: r.name
+        }))) ?? []} busy={saving !== null} creating={saving === 'create'} editorDirty={editorDirty}
           onDirtyChange={setNewRouteDirty} onCreate={create} />
       </section>
 
