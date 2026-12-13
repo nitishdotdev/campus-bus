@@ -152,8 +152,8 @@ says so. Expected: the app reports degraded tracking rather than silently showin
 **Procedure**
 1. Student: save the test route, close the app, reopen it. Confirm it is still saved.
 2. Student: view the schedule for the test route. Confirm the departure times match the administrator's configuration.
-3. Student and driver: open the bus chat for the trip. Send a message from each. Confirm both appear on the other's
-   device within a few seconds.
+3. Two test students from the same college: open the active trip's Bus Chat and send one message each.
+   Confirm both students receive the messages in the same order.
 4. Student from a different college: confirm the test bus, route and chat are not visible.
 
 **Expected results**
@@ -169,7 +169,8 @@ says so. Expected: the app reports degraded tracking rather than silently showin
 1. At the last stop, end the trip from the driver page.
 2. Immediately check the student and administrator views.
 3. Wait 2 minutes, reload each view, and check again.
-4. Open the driver's trip history and confirm the completed trip is listed with the right route and bus.
+4. Open the assigned driver's trip history and confirm the completed trip is listed with the right route and bus.
+   Select **Read archived trip chat**; confirm both student messages appear and there is no message composer.
 
 **Expected results**
 - After ending the trip, every view shows the trip as completed and the bus as no longer tracking. No view keeps moving

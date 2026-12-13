@@ -1,3 +1,4 @@
+import { PageHeader, AsyncStatus } from '../../components/admin/adminShared';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
@@ -27,19 +28,17 @@ export function ChatReports() {
     }
   }
   return (
-    <section className="admin-page">
-      <h1>Chat reports</h1>
-      {list.loading && <p role="status">Loading reports…</p>}
-      {list.error && <p role="alert">{list.error}</p>}
+    <section className="admin-page admin-management">
+      <PageHeader title="Chat reports" lead="Review flagged messages before hiding them from a trip chat." />
+      <AsyncStatus loading={list.loading} error={list.error} empty={list.data?.reports.length === 0}>No open reports.</AsyncStatus>
       {notice && <p role="status">{notice}</p>}
-      {list.data?.reports.length === 0 && <p>No open reports.</p>}
-      <ul>
+      <ul className="admin-incident-list" role="list">
         {list.data?.reports.map((report) => (
-          <li key={`${report.messageId}:${report.reporterId}`}>
+          <li className="admin-card" key={`${report.messageId}:${report.reporterId}`}>
             <blockquote>{report.body}</blockquote>
             <p>{report.reason}</p>
-            <button className="nb-btn" type="button" disabled={busy} onClick={() => void resolve(report.messageId, true)}>Hide message</button>
-            <button className="nb-btn" type="button" disabled={busy} onClick={() => void resolve(report.messageId, false)}>Dismiss report</button>
+            <button className="admin-btn" type="button" disabled={busy} onClick={() => void resolve(report.messageId, true)}>Hide message</button>
+            <button className="admin-btn" type="button" disabled={busy} onClick={() => void resolve(report.messageId, false)}>Dismiss report</button>
           </li>
         ))}
       </ul>

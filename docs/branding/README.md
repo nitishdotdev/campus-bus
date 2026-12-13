@@ -20,6 +20,14 @@ Captured at matching viewports using a local Chromium 158 session. The before im
 - Tablet, 768×900: [after](screenshots/tablet-home-after.webp)
 - Mobile, 390×844: [before](screenshots/mobile-login-before.webp) · [after](screenshots/mobile-login-after.webp)
 
+## Dashboard screenshots
+
+Captured in Chromium from the public demo on the merged OVERLORD source (`63de796`). All accounts, buses and trip activity shown are fictional; no production records were used.
+
+- [Administrator, desktop](screenshots/demo-admin-desktop.webp): fleet map and dispatch roster.
+- [Student, mobile](screenshots/demo-student-mobile.webp): route and estimated arrival.
+- [Driver, desktop](screenshots/demo-driver-desktop.webp): simulated trip controls, next stop and route progress.
+
 ## Social previews
 
 Source files are in `social/`.

@@ -1,6 +1,6 @@
 # Student dashboard (neubrutalist redesign)
 
-This note records how the student dashboard maps to the reference design and to the PRD. It is the place to check what was built, what was left out, and why.
+> Historical design handoff. The table below describes the first Student dashboard, not the current feature list. Students can now save routes and use Bus Chat during an active trip. See [the current field test](FIELD_TEST.md#10-saved-routes-schedules-and-bus-chat) for the supported workflow.
 
 ## Scope
 

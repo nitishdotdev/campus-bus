@@ -58,7 +58,7 @@ export function trackingSentence(status: TrackingStatus): string {
 export function permissionText(t: TelemetryState): string {
   switch (t.permission) {
     case 'unknown':
-      return 'Checking…';
+      return 'Checked when GPS starts';
     case 'prompt':
       return 'Not yet allowed. Your browser will ask.';
     case 'granted':
@@ -82,6 +82,8 @@ export function connectionText(t: TelemetryState): string {
 
 /** Compact GPS summary for panels where space is tight. */
 export function gpsSummary(t: TelemetryState): string {
+  if (t.permission === 'denied') return 'Blocked';
+  if (t.permission === 'unsupported' || t.permission === 'insecure') return 'Unavailable';
   if (t.fix === null) return 'Waiting for the first GPS fix';
   const acc = `±${Math.round(t.fix.accuracyM)} m${t.fix.accuracyM > 50 ? ' (weak)' : ''}`;
   const age = t.fixAgeS === null ? '' : `, fix ${t.fixAgeS}s ago${t.fixStale ? ' (may be stale)' : ''}`;

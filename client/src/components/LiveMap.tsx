@@ -65,6 +65,9 @@ export interface StopPinEditor {
 }
 
 export interface LiveMapOptions {
+  /** Student route overlay. Progress comes from the active trip, never from marker animation. */
+  boardingPosition?: number;
+  nextPosition?: number;
   pinEditor?: StopPinEditor;
   /** Optional provider-computed route; never draw an incomplete provider response as road geometry. */
   roadGeometry?: readonly GeoPoint[];
@@ -86,7 +89,7 @@ export interface LiveMapOptions {
  * setLatLng, so zoom and pan are never reset and markers never duplicate.
  * The view is fitted to the route only once, on first load.
  */
-export function LiveMap({ stops, buses, label, selectedId = null, onSelect, recenterControl = false, trackingControls = false, roadGeometry, hideSchematic = false, fitStopEdits = false, pinEditor }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
+export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, selectedId = null, onSelect, recenterControl = false, trackingControls = false, roadGeometry, hideSchematic = false, fitStopEdits = false, pinEditor }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
   const demo = useIsDemo();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -145,6 +148,8 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     else osmTileLayer(setTileState).addTo(map);
     stopLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
+    fittedRef.current = false;
+    map.on('dragstart', () => setFollow(false));
     map.on('click', ({ latlng }: L.LeafletMouseEvent) => {
       const active = editor.current;
       if (active && active.target >= 0) active.place(active.target, latlng.wrap());
@@ -191,8 +196,17 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
         pin.on('dragend', () => editor.current?.place(index, pin.getLatLng().wrap()));
         return;
       }
-      L.circleMarker([s.lat, s.lng], { radius: 7, color: '#111', weight: 3, fillColor: '#fffdf8', fillOpacity: 1 })
-        .bindTooltip(`${(s.position ?? i) + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
+      const position = s.position ?? i;
+      const boarding = position === boardingPosition;
+      const passed = nextPosition !== undefined && position < nextPosition;
+      const next = position === nextPosition;
+      const state = passed ? ' · Passed' : next ? ' · Next stop' : '';
+      if (boarding) {
+        L.circleMarker([s.lat, s.lng], { radius: 16, color: '#12120e', weight: 2, fillColor: '#85efc3', fillOpacity: 1, interactive: false }).addTo(layer);
+      }
+      L.circleMarker([s.lat, s.lng], { radius: next ? 10 : 7, color: '#111', weight: 3,
+        fillColor: passed ? '#a2a2a2' : next ? '#ffdf00' : '#fffdf8', fillOpacity: 1 })
+        .bindTooltip(`${position + 1}. ${escapeHtml(s.name)}${boarding ? ' · Your boarding stop' : ''}${state}`, { direction: 'top' })
         .addTo(layer);
     });
     const extent = fitStopEdits ? JSON.stringify([latlngs, road]) : '';
@@ -201,7 +215,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
       lastDraftExtent.current = extent;
     }
     // Keyed on content: a new array with the same stops must not rebuild the layer or move the view.
-  }, [stopsKey, road, hideSchematic, fitStopEdits, pinCount]);
+  }, [stopsKey, road, hideSchematic, fitStopEdits, pinCount, boardingPosition, nextPosition]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -216,7 +230,8 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
       const latlng: [number, number] = [b.lat, b.lng];
       const existing = markersRef.current.get(b.id);
       if (existing) {
-        existing.marker.setLatLng(latlng);
+        const previous = existing.marker.getLatLng();
+        if (previous.lat !== b.lat || previous.lng !== b.lng) existing.marker.setLatLng(latlng);
         if (existing.signature !== signature) {
           if (demo) updateDemoPin(existing.marker, selected, title);
           else restyleBusMarker(existing.marker, b.label, b.status, selected);
@@ -300,6 +315,10 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
       <div className="live-map-wrap" ref={wrapperRef}>
         {trackingControls && (
           <div className="live-map-options">
+            <button type="button" onClick={() => {
+              setFollow(false);
+              if (mapRef.current) fitInitialView(mapRef.current, [...stops, ...(road ?? []), ...buses]);
+            }} disabled={!hasMapData}>Fit route</button>
             <button type="button" aria-pressed={follow} disabled={!selectedBus} onClick={() => setFollow(!follow)}>Follow bus</button>
             {typeof document !== 'undefined' && document.fullscreenEnabled && (
               <button type="button" onClick={async () => {
@@ -322,6 +341,11 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
           </button>
         )}
       </div>
+      {(boardingPosition !== undefined || nextPosition !== undefined) && <div className="nb-map-key">
+        {boardingPosition !== undefined && <span>Your boarding stop</span>}
+        {nextPosition !== undefined && nextPosition < stops.length && <span className="next">Next stop</span>}
+        {nextPosition !== undefined && nextPosition > 0 && <span className="passed">Passed</span>}
+      </div>}
       {road ? <p className="map-legend">{demo ? 'Simulated journey · Ghaziabad road network, not turn-by-turn directions.' : 'Solid line: estimated road route through the selected stops.'}</p> :
         hideSchematic ? <p className="map-legend">Only stops with coordinates are marked. No connecting line is drawn for an incomplete route.</p> :
         stops.length > 1 && <p className="map-legend">{SCHEMATIC_NOTE}</p>}

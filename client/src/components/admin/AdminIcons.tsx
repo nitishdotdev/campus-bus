@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
  * matches; each glyph is decorative and is always paired with visible text or an aria-label.
  */
 const GLYPHS: Record<string, ReactNode> = {
+  chat: <path d="M3 4h18v13H9l-6 4zM7 9h10M7 13h6" />,
   dashboard: <><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="5" rx="1.5" /><rect x="13" y="10" width="8" height="11" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /></>,
   bus: <><rect x="4" y="3" width="16" height="13" rx="3" /><path d="M4 11h16M8 16v3M16 16v3" /><circle cx="8" cy="12.5" r="0.5" /><circle cx="16" cy="12.5" r="0.5" /></>,
   route: <><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="6" r="2.5" /><path d="M8.5 18H14a4 4 0 0 0 0-8H10a4 4 0 0 1 0-8h5.5" /></>,

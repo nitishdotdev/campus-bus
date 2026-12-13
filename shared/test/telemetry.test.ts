@@ -25,6 +25,12 @@ describe('validateSample', () => {
     expect(validateSample({ ...good, recordedAt: iso(NOW - 3_600_000) }, null, NOW)).toEqual({ ok: false, reason: 'STALE_TIMESTAMP' });
     expect(validateSample({ ...good, recordedAt: 'yesterday' }, null, NOW)).toEqual({ ok: false, reason: 'INVALID_TIMESTAMP' });
   });
+  it('rejects timezone ambiguity and normalized dates while accepting equivalent offsets', () => {
+    for (const recordedAt of ['2026-12-03T12:00:00', '2026-11-31T12:00:00Z', '2026-12-02T24:00:00Z']) {
+      expect(validateSample({ ...good, recordedAt }, null, NOW)).toEqual({ ok: false, reason: 'INVALID_TIMESTAMP' });
+    }
+    expect(validateSample({ ...good, recordedAt: '2026-12-03T17:30:00.000123+05:30' }, null, NOW)).toEqual({ ok: true });
+  });
   it('treats a repeated seq as an idempotent duplicate', () => {
     expect(validateSample({ ...good, seq: 1 }, prev, NOW)).toEqual({ ok: false, reason: 'DUPLICATE' });
   });

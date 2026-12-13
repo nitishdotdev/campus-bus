@@ -5,7 +5,7 @@ import { test, expect } from './support/test';
 // Desktop: theme toggle still available. The "STUDENT" tag under the portrait is gone everywhere.
 
 async function signInStudent(page: import('@playwright/test').Page) {
-  await page.context().route('https://**.tile.openstreetmap.org/**', (route) => route.abort());
+  await page.context().route('https://tile.openstreetmap.org/**', (route) => route.abort());
   await page.goto('/signin?role=student');
   await page.getByLabel('Email').fill('student@campusbus.test');
   await page.locator('input[type=password]').fill('demo-password-change-me');

@@ -28,15 +28,15 @@
 <table>
   <tr>
     <td width="68%" align="center">
-      <img src="docs/branding/screenshots/desktop-home-after.webp" alt="CampusBus on desktop: a live bus tracking demo with a fictional bus, next stop and ETA" width="100%">
+      <img src="docs/branding/screenshots/demo-admin-desktop.webp" alt="Desktop administrator demo with a simulated fleet map and dispatch roster" width="100%">
     </td>
     <td width="32%" align="center">
-      <img src="docs/branding/screenshots/mobile-login-after.webp" alt="CampusBus sign-in on a phone-sized screen" width="100%">
+      <img src="docs/branding/screenshots/demo-student-mobile.webp" alt="Mobile student demo showing Campus Express and the estimated arrival at Raj Bagh Metro" width="100%">
     </td>
   </tr>
   <tr>
-    <td align="center"><sub>Landing page with a demonstration bus. The data is fictional.</sub></td>
-    <td align="center"><sub>Sign-in on a phone.</sub></td>
+    <td align="center"><sub>Administrator fleet overview (simulated data).</sub></td>
+    <td align="center"><sub>Student route and ETA (simulated data).</sub></td>
   </tr>
 </table>
 

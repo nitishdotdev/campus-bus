@@ -168,8 +168,8 @@ These require any signed-in role.
 
 - `position` is `null` when no accepted fix exists. Never treat a missing position as coordinates.
 - `etaToNextStopS` and `etaUncertaintyS` are `null` when there is not enough reliable speed data.
-- `receivedAt` is the server time of acceptance. Freshness is computed from it, not from the device's `recordedAt`.
-- The client computes the tracking status (LIVE, DEGRADED, STALE, OFFLINE, SCHEDULED, UNKNOWN) from `receivedAt`, `accuracyM` and the thresholds above.
+- `receivedAt` is the server time of acceptance. Freshness uses the earlier of receipt and device capture so a delayed fix cannot look fresh.
+- The client computes the tracking status (LIVE, DEGRADED, STALE, OFFLINE, SCHEDULED, UNKNOWN) from `receivedAt`, `recordedAt`, `accuracyM` and the thresholds above.
 
 ## Driver (role: `driver`)
 
@@ -177,10 +177,12 @@ These require any signed-in role.
 |---|---|---|---|
 | GET | `/api/driver/assignment` | – | `{ assignment, bus, route, activeTrip, telemetryIntervalMs }`; `assignment.acknowledgedAt` is an ISO timestamp or null. |
 | POST | `/api/driver/assignments/:id/acknowledge` | `{}` | Returns `200 { acknowledgedAt }` for the driver's exact active assignment. Retries return the first receipt; an ended or unavailable assignment returns 404. |
-| POST | `/api/driver/trips` | `{ "source": "production" \| "simulated" }` (default `production`) | `201 { trip }` |
+| POST | `/api/driver/trips` | `{ "source": "production" \| "simulated", "scheduleId"?: number, "assignmentId"?: number }` (default `production`) | `201 { trip }` |
 | POST | `/api/driver/trips/:id/telemetry` | see below | `200 { accepted, reason?, nextStopIndex, completed, serverTime }` |
 | POST | `/api/driver/trips/:id/end` | – | `200 { trip }` (idempotent) |
 | POST | `/api/driver/incidents` | `{ "type": "BREAKDOWN" \| "MEDICAL" \| "ACCIDENT" \| "DELAY" \| "OTHER", "note"?: string (≤500) }` | `201 { incident }` |
+
+Send the `assignmentId` shown to the driver on trip start. If it differs from the locked active assignment the server returns `409 ASSIGNMENT_CHANGED`. Refresh and require another driver confirmation. The server always resolves ownership from the session.
 
 ### Telemetry body (strict)
 
@@ -191,7 +193,7 @@ These require any signed-in role.
 - `seq`: integer ≥ 1, strictly increasing per trip.
 - `lat`/`lng`: numbers. Range and placeholder checks run in the domain validator.
 - `accuracyM`: 0–10 000. Fixes worse than `GEOFENCE_MAX_ACCURACY_M` do not advance stops.
-- `recordedAt`: must not be in the future and must not be stale beyond the configured window.
+- `recordedAt`: send a zoned ISO timestamp with seconds. Invalid calendar dates, timestamps over 30 seconds ahead, fixes older than 10 minutes and fixes more than 60 seconds before trip start are rejected.
 - `speedMps` ≤ 60 and `headingDeg` 0–360 when present.
 - `source` must match the trip.
 - Rate limit: 120 per minute per driver.
@@ -347,3 +349,9 @@ Only Student and Driver accounts at active colleges are eligible. Admin and Supe
 Use the existing Resend account-mail configuration. The server does not return codes or reset grants in JSON and does not log email addresses, codes, tokens, or provider response bodies. Database rate budgets are shared across instances, including for unknown addresses. Resend is capped at one issue attempt per 60 seconds and five per one-hour window; each code has five incorrect attempts and a 10-minute lifetime. Resending replaces the preceding challenge. A provider failure after the generic accepted response is recorded only as a fixed error, never as a claim that an email arrived.
 
 **Release verification:** Apply migration 029 to isolated staging and use two dedicated accounts with controlled inboxes. Complete Student and Driver resets through the actual hosted site, verify actual arrival of both emails, confirm an already signed-in session is rejected, and sign back in with the new password. Check that a blocked or wrong-role account gets the same initial response and receives no mail. Do not put codes, tokens, or passwords in release evidence. Automated tests exercise the real application and PostgreSQL with Resend HTTP intercepted; they do not prove provider delivery.
+
+### Dashboard integration
+
+- Admin fleet search uses optional `q` (100 characters, literal case-insensitive substring of bus code, registration, assigned driver name or route code) and `status` on `GET /api/admin/buses`. Filtering precedes pagination.
+- `GET /api/admin/assignment-options` returns active college-scoped `drivers` (id, fullName, assignmentId), `buses` (id, code, assignmentId) and `routes` (id, code, name). A null assignmentId indicates availability at read time. Writes recheck conflicts.
+- The private driver event `assignment:updated` carries an empty object. Reload the authenticated assignment snapshot. The event grants no access. `trip:ended` also triggers reconciliation.

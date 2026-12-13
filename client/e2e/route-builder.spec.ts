@@ -172,12 +172,21 @@ test('saved route editor resolves a new stop without applying a stale result aft
     await expect(row(2).getByRole('button', { name: /Workshop Entrance/ })).toBeVisible();
     await expect(section.getByRole('button', { name: /Old Workshop/ })).toHaveCount(0);
     await expect(row(2).getByLabel('Latitude')).toHaveValue('');
-    const pins = section.locator('.leaflet-overlay-pane svg path[fill]:not([fill="none"])');
+    // A reordered but unconfirmed stop must leave a gap in the numbered map pins.
+    const pins = section.locator('.route-pin');
     await expect(pins).toHaveCount(2);
+    await expect(pins).toHaveText(['1', '3']);
+    await expect(pins.first()).toHaveAttribute('title', '1. North Gate');
+    await expect(pins.last()).toHaveAttribute('title', '3. Depot');
+    await expect(section.locator('.map-route-schematic')).toHaveCount(0);
     await row(2).getByRole('button', { name: /Workshop Entrance/ }).click();
     await expect(row(2).getByRole('textbox', { name: 'Stop 2 name' })).toBeFocused();
     await expect(row(2).getByLabel('Latitude')).toHaveValue(String(middle.lat));
+    await expect(row(2).getByLabel('Longitude')).toHaveValue(String(middle.lng));
     await expect(pins).toHaveCount(3);
+    await expect(pins).toHaveText(['1', '2', '3']);
+    await expect(pins.nth(1)).toHaveAttribute('title', '2. Workshop');
+    await expect(pins.nth(1)).toBeVisible();
     await expect(section.locator('.map-route-schematic')).toHaveCount(1);
     await expect(section.getByText(/Unsaved route changes/)).toBeVisible();
     await row(2).getByRole('button', { name: 'Find places' }).click();

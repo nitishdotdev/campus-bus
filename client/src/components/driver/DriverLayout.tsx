@@ -1,6 +1,6 @@
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { TelemetrySource } from '@campusbus/shared';
 import { useAuth } from '../../lib/auth';
 import { ApiError, api } from '../../lib/api';
@@ -9,7 +9,8 @@ import { useDriverTelemetry, type TelemetryState } from '../../lib/driverTelemet
 import { useDriverNotifications, type DriverNotifications } from '../../lib/driverNotifications';
 import { useApiData } from '../../lib/useApiData';
 import { useAnnouncements, useReadAnnouncements, type AnnouncementDto, type RouteDto, type RouteStop } from '../../lib/studentData';
-import { ThemeToggle } from '../auth/AuthLayout';
+import { applyTheme, currentTheme } from '../../lib/theme';
+import { Wordmark } from '../landing/Wordmark';
 import { CampusBusLogo } from '../brand/CampusBusLogo';
 import { Icon, type IconName } from '../student/Icons';
 import '../student/student.css';
@@ -82,6 +83,7 @@ export function useLiveRoute(): LiveRoute | null {
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean; badge?: boolean }[] = [
   { to: '/driver', label: 'Dashboard', icon: 'home', end: true },
+  { to: '/driver/trips', label: 'My Trips', icon: 'calendar' },
   { to: '/driver/bus', label: 'My Bus', icon: 'bus' },
   { to: '/driver/live-location', label: 'Live Location', icon: 'pin' },
   { to: '/driver/announcements', label: 'Announcements', icon: 'megaphone', badge: true },
@@ -107,15 +109,15 @@ export function DriverRoot() {
   useAssignmentEvents();
   const assignment = useApiData<DriverAssignmentData>('/api/driver/assignment');
   const config = useApiData<{ simulatedGpsAllowed: boolean }>('/api/config');
-  const { reload, invalidate } = assignment;
+  const { invalidate, reconcile, setData } = assignment;
   // A released or new assignment changes what this driver may do. Refetch right away, so an
   // empty result clears the trip and the GPS watcher stops sending.
   useEffect(() => {
     window.addEventListener(ASSIGNMENT_CHANGED_EVENT, invalidate);
     return () => window.removeEventListener(ASSIGNMENT_CHANGED_EVENT, invalidate);
   }, [invalidate]);
-  const [trip, setTrip] = useState<ActiveTrip | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const operation = useRef(false);
   const [busy, setBusy] = useState(false);
   // Set while the driver is ending a trip, so a telemetry send that is still in flight cannot replace "Trip ended" with a "server closed" message.
   const endingByDriverRef = useRef(false);
@@ -125,25 +127,29 @@ export function DriverRoot() {
   const notifications = useDriverNotifications();
 
   const aData = assignment.data;
-  // The server is the source of truth for the active trip. Each reload replaces the local copy.
-  useEffect(() => {
-    if (aData) setTrip(aData.activeTrip);
-  }, [aData]);
+  // Keep one active trip in the assignment snapshot. Mutation receipts patch only
+  // the assignment/trip they apply to and supersede GETs begun before the write.
+  const trip = aData?.activeTrip ?? null;
+  const clearTrip = useCallback((id: number) => {
+    setData(previous => previous?.activeTrip?.id === id ? { ...previous, activeTrip: null } : previous);
+    reconcile();
+  }, [reconcile, setData]);
 
   // Stops are memoised by content, so a refreshed route with the same stops keeps the GPS watcher.
   const route = aData?.route ?? null;
-  const stopsKey = route ? route.stops.map((s) => `${s.lat},${s.lng}`).join('|') : '';
+  const stopsKey = useMemo(() => JSON.stringify(route?.stops), [route]);
   const stops = useMemo(() => route?.stops ?? EMPTY_STOPS, [stopsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onTripEnded = useCallback((reason: 'assignment' | 'trip') => {
-    setTrip(null);
+  const onTripEnded = useCallback((reason: 'assignment' | 'trip', tripId: number) => {
+    if (trip?.id !== tripId) return;
+    clearTrip(tripId);
     if (reason === 'trip' && endingByDriverRef.current) return;
     setMessage(
       reason === 'assignment'
         ? 'Your bus assignment changed, so location sharing has stopped. Check your assignment before starting a trip.'
         : 'The server closed this trip. Start a new trip to share location.'
     );
-  }, []);
+  }, [clearTrip, trip]);
 
   const telemetry = useDriverTelemetry({
     trip,
@@ -154,40 +160,48 @@ export function DriverRoot() {
 
   const startTrip = useCallback(
     async (source: TelemetrySource, scheduleId?: number) => {
+      if (operation.current || trip || !aData?.assignment) return;
+      const assignmentId = aData.assignment.id;
+      operation.current = true;
       setBusy(true);
       setMessage(null);
       endingByDriverRef.current = false;
       try {
-        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source: demo ? 'simulated' : source, scheduleId });
-        setTrip(r.trip);
-        reload();
+        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source: demo ? 'simulated' : source, scheduleId, assignmentId }, AbortSignal.timeout(30_000));
+        setData(previous => previous?.assignment?.id === assignmentId && !previous.activeTrip
+          ? { ...previous, activeTrip: r.trip } : previous);
       } catch (err) {
         setMessage(err instanceof ApiError ? err.message : 'Could not start the trip.');
       } finally {
+        reconcile();
+        operation.current = false;
         setBusy(false);
       }
     },
-    [demo, reload]
+    [demo, reconcile, setData, trip, aData]
   );
 
   const endTrip = useCallback(async () => {
-    if (!trip) return false;
+    if (!trip || operation.current) return false;
+    operation.current = true;
     setBusy(true);
     endingByDriverRef.current = true;
     try {
-      await api('POST', `/api/driver/trips/${trip.id}/end`, {});
-      setTrip(null);
+      await api('POST', `/api/driver/trips/${trip.id}/end`, {}, AbortSignal.timeout(30_000));
+      clearTrip(trip.id);
       setMessage('Trip ended. Location sharing has stopped.');
-      reload();
+
       return true;
     } catch (err) {
       endingByDriverRef.current = false;
+      reconcile();
       setMessage(err instanceof ApiError ? err.message : 'Could not end the trip. Try again.');
       return false;
     } finally {
+      operation.current = false;
       setBusy(false);
     }
-  }, [trip, reload]);
+  }, [trip, clearTrip, reconcile]);
 
   const unreadCount = useMemo(
     () => (announcements.items ?? []).filter((a) => !reads.readIds.has(a.id)).length,
@@ -199,7 +213,7 @@ export function DriverRoot() {
     loading: assignment.loading,
     slow: assignment.slow,
     loadError: assignment.error,
-    reload,
+    reload: invalidate,
     trip,
     busy,
     message,
@@ -224,15 +238,25 @@ export function DriverRoot() {
   return (
     <DriverContext.Provider value={value}>
       {/* Keep the shell mounted as the driver's optional route subscription changes. */}
-      <LiveRouteProvider routeId={busRoute}><DriverShell unreadCount={unreadCount} /></LiveRouteProvider>
-      {dialog && <DriverDialogs kind={dialog} onClose={() => setDialog(null)} />}
+      <LiveRouteProvider routeId={busRoute}>
+        <DriverShell unreadCount={unreadCount}>
+          {dialog && <DriverDialogs key={aData?.assignment?.id ?? 'none'} kind={dialog} onClose={() => setDialog(null)} />}
+        </DriverShell>
+      </LiveRouteProvider>
     </DriverContext.Provider>
   );
 }
 
-function DriverShell({ unreadCount }: { unreadCount: number }) {
+function DriverShell({ unreadCount, children }: { unreadCount: number; children: ReactNode }) {
   const p = usePath();
   const isDemo = useIsDemo();
+  const location = useLocation();
+  useEffect(() => {
+    if (!location.hash) {
+      window.scrollTo(0, 0);
+      document.getElementById('main')?.focus({ preventScroll: true });
+    }
+  }, [location]);
   const { user, signOut } = useAuth();
   const { message, setMessage, displayName, notifications } = useDriver();
   const navigate = useNavigate();
@@ -286,10 +310,10 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
       <header className="nb-header">
         <Link to={p('/driver')} className="nb-brand" aria-label="CampusBus driver home">
           <CampusBusLogo size={34} />
-          <span className="nb-wordmark">CampusBus</span>
+          <span className="nb-wordmark"><Wordmark /></span>
         </Link>
         <span className="nb-divider" aria-hidden="true" />
-        <span className="nb-header-label">Driver Dashboard</span>
+        <span className="nb-header-label">Driver</span>
         <div className="nb-header-end">
           <Link to={p('/driver#driver-notifications')} className="nb-bell" aria-label={`Assignment notifications, ${notifications.unreadCount} unread`}>
             <Icon name="route" />
@@ -299,7 +323,10 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
             <Icon name="bell" />
             {unreadCount > 0 && <span className="nb-count" aria-hidden="true">{unreadCount}</span>}
           </Link>
-          {!isDemo && <ThemeToggle />}
+          {!isDemo && <button type="button" className="cb-theme" aria-label="Toggle dark theme"
+            onClick={() => applyTheme(currentTheme() === 'dark' ? 'light' : 'dark')}>
+            <Icon name="sun" />
+          </button>}
           <button
             ref={menuButtonRef}
             type="button"
@@ -344,12 +371,19 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
         </div>
       </header>
 
+      {!menuOpen && <nav className="driver-dock" aria-label="Duty shortcuts">
+        <NavLink to={p('/driver')} end><Icon name="home" />Duty</NavLink>
+        <NavLink to={p('/driver/trips')}><Icon name="calendar" />Schedule</NavLink>
+        <NavLink to={p('/driver/live-location')}><Icon name="navigate" />GPS</NavLink>
+        <NavLink to={p('/driver/announcements')}><Icon name="bell" />News {unreadCount > 0 && <span>{unreadCount}</span>}</NavLink>
+      </nav>}
+
       <div className="nb-body">
         <aside id="nb-driver-sidebar" className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Driver navigation" onKeyDown={dismissMenuOnEscape}>
           <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <DriverPortrait className="nb-sidebar-portrait" />
-            <span className="nb-driver-tag">DRIVER</span>
+            <strong className="nb-driver-tag">{displayName}</strong>
           </div>
           <nav aria-label="Primary">
             <ul className="nb-nav">
@@ -374,7 +408,7 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
             <span>{signingOut ? 'Signing out…' : isDemo ? 'Exit demo' : 'Logout'}</span>
           </button>
           {signOutError && <p className="nb-alert nb-alert-error" role="alert">{signOutError}</p>}
-          <div className="nb-foliage" aria-hidden="true" />
+
           </div>
         </aside>
 
@@ -388,6 +422,7 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
           <Outlet />
         </main>
       </div>
+      {children}
     </div>
   );
 }

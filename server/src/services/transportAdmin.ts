@@ -4,7 +4,7 @@ import { fail, trimmed } from '../lib/http.js';
 import { recordDriverNotification } from './driverNotifications.js';
 import { clearLiveAssignments } from './liveAssignment.js';
 
-const idSchema = z.number().int().positive();
+const idSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24-hour, Asia/Kolkata)');
 
 const stopFields = z.strictObject({
@@ -88,7 +88,8 @@ export async function replaceRouteStops(c: PoolClient, id: number, body: z.infer
   if (added.length) await c.query(`INSERT INTO stops (route_id, position, name, lat, lng)
     SELECT $1, pos, name, lat, lng FROM unnest($2::int[], $3::text[], $4::float8[], $5::float8[]) v(pos,name,lat,lng)
     ORDER BY pos`, [id, added.map((s) => s.position), added.map((s) => s.name), added.map((s) => s.lat), added.map((s) => s.lng)]);
-
+  // Stop count and next-stop labels are versioned fields on BusLive.
+  await c.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE route_id = $1', [id]);
 }
 
 export async function replaceRouteSchedules(c: PoolClient, id: number, body: z.infer<typeof schedulesReplace>) {
@@ -111,12 +112,10 @@ export async function replaceRouteSchedules(c: PoolClient, id: number, body: z.i
 export async function assignVehicle(c: PoolClient, body: z.infer<typeof assignmentCreate>) {
   // Lock the driver and bus rows so that two administrators assigning the same driver or bus cannot both pass the checks.
   // The unique indexes on assignments remain the final guard.
-  await c.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [body.driverId]);
-  await c.query('SELECT id FROM buses WHERE id = $1 FOR UPDATE', [body.busId]);
-  const driver = await c.query<{ role: string; status: string }>('SELECT role, status FROM users WHERE id = $1', [body.driverId]);
+  const driver = await c.query<{ role: string; status: string }>('SELECT role, status FROM users WHERE id = $1 FOR UPDATE', [body.driverId]);
   if (driver.rows[0]?.role !== 'driver') throw fail(422, 'INVALID_DRIVER', 'Selected user is not a driver.');
   if (driver.rows[0].status !== 'active') throw fail(409, 'DRIVER_DISABLED', 'Selected driver is disabled.');
-  const bus = await c.query<{ status: string; archived: boolean }>('SELECT status, archived_at IS NOT NULL AS archived FROM buses WHERE id = $1', [body.busId]);
+  const bus = await c.query<{ status: string; archived: boolean }>('SELECT status, archived_at IS NOT NULL AS archived FROM buses WHERE id = $1 FOR UPDATE', [body.busId]);
   if (!bus.rows[0]) throw fail(404, 'NOT_FOUND', 'Bus not found.');
   if (bus.rows[0].archived) throw fail(409, 'BUS_ARCHIVED', 'Selected bus has been deleted.');
   if (bus.rows[0].status !== 'active') throw fail(409, 'BUS_DISABLED', 'Selected bus is disabled.');

@@ -1,3 +1,4 @@
+import { demoBusName } from '../../demo/fixtures';
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { Link } from 'react-router-dom';
 import { formatKolkataTime } from '@campusbus/shared';
@@ -18,23 +19,27 @@ export function DriverTripsPage() {
   const d = useDriver();
   const a = d.data?.assignment ?? null;
   const route = d.data?.route ?? null;
+  const busName = demo && a ? demoBusName(a.busId, a.busCode) : undefined;
   const today = kolkataIsoWeekday(Date.now());
 
   const upcoming = route
     ? Array.from({ length: 7 }, (_, offset) => {
         const weekday = ((today - 1 + offset) % 7) + 1;
-        const rows = route.schedules.filter((s) => s.days.includes(weekday)).map((s) => s.departureTime);
+        const rows = route.schedules.filter((s) => s.days.includes(weekday)).map((s) => s.departureTime).sort();
         return { offset, weekday, times: rows };
       }).filter((day) => day.times.length > 0)
     : [];
+
+  // The dashboard already supports both published and unscheduled starts.
+  const chooseDeparture = !demo && upcoming[0]?.offset === 0;
 
   return (
     <section className="nb-page" aria-labelledby="trips-title">
       <div className="nb-page-head">
         <div>
           <h1 id="trips-title" className="nb-page-title">My Trips</h1>
-          <p className="nb-muted">Your assigned route and planned departures, in Asia/Kolkata time.</p>
         </div>
+        <Link className="nb-btn" to={p('/driver/history')}>Open Trip History</Link>
       </div>
 
       {d.data === null && !d.loadError && <p className="nb-loading-line" role="status">Loading your trips…</p>}
@@ -49,29 +54,30 @@ export function DriverTripsPage() {
               icon="bus"
               title="Active trip"
               id="active-heading"
-              right={<TripBadge live={Boolean(d.trip)} label={d.trip ? 'IN PROGRESS' : 'NONE'} />}
+              right={<TripBadge live={Boolean(d.trip)} label={d.trip ? 'IN PROGRESS' : 'NOT STARTED'} />}
             />
             <div className="nb-panel-body">
-              {d.trip ? (
-                <p>
-                  {a.routeName} on {a.busCode}, started {formatKolkataTime(d.trip.startedAt)}.{' '}
-                  <Link to={p('/driver')}>Open the dashboard to end or update it.</Link>
-                </p>
-              ) : (
-                <div className="nb-inline-actions">
-                  <p>No trip is active. Start one when the bus is ready to leave.</p>
+              <strong>{a.routeName}</strong>
+              <p>{busName ? `${busName} · ` : ''}{a.busCode}{d.trip && ` · Started ${formatKolkataTime(d.trip.startedAt)} IST`}</p>
+              <div className="nb-inline-actions">
+                {d.trip ? (
+                  <Link className="nb-btn" to={p('/driver')}>View trip controls</Link>
+                ) : chooseDeparture ? (
+                  <Link className="nb-btn nb-btn-go" to={p('/driver')}>Choose departure or start unscheduled</Link>
+                ) : (
                   <button type="button" className="nb-btn nb-btn-go" disabled={d.busy} onClick={() => void d.startTrip(demo ? 'simulated' : 'production')}>
                     <Icon name="play" size={18} /> {demo ? 'Start simulated trip' : 'Start Trip'}
                   </button>
-                </div>
-              )}
+                )}
+                {!demo && <p>Use trip controls only while parked.</p>}
+              </div>
             </div>
           </section>
 
           <section className="nb-panel" aria-labelledby="timetable-heading">
             <PanelHead tone="sky" icon="calendar" title="Planned departures, next 7 days" id="timetable-heading" />
             <div className="nb-panel-body">
-              <p className="nb-fineprint">Planned times from the published timetable. They do not show trips that ran.</p>
+              <p className="nb-fineprint">Published timetable · All times in IST</p>
               {upcoming.length === 0 && <p className="nb-empty">No departures are scheduled on {route.name} in the next seven days.</p>}
               <ul className="nb-day-list">
                 {upcoming.map((day) => (
@@ -88,15 +94,6 @@ export function DriverTripsPage() {
           </section>
         </>
       )}
-
-      <section className="nb-panel" aria-labelledby="trip-details-heading">
-        <PanelHead tone="pink" icon="clock" title="Trip details and history" id="trip-details-heading" />
-        <div className="nb-panel-body">
-          <p>Completed and cancelled trips, with start and end times, are listed in Trip History.</p>
-          <Link className="nb-btn" to={p('/driver/history')}>Open Trip History</Link>
-        </div>
-      </section>
-
     </section>
   );
 }

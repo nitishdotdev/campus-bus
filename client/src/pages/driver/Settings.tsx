@@ -1,5 +1,5 @@
 import { useIsDemo, usePath } from '../../lib/rolePath';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { applyTheme, currentTheme } from '../../lib/theme';
@@ -15,6 +15,12 @@ export function DriverSettingsPage() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => currentTheme());
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const observer = new MutationObserver(() => setTheme(currentTheme()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
 
   const pickTheme = (next: 'light' | 'dark') => {
     applyTheme(next);

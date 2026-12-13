@@ -254,7 +254,7 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
       .sort((a, b) => a.busCode.localeCompare(b.busCode));
   }, [snapshot, routes, nowMs, thresholds]);
 
-  return { buses, loaded: snapshot.loaded, ok: snapshot.ok, error: snapshot.error };
+  return { buses, nowMs, loaded: snapshot.loaded, ok: snapshot.ok, error: snapshot.error };
 }
 
 /**
