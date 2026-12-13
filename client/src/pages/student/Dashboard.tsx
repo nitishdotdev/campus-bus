@@ -72,7 +72,6 @@ export function StudentDashboard() {
 
       <header className="nb-journey-head">
         <h2 id="welcome-heading">Welcome, {user?.fullName}!</h2>
-        <Link to="/student/buses" className="nb-btn nb-btn-yellow"><Icon name="bus" size={20} /> Find a bus</Link>
       </header>
 
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>}
@@ -101,7 +100,7 @@ export function StudentDashboard() {
           ) : !savedPreference.data || routesState === 'loading' ? <span>Loading your preference…</span> : (
             <>
               <strong>Where do you board?</strong>
-              <Link to="/student/buses">Choose a preferred route from Available Buses</Link>
+              <Link className="nb-btn nb-btn-yellow" to="/student/buses">Browse available buses</Link>
             </>
           )}
         </div>

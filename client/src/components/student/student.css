@@ -595,6 +595,8 @@
 .nb-journey-route p { margin: 0; font-weight: 700; }
 .nb-journey-ticket strong { font: 400 clamp(20px, 2vw, 28px)/1.15 var(--nb-display); }
 .nb-journey-links { justify-content: flex-start; }
+/* Keep the target above 44 CSS px after fractional layout in Firefox. */
+.nb-journey-route .nb-btn { min-block-size: 45px; }
 .nb-journey-route a:not(.nb-btn), .nb-journey-jump {
   display: inline-flex;
   align-items: center;

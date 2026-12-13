@@ -1,6 +1,6 @@
 import { arrivalLabel } from '../../lib/currentForecast';
 import { type ReactNode } from 'react';
-import { formatKolkataTime, type TrackingStatus } from '@campusbus/shared';
+import { type TrackingStatus } from '@campusbus/shared';
 import { Icon, type IconName } from '../student/Icons';
 import type { TelemetryState } from '../../lib/driverTelemetry';
 
@@ -97,8 +97,4 @@ export function formatDuration(startIso: string, endIso: string | null, nowMs: n
   const mins = Math.max(0, Math.round((end - Date.parse(startIso)) / 60000));
   if (mins < 60) return `${mins} min`;
   return `${Math.floor(mins / 60)} h ${mins % 60} min`;
-}
-
-export function timeOf(iso: string): string {
-  return formatKolkataTime(iso);
 }

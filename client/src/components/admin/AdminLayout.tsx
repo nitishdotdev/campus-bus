@@ -49,10 +49,10 @@ export function AdminLayout() {
   const live = useLiveBuses({ kind: 'fleet' });
 
   const liveValue: AdminLive = useMemo(
-    () => ({ buses: live.buses, connected: live.connected, loaded: live.loaded, error: live.error, statusOf: live.statusOf, nowMs: live.nowMs }),
+    () => ({ buses: live.buses, connected: live.connected, transportConnected: live.transportConnected, loaded: live.loaded, error: live.error, statusOf: live.statusOf, nowMs: live.nowMs }),
     // statusOf is recreated each render; the tick (nowMs) already drives freshness updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [live.buses, live.connected, live.loaded, live.error, live.nowMs]
+    [live.buses, live.connected, live.transportConnected, live.loaded, live.error, live.nowMs]
   );
 
   const [navOpen, setNavOpen] = useState(false);

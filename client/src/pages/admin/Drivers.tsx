@@ -1,10 +1,10 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, errText, useFocusTarget } from '../../components/admin/adminShared';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, failureText, useFocusTarget, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { TemporaryPasswordPanel } from '../../components/TemporaryPassword';
-import { ApiError, api } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 
 interface DriverRow {
@@ -19,23 +19,6 @@ interface DriverRow {
   assignedRouteCode: string | null;
 }
 
-interface Msg {
-  tone: 'success' | 'error';
-  text: string;
-}
-
-/** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
-function failureText(err: unknown): string {
-  if (!(err instanceof ApiError)) return errText(err);
-  const reasons: string[] = [];
-  if (Array.isArray(err.details)) {
-    for (const d of err.details as { path?: unknown; message?: unknown }[]) {
-      if (d && typeof d.message === 'string') reasons.push(typeof d.path === 'string' && d.path ? `${d.path}: ${d.message}` : d.message);
-    }
-  }
-  return reasons.length > 0 ? reasons.join(' ') : err.message;
-}
-
 /** Driver accounts: create, enable or disable, issue a temporary password, and see the current assignment and trip. */
 export function DriversPage() {
   const live = useAdminLive();
@@ -46,7 +29,7 @@ export function DriversPage() {
   const [offset, setOffset] = useState(0);
   const drivers = useApiData<{ items: DriverRow[]; total: number }>(`/api/admin/users?role=driver&limit=${PAGE_SIZE}&offset=${offset}`);
 
-  const [msg, setMsg] = useState<Msg | null>(null);
+  const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

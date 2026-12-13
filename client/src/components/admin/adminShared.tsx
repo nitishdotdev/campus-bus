@@ -9,6 +9,23 @@ export function errText(err: unknown): string {
   return err instanceof ApiError ? err.message : 'Something went wrong. Try again.';
 }
 
+/** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
+export function failureText(err: unknown): string {
+  if (!(err instanceof ApiError)) return errText(err);
+  const reasons: string[] = [];
+  if (Array.isArray(err.details)) {
+    for (const d of err.details as { path?: unknown; message?: unknown }[]) {
+      if (d && typeof d.message === 'string') reasons.push(typeof d.path === 'string' && d.path ? `${d.path}: ${d.message}` : d.message);
+    }
+  }
+  return reasons.length > 0 ? reasons.join(' ') : err.message;
+}
+
+export interface AdminNoticeMessage {
+  tone: 'success' | 'error';
+  text: string;
+}
+
 /** Kolkata wall-clock date and time, or an em dash when there is no value. */
 export function whenText(iso: string | null | undefined): string {
   return iso ? formatKolkataDateTime(iso) : '—';

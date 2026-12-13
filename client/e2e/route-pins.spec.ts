@@ -1,7 +1,7 @@
 import { expect, test } from './support/test';
 import { signIn } from './support/trip';
 
-test('configured autocomplete picks an endpoint and reverse search preserves the actual pin and a custom name', async ({ page }) => {
+test('opt-in place lookup picks an endpoint and reverse search preserves the actual pin and a custom name', async ({ page }) => {
   await signIn(page, 'admin', 'admin@campusbus.test');
   await page.route('**/api/admin/route-builder/capabilities', route => route.fulfill({
     json: { autocomplete: true, geocode: true, reverse: true, routing: false }
@@ -16,10 +16,16 @@ test('configured autocomplete picks an endpoint and reverse search preserves the
   }));
   await page.goto('/admin/routes');
   const form = page.getByRole('form', { name: 'Create route' });
-  await expect(form.getByText(/After three characters/)).toBeVisible();
+  const automatic = form.getByRole('checkbox', { name: 'Search places automatically' });
+  await expect(automatic).not.toBeChecked();
+  await expect(form.getByText('Adding or moving a pin sends its location to the address provider.')).toBeVisible();
+  await automatic.check();
   const first = form.getByRole('group', { name: 'Starting point' });
   const last = form.getByRole('group', { name: 'Ending point' });
   await first.getByLabel('Stop name or place').fill('Example Library');
+  expect(queries).toEqual([]);
+  await form.getByLabel('Route name').focus();
+  await expect(form.locator('.route-pin-start')).toHaveCount(0);
   await first.getByRole('button', { name: /Example Library, East Campus/ }).click();
   expect(queries).toEqual(['Example Library']);
   await expect(form.locator('.route-pin-start')).toHaveText('1');

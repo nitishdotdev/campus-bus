@@ -1659,6 +1659,47 @@
     width: 100%;
     max-height: 120px;
   }
+  /* Keep the mobile overview's source and keyboard order while bringing fleet work closer. */
+  .admin-overview .admin-banner {
+    padding: 12px 16px;
+  }
+  .admin-overview .admin-banner-art,
+  .admin-overview .admin-banner-text {
+    display: none;
+  }
+  .admin-app .admin-overview .admin-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .admin-overview .admin-stats .admin-stat {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    min-height: 0;
+    padding: 4px 10px;
+  }
+  .admin-overview .admin-stat-link {
+    min-height: 44px;
+    line-height: 1.2;
+  }
+  .admin-overview .admin-stat-link svg {
+    display: none;
+  }
+  .admin-overview .admin-stat-value {
+    font-size: 24px;
+  }
+  .admin-overview .admin-stat-value .fineprint {
+    font-size: 11px;
+  }
+  .admin-overview .admin-operations-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-overview .admin-operations-summary > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
   .admin-app .stat-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1716,6 +1757,14 @@
   gap: 12px;
 }
 .route-builder-form { margin-block-start: 12px; }
+.route-builder-auto { justify-self: start; text-align: start; }
+.route-builder-auto input {
+  flex: none;
+  inline-size: 1em;
+  block-size: 1em;
+  min-block-size: 0;
+  padding: 0;
+}
 .route-builder-stop {
   margin: 0;
   min-inline-size: 0;
@@ -1724,6 +1773,7 @@
   border-block-start: var(--a-border);
 }
 .route-builder-stop legend { padding-inline-end: 8px; font-weight: 800; }
+.route-builder-stop-lookup { grid-column: 1 / -1; min-width: 0; }
 .route-builder-stop > button,
 .route-builder-preview > button { justify-self: start; }
 .route-builder-query { flex: 1 1 16rem; }

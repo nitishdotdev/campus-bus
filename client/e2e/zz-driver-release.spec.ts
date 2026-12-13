@@ -289,3 +289,49 @@ test('active navigation keeps one watcher, rejects stale fixes and serializes GP
     unblock();
   }
 });
+
+test('Driver phone header keeps parking-safe trip controls within reach', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  const controls = page.getByRole('region', { name: 'Trip Controls', exact: true });
+  const start = controls.getByRole('button', { name: 'Start trip and share location' });
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
+  const nav = page.getByRole('navigation', { name: 'Primary' });
+  await expect(start).toBeVisible();
+  await expect(controls).toContainText('Start while parked and wait for a server receipt.');
+  await page.evaluate(() => document.fonts.ready);
+  await capture(page, 'driver-compact-before-start');
+  const idle = await start.boundingBox();
+  await start.click();
+  const end = controls.getByRole('button', { name: 'End Trip', exact: true });
+  await expect(end).toBeVisible();
+  await expect(controls).toContainText('Device GPS');
+  await expect(controls).toContainText('Server');
+  await expect(controls).toContainText('Locking your screen or switching tabs may pause GPS.');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await capture(page, 'driver-compact-active');
+  const delivery = await controls.locator('.nb-duty-signals').boundingBox();
+  const active = await end.boundingBox();
+  if (screenshots) console.info('driver-390', { start: idle?.y, signals: delivery?.y, end: active?.y });
+
+  await end.click();
+  const dialog = page.getByRole('dialog', { name: 'End this trip?' });
+  await dialog.getByRole('button', { name: 'Confirm end trip' }).click();
+  await expect(page.getByText(/Trip ended/)).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+
+  expect(idle!.height).toBeGreaterThanOrEqual(44);
+  expect(idle!.y + idle!.height).toBeLessThanOrEqual(844);
+  expect(delivery!.y + delivery!.height).toBeLessThanOrEqual(844);
+  expect(active!.y + active!.height).toBeLessThanOrEqual(844);
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
+  await expect(nav).toBeHidden();
+  await menu.focus();
+  await page.keyboard.press('Enter');
+  await expect(nav).toBeVisible();
+  await nav.getByRole('link', { name: 'My Bus', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(nav).toBeHidden();
+  await expect(menu).toBeFocused();
+  await audit(page);
+});

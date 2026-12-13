@@ -1,10 +1,10 @@
 import { Fragment, useCallback, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, errText, useFocusTarget, whenText } from '../../components/admin/adminShared';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { StatusBadge } from '../../components/StatusBadge';
-import { ApiError, api } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useOperationUpdates } from '../../lib/live';
 import { useApiData } from '../../lib/useApiData';
 
@@ -16,23 +16,6 @@ interface BusRow {
   status: string;
   driverName: string | null;
   routeCode: string | null;
-}
-
-interface Msg {
-  tone: 'success' | 'error';
-  text: string;
-}
-
-/** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
-function failureText(err: unknown): string {
-  if (!(err instanceof ApiError)) return errText(err);
-  const reasons: string[] = [];
-  if (Array.isArray(err.details)) {
-    for (const d of err.details as { path?: unknown; message?: unknown }[]) {
-      if (d && typeof d.message === 'string') reasons.push(typeof d.path === 'string' && d.path ? `${d.path}: ${d.message}` : d.message);
-    }
-  }
-  return reasons.length > 0 ? reasons.join(' ') : err.message;
 }
 
 /** Fleet management: add, rename, change capacity, and disable or enable buses. */
@@ -60,7 +43,7 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
     : `/api/admin/buses?limit=${PAGE_SIZE}&offset=${offset}&archived=${showArchived ? 1 : 0}`;
   const list = useApiData<{ items: BusRow[]; total: number }>(listPath);
   useOperationUpdates('transport', list.invalidate);
-  const [msg, setMsg] = useState<Msg | null>(null);
+  const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
 
   const [code, setCode] = useState('');
   const [registration, setRegistration] = useState('');

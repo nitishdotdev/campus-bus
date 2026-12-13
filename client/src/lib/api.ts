@@ -48,10 +48,11 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
     if (signal?.reason?.name === 'TimeoutError' || isReadTimeout(err, signal)) {
       throw new ApiError(0, 'TIMEOUT', 'The request took too long. Check your connection and try again.');
     }
-    if (navigator.onLine === false) {
-      throw new ApiError(0, 'NETWORK', 'You appear to be offline. Check your connection.');
-    }
-    throw new ApiError(0, 'NETWORK', 'Could not reach CampusBus. Check your connection or try again shortly.');
+    // Fetch can fail while the browser is online (for example, DNS or a connection reset).
+    const message = typeof navigator !== 'undefined' && navigator.onLine === false
+      ? 'You are offline. Reconnect and try again.'
+      : 'Could not reach CampusBus. Try again.';
+    throw new ApiError(0, 'NETWORK', message);
   }
 
   let data: { error?: { code?: string; message?: string; details?: unknown } } & Record<string, unknown> = {};

@@ -44,7 +44,7 @@
 .nb .nb-ops-actions-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
 .nb .nb-ops-actions-row > :only-child { grid-column: 1 / -1; }
 .nb .nb-ops-actions .nb-btn { min-height: 56px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
-.nb .nb-ops-primary { min-height: 72px !important; font-size: 22px; }
+.nb .nb-ops-actions .nb-btn.nb-ops-primary { min-height: 72px; font-size: 22px; }
 .nb .nb-ops-hint { margin: 0; font-weight: 700; }
 .nb .nb-ops-schedule { max-width: 360px; }
 .nb .nb-ops-sim { justify-self: start; }
@@ -244,4 +244,41 @@ button.nb-tile { font: inherit; color: inherit; cursor: pointer; }
   .nb .nb-duty .nb-ops-hero-top { padding: 12px; gap: 6px; }
   .nb .nb-duty .nb-ops-facts > div { padding: 10px; }
   .nb .nb-duty .nb-ops-bus { font-size: 40px; }
+}
+
+/* Put Driver navigation in the shared header; a second bar pushes duty controls down. */
+@media (max-width: 1024px) {
+  .nb-driver .nb-header .nb-menu-toggle { min-width: 44px; white-space: nowrap; }
+  .nb-driver .nb-header .cb-theme { width: 44px; height: 44px; }
+  .nb-driver .nb-sidebar-top { display: none; }
+}
+
+@media (max-width: 767px) {
+  .nb-driver .nb-driver-ops, .nb-driver .nb-duty { gap: 12px; }
+  .nb-driver .nb-driver-ops .nb-welcome-driver { padding: 8px 12px; }
+  .nb-driver .nb-driver-ops .nb-welcome-driver h2 { margin-bottom: 0; }
+  .nb-driver .nb-driver-ops .nb-welcome-driver p { font-size: 14px; }
+  .nb-driver .nb-duty .nb-ops-hero-top { padding: 8px 12px; gap: 4px 8px; }
+  .nb-driver .nb-duty .nb-ops-bus { font-size: 36px; }
+  .nb-driver .nb-duty .nb-ops-route { font-size: 16px; margin-top: 4px; }
+  .nb-driver .nb-duty .nb-ops-bus-link { display: inline-flex; align-items: center; min-height: 44px; padding-block: 4px; margin: 0; }
+  .nb-driver .nb-duty .nb-ops-facts > div { padding: 6px 10px; }
+  /* The Stops panel already lists both endpoints; keep just the summary and progress up here. */
+  .nb-driver .nb-duty .nb-duty-line { grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 6px 10px; }
+  .nb-driver .nb-duty .nb-duty-line > span:not(.nb-duty-count) { display: none; }
+  .nb-driver .nb-duty .nb-duty-count { grid-column: auto; grid-row: auto; justify-self: start; padding: 2px 6px; }
+  .nb-driver .nb-duty .nb-duty-line progress { grid-column: auto; min-width: 0; }
+  .nb-driver .nb-duty .nb-trip-since { padding: 0 10px 8px; }
+  .nb-driver .nb-duty .nb-ops-actions { gap: 8px; padding: 10px 12px; }
+  .nb-driver .nb-duty .nb-ops-actions-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .nb-driver .nb-duty .nb-ops-actions-row .nb-ops-primary { min-height: 56px; font-size: 18px; }
+  .nb-driver .nb-duty .nb-duty-signals > div { padding: 6px 8px; font-size: 14px; }
+  .nb-driver .nb-duty .nb-duty-signals strong { margin-top: 0; }
+}
+
+@media (max-width: 380px) {
+  .nb-driver .nb-header .nb-menu-toggle { width: 44px; padding: 0; justify-content: center; }
+  .nb-driver .nb-header .nb-menu-toggle span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap;
+  }
 }

@@ -13,7 +13,6 @@ export const CLIENT_EVENT_KINDS = [
   'stale_telemetry',
   'revision_mismatch'
 ] as const;
-export type ClientEventKind = (typeof CLIENT_EVENT_KINDS)[number];
 
 /** Error classes the client may name. Anything else is reported as "other". */
 export const CLIENT_ERROR_NAMES = ['Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'other'] as const;
@@ -24,4 +23,3 @@ export const clientEventSchema = z.strictObject({
   errorName: z.enum(CLIENT_ERROR_NAMES).optional(),
   revision: z.string().regex(/^(?:[0-9a-f]{7,40}|unknown)$/).optional()
 });
-export type ClientEvent = z.infer<typeof clientEventSchema>;

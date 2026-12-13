@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { api } from '../../lib/api';
 import { checkStops, type StopDraft, type PositionedStop } from '../../lib/routeStops';
+import { api } from '../../lib/api';
 import { isValidPoint } from '../../lib/mapGeometry';
-import { isReadTimeout, readSignal } from '../../lib/requestTimeout';
-import { errText, Notice } from './adminShared';
+import { readSignal } from '../../lib/requestTimeout';
+import { Notice } from './adminShared';
+import { FindPlaces, PlaceMatches, usePlaceLookup, type PlaceMatch } from './StopPlaceLookup';
 import './routePin.css';
 import { RoutePreview } from './RoutePreview';
 
@@ -11,64 +12,39 @@ interface NewStop extends StopDraft { key: number; selectedPlace?: string; pin?:
 interface KnownStop { name: string; route: string; lat: number; lng: number }
 interface Capabilities { autocomplete: boolean; reverse: boolean; geocode: boolean; routing: boolean }
 type Point = { lat: number; lng: number };
-interface Match { label: string; lat: number; lng: number }
 const blank = (key: number): NewStop => ({ key, name: '', lat: '', lng: '' });
-type Search = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'results'; matches: Match[] };
 
-function StopEntry({ stop, label, disabled, update, intermediate, pin, known, autocomplete, near }: {
-  pin: () => void; known: KnownStop[]; autocomplete: boolean; near?: Point;
-  stop: NewStop; label: string; disabled: boolean; update: (stop: NewStop) => void;
+function StopEntry({ stop, label, disabled, autoLookup, update, intermediate, pin, known, near }: {
+  pin: () => void; known: KnownStop[]; near?: Point;
+  stop: NewStop; label: string; disabled: boolean; autoLookup: boolean; update: (stop: NewStop) => void;
   intermediate?: { remove: () => void; up?: () => void; down?: () => void };
 }) {
   const id = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   const [manual, setManual] = useState(false);
-  const [search, setSearch] = useState<Search | null>(null);
-  const pending = useRef<AbortController | null>(null);
-  const delay = useRef<number | undefined>(undefined);
+  const lookup = usePlaceLookup(stop.name, disabled, autoLookup ? near : undefined);
+  const { search, find, clearSearch } = lookup;
   const term = stop.name.trim().toLocaleLowerCase();
   const nearby = term.length >= 2 && !stop.lat && !stop.lng && !manual
     ? known.filter(s => s.name.toLocaleLowerCase().includes(term) && isValidPoint(s.lat, s.lng)).slice(0, 4) : [];
-  useEffect(() => () => { pending.current?.abort(); window.clearTimeout(delay.current); }, []);
-  const clearSearch = () => {
-    window.clearTimeout(delay.current);
-    pending.current?.abort(); pending.current = null; setSearch(null);
-  };
-  const find = async (query: string) => {
-    window.clearTimeout(delay.current);
-    if (disabled || pending.current || query.length < 2) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setSearch({ kind: 'loading' });
-    try {
-      const data = await api<{ matches: Match[] }>('POST', '/api/admin/route-builder/geocode', { query, ...(autocomplete && near ? { near } : {}) }, readSignal(controller.signal));
-      if (controller.signal.aborted) return;
-      if (!Array.isArray(data?.matches)) { setSearch({ kind: 'error', text: 'The service returned an unusable place list.' }); return; }
-      setSearch({ kind: 'results', matches: data.matches.filter((m) => m && typeof m.label === 'string' && m.label.trim() && isValidPoint(m.lat, m.lng)) });
-    } catch (error) {
-      if (!controller.signal.aborted) setSearch({ kind: 'error', text: isReadTimeout(error) ? 'The request timed out.' : errText(error) });
-    } finally {
-      if (pending.current === controller) pending.current = null;
-    }
-  };
-  return <fieldset className="route-builder-stop" disabled={disabled}>
+  return <fieldset className="route-builder-stop" disabled={disabled} onBlur={(event) => {
+    // Search a finished entry only after opt-in; never send a keystroke or overwrite coordinates.
+    if (!autoLookup || manual || search !== null || stop.lat || stop.lng ||
+        !event.relatedTarget || event.currentTarget.contains(event.relatedTarget) ||
+        event.relatedTarget.closest('[data-auto-place-lookup]')) return;
+    void find();
+  }}>
     <legend>{label}</legend>
     <div className="admin-toolbar">
       <div className="admin-field route-builder-query">
         <label htmlFor={id}>Stop name or place</label>
         <input id={id} ref={nameInput} maxLength={120} required value={stop.name} onChange={(e) => {
           clearSearch();
-          const query = e.target.value.trim();
-          if (autocomplete && query.length >= 3 && !manual && (stop.selectedPlace || (!stop.lat && !stop.lng))) {
-            delay.current = window.setTimeout(() => void find(query), 650);
-          }
           // Changing a chosen place invalidates its coordinates. Manually surveyed coordinates may be relabelled.
           update({ ...stop, name: e.target.value, ...(stop.selectedPlace ? { lat: '', lng: '', selectedPlace: undefined } : {}) });
         }} />
       </div>
-      <button type="button" className="admin-btn" onClick={() => void find(stop.name.trim())} disabled={disabled || stop.name.trim().length < 2 || search?.kind === 'loading'}>
-        {search?.kind === 'loading' ? 'Finding places…' : 'Find places'}
-      </button>
+      <FindPlaces query={stop.name} disabled={disabled} lookup={lookup} />
     </div>
     {nearby.length > 0 && <div>
       <strong>Reuse a stop from this college</strong>
@@ -76,22 +52,16 @@ function StopEntry({ stop, label, disabled, update, intermediate, pin, known, au
         {nearby.map((place, i) => <li key={i}>
           <button type="button" className="admin-btn" onClick={() => {
             clearSearch();
-            update({ ...stop, name: place.name, selectedPlace: place.name, lat: String(place.lat), lng: String(place.lng) });
+            update({ ...stop, name: place.name, selectedPlace: place.name, lat: String(place.lat), lng: String(place.lng), address: undefined });
           }}>{place.name} · {place.route}</button>
         </li>)}
       </ul>
     </div>}
-    {search?.kind === 'error' && <Notice tone="error">Place search unavailable. {search.text} Enter verified coordinates or choose a point on the map.</Notice>}
-    {search?.kind === 'results' && <>
-      <p role="status">{search.matches.length ? 'Choose the correct place from the matches.' : 'No matching places. Refine the name or enter verified coordinates.'}</p>
-      {search.matches.length > 0 && <ul className="route-builder-matches" aria-label={`${label} place matches`}>
-        {search.matches.map((match, i) => <li key={i}><button className="admin-btn" type="button" onClick={() => {
-          clearSearch(); setManual(false);
-          update({ ...stop, lat: String(match.lat), lng: String(match.lng), selectedPlace: match.label, address: undefined });
-          nameInput.current?.focus();
-        }}>{match.label} <span>({match.lat}, {match.lng})</span></button></li>)}
-      </ul>}
-    </>}
+    <PlaceMatches search={search} label={label} disabled={disabled} onSelect={(match) => {
+      clearSearch(); setManual(false);
+      update({ ...stop, lat: String(match.lat), lng: String(match.lng), selectedPlace: match.label, address: undefined });
+      nameInput.current?.focus();
+    }} />
     {stop.selectedPlace && <p role="status">Selected: {stop.selectedPlace} ({stop.lat}, {stop.lng}).</p>}
     {stop.address && <p role="status">{stop.address}</p>}
     <button type="button" className="admin-btn" onClick={() => { clearSearch(); pin(); }}>Choose on map</button>
@@ -121,9 +91,11 @@ export function NewRouteBuilder({ knownStops, busy, creating, editorDirty, onDir
   knownStops: KnownStop[]; busy: boolean; creating: boolean; editorDirty: boolean; onDirtyChange: (dirty: boolean) => void;
   onCreate: (name: string, stops: PositionedStop[]) => Promise<boolean>;
 }) {
+  const autoLookupDescription = useId();
   const next = useRef(2);
   const submitting = useRef(false);
   const [name, setName] = useState('');
+  const [autoLookup, setAutoLookup] = useState(false);
   const [stops, setStops] = useState<NewStop[]>(() => [blank(0), blank(1)]);
   const [error, setError] = useState('');
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
@@ -171,7 +143,7 @@ export function NewRouteBuilder({ knownStops, busy, creating, editorDirty, onDir
       setStops(old => old.map(s => s.key === key && s.pin === pin && s.lat === lat && s.lng === lng && !s.selectedPlace && s.address
         ? { ...s, address, name: s.name.trim() ? s.name : (suggestion ?? '').slice(0, 120) } : s));
     };
-    void api<{ matches: Match[] }>('POST', '/api/admin/route-builder/reverse',
+    void api<{ matches: PlaceMatch[] }>('POST', '/api/admin/route-builder/reverse',
       { lat: Number(lat), lng: Number(lng) }, readSignal(controller.signal))
       .then(data => {
         const label = data.matches?.[0]?.label?.trim();
@@ -218,11 +190,14 @@ export function NewRouteBuilder({ knownStops, busy, creating, editorDirty, onDir
     </div>
     <p className="admin-muted">Your route code is assigned when you save. Choose a place or enter verified coordinates for each stop.</p>
     {capabilities && !capabilities.geocode && !capabilities.autocomplete && <p className="admin-muted">External place search is not configured. Reuse a matching college stop or place a pin on the map.</p>}
-    {capabilities?.autocomplete && <p className="admin-muted">After three characters, place search sends the name and a local reference point to the configured search provider.</p>}
+    <label className="admin-btn route-builder-auto">
+      <input type="checkbox" data-auto-place-lookup aria-describedby={autoLookupDescription} checked={autoLookup} disabled={busy} onChange={(e) => setAutoLookup(e.target.checked)} />
+      Search places automatically
+    </label>
+    <p className="admin-muted" id={autoLookupDescription}>When enabled, leaving a stop entry sends that name to the map provider. Choose a match to place its pin.{capabilities?.autocomplete && near && ' Searches may include a college stop location to prioritize nearby results.'}</p>
     {stops.map((stop, i) => <StopEntry key={`${stop.key}:${stop.pin ?? 0}`} stop={stop}
-      pin={() => { setTarget(stop.key); preview.current?.scrollIntoView({ block: 'start' }); }} known={knownStops}
-      near={near} autocomplete={capabilities?.autocomplete === true}
-      label={i === 0 ? 'Starting point' : i === stops.length - 1 ? 'Ending point' : `Intermediate stop ${i}`} disabled={busy} update={update}
+      pin={() => setTarget(stop.key)} known={knownStops} near={capabilities?.autocomplete ? near : undefined}
+      label={i === 0 ? 'Starting point' : i === stops.length - 1 ? 'Ending point' : `Intermediate stop ${i}`} disabled={busy} autoLookup={autoLookup} update={update}
       intermediate={i === 0 || i === stops.length - 1 ? undefined : {
         up: i > 1 ? () => moveIntermediate(stop.key, -1) : undefined,
         down: i < stops.length - 2 ? () => moveIntermediate(stop.key, 1) : undefined,
@@ -234,8 +209,8 @@ export function NewRouteBuilder({ knownStops, busy, creating, editorDirty, onDir
     }}>Add intermediate stop</button></div>
     <div ref={preview} tabIndex={-1} className="route-pin-panel">
       <strong>{stops.filter(s => s.lat && s.lng && isValidPoint(Number(s.lat), Number(s.lng))).length} of {stops.length} pins placed</strong>
+      {capabilities?.reverse && <p className="admin-muted">Adding or moving a pin sends its location to the address provider.</p>}
       {index >= 0 ? <>
-        {capabilities?.reverse && <p className="admin-muted">Placing a pin sends its location to the address provider.</p>}
         <p role="status">Zoom in, then click or tap the map to place stop {index + 1}. You can also enter verified coordinates.</p>
         <button className="admin-btn" type="button" onClick={() => setTarget(null)}>Cancel map selection</button>
       </> : <p className="admin-muted">Choose a place or use “Choose on map”. Drag a numbered pin to adjust its location.</p>}

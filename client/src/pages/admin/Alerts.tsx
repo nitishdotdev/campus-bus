@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { INCIDENT_LABELS, type IncidentType } from '@campusbus/shared';
-import { AsyncStatus, Notice, PageHeader, errText, whenText } from '../../components/admin/adminShared';
+import { AsyncStatus, Notice, PageHeader, errText, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
-import { ApiError, api } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useOperationUpdates } from '../../lib/live';
 import { useApiData } from '../../lib/useApiData';
 
@@ -19,23 +19,13 @@ interface IncidentRow {
 
 type View = 'open' | 'resolved';
 
-interface Msg {
-  tone: 'success' | 'error';
-  text: string;
-}
-
-function failureText(err: unknown): string {
-  if (!(err instanceof ApiError)) return errText(err);
-  return err.message;
-}
-
 /** Incidents reported from driver devices, open and resolved. */
 export function AlertsPage() {
   const [view, setView] = useState<View>('open');
   const [offset, setOffset] = useState(0);
   const list = useApiData<{ items: IncidentRow[]; total: number }>(`/api/admin/incidents?status=${view}&limit=${PAGE_SIZE}&offset=${offset}`);
   useOperationUpdates('incidents', list.reload);
-  const [msg, setMsg] = useState<Msg | null>(null);
+  const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
 
   const choose = (next: View) => {
     setView(next);
@@ -50,7 +40,7 @@ export function AlertsPage() {
       setMsg({ tone: 'success', text: `Incident ${incident.id} marked resolved.` });
       list.reload();
     } catch (err) {
-      setMsg({ tone: 'error', text: failureText(err) });
+      setMsg({ tone: 'error', text: errText(err) });
     }
   };
 

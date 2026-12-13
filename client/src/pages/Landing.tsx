@@ -13,13 +13,12 @@ const features: { icon: IconName; name: string; secondLine?: string; color: stri
   { icon: 'layers', name: 'Separate', secondLine: 'Dashboards', color: 'blue', description: 'Dedicated dashboards for students, drivers, and admins, with the right tools for each role.' },
 ];
 
-function SectionTitle({ id, title, caption }: { id: string; title: string; caption: string }) {
+function SectionTitle({ id, title }: { id: string; title: string }) {
   return (
     <div className="lp-section-title">
       <h2 id={id} className="lp-sticker lp-primary">{title}</h2>
       <Accent />
       <span className="lp-rule" aria-hidden="true" />
-      <p>{caption}</p>
       <span className="lp-section-bolt"><Icon name="bolt" /></span>
     </div>
   );
@@ -30,23 +29,17 @@ export function Landing() {
     <>
       <div className="lp-hero">
         <div className="lp-hero-copy">
-          <p className="lp-sticker lp-pink lp-ready">Campus Ready</p>
           <h1><span>Never miss</span>{' '}<span>your campus</span>{' '}<span>bus again.</span></h1>
-          <p className="lp-lead">Track your campus buses live with GPS, check the next stop and ETA, get important announcements, and give the admin live fleet visibility — all in one place.</p>
+          <p className="lp-lead">See where your bus is, what stop is next, and when it’s expected to arrive.</p>
           <div className="lp-hero-actions">
             <AccountLink className="lp-button lp-primary" tracking />
             <Link className="lp-button" to="/about">About CampusBus</Link>
           </div>
-          <ul className="lp-hero-stickers">
-            <li className="lp-sticker lp-green">Live GPS</li>
-            <li className="lp-sticker lp-blue">Real-time</li>
-            <li className="lp-sticker lp-pink">3 roles</li>
-          </ul>
         </div>
         <TrackingPreview />
       </div>
       <section className="lp-section" id="features" tabIndex={-1} aria-labelledby="features-title">
-        <SectionTitle id="features-title" title="Features" caption="All you need for campus transport" />
+        <SectionTitle id="features-title" title="Features" />
         <ul className="lp-feature-grid">
           {features.map(({ icon, name, secondLine, color, description }) => (
             <li className={`lp-feature lp-${color}`} key={name}>
@@ -58,7 +51,7 @@ export function Landing() {
         </ul>
       </section>
       <section className="lp-section" id="roles" tabIndex={-1} aria-labelledby="roles-title">
-        <SectionTitle id="roles-title" title="Built for 3 roles" caption="A single platform for the entire campus fleet" />
+        <SectionTitle id="roles-title" title="Built for 3 roles" />
         <ul className="lp-role-grid">
           {campusRoles.map(({ role, name, color, description }) => (
             <li className={`lp-role lp-${color}`} key={name}>
@@ -76,7 +69,6 @@ export function Landing() {
         <div className="lp-final-bus"><StreetBus /></div>
         <div className="lp-final-copy">
           <h2 id="final-title">A simple, workable<br className="lp-final-break" /> campus transport solution.</h2>
-          <p>Live tracking. Clear updates. Full fleet control.</p>
         </div>
         <div className="lp-final-campus"><CampusBuilding /></div>
         <AccountLink className="lp-button lp-final-button" signup />

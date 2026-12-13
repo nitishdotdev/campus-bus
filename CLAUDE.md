@@ -1,6 +1,6 @@
 # CLAUDE.md — CampusBus working notes
 
-Guidance for Claude Code and other coding agents working in this repository. Read this before changing code. The product requirements are in `PRD.md`. Commands and conventions are below. Architecture decisions are in `docs/ARCHITECTURE.md`.
+Read [AGENTS.md](AGENTS.md) first for repository-wide rules and the engineering constitution. This file adds CampusBus architecture and conventions for Claude Code and other coding agents. The product requirements are in `PRD.md`. Commands and conventions are below. Architecture decisions are in `docs/ARCHITECTURE.md`.
 
 ## Commands
 

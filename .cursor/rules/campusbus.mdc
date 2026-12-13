@@ -1,0 +1,6 @@
+---
+description: Load the canonical CampusBus repository guidance.
+alwaysApply: true
+---
+
+Read and follow [AGENTS.md](../../AGENTS.md) for CampusBus engineering rules and [CLAUDE.md](../../CLAUDE.md) for architecture and conventions.

@@ -112,11 +112,6 @@
   text-transform: uppercase;
   letter-spacing: -.035em;
 }
-.lp-ready {
-  margin: 0 0 1.55cqw 2px;
-  font-size: clamp(18px, 2.21cqw, 32px);
-  transform: rotate(-7deg);
-}
 .lp-hero h1 {
   width: max-content;
   max-width: 107%;
@@ -144,11 +139,8 @@
   font-weight: 675;
   line-height: 1.18;
 }
-.lp-hero-actions { display: flex; flex-wrap: wrap; gap: .75em; margin: 0 0 2.35cqw 2px; }
+.lp-hero-actions { display: flex; flex-wrap: wrap; gap: .75em; margin: 0 0 0 2px; }
 .lp-hero-actions .lp-button { font-size: clamp(15px, 1.65cqw, 24px); }
-.lp-hero-stickers { display: flex; flex-wrap: wrap; gap: .9em; font-size: clamp(14px, 1.65cqw, 24px); }
-.lp-hero-stickers li { transform: rotate(-7deg); box-shadow: 4px 4px 0 var(--lp-ink); }
-.lp-hero-stickers li:last-child { transform: rotate(-5deg); }
 
 .lp-preview {
   position: relative;
@@ -275,7 +267,6 @@
 .lp-section-title h2 { flex: none; font-size: clamp(23px, 3.15cqw, 44px); transform: rotate(-5deg); }
 .lp-section-title > svg { width: 3.1cqw; align-self: flex-start; transform: rotate(68deg); }
 .lp-rule { flex: 1; border-block-start: 3px solid var(--lp-ink); }
-.lp-section-title p { margin: 0 .25em 0 .5em; text-transform: uppercase; font-size: clamp(11px, 1.43cqw, 20px); font-weight: 900; letter-spacing: -.035em; }
 .lp-section-bolt { width: 2cqw; flex: none; }
 .lp-feature-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1.4cqw; }
 .lp-feature, .lp-role {
@@ -332,7 +323,6 @@
 }
 .lp-final-copy { grid-area: 1 / 2 / 2 / 4; padding-right: 15%; align-self: start; z-index: 1; }
 .lp-final h2 { margin: 0 0 .27em; font-weight: 950; font-size: clamp(28px, 4.10cqw, 59px); line-height: .94; letter-spacing: -.08em; }
-.lp-final p { margin: 0; font-weight: 680; font-size: clamp(15px, 1.65cqw, 23px); }
 .lp-final-bus { position: absolute; width: 27%; left: .2%; bottom: -8px; }
 .lp-final-campus { position: absolute; width: 26%; right: 0; top: 2px; z-index: -1; }
 .lp-final-button { grid-area: 2 / 2 / 3 / 4; justify-self: end; margin: .8em 0 0; font-size: clamp(15px, 1.8cqw, 26px); }
@@ -489,20 +479,18 @@
 
 @media (max-width: 820px) {
   .lp-hero { grid-template-columns: minmax(0, 1fr); gap: 30px; padding: 27px 0 39px; }
-  .lp-ready { margin-bottom: 14px; }
   /* The fallback display font is wider than the bundled one. Without this cap the hero heading, which sizes itself
      to its longest line, pushed the page past a 390 px viewport when the web font could not load. */
   .lp-hero h1 { font-size: clamp(37px, 10.8cqw, 67px); margin-bottom: 13px; max-width: 100%; }
   .lp-hero h1 span { max-width: 100%; }
   .lp-lead { margin: 0 0 15px 4px; }
-  .lp-hero-actions { margin: 0 0 18px 2px; }
   .lp-preview { margin: 0 5px 0 0; font-size: clamp(11px, 2.24cqw, 15px); }
   .lp-preview-frame { transform: none; }
   .landing .lp-preview-accent { display: none; }
   .lp-section { margin-bottom: 34px; }
   .lp-section-title { gap: 6px; margin-bottom: 13px; }
   .lp-section-title > svg { width: 20px; }
-  .lp-section-title p, .lp-section-bolt { display: none; }
+  .lp-section-bolt { display: none; }
   .lp-feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
   .lp-feature { padding: 12px; }
   .lp-feature:last-child { grid-column: 1 / -1; }

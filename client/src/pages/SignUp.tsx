@@ -39,6 +39,7 @@ export function SignUp() {
   const [email, setEmail] = useState('');
   const [method, setMethod] = useState<JoinMethod>(prefilledInvitation ? 'invitation' : 'college');
   const [invitation, setInvitation] = useState(prefilledInvitation);
+  const focusInvitation = useRef(false);
   const [collegeSlug, setCollegeSlug] = useState('');
   const [password, setPassword] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -145,14 +146,22 @@ export function SignUp() {
         {method === 'invitation' ? (
           <div className="field">
             <label htmlFor="invitation">College invitation code</label>
-            <input id="invitation" name="invitation" autoComplete="off" required maxLength={43} value={invitation}
+            <input ref={input => {
+              if (input && focusInvitation.current) {
+                focusInvitation.current = false;
+                input.focus();
+              }
+            }} id="invitation" name="invitation" autoComplete="off" required maxLength={43} value={invitation}
               aria-invalid={Boolean(errors.invitation)} aria-describedby={errors.invitation ? 'invitation-error' : undefined}
               onChange={(e) => setInvitation(e.target.value)} />
             <p className="fineprint">Your invitation identifies your college. You do not need to select it.</p>
             <FieldError id="invitation-error" message={errors.invitation} />
           </div>
         ) : (
-          <CollegeDirectory selected={collegeSlug} onSelect={setCollegeSlug} selectionError={errors.college} />
+          <CollegeDirectory selected={collegeSlug} onSelect={setCollegeSlug} selectionError={errors.college} onUseInvitation={() => {
+            focusInvitation.current = true;
+            chooseMethod('invitation');
+          }} />
         )}
 
         <PasswordField id="password" name="password" label={`Password (${PASSWORD_MIN_LENGTH}+ characters)`} autoComplete="new-password" required
