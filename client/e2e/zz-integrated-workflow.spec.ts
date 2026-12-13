@@ -10,6 +10,7 @@ import {
   holdAtStop,
   markerTransform,
   newSession,
+  sendGpsFix,
   signIn,
   type Session
 } from './support/trip';
@@ -36,8 +37,7 @@ function trackedNextStop(page: Session['page']) {
 /** Walks the bus from its current point to `to`, one fix about every 90 m, which the server accepts. */
 async function walkTo(driver: Session, from: { lat: number; lng: number }, to: { lat: number; lng: number }): Promise<void> {
   for (const p of densify([from, to]).slice(1)) {
-    await driver.context.setGeolocation(geo(p));
-    await driver.page.waitForTimeout(5_800);
+    await sendGpsFix(driver, p);
   }
 }
 
@@ -115,7 +115,7 @@ test.describe('integrated three-role workflow', () => {
         await expect(admin.page.locator('.fleet-legend')).toContainText(`Route ${routeCode}`);
 
         // 9. Stop progression, first stop: holding at Main Gate confirms it and the next stop becomes Hostel Block.
-        await holdAtStop(driver, ROUTE_A[0]!, 14_000);
+        await holdAtStop(driver, ROUTE_A[0]!, 1);
         await expect(trackedNextStop(student.page)).toHaveText('Hostel Block (placeholder)', { timeout: 30_000 });
         await expect(driver.page.locator('.nb-ops-facts')).toContainText('Hostel Block (placeholder)', { timeout: 30_000 });
         // The accessible fleet selector opens the same map popup, even when two reported positions overlap.
@@ -137,7 +137,7 @@ test.describe('integrated three-role workflow', () => {
         await expect.poll(() => markerTransform(admin.page, busCode), { timeout: 20_000 }).not.toBe(adminBefore);
 
         // 11. Stop progression, second stop: Hostel Block confirmed, next stop becomes Library, on all three.
-        await holdAtStop(driver, ROUTE_A[1]!, 14_000);
+        await holdAtStop(driver, ROUTE_A[1]!, 2);
         await expect(trackedNextStop(student.page)).toHaveText('Library (placeholder)', { timeout: 30_000 });
         await expect(driver.page.locator('.nb-ops-facts')).toContainText('Library (placeholder)', { timeout: 30_000 });
         await expect(admin.page.locator('.fleet-popup .leaflet-popup-content')).toContainText('Library (placeholder)', { timeout: 20_000 });

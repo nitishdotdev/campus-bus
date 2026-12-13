@@ -101,15 +101,37 @@ export async function busBadge(page: Page, code: string): Promise<string> {
   return (await row.locator('.badge').textContent())?.trim() ?? '';
 }
 
-/** Keeps the simulated bus inside a stop's 50 m radius for holdMs, moving between the stop and a point about 8 m away. */
-export async function holdAtStop(driver: Session, stop: Geo, holdMs: number): Promise<void> {
+/** Change the browser GPS position, then wait for this exact fix to reach the real backend. */
+export async function sendGpsFix(driver: Session, point: Geo): Promise<{ accepted: boolean; nextStopIndex: number }> {
+  const [response] = await Promise.all([
+    driver.page.waitForResponse((candidate) => {
+      const request = candidate.request();
+      if (request.method() !== 'POST' || !/^\/api\/driver\/trips\/\d+\/telemetry$/.test(new URL(request.url()).pathname)) return false;
+      const body = request.postDataJSON() as Partial<Geo> | null;
+      return body?.lat !== undefined && body.lng !== undefined
+        && Math.abs(body.lat - point.lat) < 1e-7 && Math.abs(body.lng - point.lng) < 1e-7;
+    }, { timeout: 15_000 }),
+    driver.context.setGeolocation(geo(point))
+  ]);
+  expect(response.ok(), 'the backend accepted the telemetry HTTP request').toBe(true);
+  const result = await response.json() as { accepted: boolean; nextStopIndex: number };
+  expect(result.accepted, 'the server accepted this new browser GPS fix').toBe(true);
+  return result;
+}
+
+/** Keep sending real fixes in the geofence until the backend reports that dwell advanced the cursor. */
+export async function holdAtStop(driver: Session, stop: Geo, nextStopIndex: number): Promise<void> {
   const nudged = { lat: stop.lat + 0.00007, lng: stop.lng };
-  let step = 0;
-  for (let elapsed = 0; elapsed < holdMs; elapsed += 3_000) {
-    await driver.context.setGeolocation(geo(step % 2 === 0 ? stop : nudged));
-    await driver.page.waitForTimeout(3_000);
-    step++;
+  await driver.page.bringToFront();
+  for (let step = 0; step < 4; step++) {
+    const point = step % 2 === 0 ? nudged : stop;
+    const result = await sendGpsFix(driver, point);
+    if (result.nextStopIndex >= nextStopIndex) {
+      expect(result.nextStopIndex).toBe(nextStopIndex);
+      return;
+    }
   }
+  throw new Error(`The server did not reach stop cursor ${nextStopIndex} after four accepted fixes in the geofence.`);
 }
 
 /** End Trip opens a confirmation dialog. The first End Trip control is the dashboard's. */
