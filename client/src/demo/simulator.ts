@@ -66,8 +66,9 @@ export function demoBusStates(ws: DemoWorkspace, nowMs: number, routeId?: number
     .map((bus): BusLive => {
       const route = admin.routes.find((candidate) => candidate.id === bus.routeId && !candidate.archived);
       const runtime = ws.runtimes.get(bus.id);
-      // A bus without a usable route cannot run a trip. It still appears in the fleet with no position.
-      const tripId = route && bus.status === 'active' ? (runtime?.tripId ?? null) : null;
+      // A bus can run only with an active route and an active bus. Otherwise it stays in the fleet with no position.
+      const canRun = route?.status === 'active' && bus.status === 'active';
+      const tripId = canRun ? (runtime?.tripId ?? null) : null;
       const base = {
         busId: bus.id,
         busCode: bus.code,
