@@ -53,7 +53,7 @@ export function RoutesPage() {
   const [timesDraft, setTimesDraft] = useState('');
   const [editorMsg, setEditorMsg] = useState<AdminNoticeMessage | null>(null);
   const [pendingDisable, setPendingDisable] = useState<RouteRow | null>(null);
-  const [switchTo, setSwitchTo] = useState<RouteRow | null>(null);
+  const [switchTo, setSwitchTo] = useState<{ row: RouteRow; timetable: boolean } | null>(null);
   const [saving, setSaving] = useState<'create' | 'name' | 'stops' | 'times' | 'status' | null>(null);
   const savedTimes = route?.schedules.map((schedule) => schedule.departureTime) ?? [];
   const editorDirty = route !== null && (
@@ -80,18 +80,26 @@ export function RoutesPage() {
   const cancelDisable = useCallback(() => setPendingDisable(null), []);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
-  // Moves focus to the editor when a route is opened or created.
+  const timesRef = useRef<HTMLInputElement>(null);
+  const focusTimes = useRef(false);
   useEffect(() => {
-    if (routeId !== null) headingRef.current?.focus();
+    if (routeId !== null) (focusTimes.current ? timesRef : headingRef).current?.focus();
   }, [routeId]);
 
-  const openEditor = (r: RouteRow) => {
+  const openEditor = (r: RouteRow, timetable = false) => {
+    focusTimes.current = timetable;
     setRoute(r);
     setRenameDraft(r.name);
     setDrafts(toDrafts(r.stops));
     setTimesDraft(r.schedules.map((s) => s.departureTime).join(', '));
     setDepartureSettings(Object.fromEntries(r.schedules.map((schedule) => [schedule.departureTime, schedule])));
     setEditorMsg(null);
+  };
+
+  const requestEditor = (row: RouteRow, timetable = false) => {
+    if (routeId === row.id) (timetable ? timesRef : headingRef).current?.focus();
+    else if (editorDirty) setSwitchTo({ row, timetable });
+    else openEditor(row, timetable);
   };
 
   const create = async (name: string, stops: PositionedStop[]) => {
@@ -226,7 +234,7 @@ export function RoutesPage() {
     <div className="admin-page">
       <PageHeader
         title="Routes and stops"
-        lead="Create routes, put their stops in order, and set departure times."
+        actions={list.data?.routes.length ? <a className="admin-btn" href="#route-list">Routes &amp; schedules</a> : null}
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
@@ -247,7 +255,8 @@ export function RoutesPage() {
       </AsyncStatus>
 
       {list.data && list.data.routes.length > 0 && (
-        <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Routes, scroll sideways for more columns">
+        <div id="route-list" style={{ scrollMarginBlockStart: 'calc(var(--demo-admin-top, var(--a-header-h)) + 12px)' }}
+          className="admin-table-wrap" role="region" tabIndex={0} aria-label="Routes, scroll sideways for more columns">
           <table className="admin-table">
             <caption>Routes</caption>
             <thead>
@@ -267,8 +276,11 @@ export function RoutesPage() {
                   <td>{r.stops.length}</td>
                   <td><span className="admin-badge">{r.status === 'active' ? 'Active' : 'Disabled'}</span></td>
                   <td className="admin-row-actions">
-                    <button className="admin-btn" type="button" disabled={saving !== null} onClick={() => routeId === r.id ? headingRef.current?.focus() : editorDirty ? setSwitchTo(r) : openEditor(r)}>
+                    <button className="admin-btn" type="button" disabled={saving !== null} onClick={() => requestEditor(r)}>
                       Edit<span className="sr-only"> {r.name}</span>
+                    </button>
+                    <button className="admin-btn" type="button" disabled={saving !== null} onClick={() => requestEditor(r, true)}>
+                      Schedule<span className="sr-only"> for {r.name}</span>
                     </button>
                     {r.status === 'active' ? (
                       <button className="admin-btn admin-btn-danger" type="button" disabled={saving !== null} onClick={() => setPendingDisable(r)}>
@@ -350,7 +362,7 @@ export function RoutesPage() {
 
               <div className="admin-field">
                 <label htmlFor="route-times">Departure times (HH:MM, comma separated, Asia/Kolkata)</label>
-                <input id="route-times" disabled={saving !== null} value={timesDraft} onChange={(e) => setTimesDraft(e.target.value)} />
+                <input id="route-times" ref={timesRef} disabled={saving !== null} value={timesDraft} onChange={(e) => setTimesDraft(e.target.value)} />
               </div>
               {Array.from(new Set(timesDraft.split(',').map((time) => time.trim()).filter((time) => CLOCK.test(time)))).map((time) => {
                 const settings = departureSettings[time] ?? { days: MONDAY_TO_FRIDAY, arrivalTime: null, direction: null };
@@ -395,12 +407,12 @@ export function RoutesPage() {
       {switchTo && (
         <ConfirmDialog
           title="Discard unsaved route changes?"
-          message={`Your unsaved changes will be lost if you open ${switchTo.name}.`}
+          message={`Your unsaved changes will be lost if you open ${switchTo.row.name}.`}
           confirmLabel="Discard and open route"
           danger
           onCancel={() => setSwitchTo(null)}
           onConfirm={() => {
-            openEditor(switchTo);
+            openEditor(switchTo.row, switchTo.timetable);
             setSwitchTo(null);
           }}
         />

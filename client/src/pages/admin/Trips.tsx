@@ -1,5 +1,5 @@
 import { useIsDemo } from '../../lib/rolePath';
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
 import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, failureText, etaText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
@@ -34,6 +34,8 @@ interface AssignmentRow {
   routeCode: string;
 }
 
+const jumpTarget = { scrollMarginBlockStart: 'calc(var(--demo-admin-top, var(--a-header-h)) + 12px)' };
+
 /** Trips running now and recent history, assignment of drivers to buses and routes, and assignment endings. */
 export function TripsPage() {
   const demo = useIsDemo();
@@ -50,9 +52,12 @@ export function TripsPage() {
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedSnapshot, setSelectedSnapshot] = useState<TripRow | null>(null);
-  const selectTrip = (t: TripRow) => {
+  const detailTrigger = useRef<HTMLButtonElement | null>(null);
+  const selectTrip = (t: TripRow, trigger: HTMLButtonElement) => {
+    detailTrigger.current = trigger;
     setSelectedId(t.id);
     setSelectedSnapshot(t);
+    requestAnimationFrame(() => document.getElementById('trip-detail-heading')?.focus());
   };
   const detail = [...(ongoing.data?.items ?? []), ...(recent.data?.items ?? [])].find((t) => t.id === selectedId) ?? selectedSnapshot;
 
@@ -149,7 +154,14 @@ export function TripsPage() {
     <div className="admin-page">
       <PageHeader
         title="Trips and assignments"
-        lead="Assign drivers to buses and routes, watch trips that are running, and review recent trips. Drivers start and end trips on their own device."
+        lead="Drivers start and end trips on their own device."
+        actions={
+          <nav className="admin-row-actions" aria-label="Trip sections">
+            <a className="admin-btn" href="#ongoing-heading">Running</a>
+            <a className="admin-btn" href="#assignments-heading">Assignments</a>
+            <a className="admin-btn" href="#recent-heading">History</a>
+          </nav>
+        }
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
@@ -199,7 +211,7 @@ export function TripsPage() {
       </section>
 
       <section aria-labelledby="ongoing-heading">
-        <h2 id="ongoing-heading">Ongoing trips</h2>
+        <h2 id="ongoing-heading" tabIndex={-1} style={jumpTarget}>Ongoing trips</h2>
         <AsyncStatus
           loading={ongoing.loading || (ongoing.data === null && ongoing.error === null)}
           error={ongoing.error}
@@ -239,7 +251,7 @@ export function TripsPage() {
                       <td>{cells.eta}</td>
                       <td>{cells.status}</td>
                       <td>
-                        <button className="admin-btn" type="button" onClick={() => selectTrip(t)} aria-pressed={selectedId === t.id}>
+                        <button className="admin-btn" type="button" onClick={(event) => selectTrip(t, event.currentTarget)} aria-pressed={selectedId === t.id}>
                           Details<span className="sr-only"> for trip on bus {t.busCode}</span>
                         </button>
                       </td>
@@ -254,7 +266,7 @@ export function TripsPage() {
 
       {detail && (
         <section className="admin-card" aria-labelledby="trip-detail-heading">
-          <h2 id="trip-detail-heading">Trip details</h2>
+          <h2 id="trip-detail-heading" tabIndex={-1} style={jumpTarget}>Trip details</h2>
           <dl className="admin-facts">
             <div><dt>Bus</dt><dd>{detail.busCode}</dd></div>
             <div><dt>Route</dt><dd>{detail.routeCode}</dd></div>
@@ -267,14 +279,19 @@ export function TripsPage() {
               <dd>{detail.source === 'simulated' ? 'Simulated (test data, not device GPS)' : 'Production (device GPS)'}</dd>
             </div>
           </dl>
-          <button className="admin-btn" type="button" onClick={() => { setSelectedId(null); setSelectedSnapshot(null); }}>
+          <button className="admin-btn" type="button" onClick={() => {
+            setSelectedId(null);
+            setSelectedSnapshot(null);
+            if (detailTrigger.current?.isConnected) detailTrigger.current.focus();
+            else document.getElementById('ongoing-heading')?.focus();
+          }}>
             Close details
           </button>
         </section>
       )}
 
       <section aria-labelledby="recent-heading">
-        <h2 id="recent-heading">Recent trips</h2>
+        <h2 id="recent-heading" tabIndex={-1} style={jumpTarget}>Recent trips</h2>
         <AsyncStatus
           loading={recent.loading || (recent.data === null && recent.error === null)}
           error={recent.error}
@@ -305,7 +322,7 @@ export function TripsPage() {
                     <td>{t.routeCode}</td>
                     <td>{t.driverName}</td>
                     <td>
-                      <button className="admin-btn" type="button" onClick={() => selectTrip(t)} aria-pressed={selectedId === t.id}>
+                      <button className="admin-btn" type="button" onClick={(event) => selectTrip(t, event.currentTarget)} aria-pressed={selectedId === t.id}>
                         Details<span className="sr-only"> for trip on bus {t.busCode}</span>
                       </button>
                     </td>
@@ -319,7 +336,7 @@ export function TripsPage() {
       </section>
 
       <section aria-labelledby="assignments-heading">
-        <h2 id="assignments-heading">Assignments</h2>
+        <h2 id="assignments-heading" tabIndex={-1} style={jumpTarget}>Assignments</h2>
         <AsyncStatus
           loading={assignments.loading || (assignments.data === null && assignments.error === null)}
           error={assignments.error}
