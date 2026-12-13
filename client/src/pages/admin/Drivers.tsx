@@ -1,3 +1,4 @@
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useCallback, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
@@ -21,6 +22,8 @@ interface DriverRow {
 
 /** Driver accounts: create, enable or disable, issue a temporary password, and see the current assignment and trip. */
 export function DriversPage() {
+  const path = usePath();
+  const demo = useIsDemo();
   const live = useAdminLive();
   const [searchParams] = useSearchParams();
   const location = useLocation();
@@ -47,11 +50,11 @@ export function DriversPage() {
     e.preventDefault();
     setMsg(null);
     try {
-      await api('POST', '/api/admin/drivers', { fullName: fullName.trim(), email: email.trim(), password });
+      await api('POST', '/api/admin/drivers', demo ? { fullName: fullName.trim() } : { fullName: fullName.trim(), email: email.trim(), password });
       setFullName('');
       setEmail('');
       setPassword('');
-      setMsg({ tone: 'success', text: 'Driver account created. The driver must change the initial password at first sign-in.' });
+      setMsg({ tone: 'success', text: demo ? 'Fictional driver added to this demo.' : 'Driver account created. The driver must change the initial password at first sign-in.' });
       drivers.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
@@ -107,6 +110,7 @@ export function DriversPage() {
             <label htmlFor="driver-name">Full name</label>
             <input id="driver-name" required maxLength={120} value={fullName} onChange={(e) => setFullName(e.target.value)} />
           </div>
+          {!demo && <>
           <div className="admin-field">
             <label htmlFor="driver-email">Email</label>
             <input id="driver-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -123,9 +127,10 @@ export function DriversPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </div>
+          </>}
           <button className="admin-btn admin-btn-primary" type="submit">Create driver</button>
         </form>
-        <p className="admin-muted">The driver must change this password at first sign-in.</p>
+        <p className="admin-muted">{demo ? 'Use a fictional name. No email, password, or real account is created.' : 'The driver must change this password at first sign-in.'}</p>
       </section>
 
       {issued && <TemporaryPasswordPanel name={issued.name} password={issued.password} onClose={() => setIssued(null)} />}
@@ -170,10 +175,10 @@ export function DriversPage() {
                         Enable
                       </button>
                     )}
-                    <button className="admin-btn" type="button" aria-label={`Issue temporary password for ${d.fullName}`} onClick={() => setPendingPassword(d)}>
+                        {!demo && <button className="admin-btn" type="button" aria-label={`Issue temporary password for ${d.fullName}`} onClick={() => setPendingPassword(d)}>
                       Temporary password
-                    </button>
-                    <Link className="admin-btn" to="/admin/trips#assign">
+                    </button>}
+                    <Link className="admin-btn" to={path('/admin/trips#assign')}>
                       Assign bus<span className="sr-only"> to {d.fullName}</span>
                     </Link>
                   </td>

@@ -5,6 +5,7 @@ import { platformApi, type MfaChallenge, type PlatformSignInResult } from '../..
 import { usePlatformAuth } from '../../lib/platformAuth';
 import { AuthForm } from '../../components/auth/AuthLayout';
 import { PasswordField } from '../../components/auth/PasswordField';
+import { TryDemo } from '../../components/demo/TryDemo';
 import { accountDestination, useAuth } from '../../lib/auth';
 
 type Stage = 'password' | 'mfa' | 'recovery' | 'codes';
@@ -204,6 +205,7 @@ export function PlatformLogin({ unified = false }: { unified?: boolean }) {
           <p>Contact your CampusBus service operator for administrator account help.</p>
         </details>
       )}
+      {unified && stage === 'password' && <TryDemo />}
     </AuthForm>
   );
 }

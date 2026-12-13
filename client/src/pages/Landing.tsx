@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Accent, CampusBuilding, Icon, RolePortrait, StreetBus, type IconName } from '../components/landing/Artwork';
 import { TrackingPreview } from '../components/landing/TrackingPreview';
 import { AccountLink } from '../components/public/PublicLayout';
+import { TryDemo } from '../components/demo/TryDemo';
 import { campusRoles } from '../lib/publicSite';
 import { FaqAnswers } from '../components/public/FaqAnswers';
 
@@ -43,6 +44,7 @@ export function Landing() {
         </div>
         <TrackingPreview />
       </div>
+      <TryDemo landing />
       <section className="lp-section" id="features" tabIndex={-1} aria-labelledby="features-title">
         <SectionTitle id="features-title" title="Features" />
         <ul className="lp-feature-grid">

@@ -1,3 +1,4 @@
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import type { TelemetrySource } from '@campusbus/shared';
@@ -100,6 +101,7 @@ function LiveRouteProvider({ routeId, children }: { routeId: number | null; chil
  * read it through useDriver(), so moving between pages never starts a second watcher.
  */
 export function DriverRoot() {
+  const demo = useIsDemo();
   const { user } = useAuth();
   // Keeps the socket open even without a bus, so an assignment made while this page is open still arrives.
   useAssignmentEvents();
@@ -156,7 +158,7 @@ export function DriverRoot() {
       setMessage(null);
       endingByDriverRef.current = false;
       try {
-        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source, scheduleId });
+        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source: demo ? 'simulated' : source, scheduleId });
         setTrip(r.trip);
         reload();
       } catch (err) {
@@ -165,7 +167,7 @@ export function DriverRoot() {
         setBusy(false);
       }
     },
-    [reload]
+    [demo, reload]
   );
 
   const endTrip = useCallback(async () => {
@@ -229,6 +231,8 @@ export function DriverRoot() {
 }
 
 function DriverShell({ unreadCount }: { unreadCount: number }) {
+  const p = usePath();
+  const isDemo = useIsDemo();
   const { user, signOut } = useAuth();
   const { message, setMessage, displayName, notifications } = useDriver();
   const navigate = useNavigate();
@@ -280,22 +284,22 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
   return (
     <div className="nb nb-driver">
       <header className="nb-header">
-        <Link to="/driver" className="nb-brand" aria-label="CampusBus driver home">
+        <Link to={p('/driver')} className="nb-brand" aria-label="CampusBus driver home">
           <CampusBusLogo size={34} />
           <span className="nb-wordmark">CampusBus</span>
         </Link>
         <span className="nb-divider" aria-hidden="true" />
         <span className="nb-header-label">Driver Dashboard</span>
         <div className="nb-header-end">
-          <Link to="/driver#driver-notifications" className="nb-bell" aria-label={`Assignment notifications, ${notifications.unreadCount} unread`}>
+          <Link to={p('/driver#driver-notifications')} className="nb-bell" aria-label={`Assignment notifications, ${notifications.unreadCount} unread`}>
             <Icon name="route" />
             {notifications.unreadCount > 0 && <span className="nb-count" aria-hidden="true">{notifications.unreadCount}</span>}
           </Link>
-          <Link to="/driver/announcements" className="nb-bell" aria-label={`Announcements, ${unreadCount} unread`}>
+          <Link to={p('/driver/announcements')} className="nb-bell" aria-label={`Announcements, ${unreadCount} unread`}>
             <Icon name="bell" />
             {unreadCount > 0 && <span className="nb-count" aria-hidden="true">{unreadCount}</span>}
           </Link>
-          <ThemeToggle />
+          {!isDemo && <ThemeToggle />}
           <button
             ref={menuButtonRef}
             type="button"
@@ -329,8 +333,8 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
                   <strong>{user?.fullName}</strong>
                   <span className="nb-muted">{user?.email}</span>
                 </p>
-                <Link to="/driver/settings" onClick={() => setProfileOpen(false)}>Account settings</Link>
-                <Link to="/account/password" onClick={() => setProfileOpen(false)}>Change password</Link>
+                <Link to={p('/driver/settings')} onClick={() => setProfileOpen(false)}>Account settings</Link>
+                {!isDemo && <Link to="/account/password" onClick={() => setProfileOpen(false)}>Change password</Link>}
                 <button type="button" onClick={doSignOut} disabled={signingOut}>
                   {signingOut ? 'Signing out…' : 'Sign out'}
                 </button>
@@ -351,7 +355,7 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
             <ul className="nb-nav">
               {NAV.map((item) => (
                 <li key={item.to}>
-                  <NavLink to={item.to} end={item.end} className={({ isActive }) => `nb-navlink${isActive ? ' active' : ''}`} onClick={() => setMenuOpen(false)}>
+                  <NavLink to={p(item.to)} end={item.end} className={({ isActive }) => `nb-navlink${isActive ? ' active' : ''}`} onClick={() => setMenuOpen(false)}>
                     <Icon name={item.icon} />
                     <span>{item.label}</span>
                     {item.badge && unreadCount > 0 && (
@@ -367,7 +371,7 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
           </nav>
           <button type="button" className="nb-logout" onClick={doSignOut} disabled={signingOut}>
             <Icon name="logout" />
-            <span>{signingOut ? 'Signing out…' : 'Logout'}</span>
+            <span>{signingOut ? 'Signing out…' : isDemo ? 'Exit demo' : 'Logout'}</span>
           </button>
           {signOutError && <p className="nb-alert nb-alert-error" role="alert">{signOutError}</p>}
           <div className="nb-foliage" aria-hidden="true" />

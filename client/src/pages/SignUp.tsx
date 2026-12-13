@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CollegeDirectory } from '../components/auth/CollegeDirectory';
 import { AuthForm } from '../components/auth/AuthLayout';
 import { PasswordField } from '../components/auth/PasswordField';
+import { TryDemo } from '../components/demo/TryDemo';
 import { ApiError } from '../lib/api';
 import { accountDestination, prefersTracking, studentAuthPath, useAuth } from '../lib/auth';
 
@@ -183,6 +184,7 @@ export function SignUp() {
         </button>
       </form>
       <p className="fineprint">Already have an account? <Link to={studentAuthPath('/signin?role=student', tracking)}>Log in</Link>.</p>
+      <TryDemo />
     </AuthForm>
   );
 }

@@ -1,3 +1,4 @@
+import { usePath } from '../../lib/rolePath';
 import { Fragment, useCallback, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
@@ -28,6 +29,7 @@ export function BusesPage() {
 }
 
 function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolean }) {
+  const path = usePath();
   const live = useAdminLive();
   const linked = bus !== null;
   const busId = bus && /^[1-9]\d*$/.test(bus) && Number.isSafeInteger(Number(bus)) ? Number(bus) : null;
@@ -155,7 +157,7 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
-      {linked ? <Link className="admin-btn" to="/admin/buses">Show all buses</Link> : <>
+      {linked ? <Link className="admin-btn" to={path('/admin/buses')}>Show all buses</Link> : <>
         <section className="admin-card" aria-labelledby="add-bus-heading">
           <h2 id="add-bus-heading">Add a bus</h2>
           <form id="new-bus" className="admin-form admin-toolbar" aria-label="Add bus" onSubmit={create}>

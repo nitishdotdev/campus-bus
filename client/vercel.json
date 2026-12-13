@@ -21,6 +21,7 @@
     { "src": "/assets/(.*)", "status": 404 },
     { "src": "/(choose-role|signin|signup|account/(password|email-link|recovery-email))/?", "dest": "/app.html", "headers": { "X-Robots-Tag": "noindex" } },
     { "src": "/(student|driver|admin|super-admin)(/.*)?", "dest": "/app.html", "headers": { "X-Robots-Tag": "noindex" } },
+    { "src": "/demo(/(student|driver|admin)(/.*)?)?/?", "dest": "/app.html", "headers": { "X-Robots-Tag": "noindex" } },
     { "src": "/(.*)", "status": 404, "dest": "/404.html", "headers": { "X-Robots-Tag": "noindex" } }
   ]
 }

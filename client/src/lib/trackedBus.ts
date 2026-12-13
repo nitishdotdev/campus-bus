@@ -1,3 +1,6 @@
+import { currentWorkspace } from '../demo/store';
+import { isDemoPath } from './api';
+
 /**
  * The bus a student chose to track, remembered per signed-in user on this browser.
  * The stored value is a hint only. Before use it must match a bus the server returns for the student's
@@ -16,6 +19,7 @@ function isPositiveInteger(value: unknown): value is number {
 
 /** The stored choice, or null when nothing is stored or the stored value is malformed. Storage errors are ignored. */
 export function readTrackedBus(userId: number): TrackedBusChoice | null {
+  if (isDemoPath()) return currentWorkspace()?.trackedBus ?? null;
   try {
     const raw = window.localStorage.getItem(keyFor(userId));
     if (!raw) return null;
@@ -28,6 +32,11 @@ export function readTrackedBus(userId: number): TrackedBusChoice | null {
 }
 
 export function saveTrackedBus(userId: number, choice: TrackedBusChoice): void {
+  if (isDemoPath()) {
+    const workspace = currentWorkspace();
+    if (workspace) workspace.trackedBus = choice;
+    return;
+  }
   try {
     window.localStorage.setItem(keyFor(userId), JSON.stringify(choice));
   } catch {
@@ -36,6 +45,11 @@ export function saveTrackedBus(userId: number, choice: TrackedBusChoice): void {
 }
 
 export function clearTrackedBus(userId: number): void {
+  if (isDemoPath()) {
+    const workspace = currentWorkspace();
+    if (workspace) workspace.trackedBus = null;
+    return;
+  }
   try {
     window.localStorage.removeItem(keyFor(userId));
   } catch {
