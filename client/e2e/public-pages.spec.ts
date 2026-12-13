@@ -37,8 +37,10 @@ for (const [path, heading, title] of pages) {
     await page.getByRole('button', { name: 'Menu' }).click();
     expect((await audit()).violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) }))).toEqual([]);
     await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Features' }).click();
-    await expect(page).toHaveURL(/\/#features$/);
-    await expect(page.locator('#features')).toBeFocused();
+    await expect(page).toHaveURL(/\/features$/);
+    await expect(page.locator('main')).toBeFocused();
+    await expect(mainHeading).toHaveText('CampusBus features');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://mycampusbus.vercel.app/features');
   });
 }
 

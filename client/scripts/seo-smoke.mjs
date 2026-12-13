@@ -7,6 +7,7 @@ const dist = new URL('../dist/', import.meta.url);
 const files = {
   '/': 'index.html',
   '/faq': 'faq.html',
+  '/features': 'features.html',
   '/for-colleges': 'for-colleges.html',
 };
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
@@ -38,6 +39,9 @@ try {
   await staticPage.getByRole('heading', { name: 'Frequently Asked Questions' }).waitFor({ state: 'visible' });
   await staticPage.getByText('Can CampusBus support multiple colleges?', { exact: true }).click();
   await staticPage.getByText(/Each college has its own buses, routes/).waitFor({ state: 'visible' });
+  await staticPage.goto(base + '/features');
+  await staticPage.getByRole('heading', { name: 'CampusBus features', exact: true }).waitFor({ state: 'visible' });
+  assert.equal(await staticPage.locator('link[rel="canonical"]').getAttribute('href'), 'https://mycampusbus.vercel.app/features');
   await staticPage.close();
 
   const page = await browser.newPage();
@@ -50,7 +54,9 @@ try {
   const demo = page.getByRole('button', { name: 'Advance demo bus' });
   await demo.click();
   await page.getByText('Main Gate', { exact: false }).filter({ visible: true }).first().waitFor();
-  await page.getByRole('link', { name: 'How CampusBus works for colleges' }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Features' }).click();
+  await page.waitForURL(base + '/features');
+  await page.getByRole('link', { name: 'college transport management', exact: true }).click();
   await page.waitForURL(base + '/for-colleges');
   await page.getByRole('heading', { name: 'Run campus transport from one dashboard' }).waitFor({ state: 'visible' });
   await page.goto(base + '/faq');

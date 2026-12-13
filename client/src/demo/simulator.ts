@@ -1,5 +1,6 @@
-import { DEFAULT_THRESHOLDS, haversineMeters, type BusLive, type BusPosition } from '@campusbus/shared';
+import { DEFAULT_THRESHOLDS, haversineMeters, type BusLive, type BusPosition, type LatLng } from '@campusbus/shared';
 import { assignedDriverName } from './adminModel';
+import { demoRoadLegs } from './geography';
 import type { DemoRouteFixture } from './fixtures';
 import type { DemoWorkspace } from './store';
 
@@ -7,56 +8,89 @@ import type { DemoWorkspace } from './store';
 // no timers run per bus, and nothing is recomputed unless a caller asks. Every output is labelled
 // source "simulated" and is never read from a device, a real vehicle or the production database.
 
-interface RouteGeometry {
-  /** cumulative[i] is the distance in metres from stop 0 to stop i along the loop; the last value is the loop length. */
-  cumulative: number[];
-}
-
-// Only stop geometry matters; Admin schedules can have nullable fields. Stop edits replace the array.
 type RouteStops = Pick<DemoRouteFixture, 'stops'>;
-const geometryCache = new WeakMap<RouteStops['stops'], RouteGeometry>();
+interface Leg {
+  points: readonly LatLng[];
+  cumulative: number[];
+  lengthM: number;
+}
 
-function geometryFor({ stops }: RouteStops): RouteGeometry {
+// Admin stop edits replace the array. Never reuse a stale route by route ID.
+const geometryCache = new WeakMap<RouteStops['stops'], Leg[] | null>();
+const DWELL_S = 12;
+
+function geometryFor({ stops }: RouteStops): Leg[] | null {
   const cached = geometryCache.get(stops);
-  if (cached) return cached;
-  const cumulative = [0];
-  for (let i = 0; i < stops.length; i++) {
-    const a = stops[i]!;
-    const b = stops[(i + 1) % stops.length]!;
-    cumulative.push(cumulative[i]! + haversineMeters(a, b));
+  if (cached !== undefined) return cached;
+  const roads = demoRoadLegs(stops);
+  const legs = roads?.map(points => {
+    const cumulative = [0];
+    for (let i = 1; i < points.length; i++) {
+      cumulative.push(cumulative[i - 1]! + haversineMeters(points[i - 1]!, points[i]!));
+    }
+    return { points, cumulative, lengthM: cumulative.at(-1)! };
+  });
+  const result = legs && legs.length === stops.length && legs.every(leg => leg.lengthM > 0) ? legs : null;
+  geometryCache.set(stops, result);
+  return result;
+}
+
+function onLeg(leg: Leg, distance: number): LatLng {
+  const { points, cumulative, lengthM } = leg;
+  if (distance <= 0) return points[0]!;
+  if (distance >= lengthM) return points.at(-1)!;
+  // Locate the current road segment without scanning the entire polyline on every tick.
+  let lo = 0, hi = points.length - 1;
+  while (hi - lo > 1) {
+    const mid = (hi + lo) >>> 1;
+    if (cumulative[mid]! <= distance) lo = mid;
+    else hi = mid;
   }
-  const geometry = { cumulative };
-  geometryCache.set(stops, geometry);
-  return geometry;
+  const t = (distance - cumulative[lo]!) / (cumulative[hi]! - cumulative[lo]!);
+  const a = points[lo]!, b = points[hi]!;
+  return { lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t };
 }
 
-/** Point along the loop after `distance` metres, plus the next stop index and metres remaining to it. */
-export function pointAlongRoute(route: RouteStops, distance: number): { lat: number; lng: number; nextIndex: number; metersToNext: number } {
-  const { cumulative } = geometryFor(route);
-  const first = route.stops[0];
-  if (!first) throw new Error('Cannot simulate a route with no stops.');
-  const total = cumulative.at(-1) ?? 0;
-  if (total <= 0) return { lat: first.lat, lng: first.lng, nextIndex: 0, metersToNext: 0 };
-  const s = ((distance % total) + total) % total;
+/** A distance lookup on the same verified geometry used for timed movement. */
+export function pointAlongRoute(route: RouteStops, distance: number) {
+  const legs = geometryFor(route);
+  if (!legs?.length) throw new Error('No road geometry for this demo route.');
+  const lengthM = legs.reduce((total, leg) => total + leg.lengthM, 0);
+  let remaining = ((distance % lengthM) + lengthM) % lengthM;
+  for (let i = 0; i < legs.length; i++) {
+    const leg = legs[i]!;
+    if (remaining < leg.lengthM || i === legs.length - 1) {
+      return { ...onLeg(leg, remaining), nextIndex: (i + 1) % legs.length, metersToNext: leg.lengthM - remaining };
+    }
+    remaining -= leg.lengthM;
+  }
+  throw new Error('Invalid route distance.');
+}
+
+/** One timeline drives GPS, speed and forecasts, including the stop dwell and loop closure. */
+function motionAt(legs: Leg[], cruise: number, elapsedS: number) {
+  const times = legs.map(leg => {
+    const ramp = Math.min(6, leg.lengthM / cruise);
+    return { ramp, travel: leg.lengthM / cruise + ramp };
+  });
+  const period = times.reduce((sum, time) => sum + time.travel + DWELL_S, 0);
+  let seconds = elapsedS % period;
   let i = 0;
-  while (i < route.stops.length - 1 && cumulative[i + 1]! <= s) i++;
-  const a = route.stops[i]!;
-  const b = route.stops[(i + 1) % route.stops.length]!;
-  const startM = cumulative[i]!;
-  const endM = cumulative[i + 1]!;
-  const span = endM - startM;
-  const t = span === 0 ? 0 : (s - startM) / span;
-  return {
-    lat: a.lat + (b.lat - a.lat) * t,
-    lng: a.lng + (b.lng - a.lng) * t,
-    nextIndex: (i + 1) % route.stops.length,
-    metersToNext: endM - s
-  };
-}
-
-/** Speed varies smoothly around the bus's base speed; deterministic for a given elapsed time. */
-function speedAt(baseSpeedMps: number, busId: number, elapsedS: number): number {
-  return baseSpeedMps * (1 + 0.12 * Math.sin(elapsedS / 45 + busId));
+  while (i < legs.length - 1 && seconds >= times[i]!.travel + DWELL_S) {
+    seconds -= times[i]!.travel + DWELL_S;
+    i++;
+  }
+  const leg = legs[i]!;
+  const { ramp, travel } = times[i]!;
+  const remaining = travel - seconds;
+  // Integrate linear acceleration and braking. A stopped vehicle stays pinned until departure.
+  const speed = cruise * Math.max(0, Math.min(1, seconds / ramp, remaining / ramp));
+  const distance = remaining <= 0 ? leg.lengthM
+    : seconds < ramp ? cruise * seconds * seconds / (2 * ramp)
+    : remaining < ramp ? leg.lengthM - cruise * remaining * remaining / (2 * ramp)
+    : cruise * (seconds - ramp / 2);
+  const nextIndex = (i + 1) % legs.length;
+  return { ...onLeg(leg, distance), speed, nextIndex, remaining, metersToNext: leg.lengthM - distance, times };
 }
 
 /**
@@ -85,13 +119,15 @@ export function demoBusStates(ws: DemoWorkspace, nowMs: number, routeId?: number
         routeCode: route?.code ?? null,
         serverTime
       };
-      if (!route || !runtime || tripId === null) {
+      const legs = canRun ? geometryFor(route) : null;
+      // Unknown custom stops have no licensed road path. Preserve trip state without fabricating a fix.
+      if (!route || !runtime || tripId === null || !legs) {
         return {
           ...base,
           passengerCount: null,
-          tripId: null,
-          tripActive: false,
-          source: null,
+          tripId,
+          tripActive: tripId !== null,
+          source: tripId === null ? null : 'simulated',
           nextStopIndex: 0,
           stopCount: route?.stops.length ?? 0,
           nextStopName: null,
@@ -104,21 +140,20 @@ export function demoBusStates(ws: DemoWorkspace, nowMs: number, routeId?: number
         };
       }
       const elapsedS = Math.max(0, (nowMs - runtime.startedAt) / 1000);
-      const speed = speedAt(bus.baseSpeedMps, bus.id, elapsedS);
-      const point = pointAlongRoute(route, bus.baseSpeedMps * elapsedS);
+      const point = motionAt(legs, bus.baseSpeedMps, elapsedS);
       const nowIso = new Date(nowMs).toISOString();
       const position: BusPosition = {
         lat: point.lat,
         lng: point.lng,
         accuracyM: 5,
         headingDeg: null,
-        speedMps: Math.round(speed * 10) / 10,
+        speedMps: Math.round(point.speed * 10) / 10,
         recordedAt: nowIso,
         receivedAt: nowIso
       };
-      // Estimates use only the synthetic loop and current simulated speed, not road data.
-      // Keep stops in increasing index order until the loop wraps, as the dashboard expects.
-      const { cumulative } = geometryFor(route);
+      // A negative time to arrival is an in-progress dwell, not a reason to skip the stop early.
+      let remainingM = point.metersToNext;
+      let remainingS = point.remaining;
       const uncertaintyS = 60;
       const forecast: NonNullable<BusLive['forecast']> = {
         generatedAt: nowIso,
@@ -127,15 +162,19 @@ export function demoBusStates(ws: DemoWorkspace, nowMs: number, routeId?: number
         confidence: 'low',
         stops: route.stops.slice(point.nextIndex).map((_stop, index) => {
           const position = point.nextIndex + index;
-          const remainingM = Math.max(0, point.metersToNext + cumulative[position]! - cumulative[point.nextIndex]!);
-          const etaS = Math.round(remainingM / Math.max(speed, 1));
-          return { position, remainingM: Math.round(remainingM), etaS, arrivalAt: new Date(nowMs + etaS * 1000).toISOString(), uncertaintyS };
+          if (index > 0) {
+            remainingM += legs[position - 1]!.lengthM;
+            remainingS += DWELL_S + point.times[position - 1]!.travel;
+          }
+          const arrivalMs = nowMs + Math.round(remainingS * 1000);
+          const etaS = Math.max(0, Math.ceil((arrivalMs - nowMs) / 1000));
+          return { position, remainingM: Math.round(remainingM), etaS, arrivalAt: new Date(arrivalMs).toISOString(), uncertaintyS };
         })
       };
       const occupancy = ws.driver.occupancyByTrip.get(tripId);
       return {
         ...base,
-        passengerCount: occupancy ?? Math.round(bus.capacity * 0.4 + 6 * Math.sin(elapsedS / 60 + bus.id)),
+        passengerCount: occupancy ?? Math.max(0, Math.min(bus.capacity, Math.round(bus.capacity * 0.4 + 6 * Math.sin(elapsedS / 60 + bus.id)))),
         tripId,
         tripActive: true,
         source: 'simulated',

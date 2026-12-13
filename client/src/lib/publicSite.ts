@@ -66,7 +66,7 @@ export function publicPath(pathname: string): PublicPath | undefined {
 }
 
 export const publicNavigation = [
-  { to: '/#features', label: 'Features' },
+  { to: '/features', label: 'Features' },
   { to: '/how-it-works', label: 'How It Works' },
   { to: '/about', label: 'About' },
 ] as const;

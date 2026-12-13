@@ -1,4 +1,5 @@
-import { usePath } from '../../lib/rolePath';
+import { demoBusName } from '../../demo/fixtures';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { type TrackingStatus } from '@campusbus/shared';
@@ -148,14 +149,15 @@ function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
 }
 
 function Welcome() {
+  const demo = useIsDemo();
   const path = usePath();
   const { user } = useAuth();
   const name = user?.fullName?.trim();
   return (
     <section className="admin-banner" aria-labelledby="admin-welcome">
       <div className="admin-banner-copy">
-        <span className="admin-desk-label"><AdminIcon name="route" size={20} /> Transport operations</span>
-        <h1 id="admin-welcome" className="admin-banner-title">Welcome, {name ? name : 'Admin'}!</h1>
+        {!demo && <span className="admin-desk-label"><AdminIcon name="route" size={20} /> Transport operations</span>}
+        <h1 id="admin-welcome" className="admin-banner-title">{demo ? 'Fleet overview' : `Welcome, ${name || 'Admin'}!`}</h1>
       </div>
       <nav aria-label="Operations shortcuts" className="admin-desk-links">
         <Link className="admin-btn" to={path('/admin/alerts')}><AdminIcon name="alert" size={18} /> Review incidents</Link>
@@ -170,6 +172,7 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
   const path = usePath();
   const live = useAdminLive();
   const navigate = useNavigate();
+  const demo = useIsDemo();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [fitToken, setFitToken] = useState(0);
   const [view, setView] = useState('all');
@@ -179,7 +182,10 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
   const visible = filtered ? live.buses.filter(bus => {
     if (view !== 'all' && !bus.tripActive) return false;
     if (view === 'attention' && live.statusOf(bus) === 'LIVE') return false;
-    return [bus.busCode, bus.routeCode, bus.driverName].some(value => value?.toLowerCase().includes(query));
+    const matches = (value: string | null | undefined) => value?.toLowerCase().includes(query);
+    if ([bus.busCode, bus.routeCode, bus.driverName].some(matches)) return true;
+    return demo && (matches(demoBusName(bus.busId, bus.busCode)) ||
+      routes.some(route => route.routeId === bus.routeId && route.stops.some(stop => matches(stop.name))));
   }) : live.buses;
   const placed = visible.filter(bus => bus.position);
   const shownRoutes = new Set(visible.map(bus => bus.routeId));
@@ -188,7 +194,8 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
     setSearch(nextSearch);
     setSelectedId(null);
   }
-  const liveLabel = live.connected ? 'Connected' : live.transportConnected ? 'Waiting for snapshot' : live.loaded ? 'Disconnected' : 'Connecting…';
+  const liveLabel = live.connected ? (demo ? 'Simulated' : 'Connected')
+    : live.transportConnected ? 'Waiting for snapshot' : live.loaded ? 'Disconnected' : 'Connecting…';
   const running = live.buses.filter(bus => bus.tripActive);
   const exceptions = visible.filter(bus => bus.tripActive).filter(bus => live.statusOf(bus) !== 'LIVE');
   const campus = useApiData<{ campus: { name: string } }>('/api/campus');
@@ -203,7 +210,7 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
           <span className={`stat admin-live-pill ${live.connected ? 'is-live' : 'is-paused'}`} role="status">
             <span className="sr-only">Live link: </span>{liveLabel}
           </span>
-          <button type="button" className="admin-btn" onClick={() => setFitToken((t) => t + 1)}>
+          <button type="button" className="admin-btn" onClick={() => { if (demo) setSelectedId(null); setFitToken((t) => t + 1); }}>
             <AdminIcon name="locate" size={18} /> Fit fleet
           </button>
         </div>
@@ -211,13 +218,13 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
 
       <div className="admin-campus-chip" role="note">
         <span className="admin-campus-chip-name">{campus.data?.campus.name ?? 'Your college'}</span>
-        {live.loaded && <span>{running.filter(bus => live.statusOf(bus) === 'LIVE').length} of {running.length} active trips with live GPS</span>}
+        {live.loaded && <span>{running.filter(bus => live.statusOf(bus) === 'LIVE').length} of {running.length} active trips with {demo ? 'simulated positions' : 'live GPS'}</span>}
       </div>
 
       <div className="admin-fleet-tools">
         <label>
-          <span className="sr-only">Search fleet by bus, route or driver</span>
-          <input type="search" placeholder="Bus, route or driver" value={search}
+          <span className="sr-only">Search fleet by bus, route or driver{demo && ' or stop'}</span>
+          <input type="search" placeholder={demo ? 'Bus, route, driver or stop' : 'Bus, route or driver'} value={search}
             onChange={event => changeFilter(view, event.target.value)} />
         </label>
         <label>
@@ -278,9 +285,13 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
             <tbody>
               {placed.map((b) => {
                 const status: TrackingStatus = live.statusOf(b);
+                const name = demo ? demoBusName(b.busId, b.busCode) : undefined;
                 return (
                   <tr key={b.busId} aria-selected={selectedId === b.busId}>
-                    <th scope="row">{b.busCode}{b.routeCode && <span className="admin-bus-route">{b.routeCode}</span>}</th>
+                    <th scope="row">
+                      {name ?? b.busCode}
+                      {(name || b.routeCode) && <span className="admin-bus-route">{[name && b.busCode, b.routeCode].filter(Boolean).join(' · ')}</span>}
+                    </th>
                     <td><StatusBadge status={status} /></td>
                     <td>{whenText(b.position?.receivedAt)}</td>
                     <td>{b.position ? `±${Math.round(b.position.accuracyM)} m` : '—'}</td>
@@ -311,6 +322,7 @@ const ACTIONS: { label: string; to: string; icon: AdminIconName; tone: string }[
 ];
 
 function QuickActions() {
+  const demo = useIsDemo();
   const path = usePath();
   return (
     <section className="admin-panel admin-quick" aria-labelledby="quick-actions-title">
@@ -321,7 +333,7 @@ function QuickActions() {
         </div>
       </header>
       <ul className="admin-quick-grid">
-        {ACTIONS.map((a) => (
+        {ACTIONS.filter(a => !demo || a.to !== '/admin/trips#assign').map((a) => (
           <li key={a.label}>
             <Link to={path(a.to)} className={`admin-quick-tile ${a.tone}`}>
               <AdminIcon name={a.icon} size={30} />
@@ -466,6 +478,7 @@ function RecentActivity() {
 
 /** The administrator dashboard: welcome, campus totals, live fleet, quick actions, trips and activity. */
 export function AdminOverview() {
+  const demo = useIsDemo();
   const counts = useCampusCounts();
   const [routes, setRoutes] = useState<FleetRouteStops[]>([]);
   const [routeError, setRouteError] = useState(false);
@@ -505,7 +518,12 @@ export function AdminOverview() {
         <LiveFleetPanel routes={routes} />
         <div className="admin-desk-rail">
           <QuickActions />
-          <CampusTotals counts={counts} />
+          {demo ? (
+            <details className="demo-inventory">
+              <summary>Campus totals</summary>
+              <CampusTotals counts={counts} />
+            </details>
+          ) : <CampusTotals counts={counts} />}
         </div>
       </div>
       <div className="admin-grid-bottom">

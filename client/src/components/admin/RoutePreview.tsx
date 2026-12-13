@@ -58,10 +58,10 @@ export function RoutePreview({ drafts, label, disabled, pinEditor }: { pinEditor
     </button>
     <p className="admin-muted" role="status">
       {demo ? (!checked.ok ? 'Give each demo stop a name and coordinates.' :
-        current?.state === 'failed' ? 'This simulated route is unavailable. Your stops can still be saved.' :
-        current?.state === 'loading' ? 'Calculating straight-line legs between the demo stops.' :
-        road ? `Simulated route: ${(road.distanceM / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 })} km along straight-line legs. These are not road directions.` :
-        'Preview an illustrative route between the synthetic stops.') : (!checked.ok ? (checked.message.includes('distinct') ? checked.message : 'Give every stop a name and coordinates to preview the road route.') :
+        current?.state === 'failed' ? 'Road preview unavailable for these stops. You can still save them.' :
+        current?.state === 'loading' ? 'Loading the demo road route…' :
+        road ? `Demo road route: ${(road.distanceM / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 })} km · simulated service.` :
+        'Preview roads between the listed demo landmarks.') : (!checked.ok ? (checked.message.includes('distinct') ? checked.message : 'Give every stop a name and coordinates to preview the road route.') :
         current?.state === 'failed' ? `Road preview unavailable. ${current.reason} Only the schematic is shown; you can still save your stops.` :
         current?.state === 'loading' ? 'Requesting a road route. The map shows the schematic until a route is returned.' :
         road ? `Road preview: ${(road.distanceM / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 })} km · about ${road.durationS < 60 ? 'less than 1 min' : `${Math.round(road.durationS / 60)} min`}. This is a routing estimate, not a timetable.` :

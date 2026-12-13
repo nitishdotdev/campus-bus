@@ -1,0 +1,88 @@
+/* Keep the live dashboard's header and drawer clear of the variable-height demo bar. */
+.demo-frame .admin-app {
+  --demo-admin-top: calc(var(--demo-bar-h, 0px) + var(--a-header-h));
+}
+.demo-frame .admin-header { top: var(--demo-bar-h, 0px); }
+.demo-frame .admin-sidebar-sticky {
+  top: var(--demo-admin-top);
+  height: calc(100dvh - var(--demo-admin-top));
+}
+.demo-frame .admin-main :is(input, select, a, button, form, summary) {
+  scroll-margin-block-start: calc(var(--demo-admin-top) + 12px);
+}
+.demo-frame .admin-sidebar-top,
+.demo-frame .admin-foliage { display: none; }
+.demo-frame .admin-nav { margin-block: 0 12px; gap: 4px; }
+.demo-frame .admin-nav-link { min-height: 44px; padding: 6px 8px; }
+.demo-frame .admin-main { padding: 16px 16px 32px; }
+.demo-frame .admin-overview { gap: 12px; margin-inline: auto; }
+.demo-frame .admin-overview .admin-banner {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 0 4px 4px 0;
+  gap: 8px;
+  overflow: visible;
+}
+.demo-frame .admin-overview .admin-operations-summary > div { padding: 8px 12px; }
+.demo-frame .admin-overview .admin-campus-chip {
+  margin: 8px 12px 0;
+  padding: 0;
+  border: 0;
+  gap: 4px 12px;
+  background: transparent;
+}
+.demo-frame .admin-campus-chip-name { border: 0; padding: 0; background: transparent; }
+.demo-frame .admin-overview .admin-fleet-tools { margin: 8px 12px 0; gap: 8px; }
+.demo-frame .admin-overview .admin-fleet-tools label { flex-basis: 136px; }
+.demo-frame .admin-overview .admin-desk-rail { gap: 12px; }
+.demo-frame .admin-overview .admin-quick-grid {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 8px;
+  gap: 0;
+}
+.demo-frame .admin-overview .admin-quick-tile {
+  min-height: 44px;
+  flex-direction: row;
+  justify-content: flex-start;
+  background: var(--a-surface);
+  color: var(--a-text);
+  box-shadow: none;
+  border: 0;
+  transform: none;
+}
+.demo-frame .admin-overview .admin-quick-tile:is(:hover, :focus-visible) {
+  background: var(--a-light-yellow);
+}
+.demo-frame .demo-inventory {
+  border-block-start: 2px solid var(--a-ink);
+  min-width: 0;
+}
+.demo-frame .demo-inventory summary { min-height: 44px; padding: 12px 4px; font-weight: 800; cursor: pointer; }
+.demo-frame .demo-inventory .admin-stats { gap: 0; grid-template-columns: minmax(0, 1fr); }
+.demo-frame .demo-inventory .admin-stat.stat {
+  border: 0;
+  box-shadow: none;
+  padding: 4px 8px;
+  min-height: 44px;
+  background: var(--a-surface);
+}
+.demo-frame .demo-inventory .admin-stat-link { min-height: 44px; }
+@media (max-width: 1023px) {
+  .demo-frame .admin-sidebar-sticky { position: static; height: auto; }
+  .demo-frame :is(.admin-sidebar, .admin-scrim) {
+    top: var(--demo-admin-top);
+    height: calc(100dvh - var(--demo-admin-top));
+  }
+}
+@media (max-width: 767px) {
+  .demo-frame .admin-header .admin-popover { top: calc(var(--demo-admin-top) + 4px); }
+  .demo-frame .admin-main { padding: 12px 12px 24px; }
+  .demo-frame .admin-overview .admin-panel-head { padding: 8px; gap: 8px; }
+  .demo-frame .admin-live .admin-live-controls { width: auto; flex: 1 1 auto; justify-content: space-between; }
+  .demo-frame .admin-overview .admin-operations-summary > div { padding: 4px 8px; }
+  .demo-frame .admin-overview .admin-operations-summary dd { font-size: 20px; }
+  .demo-frame .admin-overview .admin-operations-summary a { min-height: 44px; display: inline-flex; align-items: center; }
+  .demo-frame .admin-overview .fleet-map-wrap { padding: 8px 8px 12px; }
+  .demo-frame .admin-overview .admin-quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

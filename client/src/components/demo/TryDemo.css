@@ -1,0 +1,42 @@
+/* "Just exploring? Try a demo." on the sign-in, sign-up and role pages. */
+.cb-try-demo {
+  margin-top: var(--space-6);
+  padding: var(--space-5);
+  background: var(--color-surface);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.cb-try-demo h2 {
+  font-size: 1.1rem;
+  margin-bottom: var(--space-3);
+}
+
+.cb-try-demo-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.cb-try-demo-option {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 700;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-1);
+  padding: var(--space-2) var(--space-5);
+  text-decoration: none;
+}
+
+.cb-try-demo-option:hover {
+  box-shadow: var(--shadow-2);
+}
+
+.cb-try-demo-option:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}

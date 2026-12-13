@@ -1,3 +1,6 @@
+import { demoRoadLegs } from '../../demo/geography';
+import { demoBusName } from '../../demo/fixtures';
+import { demoPin, installDemoMap, updateDemoPin } from '../../demo/demoMap';
 import { useIsDemo } from '../../lib/rolePath';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
@@ -84,7 +87,7 @@ function restyleMarker(marker: L.Marker, code: string, status: TrackingStatus, s
   if (root.getAttribute('aria-label') !== title) root.setAttribute('aria-label', title);
 }
 
-function popupHtml(bus: BusLive, status: TrackingStatus, nowMs: number): string {
+function popupHtml(bus: BusLive, status: TrackingStatus, nowMs: number, demo: boolean): string {
   const p = bus.position;
   const eta = bus.completed ? 'Route complete' : bus.tripActive ? etaText(bus.etaToNextStopS, bus.etaUncertaintyS) : 'No active trip';
   const speed = p?.speedMps !== null && p?.speedMps !== undefined ? `${Math.round(p.speedMps * 3.6)} km/h` : 'Not reported';
@@ -102,6 +105,17 @@ function popupHtml(bus: BusLive, status: TrackingStatus, nowMs: number): string 
     ['GPS accuracy', p ? `±${Math.round(p.accuracyM)} m, device-reported` : 'Unavailable'],
     ['Speed', status === 'LIVE' ? speed : 'Unavailable']
   ];
+  if (demo) {
+    const label = demoBusName(bus.busId, bus.busCode) ?? 'Bus';
+    const estimate = status === 'LIVE' || status === 'DEGRADED' ? eta : 'Unavailable';
+    return `<div class="fleet-pop">
+      <h3 class="fleet-pop-title">${escapeHtml(label)} · ${escapeHtml(bus.busCode)}</h3>
+      <strong>${escapeHtml(bus.nextStopName ?? 'No upcoming stop')} · ${escapeHtml(estimate)}</strong>
+      <p>Simulated ${status.toLowerCase()} · ${escapeHtml(status === 'LIVE' ? speed : 'Speed unavailable')} · ${escapeHtml(age)}</p>
+      <p>${escapeHtml(bus.driverName ?? 'Unassigned')}</p>
+      <button type="button" class="admin-btn admin-btn-primary fleet-pop-details" data-bus-id="${bus.busId}">View bus details</button>
+    </div>`;
+  }
   const list = rows.map(([k, v]) => `<div class="fleet-pop-row"><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('');
   return `<div class="fleet-pop">
     <h3 class="fleet-pop-title">Bus ${escapeHtml(bus.busCode)}</h3>
@@ -151,10 +165,16 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     const markers = markersRef.current;
     // Start from real data: the first valid bus position or route stop. With none, show the neutral regional overview.
     const start = firstValidPoint([...busesRef.current.flatMap((b) => (b.position ? [b.position] : [])), ...routesRef.current.flatMap((r) => r.stops)]);
-    const map = L.map(container, { scrollWheelZoom: true, zoomControl: true });
+    const map = L.map(container, {
+      scrollWheelZoom: true,
+      zoomControl: true,
+      // The demo corridor is narrow: whole-step snapping can halve the useful map width.
+      zoomSnap: demo ? 0.25 : 1
+    });
     if (start) map.setView([start.lat, start.lng], 14);
     else map.setView(WORLD_VIEW, WORLD_ZOOM);
-    if (!demo) osmTileLayer(setTileState).addTo(map);
+    if (demo) installDemoMap(map, () => setTileState('failed'));
+    else osmTileLayer(setTileState).addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', () => handlersRef.current.onSelect(null));
     mapRef.current = map;
@@ -187,9 +207,10 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       const stops = route.stops.filter((s) => isValidPoint(s.lat, s.lng));
       if (stops.length < 2) continue;
       const color = routeColors.get(route.routeCode) ?? '#111';
-      const latlngs = stops.map((s): [number, number] => [s.lat, s.lng]);
-      const line = L.polyline(latlngs, { className: 'fleet-route', color, weight: 5, dashArray: '10 8', opacity: 0.9 })
-        .bindTooltip(`Route ${escapeHtml(route.routeCode)} (schematic, straight legs)`, { sticky: true })
+      const legs = demo && stops.length === route.stops.length ? demoRoadLegs(stops) : null;
+      const latlngs = (legs?.flat() ?? stops).map((s): [number, number] => [s.lat, s.lng]);
+      const line = L.polyline(latlngs, { className: 'fleet-route', color, weight: 5, dashArray: legs ? undefined : '10 8', opacity: legs ? 0.7 : 0.9 })
+        .bindTooltip(`Route ${escapeHtml(route.routeCode)}${legs ? ' (simulated)' : ' (schematic, straight legs)'}`, { sticky: true })
         .addTo(layer);
       line.getElement()?.setAttribute('data-route-id', String(route.routeId));
       stops.forEach((s, i) => {
@@ -198,7 +219,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
           .addTo(layer);
       });
     }
-  }, [routesKey, mapReady]);
+  }, [routesKey, mapReady, demo]);
 
   // Bus markers: create, move, restyle in place or remove. Existing marker elements are kept so pointer targets survive updates.
   useEffect(() => {
@@ -210,6 +231,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       seen.add(bus.busId);
       const status = statusOf(bus);
       const selected = bus.busId === selectedId;
+      const title = demo ? `${demoBusName(bus.busId, bus.busCode) ?? 'Bus'} · ${bus.busCode}, simulated ${status.toLowerCase()}` : `Bus ${bus.busCode}, ${status}`;
       const signature = `${bus.busCode}|${status}|${selected ? 1 : 0}`;
       let entry = markersRef.current.get(bus.busId);
       if (entry && entry.map !== map) {
@@ -222,13 +244,13 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       if (entry) {
         entry.marker.setLatLng(latlng);
         if (entry.signature !== signature) {
-          restyleMarker(entry.marker, bus.busCode, status, selected);
+          if (demo) updateDemoPin(entry.marker, selected, title);
+          else restyleMarker(entry.marker, bus.busCode, status, selected);
           entry.marker.setZIndexOffset(selected ? 1000 : 0);
           entry.signature = signature;
         }
       } else {
-        const title = `Bus ${bus.busCode}, ${status}`;
-        const marker = L.marker(latlng, { icon: markerIcon(bus.busCode, status, selected), title, alt: title, autoPanOnFocus: false });
+        const marker = L.marker(latlng, { icon: demo ? demoPin(selected, title) : markerIcon(bus.busCode, status, selected), zIndexOffset: selected ? 1000 : 0, title, alt: title, autoPanOnFocus: false });
         // A press on a bus must not move focus to the map container (see keepPressOffMap).
         keepPressOffMap(marker);
         const select = () => {
@@ -257,7 +279,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       }
     }
     if (!fittedRef.current) fittedRef.current = fitAll(map, buses, routes);
-  }, [buses, statusOf, selectedId, routes, mapReady]);
+  }, [buses, statusOf, selectedId, routes, mapReady, demo]);
 
   // Popup for the selected bus. Its content is refreshed as new data arrives while it is open.
   useEffect(() => {
@@ -271,7 +293,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     }
     const entry = markersRef.current.get(bus.busId);
     if (!entry) return;
-    const html = popupHtml(bus, statusOf(bus), Date.now());
+    const html = popupHtml(bus, statusOf(bus), Date.now(), demo);
     if (!popupRef.current) {
       popupRef.current = L.popup({ closeButton: true, autoPan: true, className: 'fleet-popup', maxWidth: 300 });
       popupRef.current.on('remove', () => {
@@ -286,7 +308,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     if (button) {
       button.onclick = () => handlersRef.current.onOpenDetails(bus.busId);
     }
-  }, [buses, selectedId, statusOf]);
+  }, [buses, selectedId, statusOf, demo]);
 
   // Explicit fit requests only. Changing the token is the sole trigger.
   const firstToken = useRef(fitToken);
@@ -305,7 +327,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     .filter(([code], i, all) => all.findIndex(([c]) => c === code) === i);
   return (
     <>
-      {demo && <p className="fleet-notice">Demo map: simulated routes and vehicles. No street tiles are loaded.</p>}
+      {demo && tileState === 'failed' && <p className="fleet-notice" role="status">Street layer unavailable. Stops and simulated vehicles remain visible.</p>}
       {!demo && tileState === 'failed' && (
         <p className="admin-notice admin-notice-warn fleet-notice" role="status">
           Map tiles could not load. Bus positions and stops are still shown, but the street background is missing.
@@ -329,7 +351,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
           ))}
         </ul>
       )}
-      {legend.length > 0 && <p className="fleet-legend-note">{SCHEMATIC_NOTE}</p>}
+      {legend.length > 0 && <p className="fleet-legend-note">{demo ? 'Simulated fleet · solid lines follow roads; dashed lines connect stops only.' : SCHEMATIC_NOTE}</p>}
     </>
   );
 }

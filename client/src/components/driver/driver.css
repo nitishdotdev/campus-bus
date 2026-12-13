@@ -282,3 +282,55 @@ button.nb-tile { font: inherit; color: inherit; cursor: pointer; }
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap;
   }
 }
+
+/* Demo: one assignment and action group, not a second welcome or duplicate GPS console. */
+.demo-frame .nb-driver .nb-duty .nb-ops-bus {
+  font-family: var(--nb-heading);
+  font-size: clamp(24px, 3vw, 36px);
+  font-weight: 800;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.demo-frame .nb-driver .nb-duty .nb-ops-hero-top {
+  align-items: center;
+  flex: 1;
+  border-bottom: 0;
+}
+.demo-frame .nb-driver .nb-duty .nb-ops-hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--nb-yellow);
+}
+.demo-frame .nb-driver .nb-duty .nb-ops-facts {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  background: var(--nb-paper);
+  color: var(--nb-ink);
+  border-top: var(--nb-border);
+}
+.demo-frame .nb-driver .nb-duty .nb-ops-actions-row { grid-template-columns: minmax(0, 1fr); }
+.demo-frame .nb-driver .nb-duty .nb-ops-actions-row .nb-ops-secondary-action {
+  min-height: 44px;
+  box-shadow: none;
+  background: var(--nb-paper);
+  color: var(--nb-ink);
+}
+.demo-frame .nb-driver .nb-duty .nb-ops-hint { font-size: 14px; }
+.demo-frame .nb-driver .nb-demo-map-note {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 16px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.demo-frame .nb-driver .nb-demo-map-note a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

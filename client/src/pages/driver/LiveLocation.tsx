@@ -1,3 +1,5 @@
+import { useIsDemo } from '../../lib/rolePath';
+import { demoBusName } from '../../demo/fixtures';
 import { STATUS_LABEL } from '@campusbus/shared';
 import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
 import { FeatureUnavailable, PanelHead, connectionText, gpsSummary, permissionText, shortEta, trackingSentence } from '../../components/driver/DriverParts';
@@ -11,11 +13,14 @@ import { formatKolkataTime } from '@campusbus/shared';
  * dashboard, so opening this page never starts a second watcher.
  */
 export function DriverLiveLocationPage() {
+  const demo = useIsDemo();
   const d = useDriver();
   const live = useLiveRoute();
   const a = d.data?.assignment ?? null;
   const route = d.data?.route ?? null;
-  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
+  const busName = demo && a ? demoBusName(a.busId, a.busCode) : undefined;
+  const assignedBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
+  const ownBus = !demo || (d.trip && assignedBus?.tripActive && assignedBus.tripId === d.trip.id) ? assignedBus : null;
   const status = ownBus && live ? live.statusOf(ownBus) : null;
   const t = d.telemetry;
 
@@ -29,7 +34,7 @@ export function DriverLiveLocationPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="live-title" className="nb-page-title">Live Location</h1>
-          <p className="nb-muted">Your bus on its route, with GPS sharing status.</p>
+          {!demo && <p className="nb-muted">Your bus on its route, with GPS sharing status.</p>}
         </div>
         {status && <StatusBadge status={status} />}
       </div>
@@ -48,19 +53,30 @@ export function DriverLiveLocationPage() {
       {a && route && (
         <div className="nb-live-layout">
           <section className="nb-panel nb-map-panel" aria-labelledby="map-heading">
-            <PanelHead tone="yellow" icon="pin" title={`${a.busCode} · ${route.name}`} id="map-heading" />
+            <PanelHead tone="yellow" icon="pin" title={`${busName ?? a.busCode} · ${route.name}`} id="map-heading" />
             <LiveMap stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl />
-            <p className="nb-fineprint">
+            {!demo && <p className="nb-fineprint">
               {ownBus?.position
                 ? status && trackingSentence(status)
                 : 'No GPS position yet. The bus is not drawn until a valid location is shared.'}{' '}
               Route lines join stops in order; they are schematic, not road directions.
-            </p>
+            </p>}
           </section>
 
           <section className="nb-panel" aria-labelledby="gps-heading">
-            <PanelHead tone="sky" icon="navigate" title="GPS sharing" id="gps-heading" />
+            <PanelHead tone="sky" icon="navigate" title={demo ? 'Simulated location' : 'GPS sharing'} id="gps-heading" />
             <div className="nb-panel-body">
+              {demo ? (
+                <>
+                  <p className="nb-muted">This route runs in your browser. Your device GPS stays off.</p>
+                  {d.trip && <dl className="nb-kv-grid">
+                    <div><dt>Next stop</dt><dd>{ownBus?.completed ? 'Route complete' : ownBus?.nextStopName ?? 'Unavailable'}</dd></div>
+                    <div><dt>ETA</dt><dd>{shortEta(status === 'LIVE' && !ownBus?.completed ? ownBus?.etaToNextStopS : null)}</dd></div>
+                    <div><dt>Speed</dt><dd>{status === 'LIVE' && ownBus?.position?.speedMps != null ? `${Math.round(ownBus.position.speedMps * 3.6)} km/h` : 'Unavailable'}</dd></div>
+                    <div><dt>Updated</dt><dd>{ownBus?.position ? `${formatKolkataTime(ownBus.position.receivedAt)} IST` : 'Waiting for a position'}</dd></div>
+                  </dl>}
+                </>
+              ) : <>
               {!d.trip && (
                 <p className="nb-empty">Location sharing starts with a trip. No position is sent while no trip is active.</p>
               )}
@@ -88,10 +104,11 @@ export function DriverLiveLocationPage() {
                 <li>Move to an open area if GPS says the signal is unavailable.</li>
                 <li>Keep this page open with the screen on. Browsers pause GPS when the screen locks.</li>
               </ul>
+              </>}
               <div className="nb-inline-actions">
                 {!d.trip ? (
-                  <button type="button" className="nb-btn nb-btn-go" disabled={d.busy} onClick={() => void d.startTrip('production')}>
-                    Start Trip
+                  <button type="button" className="nb-btn nb-btn-go" disabled={d.busy} onClick={() => void d.startTrip(demo ? 'simulated' : 'production')}>
+                    {demo ? 'Start simulated trip' : 'Start Trip'}
                   </button>
                 ) : (
                   <button type="button" className="nb-btn nb-btn-danger" disabled={d.busy} onClick={() => d.openDialog('end')}>
@@ -103,8 +120,8 @@ export function DriverLiveLocationPage() {
           </section>
         </div>
       )}
-      <FeatureUnavailable title="Private live-location link"
-        reason="Trip location is visible through CampusBus to authorized viewers. Private links are unavailable because the app has no recipient permissions or link expiry controls." />
+      {!demo && <FeatureUnavailable title="Private live-location link"
+        reason="Trip location is visible through CampusBus to authorized viewers. Private links are unavailable because the app has no recipient permissions or link expiry controls." />}
     </section>
   );
 }

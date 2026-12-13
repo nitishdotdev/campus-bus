@@ -1,7 +1,7 @@
 import { expect, test } from './support/test';
 import { accessibilityScan } from './support/accessibility';
 
-const widths = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920];
+const widths = [320, 375, 390, 425, 430, 768, 1024, 1280, 1440, 1920];
 
 for (const width of widths) {
   test(`landing fits ${width}px without horizontal overflow`, async ({ page }) => {
@@ -15,6 +15,33 @@ for (const width of widths) {
     else await expect(highlights).toBeVisible();
     await expect(highlights.locator('li')).toHaveText(['Live GPS', 'Real-time', '3 roles']);
     await expect(page.getByRole('heading', { name: 'Built for 3 roles' })).toBeVisible();
+    const demos = page.getByRole('region', { name: 'Just exploring? Try a demo.' });
+    await expect(demos).toBeVisible();
+    await expect(demos.getByText(/No signup required/)).toBeVisible();
+    await expect(page.locator('.lp-demos + #faq')).toHaveCount(1);
+    await expect(page.getByRole('link', { name: /Explore all CampusBus features|How CampusBus works for colleges/ })).toHaveCount(0);
+    const cards = demos.getByRole('link');
+    await expect(cards).toHaveCount(3);
+    for (const [label, role] of [
+      ['Student Demo Find your bus and check its ETA.', 'student'],
+      ['Driver Demo Start a trip and follow the stops.', 'driver'],
+      ['College Admin Demo Manage the fleet and assign drivers.', 'admin']
+    ] as const) {
+      await expect(demos.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', `/demo/${role}`);
+    }
+    const rects = await cards.evaluateAll(links => links.map(link => {
+      const { top, right, bottom, left, height } = link.getBoundingClientRect();
+      return { top, right, bottom, left, height };
+    }));
+    for (const [i, rect] of rects.entries()) {
+      expect(rect.height).toBeGreaterThanOrEqual(44);
+      if (!i) continue;
+      if (width < 768) expect(rect.top).toBeGreaterThan(rects[i - 1]!.bottom);
+      else {
+        expect(rect.top).toBe(rects[0]!.top);
+        expect(rect.left).toBeGreaterThan(rects[i - 1]!.right);
+      }
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
@@ -29,6 +56,12 @@ test('the tracking demo starts in the top half of a typical phone viewport', asy
   expect((await demo.boundingBox())?.y).toBeLessThan(height / 2);
 });
 
+test('existing Features deep links still focus the landing section', async ({ page }) => {
+  await page.goto('/#features');
+  await expect(page.locator('#features')).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Features', exact: true })).toBeVisible();
+});
+
 test('desktop links reach the expected content and real account flows', async ({ page }) => {
   await page.goto('/');
   await expect(page).toHaveTitle('CampusBus — Real-Time Campus Bus Tracking');
@@ -39,13 +72,17 @@ test('desktop links reach the expected content and real account flows', async ({
   await expect(page).toHaveURL(/\/how-it-works$/);
   await expect(page.locator('main')).toBeFocused();
   await nav.getByRole('link', { name: 'Features' }).click();
-  await expect(page).toHaveURL(/\/#features$/);
-  await expect(page.locator('#features')).toBeFocused();
+  await expect(page).toHaveURL(/\/features$/);
+  await expect(page.locator('main')).toBeFocused();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('CampusBus features');
+  await expect(nav.getByRole('link', { name: 'Features' })).toHaveAttribute('aria-current', 'page');
   await page.goBack();
   await expect(page).toHaveTitle('How It Works | CampusBus');
   await page.goForward();
-  await expect(page).toHaveURL(/\/#features$/);
+  await expect(page).toHaveURL(/\/features$/);
 
+  await page.getByRole('banner').getByRole('link', { name: 'CampusBus', exact: true }).click();
+  await expect(page.locator('#features')).toBeVisible();
   await page.getByRole('link', { name: 'About CampusBus' }).click();
   await expect(page).toHaveURL(/\/about$/);
   await nav.getByRole('link', { name: 'Login/Signup' }).click();
@@ -116,6 +153,10 @@ test('mobile menu, keyboard navigation, FAQ and reduced motion', async ({ page }
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Features', exact: true }).click();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeHidden();
+  await expect(page).toHaveURL(/\/features$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('CampusBus features');
+  await page.goBack();
+  await expect(page.locator('#faq')).toBeVisible();
   await expect(page.locator('#faq details[open]')).toHaveCount(0);
   const disclosure = page.getByText('What is CampusBus?', { exact: true });
   await disclosure.focus();

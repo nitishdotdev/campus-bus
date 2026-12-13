@@ -42,6 +42,8 @@ export interface BusRuntime {
 
 export interface TripLogEntry {
   id: number;
+  driverId: number;
+  routeId: number;
   busId: number;
   status: 'active' | 'ended';
   source: 'simulated';
@@ -71,9 +73,6 @@ export interface DemoAssignmentNotification {
 }
 
 export interface DemoDriverState {
-  assignmentId: number;
-  busId: number;
-  acknowledgedAt: string | null;
   incidents: DemoIncident[];
   nextIncidentId: number;
   notifications: DemoAssignmentNotification[];
@@ -130,10 +129,20 @@ function seededWorkspace(startedAt: number): DemoWorkspace {
   const admin = seedAdminState(startedAt);
   const driverBus = admin.buses.find((bus) => bus.id === DEMO_DRIVER_BUS_ID);
   const driverRoute = admin.routes.find((route) => route.id === driverBus?.routeId);
-  const tripLog: TripLogEntry[] = [
-    { id: 301, busId: DEMO_DRIVER_BUS_ID, status: 'ended', source: 'simulated', startedAt: new Date(startedAt - 26 * 3_600_000).toISOString(), endedAt: new Date(startedAt - 25.5 * 3_600_000).toISOString() },
-    { id: 302, busId: DEMO_DRIVER_BUS_ID, status: 'ended', source: 'simulated', startedAt: new Date(startedAt - 2 * 3_600_000).toISOString(), endedAt: new Date(startedAt - 1.5 * 3_600_000).toISOString() }
-  ];
+  // Fleet snapshots, trip lists and reports all describe the same seeded trips.
+  const tripLog: TripLogEntry[] = [];
+  for (const assignment of admin.assignments) {
+    const runtime = runtimes.get(assignment.busId);
+    if (!runtime?.tripId) continue;
+    tripLog.push({
+      id: runtime.tripId, busId: assignment.busId, driverId: assignment.driverId, routeId: assignment.routeId,
+      status: 'active', source: 'simulated', startedAt: new Date(runtime.startedAt).toISOString(), endedAt: null
+    });
+  }
+  if (driverRoute) tripLog.push(
+    { id: 301, busId: DEMO_DRIVER_BUS_ID, driverId: admin.visitorDriverId, routeId: driverRoute.id, status: 'ended', source: 'simulated', startedAt: new Date(startedAt - 26 * 3_600_000).toISOString(), endedAt: new Date(startedAt - 25.5 * 3_600_000).toISOString() },
+    { id: 302, busId: DEMO_DRIVER_BUS_ID, driverId: admin.visitorDriverId, routeId: driverRoute.id, status: 'ended', source: 'simulated', startedAt: new Date(startedAt - 2 * 3_600_000).toISOString(), endedAt: new Date(startedAt - 1.5 * 3_600_000).toISOString() }
+  );
 
   return {
     startedAt,
@@ -150,9 +159,6 @@ function seededWorkspace(startedAt: number): DemoWorkspace {
     lastReadMessageIdByTrip: new Map(),
     nextMessageId,
     driver: {
-      assignmentId: 1,
-      busId: DEMO_DRIVER_BUS_ID,
-      acknowledgedAt: null,
       incidents: [],
       nextIncidentId: 1,
       notifications: [{
@@ -212,10 +218,12 @@ export function announcementCreatedAt(ageMinutes: number, nowMs: number): string
 
 /** Starts a simulated trip on an idle bus and returns its id. The caller checks the bus is idle first. */
 export function beginTrip(ws: DemoWorkspace, busId: number, nowMs: number): number {
+  const assignment = ws.admin.assignments.find(item => item.active && item.busId === busId);
+  if (!assignment) throw new Error('A simulated trip requires an assignment.');
   ws.transitions += 1;
   const tripId = ws.nextTripId++;
   ws.runtimes.set(busId, { tripId, startedAt: nowMs, versionBase: ws.transitions * VERSION_STRIDE, lastSeq: 0 });
-  ws.tripLog.unshift({ id: tripId, busId, status: 'active', source: 'simulated', startedAt: new Date(nowMs).toISOString(), endedAt: null });
+  ws.tripLog.unshift({ id: tripId, busId, driverId: assignment.driverId, routeId: assignment.routeId, status: 'active', source: 'simulated', startedAt: new Date(nowMs).toISOString(), endedAt: null });
   return tripId;
 }
 

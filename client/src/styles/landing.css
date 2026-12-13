@@ -338,6 +338,28 @@
 .lp-final-campus { position: absolute; width: 26%; right: 0; top: 2px; z-index: -1; }
 .lp-final-button { grid-area: 2 / 2 / 3 / 4; justify-self: end; margin: .8em 0 0; font-size: clamp(15px, 1.8cqw, 26px); }
 
+.lp-demos { margin-top: clamp(24px, 3.1cqw, 48px); }
+.lp-demos h2 { margin: 0; font-size: clamp(24px, 3.15cqw, 44px); letter-spacing: -.05em; line-height: 1.1; text-wrap: balance; }
+.lp-demos p { margin: 8px 0 16px; font-size: clamp(14px, 1.35cqw, 18px); }
+.lp-demo-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(12px, 1.6cqw, 24px); }
+.lp-demo-option {
+  display: grid;
+  grid-template-columns: 1.6em minmax(0, 1fr) 1.15em;
+  gap: 12px;
+  align-items: center;
+  padding: clamp(12px, 1.4cqw, 20px);
+  border: var(--lp-line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--lp-shadow);
+  text-decoration: none;
+  font-size: clamp(14px, 1.2cqw, 17px);
+}
+.lp-demo-option strong { display: block; margin-bottom: 4px; font-size: clamp(17px, 1.65cqw, 24px); font-weight: 900; letter-spacing: -.035em; line-height: 1.1; }
+.lp-demo-option:is(:hover, :focus-visible) strong { text-decoration: underline; }
+@media (max-width: 767px) {
+  .lp-demo-options { grid-template-columns: minmax(0, 1fr); }
+}
+
 .lp-faq { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: clamp(16px, 4cqw, 56px); margin-top: 3.1cqw; align-items: start; }
 .lp-faq h2 { transform: rotate(-4deg); font-size: clamp(24px, 2.6cqw, 36px); }
 .lp-faq-page { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
