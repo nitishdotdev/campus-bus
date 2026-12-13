@@ -46,7 +46,7 @@ export function DriverBusPage() {
   const { user } = useAuth();
   const a = d.data?.assignment ?? null;
   const bus = d.data?.bus ?? null;
-  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
+  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && (!d.trip || b.tripId === d.trip.id)) ?? null : null;
   const status = ownBus && live ? live.statusOf(ownBus) : null;
 
   return (
@@ -69,6 +69,7 @@ export function DriverBusPage() {
         </section>
       )}
 
+      {d.loadError && <button type="button" className="nb-btn" onClick={d.reload}>Retry assignment</button>}
       {a && (
         <>
           <section className="nb-panel" aria-labelledby="bus-facts-heading">
@@ -100,6 +101,17 @@ export function DriverBusPage() {
               <AssignmentConfirmation key={a.id} id={a.id} acknowledgedAt={a.acknowledgedAt} refresh={d.reload} />
             </div>
           </section>
+
+          {d.stops.length > 0 && <section className="nb-panel" aria-labelledby="route-review">
+            <PanelHead tone="green" icon="route" title="Route preview" id="route-review" />
+            <ol className="nb-timeline">
+              {d.stops.map((stop, i) => <li key={stop.id} className="nb-timeline-item">
+                <span className="nb-timeline-dot" aria-hidden="true" />
+                <span className="nb-timeline-name">{stop.name}</span>
+                <span className="nb-muted">{i + 1}</span>
+              </li>)}
+            </ol>
+          </section>}
 
           <div className="nb-tiles nb-tiles-3">
             <Link to="/driver/live-location" className="nb-tile">

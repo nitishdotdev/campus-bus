@@ -15,7 +15,8 @@ export function DriverTripsPage() {
   const d = useDriver();
   const a = d.data?.assignment ?? null;
   const route = d.data?.route ?? null;
-  const today = kolkataIsoWeekday(Date.now());
+  const now = Date.now();
+  const today = kolkataIsoWeekday(now);
 
   const upcoming = route
     ? Array.from({ length: 7 }, (_, offset) => {
@@ -74,7 +75,7 @@ export function DriverTripsPage() {
                 {upcoming.map((day) => (
                   <li key={day.offset}>
                     <h3>
-                      {DAY_LONG[day.weekday - 1]}
+                      {DAY_LONG[day.weekday - 1]} · {new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }).format(now + day.offset * 86_400_000)}
                       {day.offset === 0 && <span className="nb-tag nb-tag-yellow">Today</span>}
                     </h3>
                     <p>{day.times.join(' · ')}</p>
@@ -89,7 +90,7 @@ export function DriverTripsPage() {
       <section className="nb-panel" aria-labelledby="trip-details-heading">
         <PanelHead tone="pink" icon="clock" title="Trip details and history" id="trip-details-heading" />
         <div className="nb-panel-body">
-          <p>Completed and cancelled trips, with start and end times, are listed in Trip History.</p>
+          <p>View past trips, durations and archived trip chats.</p>
           <Link className="nb-btn" to="/driver/history">Open Trip History</Link>
         </div>
       </section>
