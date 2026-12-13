@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { formatKolkataTime } from '@campusbus/shared';
 import { etaLabel, nextDeparture, useAccessibleFleet } from '../../lib/studentData';
@@ -14,6 +14,7 @@ type StopLike = { name: string; position: number };
 
 export function AvailableBusesPage() {
   const isDemo = useIsDemo();
+  const filterId = useId();
   const { routes, routesError, savedRoutes, savedRoutesError, savingRoute, toggleSavedRoute } = useStudent();
   const fleet = useAccessibleFleet(routes);
   const [query, setQuery] = useState('');
@@ -76,26 +77,26 @@ export function AvailableBusesPage() {
         <details>
           <summary>Filters &amp; sorting{filterCount > 0 && ` (${filterCount} active)`}</summary>
           <div className="nb-toolbar nb-toolbar-filters">
-            <label className="nb-field">
-              <span>Trip</span>
-              <select value={trip} onChange={(e) => setParams(e.target.value === 'all' ? {} : { trip: e.target.value })}>
+            <div className="nb-field">
+              <label htmlFor={`${filterId}-trip`}>Trip</label>
+              <select id={`${filterId}-trip`} value={trip} onChange={(e) => setParams(e.target.value === 'all' ? {} : { trip: e.target.value })}>
                 <option value="all">All buses</option>
                 <option value="live">Live buses</option>
                 <option value="active">Trip in progress</option>
                 <option value="scheduled">Scheduled buses</option>
                 <option value="inactive">Not on a trip</option>
               </select>
-            </label>
-            <label className="nb-field"><span>Boarding stop</span><select value={boarding} onChange={(e) => setBoarding(e.target.value)}>
+            </div>
+            <div className="nb-field"><label htmlFor={`${filterId}-boarding`}>Boarding stop</label><select id={`${filterId}-boarding`} value={boarding} onChange={(e) => setBoarding(e.target.value)}>
               <option value="">Any stop</option>{stops.map((stop) => <option key={stop}>{stop}</option>)}
-            </select></label>
-            <label className="nb-field"><span>Destination</span><select value={destination} onChange={(e) => setDestination(e.target.value)}>
+            </select></div>
+            <div className="nb-field"><label htmlFor={`${filterId}-destination`}>Destination</label><select id={`${filterId}-destination`} value={destination} onChange={(e) => setDestination(e.target.value)}>
               <option value="">Any destination</option>{destinations.map((stop) => <option key={stop}>{stop}</option>)}
-            </select></label>
-            <label className="nb-field"><span>Sort by</span><select value={sort} onChange={(e) => setSort(e.target.value)}>
+            </select></div>
+            <div className="nb-field"><label htmlFor={`${filterId}-sort`}>Sort by</label><select id={`${filterId}-sort`} value={sort} onChange={(e) => setSort(e.target.value)}>
               <option value="bus">Bus number</option><option value="live">Live buses first</option>
               <option value="saved">Saved routes first</option><option value="departure">Earliest upcoming departure</option>
-            </select></label>
+            </select></div>
             <div className="nb-filter-actions">
               <label className="nb-check">
                 <input type="checkbox" checked={savedOnly} disabled={!savedRoutes} onChange={(e) => setSavedOnly(e.target.checked)} />
