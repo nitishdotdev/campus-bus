@@ -114,7 +114,7 @@ A timer in the server deletes telemetry older than `TELEMETRY_RETENTION_DAYS` an
 Administrative actions (user changes, assignments, route and stop edits, incident resolution, bootstrap) write `audit_events` rows. Secrets, password hashes and tokens are never written. The audit log is read-only through the API.
 
 ### ADR-017 Security headers and CSP
-- CSP: `default-src 'self'`, `script-src 'self'`, `frame-ancestors 'none'`, `connect-src 'self' ws: wss:`, `img-src` limited to OpenStreetMap tiles.
+- CSP: `default-src 'self'`, `script-src 'self'`, `frame-ancestors 'none'`. The Express policy sets `connect-src 'self' ws: wss:`; Vercel limits connections to the site and the configured backend. Both allow local and data images plus raster tiles from `tile.openstreetmap.org` and `maps.geoapify.com`. Vercel also allows `blob:` images.
 - `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
 - `Permissions-Policy: geolocation=(self)` so only this origin may request location.
 - `Cache-Control: no-store` on the API.

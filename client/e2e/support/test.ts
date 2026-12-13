@@ -1,4 +1,4 @@
-import { test as base, type Browser } from '@playwright/test';
+import { test as base, type Browser, type Request } from '@playwright/test';
 import { e2eClientHeaders } from './client';
 
 // Specs import from here, so the default page and context also get their own client address.
@@ -11,7 +11,12 @@ export * from '@playwright/test';
  * timing. The map, its markers and its controls are still rendered and still scanned. Tests that need tile
  * failure (operations.spec) abort tiles on their own page, and page routes take precedence over context routes.
  */
-const TILE_URL = 'https://tile.openstreetmap.org/**';
+export const TILE_URL = 'https://tile.openstreetmap.org/**';
+export function isOsmTileRequest(request: Request): boolean {
+  const url = new URL(request.url());
+  return url.origin === 'https://tile.openstreetmap.org' && /^\/\d+\/\d+\/\d+\.png$/.test(url.pathname)
+    && url.search === '' && request.method() === 'GET' && request.resourceType() === 'image';
+}
 // A valid 1 x 1 transparent PNG. Leaflet draws tiles at 256 CSS pixels, so the size of the source image is irrelevant.
 const TILE_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 

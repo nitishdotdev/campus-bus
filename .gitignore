@@ -2,9 +2,12 @@ node_modules/
 dist/
 coverage/
 .env
+.env.*
+!.env.example
 *.log
 playwright-report/
 test-results/
+/client/dashboard-evidence/
 .DS_Store
 
 # Backups contain password hashes and personal data. Never commit them.

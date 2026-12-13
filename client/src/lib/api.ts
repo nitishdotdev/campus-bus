@@ -1,6 +1,6 @@
 // Thin fetch wrapper. Same-origin requests carry the HttpOnly session cookie;
 // state-changing requests echo the CSRF token that the server issued at sign-in.
-import { isReadTimeout, readSignal } from './requestTimeout';
+import { isReadTimeout, readSignal, releaseReadSignal } from './requestTimeout';
 
 let csrfToken: string | null = null;
 
@@ -69,11 +69,13 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
   let res: Response;
   let text: string;
+  let requestSignal: AbortSignal | undefined;
   try {
+    requestSignal = method === 'GET' ? readSignal(signal) : signal;
     res = await fetch(`${BASE}${path}`, {
       method,
       credentials: 'same-origin',
-      signal: method === 'GET' ? readSignal(signal) : signal,
+      signal: requestSignal,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body)
     });
@@ -89,6 +91,9 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
       ? 'You are offline. Reconnect and try again.'
       : 'Could not reach CampusBus. Try again.';
     throw new ApiError(0, 'NETWORK', message);
+  } finally {
+    // Only dispose the one-shot read signal created by this request.
+    if (method === 'GET') releaseReadSignal(requestSignal);
   }
 
   let data: { error?: { code?: string; message?: string; details?: unknown } } & Record<string, unknown> = {};

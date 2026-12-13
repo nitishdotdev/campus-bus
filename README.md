@@ -48,10 +48,10 @@ Students wait at stops without knowing whether their bus is on its way, delayed 
 
 | Role | What they get |
 |---|---|
-| **Students** | Live bus positions on a map, the next stop and an ETA, schedules, and service announcements. |
+| **Students** | Join through public college signup or a private invitation. Track a bus, see the next stop and estimated arrival when available, and check schedules and announcements. |
 | **Drivers** | Start and end a trip. GPS is shared only during that trip. The driver sees their assignment and route. |
 | **College administrators** | Fleet and route management, a live fleet view, and service updates for their own college. |
-| **Platform administrators** | Onboard colleges and manage them. Administrator accounts use MFA. |
+| **Platform administrators** | Onboard and manage colleges. Platform access requires MFA. |
 
 - **Honest positions.** A bus without an accepted GPS fix shows as *location unknown*. CampusBus never places a bus at a guessed or default point.
 - **Clear freshness.** Each position shows whether it is live, weak, last known or offline.
@@ -105,7 +105,7 @@ Requirements: Node.js 22 LTS and PostgreSQL 16. Demo accounts, the bootstrap com
 
 - Automated checks run in CI. Results, skipped gates and their evidence are in [TEST_REPORT.md](TEST_REPORT.md).
 - **Physical-device GPS testing has not been completed.** GPS-dependent production readiness is therefore **not verified**. The procedure is in [GPS_REAL_DEVICE_TEST.md](docs/GPS_REAL_DEVICE_TEST.md).
-- Routes and schedules in the demo data are invented and labelled UNVERIFIED.
+- The [public demos](https://mycampusbus.vercel.app/demo) simulate trips and schedules on [real roads near Ghaziabad](docs/DEMO_MAP.md). They do not show a live service. The separate local development seed labels its placeholder routes UNVERIFIED.
 - Background GPS tracking is not promised. Drivers keep the driver screen open during a trip.
 
 ## Contributing, support and security

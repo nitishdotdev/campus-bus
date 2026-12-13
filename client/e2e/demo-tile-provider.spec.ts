@@ -1,25 +1,30 @@
-import { expect, test } from '@playwright/test';
+import { expect, isOsmTileRequest, test, TILE_URL } from './support/test';
 
-test('configured demo renders attributed tiles and falls back locally if the provider fails', async ({ page }) => {
-  // Replace only Vite's public key module. Keep the app, Leaflet, marker and recovery code real.
-  await page.route('**/src/lib/mapTileKey.ts*', route =>
-    route.fulfill({ contentType: 'text/javascript', body: "export const mapTileKey = 'test-only';" }));
+test('the demo uses attributed OpenStreetMap raster tiles and falls back locally when tiles fail', async ({ page, baseURL }) => {
+  // Match the production document policy without changing the app's global headers.
+  await page.route('**/demo/student', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'referrer-policy': 'no-referrer' } });
+  });
   let unavailable = false;
   let requests = 0;
-  await page.route('https://maps.geoapify.com/**', route => {
+  const observedReferrers: string[] = [];
+  await page.route(TILE_URL, async route => {
+    expect(isOsmTileRequest(route.request())).toBe(true);
+    observedReferrers.push((await route.request().allHeaders()).referer ?? '');
     requests++;
-    if (unavailable) return route.fulfill({ status: 429, body: 'Quota reached' });
-    return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="tan"/></svg>' });
+    if (unavailable) return route.fulfill({ status: 429, body: 'Too many requests' });
+    return route.fallback(); // Shared local tile fixture; CI never calls the public tile service.
   });
   await page.goto('/demo/student');
   const map = page.locator('.demo-corridor').first();
   const tile = map.locator('img.leaflet-tile-loaded').first();
   await expect(tile).toBeVisible();
-  await expect(tile).toHaveAttribute('src', /^https:\/\/maps\.geoapify\.com\/v1\/tile\/osm-bright\/\d+\/\d+\/\d+\.png\?apiKey=test-only$/);
-  await expect(tile).toHaveJSProperty('referrerPolicy', 'origin');
-  for (const name of ['Geoapify', 'OpenMapTiles', 'OpenStreetMap contributors']) {
-    await expect(map.getByRole('link', { name })).toBeVisible();
-  }
+  await expect(tile).toHaveJSProperty('referrerPolicy', 'strict-origin-when-cross-origin');
+  expect(observedReferrers.length).toBeGreaterThan(0);
+  expect([...new Set(observedReferrers)]).toEqual([new URL(baseURL!).origin + '/']);
+  await expect(map.getByRole('link', { name: 'OpenStreetMap contributors' })).toBeVisible();
+  await expect(map.getByRole('link', { name: /Geoapify|OpenMapTiles/ })).toHaveCount(0);
   const before = requests;
   unavailable = true;
   await map.locator('.leaflet-control-zoom-in').click();

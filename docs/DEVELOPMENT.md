@@ -20,7 +20,7 @@ npm install
 cp .env.example .env
 ```
 
-Edit `.env` before continuing. At minimum set `DEMO_PASSWORD` (development seed only) and `BOOTSTRAP_ADMIN_*` if you will use the bootstrap command. The file must sit at the repository root, because the server reads `../.env` from its own folder.
+Edit `.env` before continuing. Set `DEMO_PASSWORD` only for the development seed. For a separate administrator setup, use the masked prompt or supply `BOOTSTRAP_ADMIN_*` at runtime. The file must sit at the repository root, because the server reads `../.env` from its own folder.
 
 ## 2. Database
 
@@ -48,7 +48,7 @@ Migrations are plain SQL in `server/migrations/`. They run under an advisory loc
 
 ## 3. Create an administrator
 
-Public admin signup does not exist. Create the first admin with the bootstrap command.
+Public admin signup does not exist. To create your own administrator, use the bootstrap command. If you want the seeded accounts instead, skip this step and start step 4 with an empty, migrated development database.
 
 Non-interactive (set the password in the environment for this one command, not in a committed file):
 
@@ -73,7 +73,7 @@ The password must be at least 10 characters. The command refuses an email that a
 npm run db:seed
 ```
 
-This creates fictional users, buses and routes. It refuses to run when `NODE_ENV=production`, and it is safe to run more than once.
+The seed creates fictional users, buses and routes. It refuses production and will not add demo accounts to a database containing non-demo users. Re-running it after seeding leaves existing accounts unchanged.
 
 | Role | Email | Password |
 |---|---|---|
@@ -127,6 +127,8 @@ Backup and restore: see [BACKUP_AND_RESTORE.md](BACKUP_AND_RESTORE.md) (`npm run
 
 ## 7. Build and run in production mode
 
+Before using this example, configure `API_PROXY_SECRET` and `PLATFORM_MFA_KEY` through your deployment environment. Keep them out of client builds and source control. Unset `DEMO_PASSWORD` and set `ALLOW_SIMULATED_GPS=false`.
+
 ```bash
 npm run build
 NODE_ENV=production \
@@ -141,6 +143,8 @@ npm run start
 In production the server refuses to start unless `COOKIE_SECURE=true`. Simulated GPS is disabled. The full variable list is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Demo access procedure
+
+The public `/demo` dashboards use a shared browser simulation, not real accounts, device GPS or a live tracking socket. No seed is needed. To exercise the server-backed development simulation instead, use the step 4 fixtures below.
 
 1. Set `ALLOW_SIMULATED_GPS=true` in `.env` (it is `false` in the template), then run `npm run dev` and open http://localhost:5173.
 2. Sign in as `driver1@campusbus.test` and start a trip. The simulated-trip option (development only, enabled by `ALLOW_SIMULATED_GPS=true`) replays the route without a phone. Simulated samples are labelled and never mixed with production samples.
