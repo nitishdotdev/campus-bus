@@ -1,0 +1,60 @@
+import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import type { Config } from '../config.js';
+import type { Db } from '../db.js';
+import { fail } from '../lib/http.js';
+import { requirePlatform } from '../middleware/auth.js';
+import { analyticsRange, platformAnalytics } from '../services/platformAnalytics.js';
+
+const CACHE_TTL_MS = 30_000;
+const MAX_CACHE_RANGES = 32;
+const MAX_CONCURRENT_RANGES = 2;
+type Snapshot = Awaited<ReturnType<typeof platformAnalytics>>;
+
+export function platformAnalyticsRouter(db: Db, config: Config): Router {
+  const router = Router();
+  // Shared only between verified platform sessions; no tenant or per-user data is cached.
+  const cache = new Map<string, { snapshot: Snapshot; expires: number }>();
+  const pending = new Map<string, Promise<Snapshot>>();
+  const perUser = rateLimit({
+    windowMs: 60_000,
+    limit: 20,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => `platform-analytics:${req.user!.id}`,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many analytics requests. Try again shortly.' } }
+  });
+
+  router.get('/analytics', requirePlatform(), perUser, async (req, res) => {
+    res.set({ 'Cache-Control': 'no-store, private', Pragma: 'no-cache' });
+    if (config.analyticsExcludedAccountIds === null) {
+      throw fail(503, 'ANALYTICS_CONFIG_INVALID', 'The analytics account exclusions are not configured correctly.');
+    }
+    const range = analyticsRange(req.query);
+    const key = `${range.start}/${range.end}`;
+    const cached = cache.get(key);
+    if (cached && cached.expires > Date.now()) {
+      res.json(cached.snapshot);
+      return;
+    }
+
+    let work = pending.get(key);
+    if (!work) {
+      if (pending.size >= MAX_CONCURRENT_RANGES) {
+        res.set('Retry-After', '3');
+        throw fail(503, 'ANALYTICS_BUSY', 'Analytics is busy. Try again shortly.');
+      }
+      work = platformAnalytics(db, range, config.analyticsExcludedAccountIds)
+        .then((snapshot) => {
+          if (cache.size >= MAX_CACHE_RANGES) cache.delete(cache.keys().next().value!);
+          cache.set(key, { snapshot, expires: Date.now() + CACHE_TTL_MS });
+          return snapshot;
+        })
+        .finally(() => pending.delete(key));
+      pending.set(key, work);
+    }
+    res.json(await work);
+  });
+
+  return router;
+}

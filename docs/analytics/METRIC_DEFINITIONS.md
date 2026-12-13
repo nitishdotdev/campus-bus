@@ -1,0 +1,34 @@
+# Native analytics metrics
+
+The platform Analytics tab reads `GET /api/super-admin/analytics`. It
+uses the existing platform grant and MFA-verified session; the request
+contains only an optional start and end calendar day. Dates are inclusive
+in Asia/Kolkata, up to 90 days, ending no later than today. The default
+is seven days including today. The response contains numeric aggregates
+and source/update metadata only. A brief in-process cache smooths identical
+reads; HTTP clients and shared intermediaries must not cache responses.
+
+| Label | Source and meaning |
+| --- | --- |
+| Accounts created | Count of eligible user rows created in range, including provisioned users; not self-service conversion |
+| Registered accounts | Current eligible user rows, with active account status shown separately; not active engagement |
+| Registered colleges | College inventory, with enabled status reported separately |
+| Colleges with trip activity | Enabled colleges with qualifying production trip starts in range |
+| Registered buses | Non-archived fleet inventory; enabled does not mean currently running |
+| Active trips / running buses | Qualifying current active production trip rows / unique assigned buses |
+| Trips started | Qualifying trip start timestamps in range |
+| Trips completed | Qualifying trip end timestamps in range with explicit completion reason; not completion rate |
+| Daily activity | Calendar buckets for accounts created, trip starts and explicit completions, including genuinely empty days |
+
+Scope: simulated trips and configured fixture-driven trips are excluded.
+Active platform grants are removed from eligible user counts. Set
+`ANALYTICS_EXCLUDED_ACCOUNT_IDS` server-side to the approved synthetic and
+smoke account IDs (comma-separated positive integers, up to 100). Do not
+publish IDs or guess them. Missing configuration is visibly labeled;
+invalid configuration fails just the analytics route. Inventory figures
+do not exclude every object provisioned by a test account; they are inventory,
+not a product-adoption proxy. No schema migration or analytics write is used.
+
+No North Star, retention, signup funnels, sessions, or paid-provider metrics
+are claimed by this endpoint. Collecting enough eligible events and verifying
+those definitions is separate work. See [Founder reporting](FOUNDER_REPORTING.md).

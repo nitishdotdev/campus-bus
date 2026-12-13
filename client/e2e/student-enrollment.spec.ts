@@ -117,7 +117,7 @@ test('a closed public directory explains the invitation path and focuses its fie
       `INSERT INTO public.student_invitations (token_hash, college_id, email, created_by)
        SELECT $1, college_id, $2, id FROM public.users WHERE email = 'admin@campusbus.test'`, [tokenHash, email]);
     expect(result.rowCount).toBe(1);
-    await page.goto('/signup');
+    await page.goto('/signup?utm_source=instagram&utm_medium=social&utm_campaign=public-launch-2026-12&utm_content=story&utm_term=bus-tracking');
     await expect(page.getByRole('status')).toContainText('No colleges are currently open for public signup.');
     await expect(page.getByLabel('Your college')).toBeDisabled();
     await expect(page.getByRole('button', {name: 'Create account'})).toBeDisabled();
@@ -133,7 +133,14 @@ test('a closed public directory explains the invitation path and focuses its fie
     await page.getByLabel('College invitation code').fill(code);
     await page.getByLabel('Password (10+ characters)').fill(randomBytes(24).toString('base64url'));
     await page.getByLabel(/I agree to the/).check();
+    const signupResponse = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/auth/signup' && response.request().method() === 'POST');
     await page.getByRole('button', {name: 'Create account'}).click();
+    const response = await signupResponse;
+    expect(response.status()).toBe(201);
+    expect(new URL(response.url()).search).toBe('');
+    expect(Object.keys(response.request().postDataJSON() as Record<string, unknown>)
+      .filter(key => key.startsWith('utm_'))).toEqual([]);
     await expect(page).toHaveURL(/\/student$/);
     const enrolled = await db.query(
       'SELECT student_enrollment_method FROM public.users WHERE email = $1', [email]);

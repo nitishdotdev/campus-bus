@@ -74,6 +74,8 @@ export interface Config {
   platformMfaKey: Buffer | undefined;
   routeBuilder?: { photonOrigin?: string; geocoderOrigin?: string; routerOrigin?: string };
   accountMail?: { apiKey: string; from: string; origin: string };
+  /** undefined: not configured; null: invalid; neither state affects the core app. */
+  analyticsExcludedAccountIds?: readonly number[] | null;
 }
 
 const CAMPUSBUS_PRODUCTION_ORIGIN = 'https://campus-bus-klef.onrender.com';
@@ -132,6 +134,16 @@ export function assertProductionSettings(e: z.infer<typeof schema>, databaseSsl:
     }
   }
   if (problems.length > 0) throw new Error(`Invalid production configuration: ${problems.join('; ')}`);
+}
+
+function analyticsExclusions(value: string | undefined): readonly number[] | undefined | null {
+  if (!value?.trim()) return undefined;
+  if (value.length > 4_096) return null;
+  const parts = value.split(',').map((item) => item.trim());
+  if (parts.length > 100 || parts.some((id) => !/^[1-9]\d{0,15}$/.test(id) || !Number.isSafeInteger(Number(id)))) {
+    return null;
+  }
+  return [...new Set(parts.map(Number))];
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -194,6 +206,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       geocoderOrigin: routeProviderOrigin(e.ROUTE_BUILDER_GEOCODER_ORIGIN, 'ROUTE_BUILDER_GEOCODER_ORIGIN', production),
       routerOrigin: routeProviderOrigin(e.ROUTE_BUILDER_ROUTER_ORIGIN, 'ROUTE_BUILDER_ROUTER_ORIGIN', production)
     },
+    analyticsExcludedAccountIds: analyticsExclusions(env.ANALYTICS_EXCLUDED_ACCOUNT_IDS),
     accountMail: e.ACCOUNT_MAIL_API_KEY && e.ACCOUNT_MAIL_FROM && e.ACCOUNT_MAIL_ORIGIN
       ? { apiKey: e.ACCOUNT_MAIL_API_KEY, from: e.ACCOUNT_MAIL_FROM, origin: e.ACCOUNT_MAIL_ORIGIN }
       : undefined

@@ -1,0 +1,154 @@
+import { z } from 'zod';
+import { withTransaction, type Db } from '../db.js';
+import { fail, parseBody } from '../lib/http.js';
+
+const DAY_MS = 86_400_000;
+const IST_OFFSET_MS = 330 * 60_000;
+const TIMEZONE = 'Asia/Kolkata' as const;
+const rangeQuery = z.strictObject({ start: z.iso.date().optional(), end: z.iso.date().optional() });
+
+export interface AnalyticsRange {
+  start: string;
+  end: string;
+  timezone: typeof TIMEZONE;
+}
+
+interface AnalyticsCounts {
+  asOf: string;
+  users: {
+    total: number;
+    activeAccounts: number;
+    registrations: number;
+    byRole: { student: number; driver: number; admin: number };
+  };
+  colleges: { total: number; activeStatus: number; operationallyActive: number };
+  buses: { total: number; inService: number; running: number };
+  trips: { active: number; started: number; completed: number };
+  daily: Array<{ date: string; registrations: number; tripsStarted: number; tripsCompleted: number }>;
+}
+
+const isoDay = (timestamp: number) => new Date(timestamp).toISOString().slice(0, 10);
+const dayTimestamp = (day: string) => Date.parse(day + 'T00:00:00Z');
+
+export function analyticsRange(query: unknown, now = new Date()): AnalyticsRange {
+  const { start, end } = parseBody(rangeQuery, query);
+  const today = isoDay(now.getTime() + IST_OFFSET_MS);
+  if (start === undefined && end === undefined) {
+    return { start: isoDay(dayTimestamp(today) - 6 * DAY_MS), end: today, timezone: TIMEZONE };
+  }
+  if (!start || !end || start < '2000-01-01' || end > today || start > end ||
+      dayTimestamp(end) - dayTimestamp(start) >= 90 * DAY_MS) {
+    throw fail(400, 'INVALID_ANALYTICS_RANGE', 'Choose a date range of 1–90 days ending today or earlier.');
+  }
+  return { start, end, timezone: TIMEZONE };
+}
+
+/*
+ * Platform data only. Exclude simulated trips, known fixture drivers and accounts
+ * with an active platform grant. These are operational inventory/account counts,
+ * not behavioral product-adoption metrics. Historic administrative/unclassified
+ * endings are not counted as completed trips.
+ */
+const COUNTS_SQL = `
+WITH bounds AS (
+  SELECT $1::date AS first_day, $2::date AS last_day,
+         ($1::date::timestamp AT TIME ZONE 'Asia/Kolkata') AS starts_at,
+         (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata') AS ends_at
+), eligible_users AS MATERIALIZED (
+  SELECT u.role, u.status, u.created_at
+  FROM public.users u
+  WHERE u.id <> ALL($3::bigint[])
+    AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = u.id AND p.revoked_at IS NULL)
+), users_daily AS (
+  SELECT (u.created_at AT TIME ZONE 'Asia/Kolkata')::date AS day, count(*) AS n
+  FROM eligible_users u CROSS JOIN bounds
+  WHERE u.created_at >= starts_at AND u.created_at < ends_at
+  GROUP BY 1
+), production_trips AS MATERIALIZED (
+  SELECT t.bus_id, t.college_id, t.status, t.started_at, t.ended_at, t.end_reason
+  FROM public.trips t CROSS JOIN bounds
+  WHERE t.source = 'production' AND t.driver_id <> ALL($3::bigint[])
+    AND (t.status = 'active' OR (t.started_at >= starts_at AND t.started_at < ends_at)
+         OR (t.end_reason = 'completed' AND t.ended_at >= starts_at AND t.ended_at < ends_at))
+), started_daily AS (
+  SELECT (t.started_at AT TIME ZONE 'Asia/Kolkata')::date AS day, count(*) AS n
+  FROM production_trips t CROSS JOIN bounds
+  WHERE t.started_at >= starts_at AND t.started_at < ends_at
+  GROUP BY 1
+), completed_daily AS (
+  SELECT (t.ended_at AT TIME ZONE 'Asia/Kolkata')::date AS day, count(*) AS n
+  FROM production_trips t CROSS JOIN bounds
+  WHERE t.status = 'ended' AND t.end_reason = 'completed'
+    AND t.ended_at >= starts_at AND t.ended_at < ends_at
+  GROUP BY 1
+), days AS (
+  SELECT first_day + series.day_number AS day
+  FROM bounds CROSS JOIN LATERAL generate_series(0, last_day - first_day) AS series(day_number)
+)
+SELECT jsonb_build_object(
+  'asOf', to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+  'users', (
+    SELECT jsonb_build_object(
+      'total', count(*),
+      'activeAccounts', count(*) FILTER (WHERE status = 'active'),
+      'registrations', COALESCE((SELECT sum(n) FROM users_daily), 0),
+      'byRole', jsonb_build_object(
+        'student', count(*) FILTER (WHERE role = 'student'),
+        'driver', count(*) FILTER (WHERE role = 'driver'),
+        'admin', count(*) FILTER (WHERE role = 'admin')
+      )
+    ) FROM eligible_users
+  ),
+  'colleges', (
+    SELECT jsonb_build_object(
+      'total', count(*),
+      'activeStatus', count(*) FILTER (WHERE status = 'active'),
+      'operationallyActive', (
+        SELECT count(DISTINCT t.college_id)
+        FROM production_trips t CROSS JOIN bounds
+        JOIN public.colleges c ON c.id = t.college_id AND c.status = 'active'
+        WHERE t.started_at >= starts_at AND t.started_at < ends_at
+      )
+    ) FROM public.colleges
+  ),
+  'buses', (
+    SELECT jsonb_build_object(
+      'total', count(*),
+      'inService', count(*) FILTER (WHERE status = 'active'),
+      'running', (SELECT count(DISTINCT bus_id) FROM production_trips WHERE status = 'active')
+    ) FROM public.buses WHERE archived_at IS NULL
+  ),
+  'trips', jsonb_build_object(
+    'active', (SELECT count(*) FROM production_trips WHERE status = 'active'),
+    'started', COALESCE((SELECT sum(n) FROM started_daily), 0),
+    'completed', COALESCE((SELECT sum(n) FROM completed_daily), 0)
+  ),
+  'daily', (
+    SELECT jsonb_agg(jsonb_build_object(
+      'date', to_char(days.day, 'YYYY-MM-DD'), 'registrations', COALESCE(u.n, 0),
+      'tripsStarted', COALESCE(s.n, 0), 'tripsCompleted', COALESCE(c.n, 0)
+    ) ORDER BY days.day)
+    FROM days LEFT JOIN users_daily u USING (day)
+    LEFT JOIN started_daily s USING (day) LEFT JOIN completed_daily c USING (day)
+  )
+) AS snapshot;
+`;
+
+export async function platformAnalytics(db: Db, range: AnalyticsRange, excludedAccountIds?: readonly number[]) {
+  const snapshot = await withTransaction(db, async (client) => {
+    await client.query('SET TRANSACTION READ ONLY');
+    await client.query("SET LOCAL statement_timeout = '2000ms'");
+    const result = await client.query<{ snapshot: AnalyticsCounts }>(
+      COUNTS_SQL, [range.start, range.end, excludedAccountIds ?? []]
+    );
+    return result.rows[0]!.snapshot;
+  });
+  return {
+    ...snapshot,
+    range,
+    coverage: {
+      accountExclusionsConfigured: !!excludedAccountIds?.length,
+      engagement: 'not_collected' as const
+    }
+  };
+}
