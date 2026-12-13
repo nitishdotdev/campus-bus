@@ -1,8 +1,7 @@
 import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
 import { createBrowserRouter, createMemoryRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider, useLocation, useMatch, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './lib/auth';
-import { isDemoPath } from './lib/api';
-import { stopProductionLiveConnections } from './lib/live';
+import { isDemoPath, pauseProductionLiveForDemo } from './lib/api';
 import { endDemoWorkspace } from './demo/store';
 import { PlatformAuthProvider } from './lib/platformAuth';
 import { SessionTimeoutDialog } from './components/platform/SessionTimeoutDialog';
@@ -88,7 +87,7 @@ function DemoNavigationBoundary() {
   const demo = isDemoPath(useLocation().pathname);
   const previous = useRef(false);
   useLayoutEffect(() => {
-    if (demo) stopProductionLiveConnections();
+    if (demo) pauseProductionLiveForDemo();
     else if (previous.current) endDemoWorkspace();
     previous.current = demo;
   }, [demo]);

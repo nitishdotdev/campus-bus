@@ -36,7 +36,6 @@ export function Landing() {
             <AccountLink className="lp-button lp-primary" tracking />
             <Link className="lp-button" to="/about">About CampusBus</Link>
           </div>
-          <TryDemo landing />
           <ul className="lp-hero-stickers" aria-label="CampusBus highlights">
             <li className="lp-sticker lp-green">Live GPS</li>
             <li className="lp-sticker lp-blue">Real-time</li>
@@ -45,6 +44,7 @@ export function Landing() {
         </div>
         <TrackingPreview />
       </div>
+      <TryDemo landing />
       <section className="lp-section" id="features" tabIndex={-1} aria-labelledby="features-title">
         <SectionTitle id="features-title" title="Features" />
         <ul className="lp-feature-grid">

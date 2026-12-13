@@ -2,7 +2,7 @@ import { currentForecast } from './currentForecast';
 import { useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { computeTrackingStatus, LiveBusView, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
-import { api, ApiError, isDemoTransportActive, SOCKET_URL } from './api';
+import { api, ApiError, isDemoTransportActive, registerProductionLivePause, SOCKET_URL } from './api';
 import { demoFleetSnapshot } from '../demo/adapter';
 import { useThresholds } from './config';
 
@@ -221,10 +221,10 @@ class LiveConnection {
 const liveConnection = new LiveConnection();
 const platformConnection = new LiveConnection('/api/super-admin/socket-ticket');
 
-export function stopProductionLiveConnections(): void {
+registerProductionLivePause(() => {
   liveConnection.pause();
   platformConnection.pause();
-}
+});
 
 /** The part of a connection that hooks use, so the demo channel can stand in for the production one. */
 type LiveChannel = Pick<LiveConnection, 'isConnected' | 'add' | 'remove' | 'emit' | 'emitLiveSubscription'>;

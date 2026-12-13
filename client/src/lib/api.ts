@@ -34,6 +34,16 @@ const BASE = import.meta.env.VITE_API_BASE_URL || '';
  */
 export type DemoTransport = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) => Promise<unknown>;
 let demoTransport: DemoTransport | null = null;
+let pauseProductionLive: (() => void) | undefined;
+
+// The realtime module stays lazy. If it has loaded, pause its connections on entering a demo.
+export function registerProductionLivePause(pause: () => void): void {
+  pauseProductionLive = pause;
+}
+
+export function pauseProductionLiveForDemo(): void {
+  pauseProductionLive?.();
+}
 
 export function setDemoTransport(transport: DemoTransport | null): void {
   demoTransport = transport;
