@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../landing/Artwork';
 import { campusRoles } from '../../lib/publicSite';
+import './TryDemo.css';
 
 const demos = {
   student: { title: 'Student Demo', detail: 'Find your bus and check its ETA.' },
@@ -19,11 +20,10 @@ export function TryDemo({ landing = false }: { landing?: boolean }) {
         {campusRoles.map(({ role, color }) => {
           const { title, detail } = demos[role];
           return (
-            <Link key={role} to={`/demo/${role}`} className={landing ? `lp-demo-option lp-${color}` : `cb-try-demo-option cb-role-${role}`}
-              aria-label={title} aria-describedby={landing ? `${titleId}-${role}` : undefined}>
+            <Link key={role} to={`/demo/${role}`} className={landing ? `lp-demo-option lp-${color}` : `cb-try-demo-option cb-role-${role}`}>
               {landing ? <>
                 <Icon name={role} />
-                <span><strong>{title}</strong><span id={`${titleId}-${role}`}>{detail}</span></span>
+                <span><strong>{title}</strong><span>{detail}</span></span>
                 <Icon name="arrow" />
               </> : title}
             </Link>

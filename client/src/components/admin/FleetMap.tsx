@@ -165,7 +165,12 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     const markers = markersRef.current;
     // Start from real data: the first valid bus position or route stop. With none, show the neutral regional overview.
     const start = firstValidPoint([...busesRef.current.flatMap((b) => (b.position ? [b.position] : [])), ...routesRef.current.flatMap((r) => r.stops)]);
-    const map = L.map(container, { scrollWheelZoom: true, zoomControl: true });
+    const map = L.map(container, {
+      scrollWheelZoom: true,
+      zoomControl: true,
+      // The demo corridor is narrow: whole-step snapping can halve the useful map width.
+      zoomSnap: demo ? 0.25 : 1
+    });
     if (start) map.setView([start.lat, start.lng], 14);
     else map.setView(WORLD_VIEW, WORLD_ZOOM);
     if (demo) installDemoMap(map, () => setTileState('failed'));

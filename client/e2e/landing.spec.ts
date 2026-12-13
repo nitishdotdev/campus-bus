@@ -22,8 +22,12 @@ for (const width of widths) {
     await expect(page.getByRole('link', { name: /Explore all CampusBus features|How CampusBus works for colleges/ })).toHaveCount(0);
     const cards = demos.getByRole('link');
     await expect(cards).toHaveCount(3);
-    for (const [label, role] of [['Student', 'student'], ['Driver', 'driver'], ['College Admin', 'admin']] as const) {
-      await expect(demos.getByRole('link', { name: `${label} Demo`, exact: true })).toHaveAttribute('href', `/demo/${role}`);
+    for (const [label, role] of [
+      ['Student Demo Find your bus and check its ETA.', 'student'],
+      ['Driver Demo Start a trip and follow the stops.', 'driver'],
+      ['College Admin Demo Manage the fleet and assign drivers.', 'admin']
+    ] as const) {
+      await expect(demos.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', `/demo/${role}`);
     }
     const rects = await cards.evaluateAll(links => links.map(link => {
       const { top, right, bottom, left, height } = link.getBoundingClientRect();
