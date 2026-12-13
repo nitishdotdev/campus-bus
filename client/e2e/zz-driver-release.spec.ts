@@ -305,6 +305,7 @@ test('Driver phone header keeps parking-safe trip controls within reach', async 
   await start.click();
   const end = controls.getByRole('button', { name: 'End Trip', exact: true });
   await expect(end).toBeVisible();
+  await expect(page.locator('.nb-ops-facts dt')).toHaveText(['Next stop', 'ETA']);
   await expect(controls).toContainText('Device GPS');
   await expect(controls).toContainText('Server');
   await expect(controls).toContainText('Locking your screen or switching tabs may pause GPS.');

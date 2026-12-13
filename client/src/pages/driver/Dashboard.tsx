@@ -40,10 +40,13 @@ export function DriverDashboard() {
   const dataReady = d.data !== null;
   const todaysTrips = route ? route.schedules.filter((sch) => sch.days.includes(kolkataIsoWeekday(Date.now()))).length : null;
 
+  // A trip refresh may advance before the live route snapshot. Never pair the
+  // newer stop with the preceding stop's forecast or fallback name.
+  const stopBus = currentBus?.nextStopIndex === cursor ? currentBus : null;
+  const etaSeconds = ownStatus === 'LIVE' && !stopBus?.completed ? stopBus?.etaToNextStopS : null;
   const nextStop = d.trip
-    ? currentBus?.completed ? 'Route complete' : d.stops[cursor ?? 0]?.name ?? currentBus?.nextStopName ?? (live?.loaded ? 'Unavailable' : 'Loading')
+    ? stopBus?.completed ? 'Route complete' : d.stops[cursor ?? 0]?.name ?? stopBus?.nextStopName ?? (live?.loaded ? 'Unavailable' : 'Loading')
     : 'None';
-  const eta = d.trip ? shortEta(ownStatus === 'LIVE' && !currentBus?.completed ? currentBus?.etaToNextStopS : null) : 'None';
 
   const mapBuses: MapBus[] = useMemo(
     () =>
@@ -113,16 +116,16 @@ export function DriverDashboard() {
                 {cursor !== null && <progress aria-label="Stops reached" max={route.stops.length} value={Math.min(cursor, route.stops.length)} />}
               </div>
             )}
-            {(!demo || d.trip) && <dl className="nb-ops-facts">
+            {(!demo || d.trip) && <dl className={d.trip ? 'nb-ops-facts nb-ops-facts-active' : 'nb-ops-facts'} aria-label={d.trip ? 'Next stop and arrival' : 'Assignment details'}>
               <div>
                 <dt>{d.trip ? 'Next stop' : 'Assignment'}</dt>
                 <dd>{d.trip ? nextStop : a.acknowledgedAt ? 'Confirmed' : 'Review My Bus'}</dd>
               </div>
               <div>
                 <dt>{d.trip ? 'ETA' : 'Seats'}</dt>
-                <dd>{d.trip ? eta : d.data?.bus?.capacity ?? 'Unknown'}{ownStatus === 'LIVE' && currentBus?.forecast && ' · Low confidence'}</dd>
+                <dd>{d.trip ? shortEta(etaSeconds) : d.data?.bus?.capacity ?? 'Unknown'}{etaSeconds != null && stopBus?.forecast && ' · Low confidence'}</dd>
               </div>
-              {!demo && <>
+              {!demo && !d.trip && <>
               <div>
                 <dt>Today&apos;s Trips</dt>
                 <dd>{todaysTrips === null ? 'Loading' : String(todaysTrips)}</dd>
@@ -155,7 +158,7 @@ export function DriverDashboard() {
           />
           {a && route ? (
             <>
-              {!demo && <p className="nb-ops-route-note">
+              {!demo && !d.trip && <p className="nb-ops-route-note">
                 Showing <strong>{route.name}</strong>. Only your assigned route is available.
               </p>}
               {live?.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
@@ -207,7 +210,9 @@ function TripActions() {
   if (demo) hint = d.trip ? 'Switch roles to follow this trip in the same tab.' : 'Simulated location only. Your GPS stays off.';
   else if (d.trip) hint = 'Students see accepted locations. Locking your screen or switching tabs may pause GPS.';
   else if (d.busy) hint = 'Starting…';
-  else hint = 'Choose a departure if scheduled. Start while parked and wait for a server receipt.';
+  else hint = todaysDepartures.length > 0
+    ? 'Choose a departure if scheduled. Start while parked and wait for a server receipt.'
+    : 'Start while parked and wait for a server receipt.';
 
   return (
     <section className="nb-panel nb-ops-actions" aria-labelledby="actions-title">

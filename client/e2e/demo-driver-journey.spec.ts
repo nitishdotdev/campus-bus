@@ -36,6 +36,10 @@ test('driver demo prioritizes the trip, handles incidents locally and never requ
   await expect(page.locator('.nb-ops-facts')).toContainText('Next stop');
   await expect(page.locator('.nb-ops-facts')).toContainText('ETA');
   await expect(page.locator('.nb-timeline [aria-current="step"]')).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => {
+    const current = document.querySelector('.nb-timeline [aria-current="step"] .nb-timeline-name')?.textContent;
+    return Boolean(current && document.querySelector('.nb-ops-facts dd')?.textContent === current);
+  })).toBe(true);
   await expect(page.getByText('Server delivery')).toHaveCount(0);
   await controls.getByRole('button', { name: 'Report issue' }).click();
   const dialog = page.getByRole('dialog', { name: 'Report Issue' });

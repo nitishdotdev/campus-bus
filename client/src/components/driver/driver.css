@@ -302,8 +302,10 @@ button.nb-tile { font: inherit; color: inherit; cursor: pointer; }
   justify-content: center;
   background: var(--nb-yellow);
 }
-.demo-frame .nb-driver .nb-duty .nb-ops-facts {
+.nb-driver .nb-duty .nb-ops-facts-active {
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.demo-frame .nb-driver .nb-duty .nb-ops-facts {
   background: var(--nb-paper);
   color: var(--nb-ink);
   border-top: var(--nb-border);
