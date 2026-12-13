@@ -6,6 +6,7 @@ Start with the [project README](../README.md) for setup and the [contributor gui
 | --- | --- |
 | Understand the product and code boundaries | [Requirements](../PRD.md), [architecture decisions](ARCHITECTURE.md), [state and ownership map](STATE_MACHINES.md), [API reference](API.md) |
 | Work on dashboards | [Student](STUDENT_DASHBOARD.md), [Driver](DRIVER_DASHBOARD.md), [College Admin](../ADMIN_DASHBOARD.md), [Super Admin handoff](SUPER_ADMIN_HANDOFF.md) |
+| Set up, test or troubleshoot locally | [Local development](DEVELOPMENT.md), [contributor guide](../CONTRIBUTING.md) |
 | Work on transport operations | [Fleet setup](FLEET_SETUP.md), [route builder](ROUTE_BUILDER.md), [routing and geocoding providers](ROUTE_PROVIDERS.md), [student enrollment](STUDENT_ENROLLMENT.md) |
 | Qualify a release | [Release acceptance gates](RELEASE_ACCEPTANCE.md), [test report](../TEST_REPORT.md), [physical GPS test](GPS_REAL_DEVICE_TEST.md) |
 | Deploy, troubleshoot, or recover | [Deployment and rollback](DEPLOYMENT.md), [operations runbook](OPERATIONS_RUNBOOK.md), [database backup and restore](BACKUP_AND_RESTORE.md) |

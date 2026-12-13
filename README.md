@@ -1,208 +1,123 @@
-# CampusBus
+<p align="center">
+  <img src="client/public/brand/campusbus-logo.svg" alt="CampusBus" width="120">
+</p>
 
-CampusBus is a multi-college bus tracking and transport management web app. Students see their own college’s buses on a map. Drivers share GPS during trips. College administrators manage their fleet, routes and service updates; platform administrators onboard and manage colleges. Student enrollment uses an invitation or an eligible college’s opt-in registration.
+<h1 align="center">CampusBus</h1>
 
-The product requirements are in [PRD.md](PRD.md). See [Contributing](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md), [Security](SECURITY.md), and the [Operations Runbook](docs/OPERATIONS_RUNBOOK.md) before contributing or releasing. Engineering rules for contributors and agents are in [CLAUDE.md](CLAUDE.md) and [AGENTS.md](AGENTS.md). Verification results are in [TEST_REPORT.md](TEST_REPORT.md).
+<p align="center">
+  <strong>Track your campus bus. Know when it arrives.</strong><br>
+  Live GPS bus tracking, estimated arrival times and transport management for colleges.
+</p>
 
-**Status:** Automated verification passes locally and in CI. The production smoke suite passed 48 of 48 checks at `1a68765` (see TEST_REPORT.md). Physical-device GPS testing is **not run**, so GPS-dependent production readiness is **not verified**. Student and driver self-service recovery uses a verified email address. Administrator recovery is managed separately.
+<p align="center">
+  <a href="https://mycampusbus.vercel.app"><strong>Try the live site →</strong></a>
+  &nbsp;·&nbsp;
+  <a href="docs/DEVELOPMENT.md">Run it locally</a>
+  &nbsp;·&nbsp;
+  <a href="TEST_REPORT.md">Verification</a>
+  &nbsp;·&nbsp;
+  <a href="CONTRIBUTING.md">Contribute</a>
+  &nbsp;·&nbsp;
+  <a href="SUPPORT.md">Get help</a>
+</p>
 
-## Stack
+<p align="center">
+  <a href="https://github.com/nitishdotdev/campus-bus/actions/workflows/ci.yml"><img src="https://github.com/nitishdotdev/campus-bus/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+</p>
 
-- TypeScript monorepo with npm workspaces: `shared/`, `server/`, `client/`
-- Frontend: React 19, React Router 7, Vite 7, Leaflet with OpenStreetMap tiles
-- Backend: Node.js, Express 5, Socket.IO 4.8, PostgreSQL 16 via `pg`
-- Tests: Vitest and fast-check (unit and property tests), Vitest against a real PostgreSQL database (integration), Playwright with axe (browser end-to-end)
+<p align="center">
+  <img src="docs/branding/screenshots/desktop-home-after.webp" alt="CampusBus landing page on desktop, showing a live bus tracking demo with a fictional bus, next stop and ETA" width="900">
+</p>
 
-## Prerequisites
+## Why CampusBus exists
 
-| Requirement | Tested with | Notes |
-|---|---|---|
-| Node.js LTS | 22.23.5 | Use Node 22 LTS (the version in `.nvmrc`). |
-| npm | bundled with Node 22 | Install with `npm install` from the repository root. |
-| PostgreSQL | 16.15 (local); `postgres:16-alpine` (Docker) | Docker Compose is optional. |
-| Docker (optional) | not exercised in this sandbox | Only needed for `npm run db:up`. |
-| Chromium (E2E only) | Chromium from `@sparticuz/chromium` | Playwright's own browser download was blocked in the sandbox. Run `npx playwright install chromium` on a normal machine, or set `CHROMIUM_PATH`. |
+Students wait at stops without knowing whether their bus is on its way, delayed or already gone. Transport teams juggle drivers, vehicles, routes and service notices across several colleges. CampusBus puts both sides on one live map.
 
-## 1. Install
+## What it does
 
-```bash
-cd CampusBus
-npm install
-cp .env.example .env
-```
+- **Live bus tracking.** Drivers share GPS during an active trip. Students and administrators see the last accepted position, with a clear freshness state.
+- **Estimated arrival times.** Each student sees the next stop and an ETA computed from the bus's route progress.
+- **Multi-college transport.** Each college has its own buses, drivers, routes and announcements. Data is isolated by college.
+- **Role-based dashboards.**
+  - *Students* track buses, check schedules and read announcements.
+  - *Drivers* start and end trips, and see their assignment and route.
+  - *College administrators* manage their fleet, routes and service updates, with a live fleet view.
+  - *Platform administrators* onboard and manage colleges.
 
-Edit `.env` before continuing. At minimum set `DEMO_PASSWORD` (development seed only) and `BOOTSTRAP_ADMIN_*` if you will use the bootstrap command. The file must sit at the repository root, because the server reads `../.env` from its own folder.
+A bus without an accepted GPS fix is shown as "location unknown". CampusBus never places a bus at a guessed or default position.
 
-## 2. Database
+## Technology
 
-Option A, Docker Compose (local only, placeholder credentials):
-
-```bash
-npm run db:up
-```
-
-This starts `postgres:16-alpine` on `127.0.0.1:5432` with user `campusbus`, password `campusbus_local_only` and database `campusbus_dev`. Those credentials are already in `.env.example`.
-
-Option B, your own PostgreSQL 16: create a database and set `DATABASE_URL` in `.env`.
-
-```bash
-createdb campusbus_dev
-```
-
-Then apply the schema:
-
-```bash
-npm run db:migrate
-```
-
-Migrations are plain SQL in `server/migrations/`. They run under an advisory lock and are recorded in `schema_migrations`. Re-running is safe.
-
-## 3. Create an administrator
-
-Public admin signup does not exist. Create the first admin with the bootstrap command.
-
-Non-interactive (set the password in the environment for this one command, not in a committed file):
-
-```bash
-BOOTSTRAP_ADMIN_EMAIL=you@example.edu \
-BOOTSTRAP_ADMIN_NAME="Your Name" \
-BOOTSTRAP_ADMIN_PASSWORD='use-a-long-passphrase' \
-npm run bootstrap:admin
-```
-
-Interactive (prompts for the password):
-
-```bash
-npm run bootstrap:admin -- --email you@example.edu --name "Your Name"
-```
-
-The password must be at least 10 characters. The command refuses an email that already exists and writes an audit event.
-
-## 4. Demo data (development only)
-
-```bash
-npm run db:seed
-```
-
-This creates fictional users, buses and routes. It refuses to run when `NODE_ENV=production`, and it is safe to run more than once.
-
-| Role | Email | Password |
-|---|---|---|
-| Administrator | `admin@campusbus.test` | `DEMO_PASSWORD` |
-| Driver | `driver1@campusbus.test` | `DEMO_PASSWORD` |
-| Driver | `driver2@campusbus.test` | `DEMO_PASSWORD` |
-| Student | `student@campusbus.test` | `DEMO_PASSWORD` |
-
-- Buses `CB-01` to `CB-03`. Driver 1 is assigned to `CB-01` on route `R-1`. Driver 2 is assigned to `CB-02` on route `R-2`.
-- Routes `R-1` and `R-2` are **placeholders labelled UNVERIFIED**. Their stops and schedules are invented. Replace them with RKGIT's real data before any real use.
-
-## 5. Develop
-
-```bash
-npm run dev
-```
-
-- Web app: http://localhost:5173
-- API: http://127.0.0.1:4000 (health at `/api/health`, readiness at `/api/ready`)
-
-Vite proxies `/api` and `/socket.io` (WebSocket) to the API.
-
-### Public landing page
-
-The landing page at `/` opens `/choose-role` for login or registration. Student registration is public. Driver and administrator accounts use sign-in only. Its interactive tracking demo uses a fictional bus, stops and ETAs. It works without fleet API requests, a WebSocket or browser location permission. The dashboard routes load their tracking code when opened by an authorized user.
-
-[Landing page verification and screenshots](docs/verification/campusbus-landing/README.md) · [Authentication verification and screenshots](docs/verification/campusbus-auth/README.md)
-
-## 6. Test
-
-```bash
-npm run lint          # ESLint 9 flat config, all workspaces
-npm run typecheck     # TypeScript, all workspaces
-npm test              # shared unit and property tests, then server unit and integration tests
-npm run verify:recovery  # backup and restore drill against local PostgreSQL (needs pg_dump, pg_restore)
-npm run test:e2e      # Playwright: journeys, GPS states, reconnection, recovery and axe checks
-```
-
-Integration tests use `TEST_DATABASE_URL`, which defaults to `postgres://postgres:postgres@127.0.0.1:5432/campusbus_test`. Create that database first if it does not exist (`createdb campusbus_test`). They rebuild the schema on each run.
-
-The E2E run builds its own `campusbus_e2e` database and starts its own API and web server. For Chromium, either run `npx playwright install chromium` or set `CHROMIUM_PATH=/path/to/chromium`.
-
-Audit:
-
-```bash
-npm run audit        # npm audit --omit=dev (production dependencies)
-npm audit            # full tree, including test tooling
-```
-
-Backup and restore: see [docs/BACKUP_AND_RESTORE.md](docs/BACKUP_AND_RESTORE.md) (`npm run db:backup`, `npm run db:restore`).
-
-## 7. Build and run in production mode
-
-```bash
-npm run build
-NODE_ENV=production \
-DATABASE_URL=postgres://user:pass@host:5432/campusbus \
-DATABASE_SSL=require \
-APP_ORIGINS=https://your-app.example \
-SERVE_CLIENT=true \
-COOKIE_SECURE=true \
-npm run start
-```
-
-In production the server refuses to start unless `COOKIE_SECURE=true`. Simulated GPS is disabled. The full variable list is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-
-## Demo access procedure
-
-1. Set `ALLOW_SIMULATED_GPS=true` in `.env` (it is `false` in the template), then run `npm run dev` and open http://localhost:5173.
-2. Sign in as `driver1@campusbus.test` and start a trip. The simulated-trip option (development only, enabled by `ALLOW_SIMULATED_GPS=true`) replays the route without a phone. Simulated samples are labelled and never mixed with production samples.
-3. Open a second private window, sign in as `student@campusbus.test`, and open route `R-1`. The bus marker moves as the simulated driver sends samples.
-4. Sign in as `admin@campusbus.test` to see the fleet map and active trips.
-
-## GPS permissions
-
-- The driver's browser asks for location permission. Choose **Allow while using the app** (or "Allow" on desktop).
-- Browsers only give location on `https://` pages. `http://localhost` is the one exception for development.
-- Mobile browsers may pause GPS when the screen locks or the app goes to the background. CampusBus does not promise background tracking. Keep the driver screen open during a trip.
-- Students' devices never send location. Only drivers do, and only during an active trip.
-
-## Troubleshooting
-
-| Symptom | Likely cause and fix |
+| Layer | Stack |
 |---|---|
-| `ECONNREFUSED 127.0.0.1:5432` | PostgreSQL is not running. Start it (`npm run db:up` or your service). |
-| `database "campusbus_test" does not exist` | `createdb campusbus_test`. |
-| Port 4000 or 5173 in use | Stop the other process or change `PORT` and the Vite port. |
-| Changes fail with 403 `FORBIDDEN_ORIGIN` | The page origin is not in `APP_ORIGINS` (comma-separated, no trailing slash). Write requests are checked against it. |
-| Sign-in succeeds on HTTP production but the session is lost | Production requires HTTPS for the `Secure` cookie. Serve the app over TLS. |
-| Every request returns 403 `PASSWORD_CHANGE_REQUIRED` after sign-in | The account has a temporary password. Change it on the password screen. Until then only `/api/auth/me`, `/api/auth/logout` and `/api/auth/change-password` are allowed. |
-| Driver sees "Location permission is blocked" | Allow location for this site in browser settings, then restart the trip. |
-| Bus shows "Weak signal" | The last accepted sample is 15–60 s old, or its accuracy is worse than 50 m. Check the driver's GPS. |
-| Bus shows "Last known" or "Offline" | No fresh sample for more than 60 s, or the viewer's live connection is down. The position shown is the last one accepted. |
-| Bus shows "Location unknown" | No accepted fix yet for this trip. The bus is not placed on the map. |
-| Map is blank or grey | OpenStreetMap tiles are unreachable (offline, or a blocked network). Routes and stops still render. |
-| `INVALID_STOP_ORDER` when saving a route | Stop positions must run 0..n-1 with no gaps. |
-| `npm test` integration suite fails immediately | Database not reachable, or `TEST_DATABASE_URL` points at a database you cannot reset. |
+| Frontend | React 19, React Router 7, Vite 7, Leaflet with OpenStreetMap tiles |
+| Backend | Node.js 22, Express 5, Socket.IO 4.8 |
+| Data | PostgreSQL 16, plain SQL migrations |
+| Shared code | TypeScript domain rules for freshness, geofencing and telemetry, used by client and server |
+| Testing | Vitest and fast-check, real-PostgreSQL integration tests, Playwright with axe |
 
-## Deployment
+Production runs on Vercel (web app and same-origin API proxy), Render (API and realtime sockets) and Neon (PostgreSQL over verified TLS).
 
-[Vercel](https://mycampusbus.vercel.app) serves the SPA and proxies browser HTTP API requests on its own origin. [Render](https://campus-bus-klef.onrender.com) runs the API and direct ticket-authenticated Socket.IO connections. Render uses Neon PostgreSQL with TLS. See the [deployment and rollback instructions](docs/DEPLOYMENT.md).
+```mermaid
+flowchart LR
+  Driver[Driver's phone<br>GPS during a trip] -->|validated samples| API[API on Render]
+  API --> DB[(PostgreSQL on Neon)]
+  API -->|bus:update| WS[Socket.IO]
+  WS --> Student[Student map]
+  WS --> Admin[Fleet view]
+  Web[Web app on Vercel] -->|same-origin HTTP| API
+```
 
-## Documentation index
+## Get started
 
-- [PRD.md](PRD.md): requirements, with the approved refinements appended
-- [CLAUDE.md](CLAUDE.md) and [AGENTS.md](AGENTS.md): contributor and agent rules
-- [docs/API.md](docs/API.md): HTTP and Socket.IO contract, error codes
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): topology, first-time setup, environment, administrator recovery, rollback
-- [docs/BACKUP_AND_RESTORE.md](docs/BACKUP_AND_RESTORE.md): backup, restore and the recovery drill
-- [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md): security review, findings and open risks
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): architecture decisions and known limitations
-- [docs/GPS_REAL_DEVICE_TEST.md](docs/GPS_REAL_DEVICE_TEST.md): real-device GPS test procedure (not yet executed)
-- [TEST_REPORT.md](TEST_REPORT.md): commands, results, skips and verification matrix
+Full setup, demo accounts and troubleshooting are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The short version:
 
-## Map attribution
+```bash
+git clone https://github.com/nitishdotdev/campus-bus.git
+cd campus-bus
+npm install
+cp .env.example .env     # then edit the placeholder values
+npm run db:up            # local PostgreSQL via Docker, optional
+npm run db:migrate
+npm run dev              # web on http://localhost:5173, API on :4000
+```
 
-The map shows "© OpenStreetMap contributors" through the Leaflet attribution control, as the OpenStreetMap tile policy requires. Keep that attribution visible in any fork or deployment.
+Requirements: Node.js 22 LTS and PostgreSQL 16. The repository uses npm workspaces.
 
-## Licence and third-party assets
+## Documentation
 
-Fonts are self-hosted from `@fontsource-variable/inter` (SIL Open Font License). Map tiles are OpenStreetMap data (ODbL). No paid map API is used.
+| If you need to… | Read |
+|---|---|
+| Understand the product | [Product requirements](PRD.md) |
+| Run, test or troubleshoot locally | [Local development](docs/DEVELOPMENT.md) |
+| Understand the architecture | [Architecture decisions](docs/ARCHITECTURE.md), [API reference](docs/API.md) |
+| Deploy or roll back | [Deployment](docs/DEPLOYMENT.md), [Operations runbook](docs/OPERATIONS_RUNBOOK.md) |
+| Back up or restore data | [Backup and restore](docs/BACKUP_AND_RESTORE.md) |
+| Review security | [Security policy](SECURITY.md), [Security audit](docs/SECURITY_AUDIT.md) |
+| Check what has been verified | [Test report](TEST_REPORT.md) |
+| Browse everything | [Documentation index](docs/README.md) |
+
+## Status and limits
+
+- Automated checks run in CI. Results, skipped gates and the evidence behind them are in [TEST_REPORT.md](TEST_REPORT.md).
+- Physical-device GPS testing has **not** been completed. GPS-dependent production readiness is therefore **not verified**. The procedure is in [GPS_REAL_DEVICE_TEST.md](docs/GPS_REAL_DEVICE_TEST.md).
+- Routes and schedules in the demo data are invented and labelled UNVERIFIED.
+- Background GPS tracking is not promised. Drivers keep the driver screen open during a trip.
+
+## Contributing and security
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
+- Report security concerns through [SECURITY.md](SECURITY.md), never through a public issue.
+- Get help with product, account or bug questions through [SUPPORT.md](SUPPORT.md).
+
+## Maintainer
+
+Maintained by [@nitishdotdev](https://github.com/nitishdotdev).
+
+## Map data and third-party assets
+
+The map shows "© OpenStreetMap contributors" through the Leaflet attribution control, as the OpenStreetMap tile policy requires. Keep that attribution visible in any fork or deployment. Fonts are self-hosted from `@fontsource-variable/inter` (SIL Open Font License). Map tiles are OpenStreetMap data (ODbL). No paid map API is used.
+
+## License
+
+No software license has been granted yet. The source code is publicly visible, but that does not make it open-source or grant permission to use, copy, modify or redistribute it. Ask the maintainer before reuse.

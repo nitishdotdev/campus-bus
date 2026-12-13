@@ -1,0 +1,41 @@
+name: Feature request
+description: Suggest an improvement for students, drivers or administrators.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please describe the problem before the solution. Do not include personal student or driver data, or precise GPS coordinates.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem being solved
+      description: What is hard or impossible today, and who experiences it?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the behaviour you would like. Alternatives you considered are welcome.
+    validations:
+      required: true
+  - type: checkboxes
+    id: roles
+    attributes:
+      label: Affected user roles
+      options:
+        - label: Student
+        - label: Driver
+        - label: College administrator
+        - label: Platform administrator
+  - type: textarea
+    id: impact
+    attributes:
+      label: Expected impact
+      description: How many people would benefit, and how would you measure it?
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints or dependencies
+      description: Anything that must stay true, such as tenant isolation, privacy, accessibility or existing tracking behaviour.
