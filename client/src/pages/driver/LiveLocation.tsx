@@ -19,9 +19,8 @@ export function DriverLiveLocationPage() {
   const a = d.data?.assignment ?? null;
   const route = d.data?.route ?? null;
   const busName = demo && a ? demoBusName(a.busId, a.busCode) : undefined;
-  const assignedBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
-  const ownBus = !demo || (d.trip && assignedBus?.tripActive && assignedBus.tripId === d.trip.id) ? assignedBus : null;
-  const status = ownBus && live ? live.statusOf(ownBus) : null;
+  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && b.tripActive && b.tripId === d.trip?.id) ?? null : null;
+  const status = ownBus && live ? live.statusOf(ownBus) : d.trip ? 'UNKNOWN' : 'SCHEDULED';
   const t = d.telemetry;
 
   const mapBuses: MapBus[] = useMemo(
@@ -54,6 +53,7 @@ export function DriverLiveLocationPage() {
         <div className="nb-live-layout">
           <section className="nb-panel nb-map-panel" aria-labelledby="map-heading">
             <PanelHead tone="yellow" icon="pin" title={`${busName ?? a.busCode} · ${route.name}`} id="map-heading" />
+            {live?.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
             <LiveMap stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl />
             {!demo && <p className="nb-fineprint">
               {ownBus?.position
@@ -80,12 +80,12 @@ export function DriverLiveLocationPage() {
               {!d.trip && (
                 <p className="nb-empty">Location sharing starts with a trip. No position is sent while no trip is active.</p>
               )}
-              <div className="telemetry" aria-live="polite">
+              <div className="telemetry">
               <dl className="nb-kv-grid">
                 <div><dt>Trip</dt><dd>{d.trip ? `Active since ${formatKolkataTime(d.trip.startedAt)}` : 'No active trip'}</dd></div>
-                <div><dt>Permission</dt><dd>{permissionText(t)}</dd></div>
-                <div><dt>GPS accuracy</dt><dd>{gpsSummary(t)}</dd></div>
-                <div><dt>Connection</dt><dd>{connectionText(t)}</dd></div>
+                <div><dt>Permission</dt><dd>{!d.trip && t.permission === 'unknown' ? 'Checked at start' : permissionText(t)}</dd></div>
+                <div><dt>GPS accuracy</dt><dd>{d.trip ? gpsSummary(t) : 'Off'}</dd></div>
+                <div><dt>Connection</dt><dd>{d.trip ? connectionText(t) : t.online ? 'Network online' : 'Offline'}</dd></div>
                 <div><dt>Last successful update</dt><dd>{t.lastSuccessAgeS === null ? 'None yet' : `${t.lastSuccessAgeS}s ago`}</dd></div>
                 <div><dt>Next stop</dt><dd>{d.trip ? ownBus?.nextStopName ?? 'Unavailable' : 'No active trip'}</dd></div>
                 <div><dt>ETA</dt><dd>{d.trip ? shortEta(status === 'LIVE' && ownBus?.tripId === d.trip.id ? ownBus.etaToNextStopS : null) : 'None'}</dd></div>
@@ -100,12 +100,13 @@ export function DriverLiveLocationPage() {
               </p>}
               <h3 className="nb-section-label">If sharing stops</h3>
               <ul className="nb-plain-list">
-                <li>Allow location for this site in your browser settings, then end and restart the trip.</li>
+                <li>Allow location for this site in your browser settings, then retry GPS while parked.</li>
                 <li>Move to an open area if GPS says the signal is unavailable.</li>
                 <li>Keep this page open with the screen on. Browsers pause GPS when the screen locks.</li>
               </ul>
               </>}
               <div className="nb-inline-actions">
+                {d.trip?.source === 'production' && <button type="button" className="nb-btn" onClick={t.retryGps}>Retry GPS</button>}
                 {!d.trip ? (
                   <button type="button" className="nb-btn nb-btn-go" disabled={d.busy} onClick={() => void d.startTrip(demo ? 'simulated' : 'production')}>
                     {demo ? 'Start simulated trip' : 'Start Trip'}

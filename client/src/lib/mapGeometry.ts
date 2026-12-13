@@ -1,6 +1,7 @@
 import L from 'leaflet';
+import { mapTileKey } from './mapTileKey';
 
-export const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+export const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 /** Whole-region overview used before any valid coordinate exists. It is deliberately not a campus location. */
 export const WORLD_VIEW: [number, number] = [20, 0];
@@ -41,19 +42,36 @@ export function routeColorMap(routeCodes: readonly string[]): Map<string, string
   return new Map(sorted.map((code, i) => [code, ROUTE_COLORS[i % ROUTE_COLORS.length]!]));
 }
 
+// Only raster image requests cross this boundary. No SDK, user IDs, stops or GPS payloads.
+export function geoapifyTiles(): L.TileLayer | null {
+  if (!mapTileKey) return null;
+  return L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=' + encodeURIComponent(mapTileKey), {
+    maxZoom: 19,
+    referrerPolicy: 'origin',
+    updateWhenIdle: true,
+    attribution: 'Powered by <a href="https://www.geoapify.com/">Geoapify</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a>'
+  });
+}
+
 /**
  * OpenStreetMap tile layer. The document sends Referrer-Policy: no-referrer (client/vercel.json), which
  * strips the Referer from tile requests; OSM's tile usage policy needs one. This referrerPolicy applies only
  * to the tile image elements, so the document-wide header and its other protections stay as they are.
  */
 export function osmTileLayer(onState: (state: 'ok' | 'failed') => void): L.TileLayer {
-  return L.tileLayer(OSM_TILE_URL, {
+  const tiles = geoapifyTiles() ?? L.tileLayer(OSM_TILE_URL, {
     maxZoom: 19,
-    referrerPolicy: 'strict-origin-when-cross-origin',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-  })
-    .on('tileerror', () => onState('failed'))
-    .on('tileload', () => onState('ok'));
+    referrerPolicy: 'strict-origin-when-cross-origin'
+  });
+  tiles.options.attribution = [tiles.options.attribution,
+    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  ].filter(Boolean).join(' · ');
+  // Leaflet emits 'load' after a batch even when some images fail.
+  let failed = false;
+  return tiles
+    .on('loading', () => { failed = false; })
+    .on('tileerror', () => { failed = true; onState('failed'); })
+    .on('load', () => { if (!failed) onState('ok'); });
 }
 
 /** The first coordinate that may be drawn, used to start the view from real data rather than a fixed place. */

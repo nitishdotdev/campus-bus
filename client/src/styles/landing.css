@@ -355,7 +355,35 @@
   font-size: clamp(14px, 1.2cqw, 17px);
 }
 .lp-demo-option strong { display: block; margin-bottom: 4px; font-size: clamp(17px, 1.65cqw, 24px); font-weight: 900; letter-spacing: -.035em; line-height: 1.1; }
-.lp-demo-option:is(:hover, :focus-visible) strong { text-decoration: underline; }
+.lp-demo-option.lp-blue { --demo-fill: var(--lp-blue); }
+.lp-demo-option.lp-pink { --demo-fill: var(--lp-pink); }
+.lp-demo-option.lp-green { --demo-fill: var(--lp-green); }
+.lp-demo-option:focus-visible strong { text-decoration: underline; }
+@media (hover: hover) and (pointer: fine) {
+  .lp-demo-option:hover {
+    background-color: color-mix(in srgb, var(--demo-fill) 78%, var(--lp-paper));
+    border-color: color-mix(in srgb, var(--lp-ink) 80%, var(--demo-fill));
+    box-shadow: 5px 8px 0 var(--lp-ink);
+  }
+}
+.lp-demo-option:active {
+  background-color: var(--demo-fill);
+  border-color: var(--lp-ink);
+  box-shadow: 2px 2px 0 var(--lp-ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lp-demo-option {
+    transition: transform var(--motion-fast), box-shadow var(--motion-fast),
+      border-color var(--motion-fast), background-color var(--motion-fast);
+  }
+  .lp-demo-option > svg { transition: transform var(--motion-fast); }
+  @media (hover: hover) and (pointer: fine) {
+    .lp-demo-option:hover { transform: translateY(-3px); }
+    .lp-demo-option:hover > svg:first-child { transform: rotate(-8deg); }
+    .lp-demo-option:hover > svg:last-child { transform: translateX(3px); }
+  }
+  .lp-demo-option:active { transform: translate(2px, 2px); transition-duration: 60ms; }
+}
 @media (max-width: 767px) {
   .lp-demo-options { grid-template-columns: minmax(0, 1fr); }
 }

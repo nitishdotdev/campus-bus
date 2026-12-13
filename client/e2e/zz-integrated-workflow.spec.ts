@@ -119,7 +119,7 @@ test.describe('integrated three-role workflow', () => {
         await expect(trackedNextStop(student.page)).toHaveText('Hostel Block (placeholder)', { timeout: 30_000 });
         await expect(driver.page.locator('.nb-ops-facts')).toContainText('Hostel Block (placeholder)', { timeout: 30_000 });
         // The accessible fleet selector opens the same map popup, even when two reported positions overlap.
-        const fleetSelector = admin.page.getByRole('button', { name: `Select bus ${busCode}`, exact: true });
+        const fleetSelector = admin.page.getByRole('button', { name: `Select bus ${busCode} ${routeCode}`, exact: true });
         await fleetSelector.press('Enter');
         await expect(fleetSelector).toHaveAttribute('aria-pressed', 'true');
         await expect(admin.page.locator('.fleet-popup .leaflet-popup-content')).toContainText('Hostel Block (placeholder)', { timeout: 20_000 });

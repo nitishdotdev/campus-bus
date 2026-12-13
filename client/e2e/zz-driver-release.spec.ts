@@ -34,7 +34,7 @@ async function audit(page: Page) {
 const tileCache = new Map<string, Promise<Buffer>>();
 async function useRealTiles(page: Page) {
   if (!screenshots) return;
-  await page.route('https://*.tile.openstreetmap.org/**', async (route) => {
+  await page.route('https://tile.openstreetmap.org/**', async (route) => {
     const url = route.request().url();
     try {
       const tile = tileCache.get(url) ?? promisify(execFile)('curl', [
@@ -73,7 +73,7 @@ test('driver pages use assigned records, show unsupported options and work with 
   const count = timetable.route.schedules.filter((entry: { days: number[] }) => entry.days.includes(day)).length;
   await expect(page.locator('.nb-ops-facts > div', { hasText: "Today's Trips" }).locator('dd')).toHaveText(String(count));
 
-  const update = page.getByRole('button', { name: 'Send Update' });
+  const update = page.getByRole('button', { name: 'Send update Unavailable', exact: true });
   await update.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Send Update' });
@@ -305,6 +305,7 @@ test('Driver phone header keeps parking-safe trip controls within reach', async 
   await start.click();
   const end = controls.getByRole('button', { name: 'End Trip', exact: true });
   await expect(end).toBeVisible();
+  await expect(page.locator('.nb-ops-facts dt')).toHaveText(['Next stop', 'ETA']);
   await expect(controls).toContainText('Device GPS');
   await expect(controls).toContainText('Server');
   await expect(controls).toContainText('Locking your screen or switching tabs may pause GPS.');

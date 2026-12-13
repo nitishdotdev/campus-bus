@@ -199,6 +199,43 @@ for (const [role, cfg] of Object.entries(ROLES)) {
           }
           const overlaps = await controlOverlaps(page);
           if (overlaps.length) failures.push(`${where}: overlap ${overlaps.join(' | ')}`);
+          if (route.path === '/student/buses') {
+            const summary = page.getByRole('button', { name: /^Filters & sorting/ });
+            const boarding = page.getByLabel('Boarding stop', { exact: true });
+            const destination = page.getByLabel('Destination', { exact: true });
+            await expect(summary).toBeVisible();
+            await expect(boarding).toBeHidden();
+            await expect(destination).toBeHidden();
+            if (width === WIDTHS[0]) {
+              await summary.focus();
+              await expect(summary).toBeFocused();
+              await summary.press('Enter');
+            } else {
+              await summary.click();
+            }
+            await expect(boarding).toBeVisible();
+            await expect(destination).toBeVisible();
+            await expect(boarding).toHaveAccessibleName('Boarding stop');
+            await expect(destination).toHaveAccessibleName('Destination');
+            if (width === WIDTHS[0]) {
+              await page.keyboard.press('Tab');
+              await expect(page.getByLabel('Trip', { exact: true })).toBeFocused();
+              await page.keyboard.press('Tab');
+              await expect(boarding).toBeFocused();
+              await boarding.selectOption('Main Gate (placeholder)');
+              await expect(page.getByText('1 matching buses', { exact: true })).toBeVisible();
+              await page.getByRole('button', { name: 'Reset filters' }).click();
+              await expect(boarding).toHaveValue('');
+              await expect(page.getByText('2 matching buses', { exact: true })).toBeVisible();
+            }
+            const expandedOverflow = await offenders(page);
+            if (expandedOverflow.length) failures.push(`${where}: expanded filters overflow ${expandedOverflow.join(' | ')}`);
+            const expandedOverlaps = await controlOverlaps(page);
+            if (expandedOverlaps.length) failures.push(`${where}: expanded filters overlap ${expandedOverlaps.join(' | ')}`);
+            await summary.click();
+            await expect(boarding).toBeHidden();
+            await expect(destination).toBeHidden();
+          }
         }
       }
     } finally {
@@ -207,3 +244,26 @@ for (const [role, cfg] of Object.entries(ROLES)) {
     expect(failures, failures.join('\n')).toEqual([]);
   });
 }
+
+test.describe('Student mobile filter disclosure', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 800 } });
+
+  test('opens and closes by touch without moving the collapsed layout', async ({ page }) => {
+    await page.goto('/demo/student/buses');
+    await expect(page.getByRole('heading', { name: 'Available Buses' })).toBeVisible();
+    const disclosure = page.getByRole('search', { name: 'Filter buses' });
+    const summary = disclosure.getByRole('button', { name: /^Filters & sorting/ });
+    const boarding = page.getByLabel('Boarding stop', { exact: true });
+    await expect(page.getByRole('list', { name: 'Buses', exact: true }).getByRole('listitem').first()).toBeVisible();
+    await expect(boarding).toBeHidden();
+    const closedHeight = (await disclosure.boundingBox())!.height;
+    await summary.tap();
+    await expect(summary).toHaveAttribute('aria-expanded', 'true');
+    await expect(boarding).toBeVisible();
+    expect((await disclosure.boundingBox())!.height).toBeGreaterThan(closedHeight);
+    await summary.tap();
+    await expect(summary).toHaveAttribute('aria-expanded', 'false');
+    await expect(boarding).toBeHidden();
+    expect((await disclosure.boundingBox())!.height).toBeCloseTo(closedHeight, 0);
+  });
+});

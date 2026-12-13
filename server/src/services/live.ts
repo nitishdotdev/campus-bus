@@ -1,5 +1,5 @@
 import { predictArrivals, type PredictionInputs } from './arrivals.js';
-import { type BusLive, type BusPosition, type FreshnessThresholds } from '@campusbus/shared';
+import { DEFAULT_THRESHOLDS, TELEMETRY_LIMITS, type BusLive, type BusPosition, type FreshnessThresholds } from '@campusbus/shared';
 import type { Queryable } from '../db.js';
 
 /** Row shape of the live-bus query. Timestamps arrive as Date objects from pg. */
@@ -31,10 +31,13 @@ export interface LiveRow extends PredictionInputs {
   version: number;
 }
 
-const liveSelect = (platform: boolean) => `
+const liveSelect = (platform: boolean, includeAudience = false) => `
   SELECT b.id AS bus_id, b.code AS bus_code, b.status AS bus_status, b.capacity, b.registration_number,
          (SELECT u.full_name FROM assignments a JOIN users u ON u.id = a.driver_id
            WHERE a.bus_id = b.id AND a.active) AS driver_name,
+         ${includeAudience ? `(SELECT a.driver_id FROM assignments a JOIN users u ON u.id = a.driver_id
+              WHERE a.bus_id = b.id AND a.route_id = bl.route_id AND a.active AND u.status = 'active'
+                AND b.status = 'active' AND r.status = 'active') AS audience_driver_id,` : ''}
          CASE WHEN bl.trip_active THEN t.passenger_count END AS passenger_count,
          bl.route_id, r.code AS route_code, bl.trip_id, COALESCE(bl.trip_active, false) AS trip_active, bl.source,
          bl.lat, bl.lng, bl.accuracy_m, bl.heading_deg, bl.speed_mps, bl.recorded_at, bl.received_at,
@@ -73,7 +76,11 @@ export function toBusLive(row: LiveRow, nowMs: number = Date.now(), thresholds?:
           lng: row.lng,
           accuracyM: row.accuracy_m ?? 0,
           headingDeg: row.heading_deg,
-          speedMps: row.speed_mps,
+          // Keep the raw sample for duplicate matching. A noisy or implausible
+          // device velocity must not become a public speed readout.
+          speedMps: row.speed_mps !== null && row.speed_mps <= TELEMETRY_LIMITS.maxSpeedMps &&
+            row.accuracy_m !== null && row.accuracy_m <= (thresholds ?? DEFAULT_THRESHOLDS).poorAccuracyM
+            ? row.speed_mps : null,
           recordedAt: (row.recorded_at ?? row.received_at).toISOString(),
           receivedAt: row.received_at.toISOString()
         }
@@ -108,10 +115,20 @@ export function toBusLive(row: LiveRow, nowMs: number = Date.now(), thresholds?:
   };
 }
 
+// The assignment may have changed since the triggering transaction. Resolve the recipient
+// from the very same SQL snapshot as the payload. Keep IDs outside serialized BusLive data.
+const audience = new WeakMap<BusLive, number>();
+export function assignedRecipient(bus: BusLive): number | undefined {
+  return audience.get(bus);
+}
+
 export async function getBusLive(db: Queryable, busId: number, thresholds?: FreshnessThresholds): Promise<BusLive | null> {
-  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE b.id = $1`, [busId]);
+  const { rows } = await db.query<LiveRow & { audience_driver_id: number | null }>(`${liveSelect(false, true)} WHERE b.id = $1`, [busId]);
   const row = rows[0];
-  return row ? toBusLive(row, undefined, thresholds) : null;
+  if (!row) return null;
+  const bus = toBusLive(row, undefined, thresholds);
+  if (row.audience_driver_id != null) audience.set(bus, row.audience_driver_id);
+  return bus;
 }
 
 /** Latest state of every bus on a route, for the first paint and for resubscription. Administrators only: it includes

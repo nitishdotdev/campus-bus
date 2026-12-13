@@ -1,3 +1,4 @@
+import './management.css';
 import { arrivalLabel } from '../../lib/currentForecast';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { formatKolkataDateTime } from '@campusbus/shared';
@@ -60,11 +61,10 @@ export function Notice({ tone = 'info', children }: { tone?: 'info' | 'error' | 
  */
 export function Unsupported({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="admin-unsupported" aria-label={`Not available: ${title}`}>
-      <p className="admin-unsupported-tag">Not available yet</p>
-      <h3>{title}</h3>
+    <details className="dispatch-limit">
+      <summary>{title} · unavailable</summary>
       <p>{children}</p>
-    </section>
+    </details>
   );
 }
 
@@ -144,4 +144,13 @@ export function PageHeader({ title, lead, actions }: { title: string; lead?: Rea
       {actions && <div className="admin-page-actions">{actions}</div>}
     </header>
   );
+}
+
+/** Deleting the last record of a page can leave an empty offset with no pager. */
+export function useEmptyPageRecovery(
+  count: number | undefined, loading: boolean, error: string | null, offset: number, setOffset: (offset: number) => void
+) {
+  useEffect(() => {
+    if (count === 0 && offset > 0 && !loading && !error) setOffset(0);
+  }, [count, loading, error, offset, setOffset]);
 }

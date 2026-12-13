@@ -53,7 +53,7 @@ export function ReportsPage() {
   const bar = (n: number) => <span className="admin-bar" aria-hidden="true" style={{ width: `${(n / maxDay) * 100}%` }} />;
 
   return (
-    <div className="admin-page">
+    <div className="admin-page admin-management">
       <PageHeader
         title="Reports"
         lead={demo ? 'Figures are calculated from this demo’s simulated activity. Days are Asia/Kolkata calendar days, today included.' : 'Figures are calculated from the database when this page loads, and nothing is estimated or stored. Days are Asia/Kolkata calendar days, today included.'}

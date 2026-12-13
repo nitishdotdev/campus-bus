@@ -52,38 +52,43 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
 
   router.get('/assignment', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
-    const { rows } = await db.query<{
-      id: number;
-      bus_id: number;
-      bus_code: string;
-      driver_acknowledged_at: Date | null;
-      bus_capacity: number;
-      bus_status: string;
-      route_id: number;
-      route_code: string;
-      route_name: string;
-    }>(
-      `SELECT a.id, a.driver_acknowledged_at, a.bus_id, b.code AS bus_code, b.capacity AS bus_capacity, b.status AS bus_status,
-              a.route_id, r.code AS route_code, r.name AS route_name
-         FROM assignments a JOIN buses b ON b.id = a.bus_id JOIN routes r ON r.id = a.route_id
-        WHERE a.driver_id = $1 AND a.active`,
-      [req.user!.id]
-    );
-    const a = rows[0];
-    const route = a ? await getRoute(db, a.route_id, false) : null;
-    const trip = await db.query<TripRow>(
-      "SELECT * FROM trips WHERE driver_id = $1 AND status = 'active' LIMIT 1",
-      [req.user!.id]
-    );
-    res.json({
-      assignment: a
-        ? { id: a.id, acknowledgedAt: a.driver_acknowledged_at, busId: a.bus_id, busCode: a.bus_code, routeId: a.route_id, routeCode: a.route_code, routeName: a.route_name }
-        : null,
-      bus: a ? { capacity: a.bus_capacity, status: a.bus_status } : null,
-      route,
-      activeTrip: trip.rows[0] ? toTripSummary(trip.rows[0]) : null,
-      telemetryIntervalMs: 5000
+    // Read the assignment, stops and trip on one tenant-bound connection. A
+    // replacement cannot interleave and return a new trip beside the old bus.
+    const snapshot = await withTransaction(db, async (c) => {
+      const { rows } = await c.query<{
+        id: number;
+        bus_id: number;
+        bus_code: string;
+        driver_acknowledged_at: Date | null;
+        bus_capacity: number;
+        bus_status: string;
+        route_id: number;
+        route_code: string;
+        route_name: string;
+      }>(
+        `SELECT a.id, a.driver_acknowledged_at, a.bus_id, b.code AS bus_code, b.capacity AS bus_capacity, b.status AS bus_status,
+                a.route_id, r.code AS route_code, r.name AS route_name
+           FROM assignments a JOIN buses b ON b.id = a.bus_id JOIN routes r ON r.id = a.route_id
+          WHERE a.driver_id = $1 AND a.active FOR SHARE OF a`,
+        [req.user!.id]
+      );
+      const a = rows[0];
+      const route = a ? await getRoute(c, a.route_id, false, req.user!.id) : null;
+      const trip = a ? await c.query<TripRow>(
+        "SELECT * FROM trips WHERE driver_id = $1 AND assignment_id = $2 AND status = 'active' LIMIT 1",
+        [req.user!.id, a.id]
+      ) : null;
+      return {
+        assignment: a
+          ? { id: a.id, acknowledgedAt: a.driver_acknowledged_at, busId: a.bus_id, busCode: a.bus_code, routeId: a.route_id, routeCode: a.route_code, routeName: a.route_name }
+          : null,
+        bus: a ? { capacity: a.bus_capacity, status: a.bus_status } : null,
+        route,
+        activeTrip: trip?.rows[0] ? toTripSummary(trip.rows[0]) : null,
+        telemetryIntervalMs: 5000
+      };
     });
+    res.json(snapshot);
   });
 
   // Explicit, optional acceptance. Identify the exact assignment the driver saw so a delayed
@@ -191,8 +196,12 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
 
   router.post('/trips', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
-    const body = parseBody(z.strictObject({ source: sourceSchema.default('production'), scheduleId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional() }), req.body ?? {});
-    const trip = await startTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, body.source, body.scheduleId);
+    const body = parseBody(z.strictObject({
+      source: sourceSchema.default('production'),
+      scheduleId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+      assignmentId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
+    }), req.body ?? {});
+    const trip = await startTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, body.source, body.scheduleId, body.assignmentId);
     hub.publishOperation(req.user!.collegeId, 'transport');
     res.status(201).json({ trip });
   });
@@ -251,6 +260,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
   router.post('/trips/:id/end', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const trip = await endTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, idParam(req.params.id));
+    hub.notifyUser(req.user!.id, 'trip:ended', {});
     hub.publishOperation(req.user!.collegeId, 'transport');
     res.json({ trip });
   });
@@ -258,22 +268,17 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
   router.post('/incidents', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const body = parseBody(incidentSchema, req.body);
-    const { rows } = await db.query<{ bus_id: number }>(
-      'SELECT bus_id FROM assignments WHERE driver_id = $1 AND active',
-      [req.user!.id]
-    );
-    const asg = rows[0];
-    if (!asg) throw fail(409, 'NO_ASSIGNMENT', 'You do not have an active bus assignment.');
-    const trip = await db.query<{ id: number }>(
-      "SELECT id FROM trips WHERE driver_id = $1 AND status = 'active' LIMIT 1",
-      [req.user!.id]
-    );
+    // Resolve both links in one snapshot. A concurrent replacement must not
+    // attach the new assignment's trip to the previous bus.
     const inserted = await db.query(
       `INSERT INTO incidents (type, bus_id, trip_id, reported_by, note)
-       VALUES ($1, $2, $3, $4, $5)
+       SELECT $1, a.bus_id, t.id, a.driver_id, $3
+         FROM assignments a LEFT JOIN trips t ON t.assignment_id = a.id AND t.status = 'active'
+        WHERE a.driver_id = $2 AND a.active
        RETURNING id, type, status, note, created_at AS "createdAt"`,
-      [body.type, asg.bus_id, trip.rows[0]?.id ?? null, req.user!.id, body.note || null]
+      [body.type, req.user!.id, body.note || null]
     );
+    if (!inserted.rowCount) throw fail(409, 'NO_ASSIGNMENT', 'You do not have an active bus assignment.');
     hub.publishOperation(req.user!.collegeId, 'incidents');
     res.status(201).json({ incident: inserted.rows[0] });
   });

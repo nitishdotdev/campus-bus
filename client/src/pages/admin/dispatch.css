@@ -1,0 +1,239 @@
+/* Dispatch desk. The operational map owns the main canvas at every width.
+   Keep these rules local because the platform console also renders FleetMap. */
+.admin-app .admin-overview {
+  --sheet-height: clamp(410px, 55vh, 660px);
+  --seam: 2px solid var(--a-ink);
+  --rule: 1px dashed color-mix(in srgb, var(--a-ink) 45%, transparent);
+  gap: 16px;
+  max-width: 1740px;
+  margin-inline: auto;
+}
+.admin-overview .admin-banner {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+  padding: 0;
+  justify-content: flex-start;
+}
+.admin-overview .admin-banner-copy { flex: 1 1 200px; }
+.admin-overview .admin-banner-title {
+  font: 900 clamp(25px, 2.3vw, 42px)/1.08 var(--a-display);
+  letter-spacing: -.055em;
+}
+.admin-overview .admin-desk-label { font-size: 12px; letter-spacing: .09em; gap: 6px; }
+.dispatch-art { width: clamp(88px, 8vw, 130px); flex-shrink: 0; }
+.admin-overview .admin-operations-summary { background: var(--a-surface); }
+.admin-overview .admin-operations-summary > div { color: var(--a-text); padding-block: 9px; }
+.admin-overview .admin-operations-summary > div + div { border-inline-start: var(--rule); }
+.admin-overview .admin-operations-summary > div:first-child { background: var(--a-green); }
+.admin-overview .admin-operations-summary dd { font: 900 26px/1.1 var(--a-display); }
+.admin-overview .admin-operations-summary a { display: inline-block; text-underline-offset: 3px; }
+.admin-overview .admin-setup-guide {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  background: var(--a-light-yellow);
+  gap: 4px 16px;
+  padding: 8px 14px;
+  font-size: 14px;
+  box-shadow: 3px 3px 0 var(--a-ink);
+}
+.admin-overview .admin-setup-guide p { flex: 1 1 320px; margin: 0; }
+.admin-overview .admin-setup-guide .admin-panel-title { font-weight: 900; font-size: 16px; }
+.admin-overview .admin-setup-guide nav { display: flex; gap: 4px 14px; flex-wrap: wrap; }
+.admin-overview .admin-setup-guide a { color: inherit; font-weight: 800; padding-block: 6px; }
+.admin-overview .admin-notice-warn { color: var(--a-text); }
+.admin-overview .admin-live .admin-panel-head { padding: 10px 16px; }
+.admin-overview .admin-live .admin-panel-head h2 {
+  font-weight: 900;
+  font-size: clamp(19px, 2vw, 29px);
+  letter-spacing: -.045em;
+}
+.admin-overview .admin-live .admin-panel-title::before {
+  content: '';
+  width: 32px;
+  height: 25px;
+  transform: skewX(-18deg);
+  background: repeating-linear-gradient(90deg, #111 0 6px, transparent 6px 11px);
+}
+.admin-overview .admin-live .admin-panel-title svg { display: none; }
+.admin-overview .admin-live .admin-live-pill {
+  color: #111;
+  background: #fff;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 2px solid #111;
+}
+.admin-overview .admin-live .admin-live-pill.is-live { background: #a2f6bb; }
+.admin-overview .admin-fleet-tools { margin: 12px 16px; }
+.admin-overview .admin-fleet-tools label:last-of-type { flex: 0 1 200px; }
+.dispatch-signal { margin-inline-end: auto; font-weight: 650; }
+.dispatch-signal b { font: 900 20px/1 var(--a-display); font-variant-numeric: tabular-nums; }
+.admin-overview .admin-live > :is(.admin-notice, .admin-match-count) { margin: 0 16px 12px; }
+.dispatch-workbench, .dispatch-tools {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) clamp(278px, 24vw, 365px);
+  border-top: var(--seam);
+}
+.dispatch-workbench:has(.dispatch-rail:empty) { grid-template-columns: minmax(0, 1fr); }
+.dispatch-map { position: relative; min-width: 0; }
+.dispatch-map .fleet-map-wrap { padding: 0; }
+.dispatch-map .fleet-map {
+  isolation: isolate;
+  height: var(--sheet-height);
+  border: 0;
+  border-bottom: var(--seam);
+  box-shadow: none;
+  border-radius: 0;
+  background-color: #e3eadd;
+  background-image: radial-gradient(#94ab98 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+.dispatch-map .fleet-pop { min-width: 0; overflow-wrap: anywhere; }
+.dispatch-map .fleet-pop-row { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
+.dispatch-map .fleet-pop-title { padding-right: 12px; }
+.dispatch-map .fleet-pop-list { margin-top: 8px; }
+.dispatch-map .fleet-legend { padding-block-start: 10px; max-height: 90px; overflow-y: auto; overflow-wrap: anywhere; }
+.dispatch-map .fleet-legend-note { margin-block-end: 10px; color: var(--a-muted); font-size: 13px; }
+.dispatch-map .fleet-notice { margin: 0; border: 0; border-bottom: var(--seam); border-radius: 0; }
+.dispatch-map .fleet-marker:is(.fleet-offline, .fleet-unknown) .fleet-state { color: #111; }
+.dispatch-map .fleet-marker.is-selected .fleet-code { background: #101010; color: #fff; }
+.admin-overview .dispatch-follow { max-width: 220px; overflow-wrap: anywhere; }
+.admin-overview .dispatch-follow[aria-pressed=true] { background: var(--a-green); color: var(--a-text); }
+.dispatch-rail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-height: calc(var(--sheet-height) + 82px);
+  border-left: var(--seam);
+  background: var(--a-paper);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.dispatch-rail:empty { display: none; }
+.dispatch-roster, .dispatch-sheet { overflow-y: auto; overscroll-behavior: contain; }
+.dispatch-roster { min-height: 132px; flex: 1; }
+.dispatch-sheet { max-height: 66%; border-bottom: var(--seam); background: var(--a-surface); }
+.dispatch-rail :is(.dispatch-sheet header, .dispatch-roster h3) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 14px;
+  background: var(--a-ink);
+  color: var(--a-paper);
+  font-size: 13px;
+  font-weight: 850;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.dispatch-rail .dispatch-sheet header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 0;
+  background: var(--a-light-yellow);
+  border-bottom: var(--seam);
+  color: var(--a-text);
+  text-transform: none;
+}
+.dispatch-sheet h3 { font-size: 21px; letter-spacing: -.035em; }
+.dispatch-rail button {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+.dispatch-rail :focus-visible { outline-offset: -4px; }
+.dispatch-rail small, .dispatch-board small { display: block; font-size: 13px; font-weight: 550; color: var(--a-muted); }
+.dispatch-roster table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.dispatch-roster th, .dispatch-roster td { padding: 0; text-align: left; }
+.dispatch-roster td { padding-right: 10px; text-align: right; width: 56%; }
+.dispatch-roster tr, .dispatch-waiting { border-bottom: var(--rule); }
+.dispatch-waiting { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.dispatch-waiting > a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+}
+.dispatch-roster button { display: block; width: 100%; }
+.dispatch-roster :is(tr[aria-selected=true], button[aria-pressed=true]) { background: var(--a-light-yellow); }
+.dispatch-roster :is(tr:hover, button:hover) { background: var(--a-sky); }
+.dispatch-roster .badge { white-space: normal; font-size: 12px; }
+.dispatch-facts, .dispatch-sheet label {
+  display: grid;
+  padding: 10px 14px;
+  gap: 5px;
+  font-size: 14px;
+  border-bottom: var(--rule);
+}
+.dispatch-facts a { color: inherit; font-weight: 750; }
+.dispatch-sheet progress { width: 100%; accent-color: var(--a-ink); }
+.dispatch-sheet > small { padding: 8px 14px; }
+.dispatch-line { padding: 0 14px; list-style: none; margin: 12px 0; }
+.dispatch-line li { display: grid; grid-template-columns: 28px minmax(0,1fr); gap: 10px; padding: 0 0 12px; position: relative; }
+.dispatch-line li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  inset: 14px auto -14px 13px;
+  border-left: var(--seam);
+}
+.dispatch-line li > span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  background: var(--a-surface);
+  font-size: 13px;
+  font-weight: 800;
+  border: var(--seam);
+  border-radius: 50%;
+  position: relative;
+}
+.dispatch-line .served > span { background: var(--a-green); }
+.dispatch-line [aria-current] > span { background: var(--a-yellow); color: #111; box-shadow: 2px 2px 0 var(--a-ink); }
+.dispatch-tools { gap: 16px; grid-template-columns: repeat(2,minmax(0,1fr)); border: 0; }
+.dispatch-board > div { display: flex; gap: 12px; border-bottom: var(--rule); padding: 10px 16px; overflow-wrap: anywhere; }
+.dispatch-board time { font-weight: 850; font-variant-numeric: tabular-nums; }
+.dispatch-board p { margin: 12px 16px; }
+.admin-app .admin-overview .admin-stats { grid-template-columns: repeat(5,minmax(0,1fr)); }
+.admin-app .admin-overview .admin-stat { padding: 4px 9px; gap: 3px; }
+.admin-app .admin-overview .admin-stat-link { min-height: 44px; gap: 5px; font-size: 14px; }
+.admin-app .admin-overview .admin-quick-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
+@media (max-width: 1100px) {
+  .admin-overview .admin-stat-link svg { display: none; }
+}
+@media (max-width: 940px) {
+  .dispatch-workbench, .dispatch-tools { grid-template-columns: minmax(0,1fr); }
+  .dispatch-rail { border: 0; border-top: var(--seam); }
+  /* In a single-column layout, scroll the page rather than nesting the roster above totals. */
+  .dispatch-rail:not(:has(.dispatch-sheet)) { max-height: none; }
+  .admin-app .admin-overview .admin-stats { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (max-width: 767px) {
+  .admin-app .admin-overview { --sheet-height: clamp(340px, 50svh, 500px); gap: 14px; }
+  .admin-overview .admin-banner-copy { flex-basis: 140px; }
+  .dispatch-art { width: 74px; }
+  .admin-overview .admin-operations-summary > div { padding: 8px; font-size: 13px; }
+  .admin-overview .admin-operations-summary > div:nth-child(3) { border-inline-start: 0; }
+  .admin-overview .admin-operations-summary > div:nth-child(n+3) { border-top: var(--rule); }
+  .admin-overview .admin-operations-summary dd { font-size: 21px; }
+  .admin-overview .admin-live .admin-panel-head, .admin-overview .admin-fleet-tools { padding: 10px; margin: 0; }
+  .admin-overview .admin-live-controls { width: 100%; justify-content: space-between; }
+  .admin-overview .admin-fleet-tools label:last-of-type { flex: 1 1 140px; }
+  .dispatch-signal { width: 100%; }
+  .dispatch-roster, .dispatch-sheet { overscroll-behavior: auto; }
+  .admin-app .admin-overview .admin-stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .admin-app .admin-overview .admin-stat { padding: 3px 6px; min-height: 52px; }
+  .admin-app .admin-overview .admin-stat-link { font-size: 13px; }
+  .admin-app .admin-overview .admin-stat-value { font-size: 18px; }
+  .admin-app .admin-overview .admin-quick-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}

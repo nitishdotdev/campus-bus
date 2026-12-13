@@ -1,8 +1,12 @@
-import { formatKolkataTime } from '@campusbus/shared';
+import { useState } from 'react';
+import { formatKolkataDateTime } from '@campusbus/shared';
 import { useStudent } from '../../components/student/StudentLayout';
 
 export function StudentAnnouncementsPage() {
   const { announcements, announcementsError, unreadCount, isRead, markRead } = useStudent();
+  const [filter, setFilter] = useState('all');
+  const visible = announcements?.filter(item => filter === 'all' ||
+    (filter === 'alerts' ? item.severity === 'alert' : !isRead(item.id)));
   const unreadIds = (announcements ?? []).filter((a) => !isRead(a.id)).map((a) => a.id);
 
   return (
@@ -10,7 +14,6 @@ export function StudentAnnouncementsPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="announcements-title" className="nb-page-title">Announcements</h1>
-          <p className="nb-muted">Route changes, delays, cancelled and extra trips, and campus transport notices.</p>
         </div>
         {unreadCount > 0 && (
           <button type="button" className="nb-btn" onClick={() => markRead(unreadIds)}>
@@ -19,12 +22,19 @@ export function StudentAnnouncementsPage() {
         )}
       </div>
 
+      <div className="nb-route-actions" role="group" aria-label="Filter announcements">
+        {(['all', 'unread', 'alerts'] as const).map(value =>
+          <button type="button" className="nb-btn" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+            {{ all: 'All updates', unread: 'Unread', alerts: 'Alerts' }[value]}
+          </button>)}
+      </div>
       {announcementsError && <p className="nb-alert nb-alert-error" role="alert">Announcements could not load: {announcementsError}</p>}
       {announcements === null && !announcementsError && <p className="nb-loading-line" role="status">Loading announcements…</p>}
       {announcements?.length === 0 && <p className="nb-empty">Nothing posted.</p>}
 
+      {Boolean(announcements?.length) && !visible?.length && <p role="status" className="nb-empty">{filter === 'alerts' ? 'No current alerts.' : 'No unread announcements.'}</p>}
       <ul className="nb-stack" aria-label="Announcements">
-        {announcements?.map((a) => {
+        {visible?.map((a) => {
           const read = isRead(a.id);
           return (
             <li key={a.id} className={`nb-card nb-announcement${a.severity === 'alert' ? ' nb-card-alert' : ''}${read ? '' : ' unread'}`}>
@@ -41,7 +51,7 @@ export function StudentAnnouncementsPage() {
               </div>
               <p className="nb-announcement-body">{a.body}</p>
               <div className="nb-announcement-foot">
-                <time dateTime={a.createdAt} className="nb-muted">{formatKolkataTime(a.createdAt)}</time>
+                <time dateTime={a.createdAt} className="nb-muted">{formatKolkataDateTime(a.createdAt)}</time>
                 {!read && (
                   <button type="button" className="nb-link-btn" onClick={() => markRead([a.id])}>
                     Mark as read<span className="sr-only"> {a.title}</span>

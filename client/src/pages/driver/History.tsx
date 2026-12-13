@@ -40,7 +40,7 @@ export function DriverHistoryPage() {
   const path = `/api/driver/trips?status=${filter}&limit=${PAGE_SIZE}&offset=${offset}`;
   const history = useApiData<HistoryPage>(path);
   const now = Date.now();
-  const page = history.data;
+  const page = history.loading || history.error ? null : history.data;
   const from = page && page.total > 0 ? page.offset + 1 : 0;
   const to = page ? Math.min(page.offset + page.items.length, page.total) : 0;
 
@@ -72,7 +72,7 @@ export function DriverHistoryPage() {
         ))}
       </fieldset>
 
-      {history.error && <p className="nb-alert nb-alert-error" role="alert">Trip history could not load: {history.error}</p>}
+      {history.error && <p className="nb-alert nb-alert-error" role="alert">Trip history could not load: {history.error} <button type="button" className="nb-btn" onClick={history.reload}>Retry</button></p>}
       {history.loading && !page && <p className="nb-loading-line" role="status">Loading trips…</p>}
       {page && page.total === 0 && !history.loading && (
         <p className="nb-empty">{filter === 'all' ? 'No trips yet. Completed trips appear here after you end them.' : 'No trips match this filter.'}</p>
@@ -126,12 +126,12 @@ function TripChatArchive({ id }: { id: number }) {
         {error && <p role="alert">{error}</p>}
         {data?.messages.length === 0 && <p>No retained messages.</p>}
         <ul className="nb-chat-messages">
-          {data?.messages.map((message) => <li key={message.id}>
+          {!loading && !error && data?.messages.map((message) => <li key={message.id}>
             <strong>{message.senderName}</strong> · <time dateTime={message.createdAt}>{formatKolkataDateTime(message.createdAt)}</time>
             <p>{message.body}</p>
           </li>)}
         </ul>
-        {data?.nextBefore && <button className="nb-btn" type="button" onClick={() => setBefore(data.nextBefore)}>Older messages</button>}
+        {!loading && !error && data?.nextBefore && <button className="nb-btn" type="button" onClick={() => setBefore(data.nextBefore)}>Older messages</button>}
         {before !== null && <button className="nb-btn" type="button" onClick={() => setBefore(null)}>Latest messages</button>}
       </>}
     </details>

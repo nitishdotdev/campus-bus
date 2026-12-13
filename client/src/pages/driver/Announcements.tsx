@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { formatKolkataDateTime } from '@campusbus/shared';
 import { useDriver } from '../../components/driver/DriverLayout';
 
 /** Announcements for drivers. Read state is kept per browser, as it is for students. */
 export function DriverAnnouncementsPage() {
   const { announcements, announcementsError, unreadCount, isRead, markRead } = useDriver();
+  const [alertsOnly, setAlertsOnly] = useState(false);
+  const visible = announcements?.filter(a => !alertsOnly || a.severity === 'alert');
   const unreadIds = (announcements ?? []).filter((a) => !isRead(a.id)).map((a) => a.id);
 
   return (
@@ -24,8 +27,13 @@ export function DriverAnnouncementsPage() {
       {announcements === null && !announcementsError && <p className="nb-loading-line" role="status">Loading announcements…</p>}
       {announcements?.length === 0 && <p className="nb-empty">No announcements right now.</p>}
 
+      {Boolean(announcements?.length) && <label className="nb-radio">
+        <input type="checkbox" checked={alertsOnly} onChange={e => setAlertsOnly(e.target.checked)} />
+        Alerts only
+      </label>}
+      {alertsOnly && visible?.length === 0 && Boolean(announcements?.length) && <p role="status">No active alerts.</p>}
       <ul className="nb-stack" aria-label="Announcements">
-        {announcements?.map((a) => {
+        {visible?.map((a) => {
           const read = isRead(a.id);
           return (
             <li key={a.id} className={`nb-card nb-announcement${a.severity === 'alert' ? ' nb-card-alert' : ''}${read ? '' : ' unread'}`}>

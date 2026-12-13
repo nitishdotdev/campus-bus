@@ -1,5 +1,5 @@
 import { haversineMeters, INCIDENT_TYPES } from '@campusbus/shared';
-import { DEMO_ROUTES } from './fixtures';
+import { DEMO_ROUTES, demoBusName } from './fixtures';
 import { demoRoadLegs } from './geography';
 import {
   assignedDriverName, recordAudit, type AdminAssignment, type AdminBus, type AdminRoute,
@@ -518,10 +518,15 @@ export const ADMIN_ROUTES: Route[] = [
       const archived = query.get('archived') === '1';
       const idParam = query.get('id');
       if (idParam !== null && !/^[1-9]\d*$/.test(idParam)) invalid('Bus id must be a positive whole number.');
+      const match = query.get('q')?.trim().toLowerCase();
+      const status = query.get('status');
       const rows = workspace.admin.buses
         .filter((bus) => bus.archived === archived)
         .filter((bus) => idParam === null || bus.id === Number(idParam))
-        .map((bus) => busDto(workspace.admin, bus));
+        .filter((bus) => !status || bus.status === status)
+        .map((bus) => busDto(workspace.admin, bus))
+        .filter(bus => !match || [bus.code, bus.registrationNumber, bus.driverName, bus.routeCode, demoBusName(bus.id, bus.code)]
+          .some(value => value?.toLowerCase().includes(match)));
       return paged(rows, query, 100);
     }
   },
@@ -775,12 +780,20 @@ export const ADMIN_ROUTES: Route[] = [
       const admin = workspace.admin;
       const route = findRouteRecord(admin, id);
       const scheduleId = positiveInt(input.scheduleId, 'Departure');
-      if (!route.schedules.some((schedule) => schedule.id === scheduleId)) fail(404, 'NOT_FOUND', 'No departure on that date.');
+      const date = input.date;
+      if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) invalid('Choose a valid service date.');
+      const departure = new Date(date + 'T00:00:00Z');
+      if (!Number.isFinite(departure.valueOf()) || departure.toISOString().slice(0, 10) !== date) invalid('Choose a valid service date.');
+      const weekday = departure.getUTCDay() || 7;
+      if (!route.schedules.some(schedule => schedule.id === scheduleId && schedule.days.includes(weekday))) {
+        fail(404, 'NOT_FOUND', 'No departure on this date was found.');
+      }
       if (input.status !== 'delayed' && input.status !== 'cancelled' && input.status !== 'clear') invalid('Status must be delayed, cancelled or clear.');
-      admin.serviceNotices = admin.serviceNotices.filter((notice) => !(notice.routeId === id && notice.scheduleId === scheduleId));
+      const note = input.status !== 'clear' ? text(input.note, 'Note', 1, 300) : '';
+      admin.serviceNotices = admin.serviceNotices.filter(notice =>
+        notice.routeId !== id || notice.scheduleId !== scheduleId || notice.serviceDate !== date);
       if (input.status !== 'clear') {
-        const note = text(input.note, 'Note', 1, 300);
-        admin.serviceNotices.push({ id: Math.max(0, ...admin.serviceNotices.map((notice) => notice.id)) + 1, routeId: id, scheduleId, status: input.status, note });
+        admin.serviceNotices.push({ id: Math.max(0, ...admin.serviceNotices.map((notice) => notice.id)) + 1, routeId: id, scheduleId, serviceDate: date, status: input.status, note });
       }
       recordAudit(admin, 'service_notice.updated', 'route', id, nowMs);
       return undefined;
@@ -788,6 +801,22 @@ export const ADMIN_ROUTES: Route[] = [
   },
 
   // Assignments
+  {
+    method: 'GET',
+    pattern: /^\/api\/admin\/assignment-options$/,
+    handler: ({ workspace: { admin } }) => {
+      const assigned = admin.assignments.filter(a => a.active);
+      return {
+        drivers: admin.drivers.filter(d => !d.archived && d.status === 'active').map(d => ({
+          id: d.id, fullName: d.name, assignmentId: assigned.find(a => a.driverId === d.id)?.id ?? null
+        })),
+        buses: admin.buses.filter(b => !b.archived && b.status === 'active').map(b => ({
+          id: b.id, code: b.code, assignmentId: assigned.find(a => a.busId === b.id)?.id ?? null
+        })),
+        routes: admin.routes.filter(r => !r.archived && r.status === 'active').map(({ id, code, name }) => ({ id, code, name }))
+      };
+    }
+  },
   {
     method: 'GET',
     pattern: /^\/api\/admin\/assignments$/,

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 // A measured file boundary keeps the existing intra-shard order and shifts shared work off the slow half.
 // Discovery is live: every new or renamed spec belongs to exactly one of the two contiguous sets.
-const boundary = 'map-rendering.spec.ts';
+const boundary = 'live-connection.spec.ts';
 const [inventoryPath, shard, fileListPath, expectedPath] = process.argv.slice(2);
 if (shard !== '1' && shard !== '2') throw new Error('Required browser shard must be 1 or 2.');
 

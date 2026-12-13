@@ -29,6 +29,7 @@ export interface TripRow {
   started_at: Date;
   ended_at: Date | null;
   next_stop_index: number;
+  departed_stop_index: number | null;
   candidate_index: number | null;
   candidate_since: Date | null;
   last_seq: number | null;
@@ -76,7 +77,13 @@ export interface TripServiceDeps {
  * so concurrent start requests run one after another: exactly one succeeds and the
  * rest find the active trip and receive 409.
  */
-export async function startTrip(deps: TripServiceDeps, driverId: number, source: TelemetrySource, scheduleId?: number): Promise<TripSummary> {
+export async function startTrip(
+  deps: TripServiceDeps,
+  driverId: number,
+  source: TelemetrySource,
+  scheduleId?: number,
+  assignmentId?: number
+): Promise<TripSummary> {
   const trip = await withTransaction(deps.db, async (c) => {
     await assertUserCollegeActive(c, driverId);
     // Match assignment creation: lock the driver, then the bus, before taking assignment/route locks.
@@ -100,6 +107,11 @@ export async function startTrip(deps: TripServiceDeps, driverId: number, source:
       [driverId, bus.id]
     );
     if (!asg) throw fail(409, 'NO_ASSIGNMENT', 'You do not have an active bus assignment.');
+    // Compare against the locked assignment, never select an assignment
+    // supplied by the client. Older clients may omit this precondition.
+    if (assignmentId !== undefined && asg.id !== assignmentId) {
+      throw fail(409, 'ASSIGNMENT_CHANGED', 'Your assignment changed. Review the new bus and route before starting.');
+    }
     if (asg.route_status !== 'active') throw fail(409, 'ROUTE_DISABLED', 'Your route is disabled. Contact the transport office.');
     if (source === 'simulated' && !deps.config.simulatedGpsAllowed) {
       throw fail(403, 'SIMULATION_DISABLED', 'Simulated GPS is not available in this environment.');
@@ -223,6 +235,12 @@ export async function recordTelemetry(
       throw fail(422, verdict.reason, `Telemetry rejected: ${verdict.reason}.`);
     }
 
+    // Device clocks may lag slightly at departure. A cached fix from an
+    // earlier journey must not seed a new trip or its first stop candidate.
+    if (recordedAt.getTime() < t.started_at.getTime() - 60_000) {
+      throw fail(422, 'STALE_TIMESTAMP', 'This location predates the trip. Wait for a new GPS fix.');
+    }
+
     const { rows: [receipt] } = await c.query<{ received_at: Date }>(
       `INSERT INTO telemetry_samples (trip_id, seq, lat, lng, accuracy_m, heading_deg, speed_mps, recorded_at, source)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING received_at`,
@@ -233,23 +251,35 @@ export async function recordTelemetry(
       'SELECT lat, lng FROM stops WHERE route_id = $1 ORDER BY position',
       [t.route_id]
     );
+    // Only inspect history when a candidate could actually advance. The
+    // trip/sequence index bounds this read even for a very long journey.
+    const confirming = t.candidate_since &&
+      recordedAt.getTime() - t.candidate_since.getTime() >= deps.config.geofence.dwellMs;
+    const dwellFixes = confirming ? (await c.query<PreviousSample>(
+      `SELECT seq, lat, lng, accuracy_m AS "accuracyM",
+              (extract(epoch FROM recorded_at) * 1000)::float8 AS "recordedAtMs"
+         FROM telemetry_samples WHERE trip_id = $1 AND seq < $2 ORDER BY seq DESC LIMIT 32`,
+      [t.id, s.seq]
+    )).rows : [];
     const next = advanceProgress(
       stopRows.rows,
       {
         nextIndex: t.next_stop_index,
+        departedPrevious: t.departed_stop_index === t.next_stop_index - 1,
         candidate:
           t.candidate_index !== null && t.candidate_since
             ? { index: t.candidate_index, sinceMs: t.candidate_since.getTime() }
             : null
       },
-      { lat: s.lat, lng: s.lng, accuracyM: s.accuracyM, recordedAtMs: recordedAt.getTime() },
-      deps.config.geofence
+      { lat: s.lat, lng: s.lng, accuracyM: s.accuracyM, speedMps: s.speedMps, recordedAtMs: recordedAt.getTime() },
+      deps.config.geofence,
+      dwellFixes
     );
 
     await c.query(
       `UPDATE trips
           SET last_seq = $2, last_recorded_at = $3, last_lat = $4, last_lng = $5, last_accuracy_m = $6,
-              next_stop_index = $7, candidate_index = $8, candidate_since = $9
+              next_stop_index = $7, candidate_index = $8, candidate_since = $9, departed_stop_index = $10
         WHERE id = $1`,
       [
         t.id,
@@ -260,7 +290,8 @@ export async function recordTelemetry(
         s.accuracyM,
         next.nextIndex,
         next.candidate?.index ?? null,
-        next.candidate ? new Date(next.candidate.sinceMs) : null
+        next.candidate ? new Date(next.candidate.sinceMs) : null,
+        next.departedPrevious ? next.nextIndex - 1 : null
       ]
     );
 
