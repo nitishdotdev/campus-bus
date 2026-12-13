@@ -21,6 +21,11 @@ export interface FounderAnalytics {
     monthlyActiveUsers: number | null;
     weeklyActiveStudents: number | null;
     firstObservedAccounts: number | null;
+    retention?: {
+      snapshotThrough: string;
+      firstEligibleCohortDay: string | null;
+      returns: Array<{ day: 1 | 7 | 30; eligibleAccounts: number; returnedAccounts: number }>;
+    };
   };
   daily: Array<{ date: string; registrations: number; tripsStarted: number; tripsCompleted: number }>;
 }

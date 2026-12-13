@@ -45,3 +45,16 @@ authorized read surface. Prefer existing provider connectors for external
 sources and an approved first-party authenticated mechanism for native metrics.
 Do not export individual trips, GPS, private messages or account data to an
 agent, or create public access or authentication shortcuts for convenience.
+
+## On-demand private report
+
+In **Super Admin → Analytics → Founder report**, select Today, Last 7 days,
+Last 30 days, or a custom range and open **View report**. Use a past custom
+end date for a closed period. The text uses the currently visible aggregate
+snapshot, with a timestamp, IST range, and explicit coverage limits. Copying
+is a deliberate browser action; manual text selection works if the clipboard
+is unavailable. There is no new API, persisted report, automatic delivery,
+or external data transfer. If enabled and observed cohort data is available,
+the report includes exact-day observed returns, not signup retention.
+Acquisition, funnels, search, reliability and feedback are not included. Scheduled
+delivery still requires a separately authorized aggregate-only reader.

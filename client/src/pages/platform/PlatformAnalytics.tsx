@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { ApiError } from '../../lib/api';
 import { getFounderAnalytics, presetRange, todayInKolkata, validateAnalyticsRange, type AnalyticsPreset, type AnalyticsRange, type FounderAnalytics } from '../../lib/founderAnalytics';
 import { usePlatformAuth } from '../../lib/platformAuth';
+import { FounderReport } from './FounderReport';
 import './analytics.css';
 
 const number = new Intl.NumberFormat('en-IN');
@@ -163,8 +164,11 @@ function NativeMetrics({ data }: { data: FounderAnalytics }) {
       {!engagement && <p>Meaningful activity and retention are not collected here. These counts cannot be used as DAU, WAU, MAU, conversions, or a return rate.</p>}
       {engagement && <EngagementSummary data={engagement} />}
     </section>
+    <FounderReport data={data} />
   </>;
 }
+
+const returnPercent = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 1 });
 
 function EngagementSummary({ data }: { data: NonNullable<FounderAnalytics['engagement']> }) {
   const values: [string, number | null][] = [
@@ -180,6 +184,27 @@ function EngagementSummary({ data }: { data: NonNullable<FounderAnalytics['engag
     <dl className="sa-analytics-metrics">
       {values.map(([label, value]) => <div key={label}>
         <dt>{label}</dt><dd><strong>{value === null ? 'Insufficient history' : number.format(value)}</strong></dd>
+      </div>)}
+    </dl>
+    {data.retention && <RetentionSummary data={data.retention} />}
+  </>;
+}
+
+type ObservedRetention = NonNullable<NonNullable<FounderAnalytics['engagement']>['retention']>;
+
+function RetentionSummary({ data }: { data: ObservedRetention }) {
+  return <>
+    <h3>Observed retention</h3>
+    <p>Returns on the exact day shown after an account’s first recorded action in retained data. Cohorts come from the selected period; only days closed by {data.snapshotThrough} IST count. This is not signup retention.</p>
+    {data.firstEligibleCohortDay && <p>First observed cohort in the selected period: {data.firstEligibleCohortDay} IST.</p>}
+    <dl className="sa-analytics-metrics">
+      {data.returns.map(({ day, eligibleAccounts, returnedAccounts }) => <div key={day}>
+        <dt>Day {day} return</dt>
+        <dd>{eligibleAccounts === 0
+          ? <strong>Insufficient history</strong>
+          : <><strong>{returnPercent.format(returnedAccounts / eligibleAccounts)}</strong>
+            <span>{number.format(returnedAccounts)} of {number.format(eligibleAccounts)} eligible accounts</span></>}
+        </dd>
       </div>)}
     </dl>
   </>;

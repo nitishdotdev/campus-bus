@@ -48,6 +48,43 @@ async function createDb(name: string): Promise<void> {
   created.push(name);
 }
 
+/** Populate Growth Intelligence tables with synthetic records, when those migrations are present. */
+async function seedGrowthFixtures(url: string, applied: readonly string[]): Promise<void> {
+  const feedback = applied.includes('031_feedback.sql');
+  const activity = applied.includes('032_meaningful_activity.sql');
+  if (!feedback && !activity) return;
+
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  try {
+    if (feedback) {
+      const submitted = await c.query(
+        `INSERT INTO public.product_feedback (submitted_by, category, message, rating, status)
+         SELECT id, 'bug', 'Synthetic recovery drill feedback.', 4, 'resolved'
+           FROM public.users WHERE email = 'student@campusbus.test'`
+      );
+      const withdrawn = await c.query(
+        `INSERT INTO public.product_feedback (submitted_by, category, message, rating, withdrawn_at)
+         SELECT id, 'general', NULL, NULL, now()
+           FROM public.users WHERE email = 'driver1@campusbus.test'`
+      );
+      if (submitted.rowCount !== 1 || withdrawn.rowCount !== 1) throw new Error('Expected two recovery feedback fixtures.');
+      console.log('Seeded feedback fixtures: one submitted, one withdrawn.');
+    }
+    if (activity) {
+      const observed = await c.query(
+        `INSERT INTO public.meaningful_activity_days (user_id, active_on, role)
+         SELECT id, (now() AT TIME ZONE 'Asia/Kolkata')::date, role FROM public.users
+          WHERE email IN ('student@campusbus.test', 'driver1@campusbus.test')`
+      );
+      if (observed.rowCount !== 2) throw new Error('Expected a student and a driver recovery activity fixture.');
+      console.log('Seeded activity fixtures: one student and one driver.');
+    }
+  } finally {
+    await c.end();
+  }
+}
+
 type Snapshot = Map<string, { n: number; digest: string }>;
 
 async function snapshot(url: string, probe = false): Promise<Snapshot> {
@@ -111,8 +148,9 @@ async function main(): Promise<void> {
     log('Create source database, migrate, seed demo data');
     await createDb(SRC);
     await createDb(DST);
-    await migrate(dbUrl(SRC), false, (l) => console.log(l));
+    const sourceMigrations = await migrate(dbUrl(SRC), false, (l) => console.log(l));
     await seedDemo({ ...env, DEMO_PASSWORD: DEMO, NODE_ENV: 'development' } as NodeJS.ProcessEnv);
+    await seedGrowthFixtures(dbUrl(SRC), sourceMigrations);
     const source = await snapshot(dbUrl(SRC));
 
     log('Back up with scripts/db-backup.mjs');

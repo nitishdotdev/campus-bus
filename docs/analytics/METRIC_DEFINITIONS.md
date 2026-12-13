@@ -29,7 +29,7 @@ invalid configuration fails just the analytics route. Inventory figures
 do not exclude every object provisioned by a test account; they are inventory,
 not a product-adoption proxy. No schema migration or analytics write is used.
 
-No North Star, retention, signup funnels, sessions, or paid-provider metrics
+No North Star, signup retention, signup funnels, sessions, or paid-provider metrics
 are claimed by this endpoint. Collecting enough eligible events and verifying
 those definitions is separate work. See [Founder reporting](FOUNDER_REPORTING.md).
 
@@ -50,3 +50,22 @@ respectively. The student-only weekly measure is new route savers, not
 all transportation activity. Data younger than a window is reported as
 insufficient history. First observed in retained data is **not** lifetime
 activation. An old first record does not prove uninterrupted collection.
+
+### Observed Day 1, 7 and 30 returns
+
+The cohort day is each eligible account’s earliest observed action **in
+retained data**, not its registration date or first-ever action. Only cohort
+days in the selected period count, and an earlier retained observation
+excludes the account from a later cohort. For each horizon, the denominator
+includes only accounts whose exact return day is no later than the selected
+end date and has fully closed in IST. The numerator is those same accounts
+with any measured action on that exact return date. Multiple roles or
+repeated actions do not count an account twice. No matured accounts means
+insufficient history; matured accounts with no observed return means 0%.
+
+This is a best-effort observed cohort, not a measurement of all CampusBus
+users. The rolling retention window can move an account’s first observed
+date forward; unavailable days and missed actions can distort the ratio.
+Current platform grants and configured fixture accounts are excluded. The
+endpoint returns only aggregate counts and dates, with no per-account rows.
+It makes no new writes and stays behind the existing disabled-by-default flag.

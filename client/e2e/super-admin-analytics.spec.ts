@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './support/test';
 
-async function mockAnalytics(page: Page, mode: 'metrics' | 'retry' | 'signedOut' = 'metrics') {
+async function mockAnalytics(page: Page, mode: 'metrics' | 'retention' | 'retry' | 'signedOut' = 'metrics') {
   const now = new Date('2026-12-13T17:30:00Z');
   await page.clock.setFixedTime(now);
   const windows: Array<[string, string]> = [];
@@ -23,8 +23,21 @@ async function mockAnalytics(page: Page, mode: 'metrics' | 'retry' | 'signedOut'
     const empty = mode === 'retry';
     return route.fulfill({ json: {
       range: { start, end, timezone: 'Asia/Kolkata' },
-      asOf: '2026-12-13T18:30:00Z',
-      coverage: { accountExclusionsConfigured: false, engagement: 'not_collected' },
+      asOf: now.toISOString(),
+      coverage: { accountExclusionsConfigured: false, engagement: mode === 'retention' && start === '2026-11-14' ? 'limited_actions' : 'not_collected' },
+      ...(mode === 'retention' && start === '2026-11-14' ? { engagement: {
+        firstRecordedOn: '2026-11-14', retainedSince: '2026-09-14', windowEnd: end,
+        dailyActiveUsers: 1, weeklyActiveUsers: 4, monthlyActiveUsers: null,
+        weeklyActiveStudents: 3, firstObservedAccounts: 4,
+        retention: {
+          snapshotThrough: '2026-12-12', firstEligibleCohortDay: '2026-11-14',
+          returns: [
+            { day: 1, eligibleAccounts: 4, returnedAccounts: 1 },
+            { day: 7, eligibleAccounts: 2, returnedAccounts: 0 },
+            { day: 30, eligibleAccounts: 0, returnedAccounts: 0 }
+          ]
+        }
+      } } : {}),
       users: { total: 14, activeAccounts: 11, registrations: empty ? 0 : 3, byRole: { student: 10, driver: 3, admin: 1 } },
       colleges: { total: 4, activeStatus: 3, operationallyActive: 2 },
       buses: { total: 10, inService: 8, running: 1 },
@@ -73,5 +86,42 @@ test('a college session cannot render the founder UI or request the analytics en
   await page.goto('/super-admin/dashboard?view=analytics');
   await expect(page).toHaveURL(/\/admin$/);
   await expect(page.getByRole('heading', { name: 'Analytics', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Founder report' })).toHaveCount(0);
   expect(windows).toHaveLength(0);
+});
+
+test('founder report uses the selected snapshot and remains copyable if clipboard access fails', async ({ page }) => {
+  await mockAnalytics(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new DOMException('Denied in test', 'NotAllowedError')) }
+    });
+  });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/super-admin/dashboard?view=analytics');
+  const report = page.getByRole('region', { name: 'Founder report' });
+  await report.getByText('View report').click();
+  await expect(report.getByRole('textbox', { name: 'Report text' })).toHaveValue(/2026-12-07 to 2026-12-13 IST/);
+  await report.getByRole('button', { name: 'Copy private report' }).click();
+  await expect(report.getByRole('status')).toContainText('Select and copy');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  await page.getByLabel('Date range').selectOption('today');
+  await report.getByText('View report').click();
+  await expect(report.getByRole('textbox', { name: 'Report text' })).toHaveValue(/Selected period: 2026-12-13 IST/);
+});
+
+test('observed retention distinguishes matured zero from an immature cohort', async ({ page }) => {
+  await mockAnalytics(page, 'retention');
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/super-admin/dashboard?view=analytics');
+  await page.getByLabel('Date range').selectOption('30');
+  await expect(page.getByRole('heading', { name: 'Observed retention' })).toBeVisible();
+  for (const [day, rate] of [[1, '25%1 of 4 eligible accounts'], [7, '0%0 of 2 eligible accounts'], [30, 'Insufficient history']] as const) {
+    const tile = page.getByRole('term').filter({ hasText: `Day ${day} return` }).locator('..');
+    await expect(tile.getByRole('definition')).toHaveText(rate);
+  }
+  await expect(page.getByText('This is not signup retention.', { exact: false })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

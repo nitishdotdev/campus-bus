@@ -71,3 +71,45 @@ security, hosted CI, permissions, and recovery gates.
   notice now describes first-party measurement and feedback retention.
   First-party measurement still has a policy and eligibility blocker;
   default remains off. Activity counts are explicitly partial.
+
+### Founder reporting continuation
+
+- Added a private on-demand Super Admin report for the selected analytics
+  date range. It uses the existing MFA-scoped snapshot, no new endpoint, no
+  persistent report files, and no external sends. Closed versus partial day,
+  missing coverage, numerical zero, and unavailable fields remain distinct.
+  Scheduled reporting and unsupported metrics are explicitly out of scope
+  for this slice.
+- Focused local evidence: 5 date/report unit tests and 4 Chromium dashboard
+  checks passed, including 320 px layout, date changes, rejected clipboard
+  recovery, and exclusion of college-only sessions. Uses synthetic fixtures.
+
+### Independent seeded recovery
+
+Exact draft `b9815f9ac6c52b6cc8590db183276aa91ace3224`, Node 22.23.5 and disposable
+PostgreSQL 16.16: the backup/restore scripts matched row counts and content
+fingerprints for all 35 tables, including two feedback rows (one withdrawn
+and cleared) and three student/driver activity rows. Migration replay was
+a no-op, and a second restore into a populated destination passed. A
+same-count content change was detected. The previous app `5a49bb9` returned
+readiness and successfully signed in Student, Driver and College Admin
+accounts against the restored 031/032 schema. This did not use production
+credentials, verify production Super Admin MFA, or establish a fresh Neon
+production recovery point.
+
+### Observed retention and recovery coverage
+
+- Added first-observed daily cohorts with Day 1, 7 and 30 exact-day
+  returns. Only cohorts whose follow-up day has closed in IST are counted
+  for that horizon. The dashboard and private report distinguish insufficient
+  history from a mature cohort with zero observed returns. This is retained
+  action data, not signup retention or proof of uninterrupted collection.
+  No raw account rows are returned and collection remains disabled by default.
+- The standard disposable recovery drill now seeds synthetic feedback and
+  activity rows for migrations 031/032 so fingerprint checks exercise both
+  tables rather than only proving that empty tables restore.
+- Local evidence: 13 PostgreSQL analytics checks, an independent populated
+  recovery and three-role previous-release check, 5 Chromium founder analytics
+  cases and 5 date/report unit checks passed. These are not production data
+  or a substitute for exact-head hosted checks and a fresh production
+  recovery point.

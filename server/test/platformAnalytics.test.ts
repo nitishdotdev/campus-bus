@@ -185,7 +185,14 @@ describe('platform analytics on migrated PostgreSQL', () => {
       engagement: {
         firstRecordedOn: null, retainedSince: expect.any(String), windowEnd: '2020-03-01',
         dailyActiveUsers: null, weeklyActiveUsers: null, monthlyActiveUsers: null,
-        weeklyActiveStudents: null, firstObservedAccounts: null
+        weeklyActiveStudents: null, firstObservedAccounts: null,
+        retention: {
+          snapshotThrough: '2020-03-01', firstEligibleCohortDay: null, returns: [
+            { day: 1, eligibleAccounts: 0, returnedAccounts: 0 },
+            { day: 7, eligibleAccounts: 0, returnedAccounts: 0 },
+            { day: 30, eligibleAccounts: 0, returnedAccounts: 0 }
+          ]
+        }
       },
       coverage: { accountExclusionsConfigured: true, engagement: 'limited_actions' }
     });
@@ -265,6 +272,54 @@ describe('platform analytics on migrated PostgreSQL', () => {
     expect((await db.query(
       "SELECT 1 FROM meaningful_activity_days WHERE active_on < (now() AT TIME ZONE 'Asia/Kolkata')::date - 90"
     )).rowCount).toBe(0);
+  });
+
+  it('reports only exact-day returns from mature, distinct first-observed cohorts as of the selected end', async () => {
+    await db.query('DELETE FROM meaningful_activity_days');
+    await db.query(
+      `INSERT INTO meaningful_activity_days (user_id, active_on, role)
+       SELECT fixture.user_id, (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date - fixture.days_ago,
+              fixture.role
+       FROM (VALUES
+         ($1::bigint, 31, 'student'), ($1, 30, 'student'), ($1, 30, 'driver'), ($1, 24, 'student'),
+         ($1, 1, 'student'),
+         ($2, 8, 'driver'), ($2, 0, 'driver'),
+         ($3, 32, 'driver'), ($3, 31, 'driver'), ($3, 2, 'driver'),
+         ($4, 40, 'driver'), ($4, 39, 'driver')
+       ) AS fixture(user_id, days_ago, role)`,
+      [mainStudent, mainDriver, excluded, owner]
+    );
+    const dates = (await db.query<{ today: string; yesterday: string; from: string; later: string; oldEnd: string }>(
+      `SELECT to_char(today, 'YYYY-MM-DD') AS today, to_char(today - 1, 'YYYY-MM-DD') AS yesterday,
+              to_char(today - 40, 'YYYY-MM-DD') AS "from", to_char(today - 30, 'YYYY-MM-DD') AS later,
+              to_char(today - 2, 'YYYY-MM-DD') AS "oldEnd"
+       FROM (SELECT (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date AS today) AS dates`
+    )).rows[0]!;
+    const metrics = (start: string, end: string) =>
+      platformAnalytics(db, { start, end, timezone: 'Asia/Kolkata' }, [excluded], true);
+    expect(await metrics(dates.from, dates.today)).toMatchObject({
+      engagement: {
+        retention: { snapshotThrough: dates.yesterday, returns: [
+          { day: 1, eligibleAccounts: 2, returnedAccounts: 1 },
+          { day: 7, eligibleAccounts: 2, returnedAccounts: 1 },
+          { day: 30, eligibleAccounts: 1, returnedAccounts: 1 }
+        ] }
+      }
+    });
+    expect(await metrics(dates.later, dates.today)).toMatchObject({
+      engagement: { retention: { returns: [
+        { day: 1, eligibleAccounts: 1, returnedAccounts: 0 },
+        { day: 7, eligibleAccounts: 1, returnedAccounts: 0 },
+        { day: 30, eligibleAccounts: 0, returnedAccounts: 0 }
+      ] } }
+    });
+    expect(await metrics(dates.from, dates.oldEnd)).toMatchObject({
+      engagement: { retention: { snapshotThrough: dates.oldEnd, returns: [
+        { day: 1, eligibleAccounts: 2, returnedAccounts: 1 },
+        { day: 7, eligibleAccounts: 1, returnedAccounts: 1 },
+        { day: 30, eligibleAccounts: 0, returnedAccounts: 0 }
+      ] } }
+    });
   });
 
   it('re-checks the platform grant before returning cached aggregates', async () => {
