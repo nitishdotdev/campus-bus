@@ -61,18 +61,14 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Production build
-        run: |
-          npm run build
-          test "$(cat server/dist/release-revision)" = "$GITHUB_SHA"
-
-      - name: Verify Vercel production build and source-map policy
+      - name: Build and verify the production release
         env:
           VERCEL_ENV: production
           VITE_SOCKET_URL: https://campus-bus-klef.onrender.com
           VITE_RELEASE_REVISION: ${{ github.sha }}
         run: |
-          npm run build:web
+          npm run build
+          test "$(cat server/dist/release-revision)" = "$GITHUB_SHA"
           test -z "$(find client/dist -name '*.map' -print -quit)"
           grep -F 'wss://campus-bus-klef.onrender.com' client/dist/index.html
           grep -F "name=\"campusbus-revision\" content=\"$GITHUB_SHA\"" client/dist/index.html
@@ -218,11 +214,16 @@ jobs:
         env:
           CAMPUSBUS_CAPTURE: ${{ matrix.browser == 'chromium' && '1' || '' }}
         run: |
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/browser-inventory.json" \
+            npx playwright test --forbid-only --list --reporter=json --project=${{ matrix.browser }}
+          node ../scripts/plan-browser-shard.mjs "$RUNNER_TEMP/browser-inventory.json" ${{ matrix.shard }} \
+            "$RUNNER_TEMP/browser-files.txt" "$RUNNER_TEMP/browser-expected.json"
           PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/campusbus-browser-shard.json" \
-            npx playwright test --forbid-only --reporter=list,json --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/2
+            npx playwright test --forbid-only --reporter=list,json --project=${{ matrix.browser }} \
+              --test-list "$RUNNER_TEMP/browser-files.txt"
 
       - name: Require a complete browser test result
-        run: node scripts/require-browser-results.mjs "$RUNNER_TEMP/campusbus-browser-shard.json"
+        run: node scripts/require-browser-results.mjs "$RUNNER_TEMP/campusbus-browser-shard.json" "$RUNNER_TEMP/browser-expected.json"
 
       - name: Store synthetic dashboard screenshots
         if: always() && github.event_name == 'pull_request' && matrix.browser == 'chromium'
