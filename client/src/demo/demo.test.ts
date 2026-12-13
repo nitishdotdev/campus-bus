@@ -116,6 +116,25 @@ describe('shared College Admin demo workspace', () => {
     await expect(handleDemoRequest('GET', '/api/driver/trips?status=active')).resolves.toMatchObject({ total: 0 });
   });
 
+  it('retains distinct service dates for the same departure and clears only the selected date', async () => {
+    const monday = '2027-01-04';
+    const tuesday = '2027-01-05';
+    const departure = '/api/admin/routes/2/service-notice';
+    await handleDemoRequest('PUT', departure, { scheduleId: 3, date: monday, status: 'cancelled', note: 'Maintenance' });
+    await handleDemoRequest('PUT', departure, { scheduleId: 3, date: tuesday, status: 'delayed', note: 'Late start' });
+    const readNotices = () => handleDemoRequest('GET', '/api/service-notices') as Promise<{
+      notices: Array<{ scheduleId: number; serviceDate: string; status: string }>;
+    }>;
+    const dates = async () => (await readNotices()).notices
+      .filter(notice => notice.scheduleId === 3 && [monday, tuesday].includes(notice.serviceDate));
+    expect(await dates()).toMatchObject([
+      { serviceDate: monday, status: 'cancelled' },
+      { serviceDate: tuesday, status: 'delayed' }
+    ]);
+    await handleDemoRequest('PUT', departure, { scheduleId: 3, date: monday, status: 'clear' });
+    expect(await dates()).toMatchObject([{ serviceDate: tuesday, status: 'delayed' }]);
+  });
+
   it('carries assignment acknowledgments into Admin and clears them on reassignment', async () => {
     const { acknowledgedAt } = await handleDemoRequest('POST', '/api/driver/assignments/1/acknowledge') as { acknowledgedAt: string };
     expect(acknowledgedAt).toBeTruthy();

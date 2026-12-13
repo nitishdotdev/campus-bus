@@ -62,3 +62,22 @@ test('phone overview keeps fleet setup guidance and compact, keyboard-accessible
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/admin\/trips$/);
 });
+
+test('dragging the demo fleet map pauses following without clearing the selected bus', async ({ page }) => {
+  await page.goto('/demo/admin');
+  const bus = page.getByRole('button', { name: 'Select bus CB-01', exact: true });
+  await bus.click();
+  const follow = page.getByRole('button', { name: 'Follow CB-01', exact: true });
+  const following = page.getByRole('button', { name: 'Stop following CB-01', exact: true });
+  await follow.click();
+  await expect(following).toHaveAttribute('aria-pressed', 'true');
+  const map = page.getByRole('region', { name: 'Live fleet map of campus buses and routes' });
+  await map.scrollIntoViewIfNeeded();
+  const area = (await map.boundingBox())!;
+  await page.mouse.move(area.x + area.width * 0.30, area.y + area.height * 0.75);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width * 0.48, area.y + area.height * 0.75, { steps: 6 });
+  await page.mouse.up();
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  await expect(bus).toHaveAttribute('aria-pressed', 'true');
+});

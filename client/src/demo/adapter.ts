@@ -1,7 +1,7 @@
 import { DEFAULT_THRESHOLDS, INCIDENT_TYPES, type BusLive } from '@campusbus/shared';
 import type { DemoTransport } from '../lib/api';
 import { type Context, type Route, bodyObject, fail, positiveInt } from './adapterCore';
-import { visitorAssignmentId, visitorBusId, type AdminBus, type AdminRoute } from './adminModel';
+import { demoServiceDate, visitorAssignmentId, visitorBusId, type AdminBus, type AdminRoute } from './adminModel';
 import { ADMIN_ROUTES, routeDto } from './adminRoutes';
 import { demoBusStates, demoFixForTrip } from './simulator';
 import {
@@ -25,10 +25,6 @@ function findRoute(workspace: DemoWorkspace, routeId: number | null): AdminRoute
 
 function findBus(workspace: DemoWorkspace, busId: number): AdminBus | undefined {
   return workspace.admin.buses.find((bus) => bus.id === busId && !bus.archived);
-}
-
-function serviceDate(nowMs: number): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(nowMs);
 }
 
 function unreadCount(workspace: DemoWorkspace, tripId: number): number {
@@ -181,11 +177,10 @@ const ROUTES: Route[] = [
   {
     method: 'GET',
     pattern: /^\/api\/service-notices$/,
-    handler: ({ workspace, nowMs }) => ({
+    handler: ({ workspace }) => ({
       notices: workspace.admin.serviceNotices.map((notice) => ({
         ...notice,
-        routeName: findRoute(workspace, notice.routeId)?.name ?? '',
-        serviceDate: serviceDate(nowMs)
+        routeName: findRoute(workspace, notice.routeId)?.name ?? ''
       }))
     })
   },
@@ -245,7 +240,7 @@ const ROUTES: Route[] = [
         status: 'active',
         busId: bus.busId,
         routeId: bus.routeId as number,
-        serviceDate: serviceDate(ctx.nowMs)
+        serviceDate: demoServiceDate(ctx.nowMs)
       }))
     })
   },

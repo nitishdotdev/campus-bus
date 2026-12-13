@@ -31,6 +31,7 @@ export interface FleetMapProps {
   /** Increment to fit the view to every bus and route. Fitting never happens on GPS updates. */
   fitToken: number;
   follow?: boolean;
+  onPauseFollow?: () => void;
   /** Re-selecting the same bus after manually panning away should reveal it again. */
   focusToken?: number;
   nowMs?: number;
@@ -136,7 +137,7 @@ function popupHtml(bus: BusLive, rows: [string, string][], demo: boolean): strin
  * The same buses can be chosen from the table beside the map. The view is fitted only on first load and
  * when fitToken changes.
  */
-export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpenDetails, describeBus, fitToken, follow = false, focusToken = 0, nowMs, label }: FleetMapProps) {
+export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpenDetails, describeBus, fitToken, follow = false, onPauseFollow, focusToken = 0, nowMs, label }: FleetMapProps) {
   const demo = useIsDemo();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -145,8 +146,8 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
   const popupRef = useRef<L.Popup | null>(null);
   const fittedRef = useRef(false);
   const overviewRef = useRef(true);
-  const handlersRef = useRef({ onSelect, onOpenDetails, describeBus });
-  handlersRef.current = { onSelect, onOpenDetails, describeBus };
+  const handlersRef = useRef({ onSelect, onOpenDetails, describeBus, follow, onPauseFollow });
+  handlersRef.current = { onSelect, onOpenDetails, describeBus, follow, onPauseFollow };
   const [tileState, setTileState] = useState<'ok' | 'failed'>('ok');
   const [mapReady, setMapReady] = useState(false);
   const routesRef = useRef(routes);
@@ -184,6 +185,10 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     else osmTileLayer(setTileState).addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', () => handlersRef.current.onSelect(null));
+    // Manual dragging pauses follow; programmatic auto-pans never trigger dragstart.
+    map.on('dragstart', () => {
+      if (handlersRef.current.follow) handlersRef.current.onPauseFollow?.();
+    });
     fittedRef.current = false;
     overviewRef.current = true;
     map.on('movestart', () => { overviewRef.current = false; });
