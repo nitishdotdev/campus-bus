@@ -15,6 +15,7 @@ type StopLike = { name: string; position: number };
 export function AvailableBusesPage() {
   const isDemo = useIsDemo();
   const filterId = useId();
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const { routes, routesError, savedRoutes, savedRoutesError, savingRoute, toggleSavedRoute } = useStudent();
   const fleet = useAccessibleFleet(routes);
   const [query, setQuery] = useState('');
@@ -74,9 +75,18 @@ export function AvailableBusesPage() {
           <span>Search by bus or route</span>
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Bus number, route or stop" />
         </label>
-        <details>
-          <summary>Filters &amp; sorting{filterCount > 0 && ` (${filterCount} active)`}</summary>
-          <div className="nb-toolbar nb-toolbar-filters">
+        <div>
+          <button
+            type="button"
+            className="nb-bus-filter-toggle"
+            aria-expanded={filtersOpen}
+            aria-controls={`${filterId}-options`}
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <span aria-hidden="true">{filtersOpen ? '▾' : '▸'}</span>
+            Filters &amp; sorting{filterCount > 0 && ` (${filterCount} active)`}
+          </button>
+          <div id={`${filterId}-options`} className="nb-toolbar nb-toolbar-filters" hidden={!filtersOpen}>
             <div className="nb-field">
               <label htmlFor={`${filterId}-trip`}>Trip</label>
               <select id={`${filterId}-trip`} value={trip} onChange={(e) => setParams(e.target.value === 'all' ? {} : { trip: e.target.value })}>
@@ -105,7 +115,7 @@ export function AvailableBusesPage() {
               <button type="button" className="nb-btn" disabled={!filtersActive} onClick={resetFilters}>Reset filters</button>
             </div>
           </div>
-        </details>
+        </div>
       </div>
 
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Buses could not load: {routesError}</p>}

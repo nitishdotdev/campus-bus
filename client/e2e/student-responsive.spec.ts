@@ -23,7 +23,7 @@ test('My Bus offers a touch-sized route selection link when no route is preferre
   await expect(page).toHaveURL(/\/student\/buses$/);
   await expect(page.getByRole('heading', { name: 'Available Buses', exact: true })).toBeVisible();
   const search = page.getByRole('search', { name: 'Filter buses' });
-  const filters = search.locator('summary');
+  const filters = search.getByRole('button', { name: /^Filters & sorting/ });
   const trip = search.getByRole('combobox', { name: 'Trip', exact: true });
   const map = page.getByRole('link', { name: /View Live Map & Details/ }).first();
   await expect(map).toBeInViewport();

@@ -191,7 +191,7 @@ for (const [role, cfg] of Object.entries(ROLES)) {
           const overlaps = await controlOverlaps(page);
           if (overlaps.length) failures.push(`${where}: overlap ${overlaps.join(' | ')}`);
           if (route.path === '/student/buses') {
-            const summary = page.locator('.nb-bus-search summary');
+            const summary = page.getByRole('button', { name: /^Filters & sorting/ });
             const boarding = page.getByLabel('Boarding stop', { exact: true });
             const destination = page.getByLabel('Destination', { exact: true });
             await expect(summary).toBeVisible();
@@ -242,16 +242,18 @@ test.describe('Student mobile filter disclosure', () => {
   test('opens and closes by touch without moving the collapsed layout', async ({ page }) => {
     await page.goto('/demo/student/buses');
     await expect(page.getByRole('heading', { name: 'Available Buses' })).toBeVisible();
-    const disclosure = page.locator('.nb-bus-search details');
-    const summary = disclosure.locator('summary');
+    const disclosure = page.getByRole('search', { name: 'Filter buses' });
+    const summary = disclosure.getByRole('button', { name: /^Filters & sorting/ });
     const boarding = page.getByLabel('Boarding stop', { exact: true });
     await expect(page.getByRole('list', { name: 'Buses', exact: true }).getByRole('listitem').first()).toBeVisible();
     await expect(boarding).toBeHidden();
     const closedHeight = (await disclosure.boundingBox())!.height;
     await summary.tap();
+    await expect(summary).toHaveAttribute('aria-expanded', 'true');
     await expect(boarding).toBeVisible();
     expect((await disclosure.boundingBox())!.height).toBeGreaterThan(closedHeight);
     await summary.tap();
+    await expect(summary).toHaveAttribute('aria-expanded', 'false');
     await expect(boarding).toBeHidden();
     expect((await disclosure.boundingBox())!.height).toBeCloseTo(closedHeight, 0);
   });

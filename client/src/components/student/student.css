@@ -262,11 +262,14 @@
 .nb-select-label select { max-width: 260px; }
 .nb-toolbar { display: flex; gap: 14px; flex-wrap: wrap; margin: 14px 0 18px; }
 .nb-bus-search { margin-top: 12px; display: grid; gap: 8px; min-width: 0; }
-.nb-bus-search :is(input, details, .nb-field) { min-width: 0; }
-.nb-bus-search summary { cursor: pointer; font-weight: 800; min-height: 44px; padding: 12px 0; box-sizing: border-box; }
-.nb-bus-search summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.nb-bus-search :is(input, .nb-field) { min-width: 0; }
+.nb-bus-filter-toggle {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 2px;
+  border: 0; background: none; color: inherit; font: inherit; font-weight: 800; cursor: pointer;
+}
+.nb-bus-filter-toggle:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 .nb-bus-search .nb-toolbar-filters { margin: 0 0 12px; }
-.nb-bus-search details:not([open]) > .nb-toolbar-filters { display: none; }
+.nb-bus-search .nb-toolbar-filters[hidden] { display: none; }
 .nb-bus-card .nb-track-bus { min-height: 44px; text-align: center; white-space: normal; }
 .nb-bus-card .nb-bus-next strong { font-size: 1.125em; }
 .nb-bus-card .nb-bus-eta { font-variant-numeric: tabular-nums; }
