@@ -33,6 +33,7 @@ export function Landing() {
           <p className="lp-lead">See where your bus is, what stop is next, and when it’s expected to arrive.</p>
           <div className="lp-hero-actions">
             <AccountLink className="lp-button lp-primary" tracking />
+            <Link className="lp-button" to="/demo">Try Live Demo</Link>
             <Link className="lp-button" to="/about">About CampusBus</Link>
           </div>
           <ul className="lp-hero-stickers" aria-label="CampusBus highlights">

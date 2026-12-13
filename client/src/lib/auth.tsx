@@ -20,7 +20,7 @@ interface SessionResponse {
 
 type SignInResult = { user: SessionUser; mustChangePassword: boolean } | { mfa: MfaChallenge };
 
-interface AuthState {
+export interface AuthState {
   user: SessionUser | null;
   /** True after an administrator issued a temporary password; the user must change it first. */
   mustChangePassword: boolean;
@@ -31,7 +31,7 @@ interface AuthState {
   signOut: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthState | null>(null);
+export const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);

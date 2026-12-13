@@ -13,9 +13,14 @@ import { Icon, type IconName } from '../../components/student/Icons';
 import { LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
 import { clearTrackedBus, readTrackedBus, saveTrackedBus } from '../../lib/trackedBus';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 
 export function StudentDashboard() {
+  const p = usePath();
   const { user } = useAuth();
+  // The demo never reads or writes the browser's saved bus choice, so visitors leave no trace in storage.
+  const isDemo = useIsDemo();
+  const storedUserId = isDemo ? undefined : user?.id;
   const { routes, routesError, announcements, announcementsError, unreadCount, isRead, markRead, savedRoutes } = useStudent();
   const fleet = useAccessibleFleet(routes);
   const service = useServiceNotices();
@@ -40,7 +45,7 @@ export function StudentDashboard() {
   // A bus named in the link wins. Otherwise the bus remembered for this student is used, if it belongs to the route shown.
   // Nothing else is chosen automatically: the live panel asks the student to select a bus.
   const urlBusId = Number(params.get('bus')) || null;
-  const remembered = user && urlBusId === null && !requestedRoute ? readTrackedBus(user.id) : null;
+  const remembered = user && !isDemo && urlBusId === null && !requestedRoute ? readTrackedBus(user.id) : null;
   const rememberedRoute = remembered ? routeList.find((r) => r.id === remembered.routeId) ?? null : null;
   const trackedRoute = routeList.find((r) => r.id === trackedRouteId);
   // A newly created route has no bus until the college assigns one. Do not make an
@@ -90,21 +95,21 @@ export function StudentDashboard() {
                 {fleetState === 'loading' ? <span>Checking buses…</span>
                   : fleetState === 'unavailable' ? <span>Bus information unavailable</span>
                   : preferredBus ? (
-                    <Link className="nb-btn" to={`/student?route=${preferredRoute.id}&bus=${preferredBus.busId}#live-panel`}>
+                    <Link className="nb-btn" to={p(`/student?route=${preferredRoute.id}&bus=${preferredBus.busId}#live-panel`)}>
                       View {preferredBus.busCode}
                     </Link>
                   ) : <span>No bus is assigned to this route.</span>}
-                <Link to={`/student/routes/${preferredRoute.id}`}>{preferredStop ? 'Change stop' : 'Set boarding stop'}</Link>
+                <Link to={p(`/student/routes/${preferredRoute.id}`)}>{preferredStop ? 'Change stop' : 'Set boarding stop'}</Link>
               </div>
             </>
           ) : !savedPreference.data || routesState === 'loading' ? <span>Loading your preference…</span> : (
             <>
               <strong>Where do you board?</strong>
-              <Link className="nb-btn nb-btn-yellow" to="/student/buses">Browse available buses</Link>
+              <Link className="nb-btn nb-btn-yellow" to={p('/student/buses')}>Browse available buses</Link>
             </>
           )}
         </div>
-        <Link className="nb-journey-schedule" to="/student/schedules">
+        <Link className="nb-journey-schedule" to={p('/student/schedules')}>
           <span><Icon name="calendar" size={18} /> Next Departure · IST</span>
           <strong>{routesState !== 'ready' || service.error ? 'Check schedules' : !service.data ? 'Loading…' : delayed ? 'Delayed' : upcoming ? upcoming.schedule.departureTime : 'No departure'}</strong>
           <span>{timetableAvailable && upcoming
@@ -118,7 +123,7 @@ export function StudentDashboard() {
         <div className="nb-dash-grid">
           <LiveRoutePanel
             key={`${activeRoute.id}:${urlBusId ?? 'none'}`}
-            route={activeRoute} routes={routeList} userId={user?.id} initialBusId={initialBusId}
+            route={activeRoute} routes={routeList} userId={storedUserId} initialBusId={initialBusId}
             boardingStopId={activeRoute.id === preferredRoute?.id ? preferredStop?.id : undefined}
             onRouteChange={(id) => setParams({ route: String(id) })}
             onTrackRoute={setTrackedRouteId}
@@ -132,7 +137,7 @@ export function StudentDashboard() {
           icon="bus"
           label="Live Buses"
           hint="Buses reporting fresh GPS"
-          to="/student/buses?trip=live"
+          to={p('/student/buses?trip=live')}
           state={fleetState}
           value={activeBuses}
         />
@@ -141,7 +146,7 @@ export function StudentDashboard() {
           icon="route"
           label="Available Buses"
           hint="Buses available to your college"
-          to="/student/buses"
+          to={p('/student/buses')}
           state={fleetState}
           value={fleet.buses.filter((bus) => bus.routeId !== null && bus.busStatus !== 'disabled').length}
         />
@@ -150,7 +155,7 @@ export function StudentDashboard() {
           icon="bell"
           label="Unread Updates"
           hint="Announcements you have not read"
-          to="/student/announcements"
+          to={p('/student/announcements')}
           state={updatesState}
           value={unreadCount}
         />
@@ -164,10 +169,10 @@ export function StudentDashboard() {
             <h2 id="actions-heading">Quick Actions</h2>
           </header>
           <div className="nb-tiles">
-            <QuickTile to="/student/schedules" icon="calendar" label="View Schedules" />
-            <QuickTile to="/student/routes" icon="pin" label="Saved Routes" />
-            <QuickTile to="/student/chat" icon="bell" label="Bus Chat" />
-            <QuickTile to="/student/buses" icon="bus" label="Available Buses" />
+            <QuickTile to={p('/student/schedules')} icon="calendar" label="View Schedules" />
+            <QuickTile to={p('/student/routes')} icon="pin" label="Saved Routes" />
+            <QuickTile to={p('/student/chat')} icon="bell" label="Bus Chat" />
+            <QuickTile to={p('/student/buses')} icon="bus" label="Available Buses" />
           </div>
         </section>
 
@@ -175,7 +180,7 @@ export function StudentDashboard() {
           <header className="nb-panel-head nb-pink">
             <Icon name="megaphone" />
             <h2 id="announcements-heading">Latest Announcements</h2>
-            <Link to="/student/announcements" className="nb-viewall">View All <span aria-hidden="true">→</span></Link>
+            <Link to={p('/student/announcements')} className="nb-viewall">View All <span aria-hidden="true">→</span></Link>
           </header>
           {announcementsError && announcements === null && <p className="nb-alert nb-alert-error" role="alert">{announcementsError}</p>}
           {announcements === null && !announcementsError && <p className="nb-loading-line" role="status">Loading announcements…</p>}
@@ -346,6 +351,7 @@ function TrackedBusPanel({
   onPick: (id: number) => void;
   onClear: () => void;
 }) {
+  const p = usePath();
   const boarding = route.stops.find(stop => stop.id === boardingStopId);
   const forecast = selected?.forecast?.stops.find(stop => stop.position === boarding?.position);
   return (
@@ -414,7 +420,7 @@ function TrackedBusPanel({
             </div>
           </dl>
           {selected.tripActive && selected.tripId && statusOf(selected) === 'LIVE' && (
-            <Link className="nb-btn" to={`/student/chat?trip=${selected.tripId}`}>Open Bus Chat</Link>
+            <Link className="nb-btn" to={p(`/student/chat?trip=${selected.tripId}`)}>Open Bus Chat</Link>
           )}
           <h3>Route stop timeline</h3>
           {selected.forecast && <p className="nb-muted">Approximate times follow stops in order. Road conditions may change them.</p>}
@@ -431,7 +437,7 @@ function TrackedBusPanel({
               </span></li>;
             })}
           </ol>
-          <Link className="nb-btn nb-btn-yellow nb-btn-wide" to={`/student/routes/${route.id}`}>
+          <Link className="nb-btn nb-btn-yellow nb-btn-wide" to={p(`/student/routes/${route.id}`)}>
             View Full Route <span aria-hidden="true">→</span>
           </Link>
         </div>
@@ -455,6 +461,7 @@ function SelectBusPrompt({
   statusOf: (b: BusLive) => TrackingStatus;
   onPick: (id: number) => void;
 }) {
+  const p = usePath();
   return (
     <div className="nb-select-bus" aria-labelledby="select-bus-title">
       <h3 id="select-bus-title">Select a bus to start tracking</h3>
@@ -476,7 +483,7 @@ function SelectBusPrompt({
           </ul>
         </>
       )}
-      <Link className="nb-btn nb-btn-yellow" to="/student/buses">Browse available buses</Link>
+      <Link className="nb-btn nb-btn-yellow" to={p('/student/buses')}>Browse available buses</Link>
     </div>
   );
 }

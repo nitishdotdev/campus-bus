@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
 import { useOperationUpdates } from '../../lib/live';
+import { usePath } from '../../lib/rolePath';
 
 interface Item {
   key: string;
@@ -12,6 +13,7 @@ interface Item {
 }
 
 export function TransportNotifications() {
+  const p = usePath();
   const { user } = useAuth();
   const updates = useApiData<{ items: Item[] }>('/api/notifications');
   useOperationUpdates('announcements', updates.invalidate);
@@ -72,7 +74,7 @@ export function TransportNotifications() {
         }
       }}>Toggle browser alerts</button>}
       {permissionMessage && <p role="status">{permissionMessage}</p>}
-      <p><Link to="/student/settings">Notification settings</Link></p>
+      <p><Link to={p('/student/settings')}>Notification settings</Link></p>
     </section>
   );
 }

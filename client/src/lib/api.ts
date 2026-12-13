@@ -27,7 +27,31 @@ export function isNetworkError(err: unknown): boolean {
 export const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || undefined;
 const BASE = import.meta.env.VITE_API_BASE_URL || '';
 
+/**
+ * Handles API calls in place of the network. The public demo installs one while a /demo page is mounted,
+ * so its dashboards run against synthetic in-browser data. It is cleared on unmount and is never installed
+ * on the real sign-in, sign-up or production dashboard routes.
+ */
+export type DemoTransport = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) => Promise<unknown>;
+let demoTransport: DemoTransport | null = null;
+
+export function setDemoTransport(transport: DemoTransport | null): void {
+  demoTransport = transport;
+}
+
+export function isDemoTransportActive(): boolean {
+  return demoTransport !== null;
+}
+
+/**
+ * The session probe always reaches the real endpoint. It reports the visitor's own sign-in state, so leaving a demo
+ * finds the right account state even when the probe was issued while the demo was mounting. The demo never uses
+ * this response to authenticate anything.
+ */
+const SESSION_PROBE = '/api/auth/me';
+
 export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  if (demoTransport && path !== SESSION_PROBE) return demoTransport(method, path, body) as Promise<T>;
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { daysLabel, ISO_DAY_SHORT, kolkataIsoWeekday, useAccessibleFleet } from '../../lib/studentData';
 import { useApiData } from '../../lib/useApiData';
 import { useStudent } from '../../components/student/StudentLayout';
+import { usePath } from '../../lib/rolePath';
 
 interface LinkedTrip {
   id: number;
@@ -19,6 +20,7 @@ function serviceTime(now: number) {
 }
 
 export function SchedulesPage() {
+  const p = usePath();
   const { routes, routesError, savedRoutes, savedRoutesError } = useStudent();
   const fleet = useAccessibleFleet(routes);
   const linked = useApiData<{ trips: LinkedTrip[] }>('/api/scheduled-trips');
@@ -129,7 +131,7 @@ export function SchedulesPage() {
                   {trips.map((trip) => (
                     <p key={trip.id}>
                       {fleet.buses.find((bus) => bus.busId === trip.busId)?.busCode ?? 'Bus'} · {trip.status === 'active' ? 'Trip in progress' : 'Trip ended'}
-                      {trip.status === 'active' && <Link className="nb-link-btn" to={`/student?route=${route.id}&bus=${trip.busId}#live-panel`}>View live map</Link>}
+                      {trip.status === 'active' && <Link className="nb-link-btn" to={p(`/student?route=${route.id}&bus=${trip.busId}#live-panel`)}>View live map</Link>}
                     </p>
                   ))}
                 </div>

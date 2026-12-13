@@ -2,7 +2,8 @@ import { currentForecast } from './currentForecast';
 import { useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { computeTrackingStatus, LiveBusView, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
-import { api, ApiError, SOCKET_URL } from './api';
+import { api, ApiError, isDemoTransportActive, SOCKET_URL } from './api';
+import { demoFleetSnapshot } from '../demo/adapter';
 import { useThresholds } from './config';
 
 /** `hideDisabled` drops buses an administrator has disabled, for student-facing views. */
@@ -64,6 +65,8 @@ class LiveConnection {
   }
 
   add(subscriber: Subscriber): void {
+    // The public demo never opens the production realtime connection; its channel answers instead.
+    if (isDemoTransportActive()) return;
     this.subscribers.add(subscriber);
     clearTimeout(this.releaseTimer);
     this.releaseTimer = undefined;
@@ -210,6 +213,60 @@ class LiveConnection {
 const liveConnection = new LiveConnection();
 const platformConnection = new LiveConnection('/api/super-admin/socket-ticket');
 
+/** The part of a connection that hooks use, so the demo channel can stand in for the production one. */
+type LiveChannel = Pick<LiveConnection, 'isConnected' | 'add' | 'remove' | 'emit' | 'emitLiveSubscription'>;
+
+const DEMO_PUSH_MS = 5_000;
+
+/**
+ * Live channel used while the public demo is mounted. It reports a connection, answers subscriptions from the
+ * visitor's simulated fleet, and pushes simulated bus updates on a fixed interval while anyone is subscribed.
+ * No socket is opened and nothing reaches the production realtime server.
+ */
+class DemoLiveChannel {
+  private subscribers = new Set<Subscriber>();
+  private timer: ReturnType<typeof setInterval> | undefined;
+
+  isConnected(): boolean {
+    return true;
+  }
+
+  add(subscriber: Subscriber): void {
+    this.subscribers.add(subscriber);
+    subscriber.onConnection(true);
+    subscriber.subscribe();
+    this.timer ??= setInterval(() => this.push(), DEMO_PUSH_MS);
+  }
+
+  remove(subscriber: Subscriber): void {
+    this.subscribers.delete(subscriber);
+    if (this.subscribers.size === 0) {
+      clearInterval(this.timer);
+      this.timer = undefined;
+    }
+  }
+
+  emit(): void {
+    // The demo has no server-side rooms to join or leave.
+  }
+
+  emitLiveSubscription(_event: string, payload: unknown, ack: (response?: AckPayload) => void): void {
+    const routeId = typeof payload === 'object' && payload !== null && 'routeId' in payload ? Number((payload as { routeId: unknown }).routeId) : undefined;
+    const snapshot = demoFleetSnapshot(routeId);
+    ack(snapshot ? { ok: true, ...snapshot } : { ok: false, error: { message: 'This demo has ended. Start a new demo to continue.' } });
+  }
+
+  private push(): void {
+    const snapshot = demoFleetSnapshot();
+    if (!snapshot) return;
+    for (const subscriber of this.subscribers) {
+      for (const bus of snapshot.buses) subscriber.onUpdate(bus);
+    }
+  }
+}
+
+const demoLiveChannel = new DemoLiveChannel();
+
 /**
  * Live bus state for a route or the whole fleet.
  * 1. Loads a REST snapshot for the first paint.
@@ -249,7 +306,7 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
     let authFailed = false;
     // The ordering rules (removals, tombstones, snapshot checkpoints) live in LiveBusView, which is tested directly.
     const view = new LiveBusView((b) => scope.kind !== 'route' || b.routeId === scope.routeId);
-    const connection = scope.kind === 'platformFleet' ? platformConnection : liveConnection;
+    const connection: LiveChannel = scope.kind === 'platformFleet' ? platformConnection : isDemoTransportActive() ? demoLiveChannel : liveConnection;
     const update = (patch: Partial<Omit<ScopedFleet, 'key'>>) => {
       if (!active) return;
       setFleet(previous => ({ ...(previous?.key === scopeKey ? previous : emptyFleet), ...patch, key: scopeKey }));

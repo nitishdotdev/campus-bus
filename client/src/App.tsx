@@ -15,6 +15,8 @@ import { SignIn } from './pages/SignIn';
 import { SignUp } from './pages/SignUp';
 import { AccountEmailLink, VerifyRecoveryEmail } from './pages/AccountEmailLink';
 import { ChangePassword } from './pages/ChangePassword';
+import { DemoLanding } from './pages/demo/DemoLanding';
+import { DemoStudentSession } from './demo/DemoSession';
 
 const PlatformLogin = lazy(() => import('./pages/platform/PlatformLogin').then((m) => ({ default: m.PlatformLogin })));
 const PlatformDashboard = lazy(() => import('./pages/platform/PlatformDashboard').then((m) => ({ default: m.PlatformDashboard })));
@@ -48,6 +50,20 @@ const AdminReportsPage = lazy(() => import('./pages/admin/Reports').then((m) => 
 const AdminSettingsPage = lazy(() => import('./pages/admin/Settings').then((m) => ({ default: m.SettingsPage })));
 const AdminAlertsPage = lazy(() => import('./pages/admin/Alerts').then((m) => ({ default: m.AlertsPage })));
 const AdminActivityPage = lazy(() => import('./pages/admin/Activity').then((m) => ({ default: m.ActivityPage })));
+
+// The Student pages are shared by the real dashboard (/student) and the public demo (/demo/student).
+function studentPages() {
+  return [
+    <Route key="home" index element={<StudentDashboard />} />,
+    <Route key="buses" path="buses" element={<AvailableBusesPage />} />,
+    <Route key="chat" path="chat" element={<BusChat />} />,
+    <Route key="routes" path="routes" element={<StudentRoutesPage />} />,
+    <Route key="route" path="routes/:id" element={<StudentRouteDetailPage />} />,
+    <Route key="schedules" path="schedules" element={<SchedulesPage />} />,
+    <Route key="announcements" path="announcements" element={<StudentAnnouncementsPage />} />,
+    <Route key="settings" path="settings" element={<StudentSettingsPage />} />
+  ];
+}
 
 function PlatformAuthRoutes() {
   const platformPath = useMatch('/super-admin/*');
@@ -87,14 +103,11 @@ const router = createBrowserRouter(createRoutesFromElements(
       </Route>
     </Route>
     <Route path="/student" element={<RequireRole role="student"><StudentRoot /></RequireRole>}>
-      <Route index element={<StudentDashboard />} />
-      <Route path="buses" element={<AvailableBusesPage />} />
-      <Route path="chat" element={<BusChat />} />
-      <Route path="routes" element={<StudentRoutesPage />} />
-      <Route path="routes/:id" element={<StudentRouteDetailPage />} />
-      <Route path="schedules" element={<SchedulesPage />} />
-      <Route path="announcements" element={<StudentAnnouncementsPage />} />
-      <Route path="settings" element={<StudentSettingsPage />} />
+      {studentPages()}
+    </Route>
+    <Route path="/demo" element={<DemoLanding />} />
+    <Route path="/demo/student" element={<DemoStudentSession><StudentRoot /></DemoStudentSession>}>
+      {studentPages()}
     </Route>
     <Route path="/driver" element={<RequireRole role="driver"><DriverRoot /></RequireRole>}>
       <Route index element={<DriverDashboard />} />

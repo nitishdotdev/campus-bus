@@ -4,6 +4,7 @@ import { ROLES } from '@campusbus/shared';
 import { AuthForm } from '../components/auth/AuthLayout';
 import { PasswordRecovery } from '../components/auth/PasswordRecovery';
 import { PasswordField } from '../components/auth/PasswordField';
+import { TryDemo } from '../components/demo/TryDemo';
 import { ApiError } from '../lib/api';
 import { accountDestination, prefersTracking, studentAuthPath, useAuth } from '../lib/auth';
 
@@ -67,6 +68,7 @@ export function SignIn() {
         <summary>Need help signing in?</summary>
         <p>Contact your campus transport office. An administrator can issue a temporary password for a student or driver account.</p>
       </details>
+      {role === 'student' && <TryDemo />}
     </AuthForm>
   );
 }
