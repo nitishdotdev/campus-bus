@@ -190,6 +190,24 @@ for (const [role, cfg] of Object.entries(ROLES)) {
           }
           const overlaps = await controlOverlaps(page);
           if (overlaps.length) failures.push(`${where}: overlap ${overlaps.join(' | ')}`);
+          if (route.path === '/student/buses') {
+            const summary = page.locator('.nb-bus-search summary');
+            const boarding = page.getByLabel('Boarding stop', { exact: true });
+            const destination = page.getByLabel('Destination', { exact: true });
+            await expect(summary).toBeVisible();
+            await expect(boarding).toBeHidden();
+            await expect(destination).toBeHidden();
+            await summary.click();
+            await expect(boarding).toBeVisible();
+            await expect(destination).toBeVisible();
+            const expandedOverflow = await offenders(page);
+            if (expandedOverflow.length) failures.push(`${where}: expanded filters overflow ${expandedOverflow.join(' | ')}`);
+            const expandedOverlaps = await controlOverlaps(page);
+            if (expandedOverlaps.length) failures.push(`${where}: expanded filters overlap ${expandedOverlaps.join(' | ')}`);
+            await summary.click();
+            await expect(boarding).toBeHidden();
+            await expect(destination).toBeHidden();
+          }
         }
       }
     } finally {

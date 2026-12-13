@@ -266,6 +266,7 @@
 .nb-bus-search summary { cursor: pointer; font-weight: 800; min-height: 44px; padding: 12px 0; box-sizing: border-box; }
 .nb-bus-search summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 .nb-bus-search .nb-toolbar-filters { margin: 0 0 12px; }
+.nb-bus-search details:not([open]) > .nb-toolbar-filters { display: none; }
 .nb-bus-card .nb-track-bus { min-height: 44px; text-align: center; white-space: normal; }
 .nb-bus-card .nb-bus-next strong { font-size: 1.125em; }
 .nb-bus-card .nb-bus-eta { font-variant-numeric: tabular-nums; }
