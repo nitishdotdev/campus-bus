@@ -118,3 +118,22 @@ database snapshot requires reconciling committed data since the backup.
 - Render service `campus-bus-klef` holds `API_PROXY_SECRET`. Values must match. Verify with the post-deploy checks.
 - Confirm `APP_ORIGINS` spelling against the production frontend origin before deploy.
 
+
+### Recover a release that passed CI but was never queued by Render
+
+Start with the **exact full SHA of the current main tip**, not a short SHA or historical green run. Check GitHub's completed CI result for that SHA, then Render **Events → Deploys** for the same SHA. A healthy readiness response for the previous revision is not success. Distinguish (1) Render never queued it, (2) deploy queued/building, (3) deploy failed, and (4) new deploy live but readiness reports a different revision. Do not rerun a release while a matching deploy is in progress.
+
+Native mode is unchanged by default: Render uses **After CI Checks Pass**, and GitHub waits for its exact revision. If the first CI attempt failed and the rerun passed but Render never queued that SHA, repeating the GitHub release alone does not create a backend deploy. Do not switch to **On Commit** as a workaround.
+
+#### Optional: one CI-owned deployment sequence
+
+Activate only during a coordinated change, with no production deploy or migration in progress. An authorized owner can:
+
+1. Copy the deploy hook for the **existing CampusBus production Render service** directly to the GitHub **production environment secret** named `RENDER_DEPLOY_HOOK_URL`. Never paste it into chat, commit it, or put it in GitHub variables.
+2. In the same GitHub environment add `RENDER_SERVICE_ID` for that exact service. Set the Render service's native Auto-Deploy to **Off** and the GitHub production environment variable `RENDER_RELEASE_MODE` to `workflow` as one coordinated cutover. Keep the existing deployment enable gates and Vercel production controls. Do not run both backend deploy authorities together.
+3. Only after the current main tip has successful CI, allow the normal Production release workflow (or use its existing authenticated `deploy-release` dispatch for that exact current tip). It verifies the target project and CI, submits a single Render deploy request pinned to the SHA, waits for matching readiness and verifies main/readiness again before deploying Vercel. The full compatibility and smoke gates remain required.
+4. If the hook outcome is unknown, inspect Render Events for the SHA before any retry. If Render has that SHA building, wait. If no deploy exists and an authorized operator can confirm the binding/permissions, recover through the production workflow. Keep the previous frontend deployed until exact backend readiness is confirmed. Complete the usual four-role/manual acceptance as applicable.
+
+To return to native mode, wait until no deploy is in progress, clear `RENDER_RELEASE_MODE` (or set it to `native`), restore **After CI Checks Pass**, and remove the unused GitHub hook secret. For a real deployment regression use the documented coordinated rollback plan; this is not a way to release an older SHA in place of current main.
+
+References: [Render auto-deploy and specific commits](https://render.com/docs/deploys), [Render deploy hook and ref](https://render.com/docs/deploy-hooks).

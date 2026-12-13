@@ -99,10 +99,31 @@ jobs:
             exit 1
           fi
           rm -f /tmp/vercel-project.json
+      - name: Coordinate the Render backend release
+        env:
+          RENDER_RELEASE_MODE: ${{ vars.RENDER_RELEASE_MODE }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          tip="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+          if [[ "$tip" != "$RELEASE_SHA" ]]; then
+            echo "::error::main moved while verifying the release. No backend deploy was requested."
+            exit 1
+          fi
+          node scripts/render-release.mjs
       - name: Wait for Render to serve this revision
-        run: bash scripts/wait-for-render.sh
+        env:
+          RENDER_RELEASE_MODE: ${{ vars.RENDER_RELEASE_MODE }}
+        run: |
+          if ! bash scripts/wait-for-render.sh; then
+            echo "::error::Render did not serve the verified SHA. Check the service Events/Deploys for that SHA and the selected backend release mode (${RENDER_RELEASE_MODE:-native}); no Vercel release was made."
+            exit 1
+          fi
       - name: Deploy the verified frontend to Vercel production
         run: |
+          # Re-check readiness and main immediately before the frontend deploy.
+          # This also rejects a newer backend that won the race after the wait.
+          bash scripts/wait-for-render.sh 1
           npm exec --yes --package="$VERCEL_CLI" -- vercel deploy --prod --yes \
             --build-env "VITE_RELEASE_REVISION=$RELEASE_SHA" --token "$VERCEL_TOKEN" > /tmp/vercel-deploy.log 2>&1 || {
               sed -E 's/(token|Token)[=: ]+[^ ]+/\1=[redacted]/g' /tmp/vercel-deploy.log | tail -n 40
