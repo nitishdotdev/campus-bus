@@ -1,0 +1,26 @@
+.nb-demo-journey .nb-student-secondary { grid-template-columns: minmax(0, 1fr); }
+.nb-demo-journey .nb-panel-head { flex-wrap: wrap; }
+.nb-demo-journey .nb-tracked-body { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.nb-demo-journey .nb-tracked-switch { flex-wrap: wrap; }
+.nb-demo-journey .nb-select-label { min-width: 0; max-width: 100%; }
+.nb-demo-journey .nb-select-label select { min-width: 0; min-height: 44px; }
+.nb-demo-journey .nb-demo-destination { font-weight: 800; margin: 0; }
+.nb-demo-journey .nb-demo-arrival {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: 8px 16px;
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}
+.nb-demo-arrival > div { display: grid; align-content: start; gap: 4px; }
+.nb-demo-arrival span { color: var(--nb-muted); font-size: 14px; font-weight: 700; }
+.nb-demo-arrival strong { font-size: clamp(18px, 1.5vw, 24px); line-height: 1.2; }
+.nb-demo-journey .nb-map-panel .map-notice,
+.nb-demo-journey .nb-map-panel .map-legend { margin: 0; padding: 8px 16px; }
+@media (max-width: 767px) {
+  .nb-demo-journey .nb-map-panel .nb-map-toolbar { gap: 4px 12px; padding: 8px 12px 0; }
+  .nb-demo-journey .nb-demo-arrival { padding: 8px 12px; }
+  .nb-demo-journey .live-map-wrap { margin: 8px 12px 0; }
+  .nb-demo-journey .live-map { height: clamp(280px, 44dvh, 400px); min-height: 280px; }
+}
+.nb-demo-journey .nb-bus-code small { display: block; margin-top: 4px; font: 700 14px/1.4 var(--nb-heading); }

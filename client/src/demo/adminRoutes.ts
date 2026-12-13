@@ -315,7 +315,6 @@ function reportsFor(ws: DemoWorkspace, nowMs: number, days: number) {
       byDay
     },
     routes: admin.routes.filter((route) => !route.archived).map((route) => {
-      const busIds = new Set(admin.buses.filter((bus) => bus.routeId === route.id).map((bus) => bus.id));
       const routeTrips = trips.filter((item) => item.trip.routeId === route.id);
       return {
         routeId: route.id,
@@ -328,7 +327,6 @@ function reportsFor(ws: DemoWorkspace, nowMs: number, days: number) {
       };
     }),
     drivers: admin.drivers.filter((driver) => !driver.archived).map((driver) => {
-      const busId = admin.assignments.find((item) => item.active && item.driverId === driver.id)?.busId;
       const driverTrips = trips.filter((item) => item.trip.driverId === driver.id);
       const last = driverTrips.reduce<number | null>((latest, item) => (latest === null || item.startedMs > latest ? item.startedMs : latest), null);
       return {

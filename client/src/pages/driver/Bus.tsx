@@ -1,4 +1,5 @@
-import { usePath } from '../../lib/rolePath';
+import { demoBusName } from '../../demo/fixtures';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { Link } from 'react-router-dom';
@@ -13,6 +14,7 @@ const NOT_AVAILABLE = 'Not available';
 
 /** Tied to one assignment identity by its React key. Never carry success into a replacement. */
 function AssignmentConfirmation({ id, acknowledgedAt, refresh }: { id: number; acknowledgedAt: string | null; refresh: () => void }) {
+  const demo = useIsDemo();
   const [saving, setSaving] = useState(false);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +35,7 @@ function AssignmentConfirmation({ id, acknowledgedAt, refresh }: { id: number; a
     <div>
       {timestamp
         ? <p role="status">Assignment accepted <time dateTime={timestamp}>{formatKolkataTime(timestamp)}</time>.</p>
-        : <><p>Let the transport office know you accept this assignment. This does not start your trip.</p>
+        : <><p>{demo ? 'Accept this demo assignment without starting a trip.' : 'Let the transport office know you accept this assignment. This does not start your trip.'}</p>
           <button className="nb-btn" type="button" onClick={() => void accept()} disabled={saving}>{saving ? 'Confirming…' : 'Accept assignment'}</button></>}
       {error && <p className="nb-alert nb-alert-error" role="alert">{error}</p>}
     </div>
@@ -43,11 +45,13 @@ function AssignmentConfirmation({ id, acknowledgedAt, refresh }: { id: number; a
 /** My Bus: the assigned vehicle. Fields the server does not store are shown as Not available. */
 export function DriverBusPage() {
   const p = usePath();
+  const demo = useIsDemo();
   const d = useDriver();
   const live = useLiveRoute();
   const { user } = useAuth();
   const a = d.data?.assignment ?? null;
   const bus = d.data?.bus ?? null;
+  const busName = demo && a ? demoBusName(a.busId, a.busCode) : undefined;
   const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
   const status = ownBus && live ? live.statusOf(ownBus) : null;
 
@@ -74,14 +78,14 @@ export function DriverBusPage() {
       {a && (
         <>
           <section className="nb-panel" aria-labelledby="bus-facts-heading">
-            <PanelHead tone="yellow" icon="bus" title={`Bus ${a.busCode}`} id="bus-facts-heading" right={status ? <StatusBadge status={status} /> : undefined} />
+            <PanelHead tone="yellow" icon="bus" title={busName ?? `Bus ${a.busCode}`} id="bus-facts-heading" right={status ? <StatusBadge status={status} /> : undefined} />
             <div className="nb-panel-body">
               <dl className="nb-kv-grid">
                 <div><dt>Bus number</dt><dd>{a.busCode}</dd></div>
-                <div><dt>Registration</dt><dd>{NOT_AVAILABLE}</dd></div>
-                <div><dt>Vehicle type</dt><dd>{NOT_AVAILABLE}</dd></div>
+                {!demo && <div><dt>Registration</dt><dd>{NOT_AVAILABLE}</dd></div>}
+                {!demo && <div><dt>Vehicle type</dt><dd>{NOT_AVAILABLE}</dd></div>}
                 <div><dt>Seating capacity</dt><dd>{bus ? `${bus.capacity} seats` : NOT_AVAILABLE}</dd></div>
-                <div><dt>Assigned driver</dt><dd>{user?.fullName ?? NOT_AVAILABLE}</dd></div>
+                <div><dt>Assigned driver</dt><dd>{(demo ? ownBus?.driverName : null) ?? user?.fullName ?? NOT_AVAILABLE}</dd></div>
                 <div><dt>Assigned route</dt><dd>{a.routeName} <span className="nb-muted">({a.routeCode})</span></dd></div>
                 <div><dt>Operational status</dt><dd>{bus ? (bus.status === 'active' ? 'In service' : 'Out of service') : NOT_AVAILABLE}</dd></div>
                 <div>

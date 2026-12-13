@@ -1,4 +1,4 @@
-import { usePath } from '../../lib/rolePath';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { Link } from 'react-router-dom';
 import { formatKolkataTime } from '@campusbus/shared';
 import { kolkataIsoWeekday } from '../../lib/studentData';
@@ -14,6 +14,7 @@ const DAY_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
  */
 export function DriverTripsPage() {
   const p = usePath();
+  const demo = useIsDemo();
   const d = useDriver();
   const a = d.data?.assignment ?? null;
   const route = d.data?.route ?? null;
@@ -59,8 +60,8 @@ export function DriverTripsPage() {
               ) : (
                 <div className="nb-inline-actions">
                   <p>No trip is active. Start one when the bus is ready to leave.</p>
-                  <button type="button" className="nb-btn nb-btn-go" disabled={d.busy} onClick={() => void d.startTrip('production')}>
-                    <Icon name="play" size={18} /> Start Trip
+                  <button type="button" className="nb-btn nb-btn-go" disabled={d.busy} onClick={() => void d.startTrip(demo ? 'simulated' : 'production')}>
+                    <Icon name="play" size={18} /> {demo ? 'Start simulated trip' : 'Start Trip'}
                   </button>
                 </div>
               )}
