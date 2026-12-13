@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 
 test('admin can jump to assignment and history rows, then return focus to the selected trip', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

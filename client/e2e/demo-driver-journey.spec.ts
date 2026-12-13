@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 
 test('driver demo prioritizes the trip, handles incidents locally and never requests device GPS', async ({ page }) => {
   const services: string[] = [];
