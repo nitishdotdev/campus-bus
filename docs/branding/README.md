@@ -19,3 +19,13 @@ Captured at matching viewports using a local Chromium 158 session. The before im
 - Desktop, 1440×900: [before](screenshots/desktop-home-before.webp) · [after](screenshots/desktop-home-after.webp)
 - Tablet, 768×900: [after](screenshots/tablet-home-after.webp)
 - Mobile, 390×844: [before](screenshots/mobile-login-before.webp) · [after](screenshots/mobile-login-after.webp)
+
+## GitHub social preview
+
+`github-social-preview.png` (1280 × 640) is the repository social card. It is generated from `github-social-preview.svg`, which embeds the approved logo inline so that renderers which do not resolve external images still show it. Regenerate with:
+
+```sh
+rsvg-convert -w 1280 -h 640 docs/branding/github-social-preview.svg -o docs/branding/github-social-preview.png
+```
+
+GitHub accepts the social preview only through the repository settings page. The repository owner uploads the PNG at **Settings → General → Social preview**. See the pull request description for the exact steps.
