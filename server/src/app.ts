@@ -298,11 +298,16 @@ export function createApp(opts: AppOptions): express.Express {
     if (siteOrigin) {
       // robots.txt is generated at build time (client/vite.config.ts); reuse it and point it at this deployment's origin.
       const builtRobots = path.join(dir, 'robots.txt');
-      app.get('/robots.txt', (_req, res) => {
-        if (!existsSync(builtRobots)) return res.sendStatus(404);
+      // Deployment artifacts are immutable: prepare the response once, off the request path.
+      let robotsText: string | undefined;
+      if (existsSync(builtRobots)) {
         const text = readFileSync(builtRobots, 'utf8');
         const rebased = buildOrigin ? text.replaceAll(buildOrigin, siteOrigin) : text;
-        res.type('text/plain').send(rebased.includes('Sitemap:') ? rebased : `${rebased.trimEnd()}\n\nSitemap: ${siteOrigin}/sitemap.xml\n`);
+        robotsText = rebased.includes('Sitemap:') ? rebased : `${rebased.trimEnd()}\n\nSitemap: ${siteOrigin}/sitemap.xml\n`;
+      }
+      app.get('/robots.txt', (_req, res) => {
+        if (robotsText === undefined) return res.sendStatus(404);
+        res.type('text/plain').send(robotsText);
       });
     }
 
