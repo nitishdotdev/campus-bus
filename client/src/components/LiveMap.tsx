@@ -1,3 +1,6 @@
+import { demoRoadLegs } from '../demo/geography';
+import { demoBusName } from '../demo/fixtures';
+import { demoPin, installDemoMap, updateDemoPin } from '../demo/demoMap';
 import { useIsDemo } from '../lib/rolePath';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
@@ -107,8 +110,13 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
 
   // Stops are redrawn only when their content changes, not whenever the parent passes a new array.
   const stopsKey = stopsSignature(stops) + ':' + stops.map((s) => s.position ?? '').join(',');
-  const road = useMemo(() => roadGeometry && roadGeometry.length > 1 &&
-    roadGeometry.every((p) => isValidPoint(p.lat, p.lng)) ? roadGeometry : undefined, [roadGeometry]);
+  const road = useMemo(() => {
+    if (demo && pinCount === undefined) return demoRoadLegs(stopsRef.current)?.flat();
+    return roadGeometry && roadGeometry.length > 1 &&
+      roadGeometry.every((p) => isValidPoint(p.lat, p.lng)) ? roadGeometry : undefined;
+    // Reuse geometry across unrelated telemetry renders; use the current stop content, not array identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo, pinCount, roadGeometry, stopsKey]);
   const lastDraftExtent = useRef('');
   const hasMapData = useMemo(
     () => stops.some((s) => isValidPoint(s.lat, s.lng)) || buses.some((b) => isValidPoint(b.lat, b.lng)),
@@ -133,7 +141,8 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     else if (start) map.setView([start.lat, start.lng], 15);
     else map.setView(WORLD_VIEW, WORLD_ZOOM);
     // Tile failures never hide the bus positions or stops; they only add a notice.
-    if (!demo) osmTileLayer(setTileState).addTo(map);
+    if (demo) installDemoMap(map, () => setTileState('failed'));
+    else osmTileLayer(setTileState).addTo(map);
     stopLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     map.on('click', ({ latlng }: L.LeafletMouseEvent) => {
@@ -202,20 +211,21 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
       if (!isValidPoint(b.lat, b.lng)) continue;
       seen.add(b.id);
       const selected = b.id === selectedId;
+      const title = demo ? `${demoBusName(b.id, b.label) ?? 'Bus'} · ${b.label}, simulated ${b.status.toLowerCase()}` : `${b.label}, ${b.status}`;
       const signature = `${b.label}|${b.status}|${selected ? 1 : 0}`;
       const latlng: [number, number] = [b.lat, b.lng];
       const existing = markersRef.current.get(b.id);
       if (existing) {
         existing.marker.setLatLng(latlng);
         if (existing.signature !== signature) {
-          restyleBusMarker(existing.marker, b.label, b.status, selected);
+          if (demo) updateDemoPin(existing.marker, selected, title);
+          else restyleBusMarker(existing.marker, b.label, b.status, selected);
           existing.marker.setZIndexOffset(selected ? 1000 : 0);
           existing.signature = signature;
         }
       } else {
-        const title = `${b.label}, ${b.status}`;
         const selectable = Boolean(onSelectRef.current);
-        const marker = L.marker(latlng, { icon: busIcon(b.label, b.status, selected), keyboard: selectable, autoPanOnFocus: false, title });
+        const marker = L.marker(latlng, { icon: demo ? demoPin(selected, title) : busIcon(b.label, b.status, selected), zIndexOffset: selected ? 1000 : 0, keyboard: selectable, autoPanOnFocus: false, title });
         // A press on a bus must not move focus to the map container (see keepPressOffMap).
         keepPressOffMap(marker);
         const select = () => {
@@ -241,7 +251,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
       }
     }
     if (!fittedRef.current) fittedRef.current = fitInitialView(map, [...stopsRef.current, ...busesRef.current]);
-  }, [buses, selectedId]);
+  }, [buses, selectedId, demo]);
 
   const selectedBus = buses.find((bus) => bus.id === selectedId);
   const followLat = selectedBus?.lat;
@@ -274,7 +284,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
   }, []);
   return (
     <>
-      {demo && <p className="map-notice">Demo map: simulated routes and vehicles. No street tiles are loaded.</p>}
+      {demo && tileState === 'failed' && <p className="map-notice" role="status">Street layer unavailable. Stops and simulated vehicles remain visible.</p>}
       {!demo && (tileState === 'failed' || offline) && (
         <p className="alert alert-warn map-notice" role="status">
           {offline
@@ -312,7 +322,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
           </button>
         )}
       </div>
-      {road ? <p className="map-legend">{demo ? 'Solid line: straight-line demo legs, not road directions.' : 'Solid line: estimated road route through the selected stops.'}</p> :
+      {road ? <p className="map-legend">{demo ? 'Simulated journey · Ghaziabad road network, not turn-by-turn directions.' : 'Solid line: estimated road route through the selected stops.'}</p> :
         hideSchematic ? <p className="map-legend">Only stops with coordinates are marked. No connecting line is drawn for an incomplete route.</p> :
         stops.length > 1 && <p className="map-legend">{SCHEMATIC_NOTE}</p>}
     </>
