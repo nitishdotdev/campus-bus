@@ -252,10 +252,20 @@ test('a newly enabled college runs one complete four-role transport service', as
       const {announcement} = await checked<{announcement:{id:number;published:boolean}}>(A,'POST','/api/admin/announcements',201,{title,body:'Notice for the assigned test campus only.'});
       expect(announcement.published).toBe(true);
       for (const p of [S,D]) await expect(p.getByRole('heading',{name:new RegExp(title)})).toBeVisible();
+      for (const p of [S,D]) {
+        const published = await checked<{items:{id:number;title:string;body:string}[]}>(p,'GET','/api/announcements',200);
+        expect(published.items).toContainEqual(expect.objectContaining({
+          id:announcement.id, title, body:'Notice for the assigned test campus only.'
+        }));
+      }
       const foreign = await checked<{items:{id:number}[]}>(other.page,'GET','/api/announcements',200);
       expect(foreign.items.map(x => x.id)).not.toContain(announcement.id);
       await checked(A,'DELETE','/api/admin/announcements/' + announcement.id,200);
       for (const p of [S,D]) await expect(p.getByRole('heading',{name:new RegExp(title)})).toHaveCount(0);
+      for (const p of [S,D]) {
+        const remaining = await checked<{items:{id:number}[]}>(p,'GET','/api/announcements',200);
+        expect(remaining.items.map(item => item.id)).not.toContain(announcement.id);
+      }
     });
     await test.step('settings persist and the college admin has no platform operations', async () => {
       await A.goto('/admin/settings');

@@ -36,6 +36,16 @@ describe('computeTrackingStatus', () => {
     const status = computeTrackingStatus({ ...base, nowMs: 1_004_000, thresholds: { liveMaxAgeS: 3, staleAfterS: 8 } });
     expect(status).toBe('DEGRADED');
   });
+  it('uses the configured stale boundary rather than the default 60 seconds', () => {
+    const configured = { ...base, thresholds: { liveMaxAgeS: 2, staleAfterS: 8 } };
+    expect(computeTrackingStatus({ ...configured, nowMs: 1_008_000 })).toBe('DEGRADED');
+    expect(computeTrackingStatus({ ...configured, nowMs: 1_008_001 })).toBe('STALE');
+  });
+  it('uses the configured accuracy threshold even for a newly received fix', () => {
+    const configured = { ...base, thresholds: { poorAccuracyM: 20 } };
+    expect(computeTrackingStatus({ ...configured, accuracyM: 20 })).toBe('LIVE');
+    expect(computeTrackingStatus({ ...configured, accuracyM: 21 })).toBe('DEGRADED');
+  });
   it('treats clock skew (future receipt time) as age zero', () => {
     expect(computeTrackingStatus({ ...base, nowMs: 999_000 })).toBe('LIVE');
   });

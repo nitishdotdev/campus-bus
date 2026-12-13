@@ -67,6 +67,8 @@ export function createPool(config: Pick<Config, 'databaseUrl' | 'databaseSsl'>):
 export async function withTransaction<T>(db: Db, fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   const scope = scopes.get(db);
   const client = await (scope?.pool ?? db as pg.Pool).connect();
+  let discard = false;
+  let ended = false;
   try {
     await client.query('BEGIN');
     if (scope) {
@@ -74,12 +76,22 @@ export async function withTransaction<T>(db: Db, fn: (client: pg.PoolClient) => 
       await client.query("SELECT set_config('campusbus.college_id', $1, true)", [String(scope.collegeId)]);
     }
     const result = await fn(client);
-    await client.query('COMMIT');
+    // PostgreSQL ends an aborted transaction with a successful ROLLBACK command tag.
+    const commit = await client.query('COMMIT');
+    ended = true;
+    if (commit.command === 'ROLLBACK') throw new Error('Transaction rolled back instead of committing');
     return result;
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
+    if (!ended) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Never return a connection with unknown transaction state to another request.
+        discard = true;
+      }
+    }
     throw err;
   } finally {
-    client.release();
+    client.release(discard);
   }
 }

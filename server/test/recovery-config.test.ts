@@ -21,4 +21,12 @@ describe('recovery drill configuration', () => {
     const value = 'postgres://recovery:secret@127.0.0.1:5432/postgres';
     expect(recoveryBaseUrl({ RECOVERY_BASE_URL: value })).toBe(value);
   });
+
+  it('rejects an external database or a URL with extra connection options', () => {
+    expect(() => recoveryBaseUrl({ RECOVERY_BASE_URL: 'postgres://recovery@db.example/postgres' })).toThrow(/loopback IP/);
+    expect(() => recoveryBaseUrl({ RECOVERY_BASE_URL: 'postgres://recovery@127.0.0.1/postgres?application_name=fixture' }))
+      .toThrow(/no URL options/);
+    const local = 'postgresql://recovery@[::1]:5432/postgres';
+    expect(recoveryBaseUrl({ RECOVERY_BASE_URL: local })).toBe(local);
+  });
 });

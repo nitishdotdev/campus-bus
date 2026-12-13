@@ -258,6 +258,28 @@ describe('students cannot read another college', () => {
 });
 
 describe('admins cannot read or modify another college', () => {
+  it('delivers each college’s seeded fleet, trip, incident and announcement to its own admin', async () => {
+    for (const [own, other] of [[A, B], [B, A]] as const) {
+      const fleet = await call('GET', '/api/admin/fleet', { session: own.admin });
+      expect(fleet.status).toBe(200);
+      const busIds = fleet.body.buses.map((bus: BusLive) => bus.busId);
+      expect(busIds).toEqual(expect.arrayContaining([own.busId, own.busId2]));
+      expect(busIds).not.toContain(other.busId);
+      expect(busIds).not.toContain(other.busId2);
+      for (const [resource, id, otherId] of [
+        ['trips', own.tripId, other.tripId],
+        ['incidents', own.incidentId, other.incidentId],
+        ['announcements', own.announcementId, other.announcementId]
+      ] as const) {
+        const result = await call('GET', `/api/admin/${resource}`, { session: own.admin });
+        expect(result.status, resource).toBe(200);
+        const ids = result.body.items.map((item: { id: number }) => item.id);
+        expect(ids, resource).toContain(id);
+        expect(ids, resource).not.toContain(otherId);
+      }
+    }
+  });
+
   it('fleet, trips, incidents, announcements and users are scoped', async () => {
     const fleet = await call('GET', '/api/admin/fleet', { session: A.admin });
     expect(fleet.status).toBe(200);
