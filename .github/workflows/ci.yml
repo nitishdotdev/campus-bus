@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -98,20 +98,6 @@ jobs:
       - name: Browser smoke for prerendered production HTML
         run: node client/scripts/seo-smoke.mjs
 
-      - name: Browser end-to-end and accessibility tests (Chromium)
-        env:
-          CAMPUSBUS_CAPTURE: '1'
-        run: npm run test:e2e -w @campusbus/client
-
-      - name: Store synthetic dashboard screenshots
-        if: always() && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: dashboard-evidence
-          path: client/dashboard-evidence/*.jpg
-          retention-days: 7
-          if-no-files-found: warn
-
       # The sign-in regression was intermittent in CI, so one green run is not evidence. Each pass below is a
       # separate Playwright process, with its own database reset and server start. No retries are used.
       - name: Sign-in suites, three independent runs
@@ -180,9 +166,9 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # Firefox and WebKit run the same browser suite as Chromium, each in its own job with the official
-  # Playwright binaries for the pinned Playwright version. A failure in either blocks the release.
-  browsers:
+  # Keep one worker per runner: tests share a disposable database and application.
+  # File-level shards run on separate runners, each with its own Postgres and servers.
+  browser-shards:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -198,7 +184,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox, webkit]
+        browser: [chromium, firefox, webkit]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
 
@@ -207,27 +194,68 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      # Playwright global setup creates the database through node-postgres.
       - name: Install from lockfile
         run: npm ci
 
       - name: Build shared domain rules
         run: npm run build -w @campusbus/shared
 
-      - name: Install ${{ matrix.browser }} and its system dependencies
+      - name: Install browser and system dependencies
         working-directory: client
         run: npx playwright install --with-deps ${{ matrix.browser }}
 
-      - name: Browser end-to-end and accessibility tests (${{ matrix.browser }})
+      - name: Browser end-to-end and accessibility tests
         working-directory: client
-        run: npx playwright test --project=${{ matrix.browser }}
+        env:
+          CAMPUSBUS_CAPTURE: ${{ matrix.browser == 'chromium' && '1' || '' }}
+        run: npx playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/2
+
+      - name: Store synthetic dashboard screenshots
+        if: always() && github.event_name == 'pull_request' && matrix.browser == 'chromium'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-evidence-shard-${{ matrix.shard }}
+          path: client/dashboard-evidence/*.jpg
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-${{ matrix.browser }}
+          name: playwright-report-${{ matrix.browser }}-${{ matrix.shard }}
           path: |
             client/playwright-report
             client/test-results
           if-no-files-found: ignore
+
+  # Preserve the original required check contexts. Fail closed on failed,
+  # cancelled or skipped dependencies; no shard may silently bypass a gate.
+  verify:
+    needs: [checks, browser-shards]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all verification and browser shards
+        env:
+          STATIC_RESULT: ${{ needs.checks.result }}
+          BROWSER_RESULT: ${{ needs.browser-shards.result }}
+        run: |
+          test "$STATIC_RESULT" = success
+          test "$BROWSER_RESULT" = success
+
+  browsers:
+    needs: [browser-shards]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - name: Require complete browser matrix
+        env:
+          BROWSER_RESULT: ${{ needs.browser-shards.result }}
+        run: test "$BROWSER_RESULT" = success
