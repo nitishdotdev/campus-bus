@@ -71,12 +71,13 @@ test('pressing a bus marker selects it without the page scrolling under the poin
     const inner = bus.locator('.bus-marker');
     await expect(inner).toHaveCount(1);
 
-    // Layout depends on the page's content, so the viewport height is set from the measured marker, with the page
-    // unscrolled. The marker's centre then sits a fixed distance above the bottom edge, as in the failing layout,
-    // and the map extends below the edge. The preconditions below are asserted, so the test cannot pass otherwise.
+    // Put the marker halfway inside the near-fold band, not exactly on its strict edge. A viewport resize can
+    // reframe the Leaflet marker by a few pixels, and rounding the height can shift that edge as well.
+    // Remeasure below to prove the marker is in the band, the page is unscrolled, and the map extends below it.
     const measured = await inner.boundingBox();
     if (!measured) throw new Error('The bus marker has no layout box.');
-    await page.setViewportSize({ width: 1280, height: Math.round(measured.y + measured.height / 2 + MARKER_FROM_BOTTOM_PX) });
+    const targetInset = MARKER_FROM_BOTTOM_PX / 2;
+    await page.setViewportSize({ width: 1280, height: Math.round(measured.y + measured.height / 2 + targetInset) });
     await expect.poll(() => page.evaluate(() => window.innerHeight)).toBeGreaterThan(0);
     const innerHeight = await page.evaluate(() => window.innerHeight);
     const scrollBefore = await page.evaluate(() => window.scrollY);
