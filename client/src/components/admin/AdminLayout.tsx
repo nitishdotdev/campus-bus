@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { INCIDENT_LABELS, formatKolkataDateTime, type IncidentType } from '@campusbus/shared';
 import { useAuth } from '../../lib/auth';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { api } from '../../lib/api';
 import { useLiveBuses } from '../../lib/live';
 import { CampusBusLogo } from '../brand/CampusBusLogo';
@@ -44,6 +45,8 @@ interface OpenIncident {
  */
 export function AdminLayout() {
   const { user, signOut } = useAuth();
+  const path = usePath();
+  const demo = useIsDemo();
   const navigate = useNavigate();
   const location = useLocation();
   const live = useLiveBuses({ kind: 'fleet' });
@@ -173,7 +176,7 @@ export function AdminLayout() {
               <AdminIcon name={navOpen ? 'close' : 'menu'} />
               <span className="sr-only">{navOpen ? 'Close navigation' : 'Open navigation'}</span>
             </button>
-            <Link to="/admin" className="admin-brand" aria-label="CampusBus administrator home">
+            <Link to={path('/admin')} className="admin-brand" aria-label="CampusBus administrator home">
               <CampusBusLogo size={36} />
               <span className="admin-wordmark">CampusBus</span>
             </Link>
@@ -207,7 +210,7 @@ export function AdminLayout() {
                     <ul className="admin-popover-list">
                       {incidents.items.map((i) => (
                         <li key={i.id}>
-                          <Link to="/admin/alerts">
+                          <Link to={path('/admin/alerts')}>
                             <strong>{INCIDENT_LABELS[i.type]}</strong> · {i.busCode}
                             <span className="admin-muted"> · {formatKolkataDateTime(i.createdAt)}</span>
                           </Link>
@@ -215,7 +218,7 @@ export function AdminLayout() {
                       ))}
                     </ul>
                   )}
-                  <Link className="admin-popover-foot" to="/admin/alerts">View all incidents</Link>
+                  <Link className="admin-popover-foot" to={path('/admin/alerts')}>View all incidents</Link>
                 </div>
               )}
             </div>
@@ -243,10 +246,10 @@ export function AdminLayout() {
               </button>
               {menuOpen && (
                 <div className="admin-popover admin-profile-menu" id="admin-profile-menu" role="region" aria-label="Account">
-                  <Link to="/admin/settings">Account settings</Link>
-                  <Link to="/account/password">Change password</Link>
+                  <Link to={path('/admin/settings')}>Account settings</Link>
+                  {!demo && <Link to="/account/password">Change password</Link>}
                   <button type="button" onClick={onSignOut} disabled={signingOut}>
-                    {signingOut ? 'Signing out…' : 'Sign out'}
+                    {signingOut ? 'Signing out…' : demo ? 'Exit demo' : 'Sign out'}
                   </button>
                 </div>
               )}
@@ -269,7 +272,7 @@ export function AdminLayout() {
               <ul className="admin-nav">
                 {ADMIN_NAV.map((item) => (
                   <li key={item.to}>
-                    <NavLink to={item.to} end={item.end} className={({ isActive }) => `admin-nav-link${isActive ? ' is-active' : ''}`}>
+                    <NavLink to={path(item.to)} end={item.end} className={({ isActive }) => `admin-nav-link${isActive ? ' is-active' : ''}`}>
                       <AdminIcon name={item.icon} />
                       <span>{item.label}</span>
                     </NavLink>
@@ -279,7 +282,7 @@ export function AdminLayout() {
             </nav>
             <button className="admin-logout" type="button" onClick={onSignOut} disabled={signingOut}>
               <AdminIcon name="logout" />
-              <span>{signingOut ? 'Signing out…' : 'Logout'}</span>
+              <span>{signingOut ? 'Signing out…' : demo ? 'Exit demo' : 'Logout'}</span>
             </button>
             <SidebarFoliage className="admin-foliage" />
             </div>

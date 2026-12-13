@@ -1,3 +1,4 @@
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
@@ -6,6 +7,8 @@ import { useDriver } from '../../components/driver/DriverLayout';
 import { FeatureUnavailable, PanelHead, permissionText } from '../../components/driver/DriverParts';
 
 export function DriverSettingsPage() {
+  const p = usePath();
+  const isDemo = useIsDemo();
   const { user, signOut } = useAuth();
   const d = useDriver();
   const navigate = useNavigate();
@@ -75,7 +78,7 @@ export function DriverSettingsPage() {
         <div className="nb-panel-body">
           <p>Location permission: <strong>{permissionText(d.telemetry)}</strong></p>
           <p className="nb-muted">Location is shared only during an active trip, using your browser's GPS. Change the permission in your browser's site settings.</p>
-          <Link className="nb-btn" to="/driver/live-location">Open Live Location</Link>
+          <Link className="nb-btn" to={p('/driver/live-location')}>Open Live Location</Link>
         </div>
       </section>
 
@@ -87,9 +90,9 @@ export function DriverSettingsPage() {
       <section className="nb-panel" aria-labelledby="security-heading">
         <PanelHead tone="pink" icon="lock" title="Account security" id="security-heading" />
         <div className="nb-panel-body">
-          <p>To change your password, use the password page. It also ends your other sessions.</p>
+          {!isDemo && <p>To change your password, use the password page. It also ends your other sessions.</p>}
           <div className="nb-inline-actions">
-            <Link className="nb-btn" to="/account/password">Change password</Link>
+            {!isDemo && <Link className="nb-btn" to="/account/password">Change password</Link>}
             <button type="button" className="nb-btn nb-btn-danger" onClick={doSignOut} disabled={signingOut}>
               {signingOut ? 'Signing out…' : 'Sign out on this device'}
             </button>

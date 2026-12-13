@@ -1,0 +1,177 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { currentForecast } from '../lib/currentForecast';
+import { api, ApiError, isDemoTransportActive, setDemoTransport } from '../lib/api';
+import { handleDemoRequest } from './adapter';
+import { DEMO_ROUTES } from './fixtures';
+import { pointAlongRoute, demoBusStates } from './simulator';
+import { DEMO_SESSION_MS, currentWorkspace, endDemoWorkspace, ensureDemoWorkspace, isDemoExpired, startDemoWorkspace } from './store';
+
+describe('demo transport isolation', () => {
+  let fetchSpy: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchSpy = vi.fn(() => Promise.reject(new Error('network must not be used in the demo')));
+    vi.stubGlobal('fetch', fetchSpy);
+    vi.stubGlobal('window', { location: { pathname: '/demo/student' } });
+    startDemoWorkspace(Date.now());
+    setDemoTransport(handleDemoRequest);
+  });
+
+  afterEach(() => {
+    setDemoTransport(null);
+    endDemoWorkspace();
+    vi.unstubAllGlobals();
+  });
+
+  it('answers dashboard calls without a network request', async () => {
+    const config = await api<{ thresholds: { liveMaxAgeS: number } }>('GET', '/api/config');
+    expect(config.thresholds.liveMaxAgeS).toBeGreaterThan(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('fails closed for any path the demo does not implement', async () => {
+    await expect(api('GET', '/api/super-admin/overview')).rejects.toMatchObject({ code: 'DEMO_UNSUPPORTED', status: 404 });
+    await expect(api('POST', '/api/auth/login', { email: 'a@b.c', password: 'x' })).rejects.toBeInstanceOf(ApiError);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('refuses requests after the session expires', async () => {
+    const started = Date.now() - DEMO_SESSION_MS - 1_000;
+    startDemoWorkspace(started);
+    expect(isDemoExpired()).toBe(true);
+    await expect(api('GET', '/api/routes')).rejects.toMatchObject({ code: 'DEMO_EXPIRED', status: 401 });
+  });
+
+  it('fails closed while a demo is mounted without a ready transport', async () => {
+    setDemoTransport(null);
+    expect(isDemoTransportActive()).toBe(true);
+    await expect(api('GET', '/api/routes')).rejects.toMatchObject({ code: 'DEMO_UNAVAILABLE' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('never sends the session probe to production from a demo route', async () => {
+    await expect(api('GET', '/api/auth/me')).rejects.toMatchObject({ code: 'DEMO_UNSUPPORTED' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('uses normal auth outside demo even if transport cleanup is delayed', async () => {
+    vi.stubGlobal('window', { location: { pathname: '/signin' } });
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ user: null }), { status: 200 }));
+    expect(isDemoTransportActive()).toBe(false);
+    await expect(api('GET', '/api/auth/me')).resolves.toEqual({ user: null });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not silently restart an expired workspace when switching roles', () => {
+    startDemoWorkspace(0);
+    ensureDemoWorkspace(DEMO_SESSION_MS);
+    expect(isDemoExpired(DEMO_SESSION_MS)).toBe(true);
+    expect(currentWorkspace()).toBeNull();
+    startDemoWorkspace(DEMO_SESSION_MS);
+    expect(isDemoExpired(DEMO_SESSION_MS)).toBe(false);
+  });
+});
+
+describe('demo requests validate input', () => {
+  beforeEach(() => {
+    startDemoWorkspace(Date.now());
+  });
+
+  afterEach(() => {
+    endDemoWorkspace();
+  });
+
+  it('rejects an empty chat message', async () => {
+    await expect(handleDemoRequest('POST', '/api/chat/101/messages', { message: '   ' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('rejects a boarding stop that is not on the chosen route', async () => {
+    const otherRouteStop = DEMO_ROUTES[1]!.stops[0]!.id;
+    await expect(handleDemoRequest('PUT', '/api/boarding-preference', { routeId: DEMO_ROUTES[0]!.id, stopId: otherRouteStop }))
+      .rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('rejects a notification preference that is not a boolean', async () => {
+    await expect(handleDemoRequest('PUT', '/api/notifications/preferences', { trips: 'yes', service: true, announcements: true, chat: false }))
+      .rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('does not let an unknown trip receive chat messages', async () => {
+    await expect(handleDemoRequest('GET', '/api/chat/999/messages')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
+
+describe('shared College Admin demo workspace', () => {
+  beforeEach(() => { startDemoWorkspace(); });
+  afterEach(endDemoWorkspace);
+
+  it('publishes and archives a demo announcement for Dashboard readers', async () => {
+    const created = await handleDemoRequest('POST', '/api/admin/announcements', {
+      title: 'Library stop notice', body: 'A simulated service notice.'
+    }) as { announcement: { id: number } };
+    const announcement = { id: created.announcement.id, title: 'Library stop notice' };
+    await expect(handleDemoRequest('GET', '/api/announcements')).resolves.toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining(announcement)])
+    });
+    await handleDemoRequest('DELETE', `/api/admin/announcements/${announcement.id}`);
+    const visible = await handleDemoRequest('GET', '/api/announcements') as { items: { id: number }[] };
+    expect(visible.items.map(row => row.id)).not.toContain(announcement.id);
+  });
+
+  it('does not destroy the Driver assignment when a replacement is refused', async () => {
+    const original = await handleDemoRequest('GET', '/api/driver/assignment');
+    await expect(handleDemoRequest('POST', '/api/admin/assignments', {
+      replacesAssignmentId: 1, driverId: 1, busId: 5, routeId: DEMO_ROUTES[0]!.id
+    })).rejects.toMatchObject({ code: 'DRIVER_ASSIGNED' });
+    await expect(handleDemoRequest('GET', '/api/driver/assignment')).resolves.toEqual(original);
+  });
+});
+
+describe('simulated GPS', () => {
+  it('moves a bus along its route and keeps it on the loop', () => {
+    const route = DEMO_ROUTES[0]!;
+    const a = pointAlongRoute(route, 0);
+    const b = pointAlongRoute(route, 400);
+    expect(a.lat === b.lat && a.lng === b.lng).toBe(false);
+    const lats = route.stops.map((stop) => stop.lat);
+    const lngs = route.stops.map((stop) => stop.lng);
+    for (const point of [a, b]) {
+      expect(point.lat).toBeGreaterThanOrEqual(Math.min(...lats) - 1e-9);
+      expect(point.lat).toBeLessThanOrEqual(Math.max(...lats) + 1e-9);
+      expect(point.lng).toBeGreaterThanOrEqual(Math.min(...lngs) - 1e-9);
+      expect(point.lng).toBeLessThanOrEqual(Math.max(...lngs) + 1e-9);
+    }
+  });
+
+  it('never invents a position for a bus without a trip', () => {
+    const now = Date.now();
+    const idle = demoBusStates(startDemoWorkspace(now), now).filter((bus) => !bus.tripActive);
+    expect(idle.length).toBeGreaterThan(0);
+    for (const bus of idle) expect(bus.position).toBeNull();
+  });
+
+  it('increases the version of an active bus as time passes', () => {
+    const started = 1_000_000;
+    const ws = startDemoWorkspace(started);
+    const early = demoBusStates(ws, started + 2_000, 1)[0];
+    const later = demoBusStates(ws, started + 9_000, 1)[0];
+    expect(later?.version).toBeGreaterThan(early!.version);
+  });
+
+  it('keeps low-confidence synthetic ETAs until their deadline', () => {
+    const now = Date.now();
+    const bus = demoBusStates(startDemoWorkspace(now), now).find(row => row.tripActive)!;
+    const forecast = bus.forecast!;
+    expect(forecast).toMatchObject({ confidence: 'low', method: 'ordered-stops' });
+    expect(forecast.stops[0]?.position).toBe(bus.nextStopIndex);
+    expect(currentForecast(bus, 'LIVE', now).etaToNextStopS).toBe(forecast.stops[0]?.etaS);
+    expect(currentForecast(bus, 'LIVE', Date.parse(forecast.expiresAt)).forecast).toBeNull();
+  });
+
+  it('labels every active bus as simulated', () => {
+    const now = Date.now();
+    const active = demoBusStates(startDemoWorkspace(now), now).filter((bus) => bus.tripActive);
+    expect(active.length).toBe(4);
+    for (const bus of active) expect(bus.source).toBe('simulated');
+  });
+});

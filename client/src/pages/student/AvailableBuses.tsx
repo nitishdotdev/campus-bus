@@ -5,6 +5,7 @@ import { etaLabel, nextDeparture, useAccessibleFleet } from '../../lib/studentDa
 import { useStudent } from '../../components/student/StudentLayout';
 import { Icon } from '../../components/student/Icons';
 import { StatusBadge } from '../../components/StatusBadge';
+import { usePath } from '../../lib/rolePath';
 
 type TripFilter = 'all' | 'live' | 'active' | 'scheduled' | 'inactive';
 type FleetBus = ReturnType<typeof useAccessibleFleet>['buses'][number];
@@ -142,6 +143,7 @@ function BusCard({ bus: b, stops, isSaved, savesReady, saving, onToggleSaved }: 
   saving: boolean;
   onToggleSaved: () => void;
 }) {
+  const p = usePath();
   // Only an active, unfinished trip has a next stop. Only that one stop is highlighted.
   const nextName = b.tripActive && !b.completed ? b.nextStopName ?? null : null;
   const nextIndex = b.tripActive && !b.completed ? b.nextStopIndex : -1;
@@ -201,12 +203,12 @@ function BusCard({ bus: b, stops, isSaved, savesReady, saving, onToggleSaved }: 
 
       <div className="nb-card-actions">
         {b.routeId !== null && (
-          <Link className="nb-btn nb-btn-yellow" to={`/student?route=${b.routeId}&bus=${b.busId}#live-panel`}>
+          <Link className="nb-btn nb-btn-yellow" to={p(`/student?route=${b.routeId}&bus=${b.busId}#live-panel`)}>
             <Icon name="pin" size={18} /> View Live Map &amp; Details
           </Link>
         )}
         {b.tripActive && b.status === 'LIVE' && b.tripId && (
-          <Link className="nb-btn" to={`/student/chat?trip=${b.tripId}`}>Open Bus Chat</Link>
+          <Link className="nb-btn" to={p(`/student/chat?trip=${b.tripId}`)}>Open Bus Chat</Link>
         )}
         {b.routeId !== null && (
           <button type="button" className="nb-btn" aria-pressed={isSaved} disabled={!savesReady || saving} onClick={onToggleSaved}>
@@ -214,7 +216,7 @@ function BusCard({ bus: b, stops, isSaved, savesReady, saving, onToggleSaved }: 
           </button>
         )}
         {b.routeId !== null && (
-          <Link className="nb-btn" to={`/student/routes/${b.routeId}`}>
+          <Link className="nb-btn" to={p(`/student/routes/${b.routeId}`)}>
             View route <span className="sr-only">for {b.routeName}</span>
           </Link>
         )}

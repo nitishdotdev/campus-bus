@@ -1,3 +1,4 @@
+import { usePath } from '../../lib/rolePath';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { Link } from 'react-router-dom';
@@ -41,6 +42,7 @@ function AssignmentConfirmation({ id, acknowledgedAt, refresh }: { id: number; a
 
 /** My Bus: the assigned vehicle. Fields the server does not store are shown as Not available. */
 export function DriverBusPage() {
+  const p = usePath();
   const d = useDriver();
   const live = useLiveRoute();
   const { user } = useAuth();
@@ -102,11 +104,11 @@ export function DriverBusPage() {
           </section>
 
           <div className="nb-tiles nb-tiles-3">
-            <Link to="/driver/live-location" className="nb-tile">
+            <Link to={p('/driver/live-location')} className="nb-tile">
               <Icon name="pin" size={26} />
               <span>View Live Location</span>
             </Link>
-            <Link to="/driver/trips" className="nb-tile">
+            <Link to={p('/driver/trips')} className="nb-tile">
               <Icon name="route" size={26} />
               <span>View Assigned Trips</span>
             </Link>

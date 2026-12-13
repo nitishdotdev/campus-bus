@@ -1,3 +1,4 @@
+import { useIsDemo } from '../../lib/rolePath';
 import { useCallback, useState, type FormEvent } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
@@ -35,6 +36,7 @@ interface AssignmentRow {
 
 /** Trips running now and recent history, assignment of drivers to buses and routes, and assignment endings. */
 export function TripsPage() {
+  const demo = useIsDemo();
   const live = useAdminLive();
   const [searchParams] = useSearchParams();
   const location = useLocation();
@@ -108,7 +110,7 @@ export function TripsPage() {
         replacesAssignmentId: replacement?.id
       });
       resetAssignment();
-      setMsg({ tone: 'success', text: replacement ? 'Assignment replaced. The driver has been notified.' : 'Assignment created.' });
+      setMsg({ tone: 'success', text: replacement ? (demo ? 'Demo assignment replaced.' : 'Assignment replaced. The driver has been notified.') : 'Assignment created.' });
       assignments.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });

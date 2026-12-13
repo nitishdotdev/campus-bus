@@ -9,8 +9,10 @@ import { useStudent } from '../../components/student/StudentLayout';
 import { Icon } from '../../components/student/Icons';
 import { LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
+import { usePath } from '../../lib/rolePath';
 
 export function StudentRoutesPage() {
+  const p = usePath();
   const { routes, routesError, savedRoutes, savedRoutesError } = useStudent();
   const visible = routes?.filter((route) => savedRoutes?.includes(route.id));
   return (
@@ -21,7 +23,7 @@ export function StudentRoutesPage() {
       {routes === null && !routesError && <p className="nb-loading-line" role="status">Loading routes…</p>}
       {savedRoutesError && <p role="alert">{savedRoutesError}</p>}
       {savedRoutes === null && !savedRoutesError && <p role="status">Loading saved routes…</p>}
-      {savedRoutes && visible?.length === 0 && <p className="nb-empty">No active saved routes. Open a route from <Link to="/student/buses">Available Buses</Link> to save it.</p>}
+      {savedRoutes && visible?.length === 0 && <p className="nb-empty">No active saved routes. Open a route from <Link to={p('/student/buses')}>Available Buses</Link> to save it.</p>}
       <ul className="nb-card-grid" aria-label="Routes">
         {visible?.map((r) => (
           <li key={r.id} className="nb-card">
@@ -37,7 +39,7 @@ export function StudentRoutesPage() {
             <p className="nb-muted">
               {r.schedules.length > 0 ? `Departs ${r.schedules.map((s) => s.departureTime).join(', ')} (IST)` : 'No schedule published'}
             </p>
-            <Link className="nb-btn nb-btn-yellow" to={`/student/routes/${r.id}`}>
+            <Link className="nb-btn nb-btn-yellow" to={p(`/student/routes/${r.id}`)}>
               View live map<span className="sr-only"> for {r.name}</span>
             </Link>
           </li>
@@ -48,6 +50,7 @@ export function StudentRoutesPage() {
 }
 
 export function StudentRouteDetailPage() {
+  const p = usePath();
   const { id } = useParams();
   const routeId = Number(id);
   const { routes, routesError } = useStudent();
@@ -58,7 +61,7 @@ export function StudentRouteDetailPage() {
     return (
       <section className="nb-page">
         <h1 className="nb-page-title">Route not found</h1>
-        <p>This route is not open to students. <Link to="/student/routes">Back to Saved Routes</Link></p>
+        <p>This route is not open to students. <Link to={p('/student/routes')}>Back to Saved Routes</Link></p>
       </section>
     );
   }
@@ -66,6 +69,7 @@ export function StudentRouteDetailPage() {
 }
 
 function RouteDetail({ route }: { route: RouteDto }) {
+  const p = usePath();
   const live = useLiveBuses({ kind: 'route', routeId: route.id, hideDisabled: true });
   const everConnected = useEverConnected(live.connected);
   const buses: MapBus[] = useMemo(
@@ -80,7 +84,7 @@ function RouteDetail({ route }: { route: RouteDto }) {
 
   return (
     <section className="nb-page" aria-labelledby="route-title">
-      <p><Link to="/student/routes" className="nb-backlink">← Saved Routes</Link></p>
+      <p><Link to={p('/student/routes')} className="nb-backlink">← Saved Routes</Link></p>
       <h1 id="route-title" className="nb-page-title">{route.name}</h1>
       <SaveRouteButton routeId={route.id} />
       <BoardingForm key={route.id} route={route} />

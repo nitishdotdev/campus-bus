@@ -1,3 +1,4 @@
+import { useIsDemo } from '../../lib/rolePath';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { keepPressOffMap } from '../../lib/markerPress';
@@ -117,6 +118,7 @@ function popupHtml(bus: BusLive, status: TrackingStatus, nowMs: number): string 
  * when fitToken changes.
  */
 export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpenDetails, describeBus, fitToken, label }: FleetMapProps) {
+  const demo = useIsDemo();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
@@ -152,7 +154,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     const map = L.map(container, { scrollWheelZoom: true, zoomControl: true });
     if (start) map.setView([start.lat, start.lng], 14);
     else map.setView(WORLD_VIEW, WORLD_ZOOM);
-    osmTileLayer(setTileState).addTo(map);
+    if (!demo) osmTileLayer(setTileState).addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', () => handlersRef.current.onSelect(null));
     mapRef.current = map;
@@ -172,7 +174,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       popupRef.current = null;
       setMapReady(false);
     };
-  }, []);
+  }, [demo]);
 
   // Route geometry: schematic legs between ordered stops, one colour per route, with numbered stops.
   useEffect(() => {
@@ -303,7 +305,8 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     .filter(([code], i, all) => all.findIndex(([c]) => c === code) === i);
   return (
     <>
-      {tileState === 'failed' && (
+      {demo && <p className="fleet-notice">Demo map: simulated routes and vehicles. No street tiles are loaded.</p>}
+      {!demo && tileState === 'failed' && (
         <p className="admin-notice admin-notice-warn fleet-notice" role="status">
           Map tiles could not load. Bus positions and stops are still shown, but the street background is missing.
         </p>

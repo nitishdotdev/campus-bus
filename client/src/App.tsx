@@ -1,6 +1,8 @@
-import { lazy, Suspense } from 'react';
-import { createBrowserRouter, createMemoryRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useMatch, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
+import { createBrowserRouter, createMemoryRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider, useLocation, useMatch, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './lib/auth';
+import { isDemoPath, pauseProductionLiveForDemo } from './lib/api';
+import { endDemoWorkspace } from './demo/store';
 import { PlatformAuthProvider } from './lib/platformAuth';
 import { SessionTimeoutDialog } from './components/platform/SessionTimeoutDialog';
 import { RequireRole } from './components/RequireRole';
@@ -16,6 +18,9 @@ import { SignIn } from './pages/SignIn';
 import { SignUp } from './pages/SignUp';
 import { AccountEmailLink, VerifyRecoveryEmail } from './pages/AccountEmailLink';
 import { ChangePassword } from './pages/ChangePassword';
+import { DemoLanding } from './pages/demo/DemoLanding';
+import { DemoSession } from './demo/DemoSession';
+import { usePath } from './lib/rolePath';
 
 const PlatformLogin = lazy(() => import('./pages/platform/PlatformLogin').then((m) => ({ default: m.PlatformLogin })));
 const PlatformDashboard = lazy(() => import('./pages/platform/PlatformDashboard').then((m) => ({ default: m.PlatformDashboard })));
@@ -50,6 +55,70 @@ const AdminSettingsPage = lazy(() => import('./pages/admin/Settings').then((m) =
 const AdminAlertsPage = lazy(() => import('./pages/admin/Alerts').then((m) => ({ default: m.AlertsPage })));
 const AdminActivityPage = lazy(() => import('./pages/admin/Activity').then((m) => ({ default: m.ActivityPage })));
 
+// The Student pages are shared by the real dashboard (/student) and the public demo (/demo/student).
+function studentPages() {
+  return [
+    <Route key="home" index element={<StudentDashboard />} />,
+    <Route key="buses" path="buses" element={<AvailableBusesPage />} />,
+    <Route key="chat" path="chat" element={<BusChat />} />,
+    <Route key="routes" path="routes" element={<StudentRoutesPage />} />,
+    <Route key="route" path="routes/:id" element={<StudentRouteDetailPage />} />,
+    <Route key="schedules" path="schedules" element={<SchedulesPage />} />,
+    <Route key="announcements" path="announcements" element={<StudentAnnouncementsPage />} />,
+    <Route key="settings" path="settings" element={<StudentSettingsPage />} />
+  ];
+}
+
+// The Driver pages are shared by the real dashboard (/driver) and the public demo (/demo/driver).
+function driverPages() {
+  return [
+    <Route key="home" index element={<DriverDashboard />} />,
+    <Route key="trips" path="trips" element={<DriverTripsPage />} />,
+    <Route key="bus" path="bus" element={<DriverBusPage />} />,
+    <Route key="live-location" path="live-location" element={<DriverLiveLocationPage />} />,
+    <Route key="announcements" path="announcements" element={<DriverAnnouncementsPage />} />,
+    <Route key="history" path="history" element={<DriverHistoryPage />} />,
+    <Route key="settings" path="settings" element={<DriverSettingsPage />} />
+  ];
+}
+
+// Keep workspace state between demo roles, not when leaving via a normal link or Back.
+function DemoNavigationBoundary() {
+  const demo = isDemoPath(useLocation().pathname);
+  const previous = useRef(false);
+  useLayoutEffect(() => {
+    if (demo) pauseProductionLiveForDemo();
+    else if (previous.current) endDemoWorkspace();
+    previous.current = demo;
+  }, [demo]);
+  return null;
+}
+
+function AdminNotFound() {
+  const path = usePath();
+  return <section className="admin-page"><h1>Page not found</h1><p><Link to={path('/admin')}>Return to the dashboard</Link></p></section>;
+}
+
+function adminPages() {
+  return [
+    <Route key="home" index element={<AdminOverview />} />,
+    <Route key="buses" path="buses" element={<AdminBusesPage />} />,
+    <Route key="routes" path="routes" element={<AdminRoutesPage />} />,
+    <Route key="drivers" path="drivers" element={<AdminDriversPage />} />,
+    <Route key="trips" path="trips" element={<AdminTripsPage />} />,
+    <Route key="assignments" path="assignments" element={<AdminTripsPage />} />,
+    <Route key="announcements" path="announcements" element={<AdminAnnouncementsPage />} />,
+    <Route key="users" path="users" element={<AdminUsersPage />} />,
+    <Route key="students" path="students" element={<AdminUsersPage initialRole="student" />} />,
+    <Route key="reports" path="reports" element={<AdminReportsPage />} />,
+    <Route key="settings" path="settings" element={<AdminSettingsPage />} />,
+    <Route key="alerts" path="alerts" element={<AdminAlertsPage />} />,
+    <Route key="chat-reports" path="chat-reports" element={<ChatReports />} />,
+    <Route key="activity" path="activity" element={<AdminActivityPage />} />,
+    <Route key="not-found" path="*" element={<AdminNotFound />} />
+  ];
+}
+
 function PlatformAuthRoutes() {
   const platformPath = useMatch('/super-admin/*');
   const [params] = useSearchParams();
@@ -58,12 +127,13 @@ function PlatformAuthRoutes() {
 }
 
 const routes = createRoutesFromElements(
-  <Route element={<>
+  <Route element={<AuthProvider>
+    <DemoNavigationBoundary />
     <PublicMetadata />
     <Suspense fallback={<BrandedLoading />}>
       <Outlet />
     </Suspense>
-  </>}>
+  </AuthProvider>}>
     <Route element={<PublicLayout />}>
       <Route path="/" element={<Landing />} />
       <Route path="/how-it-works" element={<HowItWorks />} />
@@ -93,40 +163,23 @@ const routes = createRoutesFromElements(
       </Route>
     </Route>
     <Route path="/student" element={<RequireRole role="student"><StudentRoot /></RequireRole>}>
-      <Route index element={<StudentDashboard />} />
-      <Route path="buses" element={<AvailableBusesPage />} />
-      <Route path="chat" element={<BusChat />} />
-      <Route path="routes" element={<StudentRoutesPage />} />
-      <Route path="routes/:id" element={<StudentRouteDetailPage />} />
-      <Route path="schedules" element={<SchedulesPage />} />
-      <Route path="announcements" element={<StudentAnnouncementsPage />} />
-      <Route path="settings" element={<StudentSettingsPage />} />
+      {studentPages()}
+    </Route>
+    <Route path="/demo" element={<DemoLanding />} />
+    <Route path="/demo/student" element={<DemoSession role="student"><StudentRoot /></DemoSession>}>
+      {studentPages()}
+    </Route>
+    <Route path="/demo/driver" element={<DemoSession role="driver"><DriverRoot /></DemoSession>}>
+      {driverPages()}
+    </Route>
+    <Route path="/demo/admin" element={<DemoSession role="admin"><AdminLayout /></DemoSession>}>
+      {adminPages()}
     </Route>
     <Route path="/driver" element={<RequireRole role="driver"><DriverRoot /></RequireRole>}>
-      <Route index element={<DriverDashboard />} />
-      <Route path="trips" element={<DriverTripsPage />} />
-      <Route path="bus" element={<DriverBusPage />} />
-      <Route path="live-location" element={<DriverLiveLocationPage />} />
-      <Route path="announcements" element={<DriverAnnouncementsPage />} />
-      <Route path="history" element={<DriverHistoryPage />} />
-      <Route path="settings" element={<DriverSettingsPage />} />
+      {driverPages()}
     </Route>
     <Route path="/admin" element={<RequireRole role="admin"><AdminLayout /></RequireRole>}>
-      <Route index element={<AdminOverview />} />
-      <Route path="buses" element={<AdminBusesPage />} />
-      <Route path="routes" element={<AdminRoutesPage />} />
-      <Route path="drivers" element={<AdminDriversPage />} />
-      <Route path="trips" element={<AdminTripsPage />} />
-      <Route path="assignments" element={<AdminTripsPage />} />
-      <Route path="announcements" element={<AdminAnnouncementsPage />} />
-      <Route path="users" element={<AdminUsersPage />} />
-      <Route path="students" element={<AdminUsersPage initialRole="student" />} />
-      <Route path="reports" element={<AdminReportsPage />} />
-      <Route path="settings" element={<AdminSettingsPage />} />
-      <Route path="alerts" element={<AdminAlertsPage />} />
-      <Route path="chat-reports" element={<ChatReports />} />
-      <Route path="activity" element={<AdminActivityPage />} />
-      <Route path="*" element={<section className="admin-page"><h1>Page not found</h1><p><a href="/admin">Return to the dashboard</a></p></section>} />
+      {adminPages()}
     </Route>
     <Route path="*" element={<main id="main" className="page"><CampusBusLogo size={64} alt="CampusBus" /><h1>Page not found</h1><p><a href="/">Go to the start page</a></p></main>} />
   </Route>
@@ -139,5 +192,5 @@ export function createAppRouter(initialPublicPath?: string) {
 }
 
 export function App({ router }: { router: ReturnType<typeof createAppRouter> }) {
-  return <AuthProvider><RouterProvider router={router} /></AuthProvider>;
+  return <RouterProvider router={router} />;
 }

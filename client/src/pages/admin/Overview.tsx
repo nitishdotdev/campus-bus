@@ -1,3 +1,4 @@
+import { usePath } from '../../lib/rolePath';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { type TrackingStatus } from '@campusbus/shared';
@@ -77,12 +78,13 @@ function useCampusCounts() {
 }
 
 function CampusTotals({ counts }: { counts: CountsState }) {
+  const path = usePath();
   return (
     <dl className="stat-row admin-stats" aria-label="Campus totals" aria-busy={counts.state === 'loading'}>
       {CARDS.map((c) => (
         <div className={`card stat admin-stat ${c.tone}`} key={c.key}>
           <dt>
-            <Link to={c.to} className="admin-stat-link">
+            <Link to={path(c.to)} className="admin-stat-link">
               <AdminIcon name={c.icon} size={30} />
               <span>{c.label}</span>
             </Link>
@@ -99,17 +101,18 @@ function CampusTotals({ counts }: { counts: CountsState }) {
 }
 
 function Readiness({ counts }: { counts: CountsState }) {
+  const path = usePath();
   return (
     <>
     {counts.state === 'unavailable' && <p role="alert" className="admin-notice admin-notice-warn">
-      Fleet counts could not be refreshed. Retrying automatically. <Link to="/admin/alerts">Review incidents</Link>
+      Fleet counts could not be refreshed. Retrying automatically. <Link to={path('/admin/alerts')}>Review incidents</Link>
     </p>}
     {counts.state === 'ready' && (
       <dl className="admin-operations-summary" aria-label="Fleet readiness">
         <div><dt>Active buses</dt><dd>{counts.value.activeBuses}</dd></div>
         <div><dt>Assigned drivers</dt><dd>{counts.value.assignedDrivers}</dd></div>
-        <div className={counts.value.unassignedDrivers ? 'needs-assignment' : undefined}><dt><Link to="/admin/assignments#assign">Unassigned active drivers</Link></dt><dd>{counts.value.unassignedDrivers}</dd></div>
-        <div className={counts.value.openIncidents ? 'needs-incident-review' : undefined}><dt><Link to="/admin/alerts">Open incidents</Link></dt><dd>{counts.value.openIncidents}</dd></div>
+        <div className={counts.value.unassignedDrivers ? 'needs-assignment' : undefined}><dt><Link to={path('/admin/assignments#assign')}>Unassigned active drivers</Link></dt><dd>{counts.value.unassignedDrivers}</dd></div>
+        <div className={counts.value.openIncidents ? 'needs-incident-review' : undefined}><dt><Link to={path('/admin/alerts')}>Open incidents</Link></dt><dd>{counts.value.openIncidents}</dd></div>
       </dl>
     )}
     {counts.state === 'ready' && counts.value.fleetSetup && <FleetSetupNotice setup={counts.value.fleetSetup} />}
@@ -118,6 +121,7 @@ function Readiness({ counts }: { counts: CountsState }) {
 }
 
 function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
+  const path = usePath();
   const { enabledBuses, enabledBusesWithoutAssignment, studentVisibleBuses } = setup;
   if (enabledBuses > 0 && enabledBusesWithoutAssignment === 0 && studentVisibleBuses === enabledBuses) return null;
 
@@ -133,10 +137,10 @@ function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
         {enabledBusesWithoutAssignment} without an active assignment, {studentVisibleBuses} visible to students.
       </p>
       <ol>
-        <li><Link to="/admin/buses">Manage buses</Link>: enable each authorised bus.</li>
-        <li><Link to="/admin/routes">Manage routes and stops</Link>: enable the route and add its ordered stops for progress and ETAs.</li>
-        <li><Link to="/admin/drivers">Manage drivers</Link>: enable each authorised driver.</li>
-        <li><Link to="/admin/assignments#assign">Assign a driver</Link> to the bus and route.</li>
+        <li><Link to={path('/admin/buses')}>Manage buses</Link>: enable each authorised bus.</li>
+        <li><Link to={path('/admin/routes')}>Manage routes and stops</Link>: enable the route and add its ordered stops for progress and ETAs.</li>
+        <li><Link to={path('/admin/drivers')}>Manage drivers</Link>: enable each authorised driver.</li>
+        <li><Link to={path('/admin/assignments#assign')}>Assign a driver</Link> to the bus and route.</li>
         <li>Sign in as a student at this college and confirm the bus appears.</li>
       </ol>
     </section>
@@ -144,6 +148,7 @@ function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
 }
 
 function Welcome() {
+  const path = usePath();
   const { user } = useAuth();
   const name = user?.fullName?.trim();
   return (
@@ -153,8 +158,8 @@ function Welcome() {
         <h1 id="admin-welcome" className="admin-banner-title">Welcome, {name ? name : 'Admin'}!</h1>
       </div>
       <nav aria-label="Operations shortcuts" className="admin-desk-links">
-        <Link className="admin-btn" to="/admin/alerts"><AdminIcon name="alert" size={18} /> Review incidents</Link>
-        <Link className="admin-btn admin-btn-primary" to="/admin/assignments#assign"><AdminIcon name="trip" size={18} /> New assignment</Link>
+        <Link className="admin-btn" to={path('/admin/alerts')}><AdminIcon name="alert" size={18} /> Review incidents</Link>
+        <Link className="admin-btn admin-btn-primary" to={path('/admin/assignments#assign')}><AdminIcon name="trip" size={18} /> New assignment</Link>
       </nav>
     </section>
   );
@@ -162,6 +167,7 @@ function Welcome() {
 
 /** Fleet map with its bus list. The bus list is the keyboard route to every marker. */
 function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
+  const path = usePath();
   const live = useAdminLive();
   const navigate = useNavigate();
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -234,7 +240,7 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
           <summary>Check GPS · {exceptions.length} {exceptions.length === 1 ? 'bus' : 'buses'}</summary>
           <ul>{exceptions.map(bus => (
             <li key={bus.busId}>
-              <Link to={`/admin/buses?bus=${bus.busId}`}>{bus.busCode}</Link> · {bus.driverName ?? 'Unassigned'} · <StatusBadge status={live.statusOf(bus)} />
+              <Link to={path(`/admin/buses?bus=${bus.busId}`)}>{bus.busCode}</Link> · {bus.driverName ?? 'Unassigned'} · <StatusBadge status={live.statusOf(bus)} />
             </li>
           ))}</ul>
         </details>
@@ -247,7 +253,7 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
         routes={filtered ? routes.filter(route => shownRoutes.has(route.routeId)) : routes}
         selectedId={selectedId}
         onSelect={setSelectedId}
-        onOpenDetails={(id) => navigate(`/admin/buses?bus=${id}`)}
+        onOpenDetails={(id) => navigate(path(`/admin/buses?bus=${id}`))}
         fitToken={fitToken}
         label="Live fleet map of campus buses and routes"
       />
@@ -305,6 +311,7 @@ const ACTIONS: { label: string; to: string; icon: AdminIconName; tone: string }[
 ];
 
 function QuickActions() {
+  const path = usePath();
   return (
     <section className="admin-panel admin-quick" aria-labelledby="quick-actions-title">
       <header className="admin-panel-head tone-blue-head">
@@ -316,7 +323,7 @@ function QuickActions() {
       <ul className="admin-quick-grid">
         {ACTIONS.map((a) => (
           <li key={a.label}>
-            <Link to={a.to} className={`admin-quick-tile ${a.tone}`}>
+            <Link to={path(a.to)} className={`admin-quick-tile ${a.tone}`}>
               <AdminIcon name={a.icon} size={30} />
               <span>{a.label}</span>
             </Link>
@@ -329,6 +336,7 @@ function QuickActions() {
 
 /** Trips that are running now, joined to the live bus data for status, next stop and ETA. */
 function OngoingTrips() {
+  const path = usePath();
   const live = useAdminLive();
   const [trips, setTrips] = useState<{ items: ActiveTrip[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -358,7 +366,7 @@ function OngoingTrips() {
           <AdminIcon name="trip" />
           <h2 id="ongoing-trips-title">Ongoing Trips</h2>
         </div>
-        <Link className="admin-view-all" to="/admin/trips">View All <AdminIcon name="arrow" size={16} /></Link>
+        <Link className="admin-view-all" to={path('/admin/trips')}>View All <AdminIcon name="arrow" size={16} /></Link>
       </header>
       <AsyncStatus loading={trips === null && !error} error={error} empty={!!trips && trips.items.length === 0}>
         No trips are running right now.
@@ -402,6 +410,7 @@ function OngoingTrips() {
 
 /** Latest administrative actions from the audit log. Metadata is never shown here. */
 function RecentActivity() {
+  const path = usePath();
   const live = useAdminLive();
   const [rows, setRows] = useState<AuditRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -430,7 +439,7 @@ function RecentActivity() {
           <AdminIcon name="history" />
           <h2 id="recent-activity-title">Recent Activity</h2>
         </div>
-        <Link className="admin-view-all" to="/admin/activity">View All <AdminIcon name="arrow" size={16} /></Link>
+        <Link className="admin-view-all" to={path('/admin/activity')}>View All <AdminIcon name="arrow" size={16} /></Link>
       </header>
       <AsyncStatus loading={rows === null && !error} error={error} empty={!!rows && rows.length === 0}>
         No administrative activity has been recorded yet.

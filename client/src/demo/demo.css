@@ -1,0 +1,134 @@
+/* Public demo chrome. Colours, radii and shadows come from the shared tokens in app.css. */
+
+.demo-frame {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.demo-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  padding: var(--space-2) var(--space-6);
+  background: var(--color-raised);
+  border-bottom: 2px solid var(--color-border);
+  box-shadow: var(--shadow-1);
+  font-size: 0.9rem;
+}
+
+.demo-bar-label {
+  font-weight: 700;
+  padding: var(--space-1) var(--space-3);
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-1);
+}
+
+.demo-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.demo-bar-actions a,
+.demo-bar-actions button {
+  font: inherit;
+  color: var(--color-text);
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: var(--radius-xs);
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.demo-bar-actions a:focus-visible,
+.demo-bar-actions button:focus-visible,
+.demo-ended button:focus-visible,
+.cb-try-demo-option:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.demo-bar-actions button:hover {
+  border-color: var(--color-border);
+  box-shadow: var(--shadow-1);
+}
+
+.demo-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.demo-ended {
+  max-width: 560px;
+  margin: var(--space-7) auto;
+  padding: var(--space-6);
+  background: var(--color-surface);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-2);
+}
+
+.demo-ended button {
+  font: inherit;
+  font-weight: 700;
+  padding: var(--space-2) var(--space-5);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+}
+
+/* "Just exploring? Try a demo." on the sign-in, sign-up and role pages. */
+.cb-try-demo {
+  margin-top: var(--space-6);
+  padding: var(--space-5);
+  background: var(--color-surface);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.cb-try-demo h2 {
+  font-size: 1.1rem;
+  margin-bottom: var(--space-3);
+}
+
+.cb-try-demo-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.cb-try-demo-option {
+  display: inline-block;
+  font-weight: 700;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-1);
+  padding: var(--space-2) var(--space-5);
+  text-decoration: none;
+}
+
+.cb-try-demo-option:hover {
+  box-shadow: var(--shadow-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-bar-actions button:hover {
+    box-shadow: var(--shadow-1);
+  }
+}
