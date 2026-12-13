@@ -23,11 +23,13 @@ export function useApiData<T>(path: string | null) {
   const pending = useRef<number | null>(null);
   const queuedInvalidation = useRef(false);
   const requestSeq = useRef(0);
+  const mutationEpoch = useRef(0);
 
   useEffect(() => {
     if (!path) return;
     let cancelled = false;
     const id = ++requestSeq.current;
+    const epoch = mutationEpoch.current;
     pending.current = id;
     setLoading(true);
     setSlow(false);
@@ -45,13 +47,13 @@ export function useApiData<T>(path: string | null) {
     };
     api<T>('GET', path)
       .then((r) => {
-        if (cancelled) return;
+        if (cancelled || mutationEpoch.current !== epoch) return;
         setData(r);
         setError(null);
         setErrorCode(null);
       })
       .catch((e: unknown) => {
-        if (cancelled) return;
+        if (cancelled || mutationEpoch.current !== epoch) return;
         setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
         setErrorCode(e instanceof ApiError ? e.code : 'UNKNOWN');
       })
@@ -78,5 +80,11 @@ export function useApiData<T>(path: string | null) {
     if (pending.current !== null) queuedInvalidation.current = true;
     else setVersion((v) => v + 1);
   }, []);
-  return { data, error, errorCode, loading, slow, reload, invalidate, setData };
+  // A mutation has settled. A GET started before it might still resolve afterwards.
+  // Discard that response while preserving ordinary coalesced reads during polling.
+  const reconcile = useCallback(() => {
+    mutationEpoch.current++;
+    invalidate();
+  }, [invalidate]);
+  return { data, error, errorCode, loading, slow, reload, invalidate, reconcile, setData };
 }

@@ -43,7 +43,7 @@ export function DriverDashboard() {
   const nextStop = d.trip
     ? currentBus?.completed ? 'Route complete' : d.stops[cursor ?? 0]?.name ?? currentBus?.nextStopName ?? (live?.loaded ? 'Unavailable' : 'Loading')
     : 'None';
-  const forecast = ownStatus === 'LIVE' && currentBus?.nextStopIndex === cursor ? currentBus.forecast : null;
+  const forecast = ownStatus === 'LIVE' && currentBus && currentBus.nextStopIndex === cursor ? currentBus.forecast : null;
   const eta = d.trip ? shortEta(forecast ? currentBus?.etaToNextStopS : null) : 'None';
 
   const mapBuses: MapBus[] = useMemo(

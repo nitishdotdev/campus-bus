@@ -106,14 +106,13 @@ export function DriverRoot() {
   useAssignmentEvents();
   const assignment = useApiData<DriverAssignmentData>('/api/driver/assignment');
   const config = useApiData<{ simulatedGpsAllowed: boolean }>('/api/config');
-  const { invalidate } = assignment;
+  const { invalidate, reconcile, setData } = assignment;
   // A released or new assignment changes what this driver may do. Refetch right away, so an
   // empty result clears the trip and the GPS watcher stops sending.
   useEffect(() => {
     window.addEventListener(ASSIGNMENT_CHANGED_EVENT, invalidate);
     return () => window.removeEventListener(ASSIGNMENT_CHANGED_EVENT, invalidate);
   }, [invalidate]);
-  const [trip, setTrip] = useState<ActiveTrip | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const operation = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -125,26 +124,29 @@ export function DriverRoot() {
   const notifications = useDriverNotifications();
 
   const aData = assignment.data;
-  // The server is the source of truth for the active trip. Each reload replaces the local copy.
-  useEffect(() => {
-    if (aData && !operation.current) setTrip(aData.activeTrip);
-  }, [aData]);
+  // Keep one active trip in the assignment snapshot. Mutation receipts patch only
+  // the assignment/trip they apply to and supersede GETs begun before the write.
+  const trip = aData?.activeTrip ?? null;
+  const clearTrip = useCallback((id: number) => {
+    setData(previous => previous?.activeTrip?.id === id ? { ...previous, activeTrip: null } : previous);
+    reconcile();
+  }, [reconcile, setData]);
 
   // Stops are memoised by content, so a refreshed route with the same stops keeps the GPS watcher.
   const route = aData?.route ?? null;
   const stopsKey = useMemo(() => JSON.stringify(route?.stops), [route]);
   const stops = useMemo(() => route?.stops ?? EMPTY_STOPS, [stopsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onTripEnded = useCallback((reason: 'assignment' | 'trip') => {
-    setTrip(null);
+  const onTripEnded = useCallback((reason: 'assignment' | 'trip', tripId: number) => {
+    if (trip?.id !== tripId) return;
+    clearTrip(tripId);
     if (reason === 'trip' && endingByDriverRef.current) return;
-    invalidate();
     setMessage(
       reason === 'assignment'
         ? 'Your bus assignment changed, so location sharing has stopped. Check your assignment before starting a trip.'
         : 'The server closed this trip. Start a new trip to share location.'
     );
-  }, [invalidate]);
+  }, [clearTrip, trip]);
 
   const telemetry = useDriverTelemetry({
     trip,
@@ -156,22 +158,24 @@ export function DriverRoot() {
   const startTrip = useCallback(
     async (source: TelemetrySource, scheduleId?: number) => {
       if (operation.current || trip || !aData?.assignment) return;
+      const assignmentId = aData.assignment.id;
       operation.current = true;
       setBusy(true);
       setMessage(null);
       endingByDriverRef.current = false;
       try {
-        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source, scheduleId, assignmentId: aData.assignment.id }, AbortSignal.timeout(30_000));
-        setTrip(r.trip);
+        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source, scheduleId, assignmentId }, AbortSignal.timeout(30_000));
+        setData(previous => previous?.assignment?.id === assignmentId && !previous.activeTrip
+          ? { ...previous, activeTrip: r.trip } : previous);
       } catch (err) {
         setMessage(err instanceof ApiError ? err.message : 'Could not start the trip.');
       } finally {
-        invalidate();
+        reconcile();
         operation.current = false;
         setBusy(false);
       }
     },
-    [invalidate, trip, aData]
+    [reconcile, setData, trip, aData]
   );
 
   const endTrip = useCallback(async () => {
@@ -181,20 +185,20 @@ export function DriverRoot() {
     endingByDriverRef.current = true;
     try {
       await api('POST', `/api/driver/trips/${trip.id}/end`, {}, AbortSignal.timeout(30_000));
-      setTrip(null);
+      clearTrip(trip.id);
       setMessage('Trip ended. Location sharing has stopped.');
 
       return true;
     } catch (err) {
       endingByDriverRef.current = false;
+      reconcile();
       setMessage(err instanceof ApiError ? err.message : 'Could not end the trip. Try again.');
       return false;
     } finally {
-      invalidate();
       operation.current = false;
       setBusy(false);
     }
-  }, [trip, invalidate]);
+  }, [trip, clearTrip, reconcile]);
 
   const unreadCount = useMemo(
     () => (announcements.items ?? []).filter((a) => !reads.readIds.has(a.id)).length,

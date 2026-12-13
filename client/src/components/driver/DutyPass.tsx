@@ -25,7 +25,7 @@ export function DutyPass({ status, cursor, nextStop, eta }: {
   }, []);
   const planned = useMemo(() => route && nextDeparture([route], now), [route, now]);
   const today = useMemo(() => kolkataIsoWeekday(now), [now]);
-  if (!a) return null;
+  if (!a || !data) return null;
   const total = route?.stops.length ?? 0;
   const reached = Math.min(total, cursor ?? 0);
   const day = planned && (planned.offset === 0 ? 'Today' : planned.offset === 1 ? 'Tomorrow'
@@ -52,7 +52,7 @@ export function DutyPass({ status, cursor, nextStop, eta }: {
             : <Link to="/driver/trips">View timetable ↗</Link>}</dd>
         </div>
         {trip ? <div><dt>ETA</dt><dd>{eta}</dd></div>
-          : <div><dt>Today's Trips</dt><dd>{route?.schedules.filter(s => s.days.includes(today)).length ?? '—'}</dd></div>}
+          : <div><dt>Today&apos;s Trips</dt><dd>{route?.schedules.filter(s => s.days.includes(today)).length ?? '—'}</dd></div>}
       </dl>
       <div className="duty-pass-footer">
         {trip ? <>

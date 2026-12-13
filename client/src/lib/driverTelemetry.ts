@@ -54,7 +54,7 @@ export function useDriverTelemetry({
   trip: TelemetryTrip | null;
   stops: TelemetryStop[];
   intervalMs: number;
-  onTripEnded: (reason: 'assignment' | 'trip') => void;
+  onTripEnded: (reason: 'assignment' | 'trip', tripId: number) => void;
 }): TelemetryState {
   const [permission, setPermission] = useState<GpsPermission>('unknown');
   const [fix, setFix] = useState<Fix | null>(null);
@@ -286,7 +286,7 @@ export function useDriverTelemetry({
           stopped = true;
           pendingRef.current = null;
           // NO_ASSIGNMENT and BUS/ROUTE disabled mean the driver lost the bus, not the trip.
-          onTripEndedRef.current(err.code === 'NO_ASSIGNMENT' ? 'assignment' : 'trip');
+          onTripEndedRef.current(err.code === 'NO_ASSIGNMENT' ? 'assignment' : 'trip', tripId);
           return;
         }
         if (err instanceof ApiError && err.status === 422) {
