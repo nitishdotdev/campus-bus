@@ -371,6 +371,13 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
         </div>
       </header>
 
+      {!menuOpen && <nav className="driver-dock" aria-label="Duty shortcuts">
+        <NavLink to={p('/driver')} end><Icon name="home" />Duty</NavLink>
+        <NavLink to={p('/driver/trips')}><Icon name="calendar" />Schedule</NavLink>
+        <NavLink to={p('/driver/live-location')}><Icon name="navigate" />GPS</NavLink>
+        <NavLink to={p('/driver/announcements')}><Icon name="bell" />News {unreadCount > 0 && <span>{unreadCount}</span>}</NavLink>
+      </nav>}
+
       <div className="nb-body">
         <aside id="nb-driver-sidebar" className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Driver navigation" onKeyDown={dismissMenuOnEscape}>
           <div className="nb-sidebar-sticky">
@@ -415,12 +422,6 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
           <Outlet />
         </main>
       </div>
-      {!menuOpen && <nav className="driver-dock" aria-label="Duty shortcuts">
-        <NavLink to={p('/driver')} end><Icon name="home" />Duty</NavLink>
-        <NavLink to={p('/driver/trips')}><Icon name="calendar" />Schedule</NavLink>
-        <NavLink to={p('/driver/live-location')}><Icon name="navigate" />GPS</NavLink>
-        <NavLink to={p('/driver/announcements')}><Icon name="bell" />News {unreadCount > 0 && <span>{unreadCount}</span>}</NavLink>
-      </nav>}
       {children}
     </div>
   );

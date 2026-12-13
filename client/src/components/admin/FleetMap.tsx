@@ -395,7 +395,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         <div ref={containerRef} className="fleet-map" role="region" aria-label={label} />
       </div>
       {legend.length > 0 && (
-        <ul className="fleet-legend" aria-label="Route colours">
+        <ul className="fleet-legend" aria-label="Route colours" tabIndex={0}>
           {legend.map(([code, color]) => (
             <li key={code}>
               <span className="fleet-legend-swatch" style={{ background: color }} aria-hidden="true" />

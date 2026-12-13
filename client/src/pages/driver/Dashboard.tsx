@@ -439,7 +439,7 @@ function QuickActions() {
           <Icon name="navigate" size={26} />
           <span>Share Live Location</span>
         </Link>
-        <button type="button" className="nb-tile" aria-label="Send update" onClick={() => d.openDialog('update')}>
+        <button type="button" className="nb-tile" onClick={() => d.openDialog('update')}>
           <Icon name="megaphone" size={26} />
           <span>Send update</span><small>Unavailable</small>
         </button>

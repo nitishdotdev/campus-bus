@@ -154,7 +154,16 @@
 .dispatch-roster table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 .dispatch-roster th, .dispatch-roster td { padding: 0; text-align: left; }
 .dispatch-roster td { padding-right: 10px; text-align: right; width: 56%; }
-.dispatch-roster tr, .dispatch-roster > button { border-bottom: var(--rule); }
+.dispatch-roster tr, .dispatch-waiting { border-bottom: var(--rule); }
+.dispatch-waiting { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.dispatch-waiting > a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+}
 .dispatch-roster button { display: block; width: 100%; }
 .dispatch-roster :is(tr[aria-selected=true], button[aria-pressed=true]) { background: var(--a-light-yellow); }
 .dispatch-roster :is(tr:hover, button:hover) { background: var(--a-sky); }
@@ -205,7 +214,8 @@
 @media (max-width: 940px) {
   .dispatch-workbench, .dispatch-tools { grid-template-columns: minmax(0,1fr); }
   .dispatch-rail { border: 0; border-top: var(--seam); }
-  .dispatch-rail:not(:has(.dispatch-sheet)) { max-height: 320px; }
+  /* In a single-column layout, scroll the page rather than nesting the roster above totals. */
+  .dispatch-rail:not(:has(.dispatch-sheet)) { max-height: none; }
   .admin-app .admin-overview .admin-stats { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
 @media (max-width: 767px) {

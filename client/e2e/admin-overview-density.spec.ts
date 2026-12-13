@@ -65,7 +65,7 @@ test('phone overview keeps fleet setup guidance and compact, keyboard-accessible
 
 test('dragging the demo fleet map pauses following without clearing the selected bus', async ({ page }) => {
   await page.goto('/demo/admin');
-  const bus = page.getByRole('button', { name: 'Select bus CB-01', exact: true });
+  const bus = page.getByRole('button', { name: 'Select bus Campus Express SNE', exact: true });
   await bus.click();
   const follow = page.getByRole('button', { name: 'Follow CB-01', exact: true });
   const following = page.getByRole('button', { name: 'Stop following CB-01', exact: true });

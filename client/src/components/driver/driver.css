@@ -264,13 +264,6 @@
   .nb-driver .nb-body { grid-template-columns: 230px minmax(0,1fr); }
   .nb-driver .nb-sidebar-sticky { top: 64px; height: calc(100dvh - 64px); }
 }
-.nb-driver .nb-driver-ops .nb-welcome-driver {
-  background: transparent;
-  color: var(--nb-ink);
-  padding: 0;
-  border: none;
-  box-shadow: none;
-}
 .nb-driver .nb-driver-ops .nb-welcome-driver h2 { font-weight: 900; letter-spacing: -.05em; }
 .nb-driver .nb-main { width: 100%; max-width: 1640px; margin-inline: auto; overflow-wrap: anywhere; }
 .nb-driver .nb-dashboard, .nb-driver .nb-page { grid-template-columns: minmax(0, 1fr); }
@@ -342,9 +335,9 @@
 .nb-driver .driver-dock { display: none; }
 @media (max-width: 1024px) {
   .nb-driver .driver-dock {
-    position: fixed; inset: auto 0 0; z-index: 16; border-top: var(--nb-border);
+    /* In flow below the header: shortcuts must never cover a trip or settings control. */
+    border-bottom: var(--nb-border);
     background: var(--nb-paper); display: grid; grid-template-columns: repeat(4, 1fr);
-    padding-bottom: env(safe-area-inset-bottom);
   }
   .nb-driver .driver-dock a {
     position: relative; display: grid; justify-items: center; align-content: center; gap: 3px;
@@ -352,7 +345,7 @@
   }
   .nb-driver .driver-dock span { position: absolute; right: 9%; top: 4px; background: var(--nb-coral); color: black; border: 1px solid; border-radius: 15px; padding: 1px 5px; }
   .nb-driver .driver-dock a.active { background: var(--nb-yellow); color: #111; }
-  .nb-driver .nb-main { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
+  .nb-driver .nb-main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
   .nb-driver :focus-visible { scroll-margin-block: 84px; }
   .nb-driver .nb-live-layout .nb-map-panel { order: 1; }
 }

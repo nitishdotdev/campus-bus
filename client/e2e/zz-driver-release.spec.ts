@@ -73,7 +73,7 @@ test('driver pages use assigned records, show unsupported options and work with 
   const count = timetable.route.schedules.filter((entry: { days: number[] }) => entry.days.includes(day)).length;
   await expect(page.locator('.nb-ops-facts > div', { hasText: "Today's Trips" }).locator('dd')).toHaveText(String(count));
 
-  const update = page.getByRole('button', { name: 'Send Update' });
+  const update = page.getByRole('button', { name: 'Send update Unavailable', exact: true });
   await update.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Send Update' });

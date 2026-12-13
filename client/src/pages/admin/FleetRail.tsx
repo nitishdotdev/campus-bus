@@ -91,8 +91,9 @@ export function FleetRail({ buses, selected, route, select }: {
           <table aria-label="Buses with a reported position">
             <tbody>{placed.map(bus => <tr key={bus.busId} aria-selected={selected?.busId === bus.busId}>
               <th scope="row">
-                <button type="button" aria-label={`Select bus ${bus.busCode}`} aria-pressed={selected?.busId === bus.busId} onClick={() => select(bus.busId)}>
-                  {demo && demoBusName(bus.busId, bus.busCode) || bus.busCode}<small>{bus.routeCode ?? 'No route'}</small>
+                <button type="button" aria-pressed={selected?.busId === bus.busId} onClick={() => select(bus.busId)}>
+                  <span className="sr-only">Select bus </span>
+                  {demo && demoBusName(bus.busId, bus.busCode) || bus.busCode} <small>{bus.routeCode ?? 'No route'}</small>
                 </button>
               </th>
               <td>
@@ -106,9 +107,10 @@ export function FleetRail({ buses, selected, route, select }: {
           <h3>Without GPS <span>{waiting.length}</span></h3>
           {waiting.map(bus => <div key={bus.busId} className="dispatch-waiting">
             <Link to={path(`/admin/buses?bus=${bus.busId}`)}>{demo && demoBusName(bus.busId, bus.busCode)} {bus.busCode}</Link>
-            <button type="button" aria-label={`Inspect bus ${bus.busCode}`}
+            <button type="button"
             aria-pressed={selected?.busId === bus.busId} onClick={() => select(bus.busId)}>
-            <strong>{bus.routeCode ?? 'No route'}</strong>
+            <span className="sr-only">Inspect bus {bus.busCode}: </span>
+            <strong>{bus.routeCode ?? 'No route'}</strong>{' '}
             <small>{bus.busStatus === 'disabled' ? 'Disabled' : bus.tripActive ? 'Awaiting GPS' : 'No active trip'} · {bus.driverName ?? 'No driver'}</small>
           </button></div>)}
         </>}

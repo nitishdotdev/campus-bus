@@ -31,7 +31,7 @@ test('fleet search opens an idle bus without inventing a GPS marker', async ({ p
   const bus = fleet.getByRole('link', { name: /Sunrise Express.*CB-05/ });
   await expect(bus).toBeVisible();
   await expect(bus).toHaveAttribute('href', '/demo/admin/buses?bus=5');
-  const idleBus = fleet.getByRole('button', { name: 'Inspect bus CB-05', exact: true });
+  const idleBus = fleet.getByRole('button', { name: 'Inspect bus CB-05: SNE No active trip · Varun Kapoor', exact: true });
   await expect(idleBus.getByText(/^No active trip(?:\s*·|$)/)).toBeVisible();
   await expect(fleet.locator('.fleet-marker-wrap')).toHaveCount(0);
   await fleet.getByLabel('Filter fleet').selectOption('running');

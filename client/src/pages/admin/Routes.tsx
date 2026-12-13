@@ -305,7 +305,8 @@ export function RoutesPage() {
                   <td>{r.stops.length}</td>
                   <td>
                     <button className="dispatch-time" type="button" disabled={saving !== null}
-                      aria-label={`Schedule for ${r.name}`} onClick={() => requestEditor(r, true)}>
+                      onClick={() => requestEditor(r, true)}>
+                      <span className="sr-only">Schedule for {r.name}: </span>
                       {r.schedules.length ? r.schedules.slice(0, 3).map(item => item.departureTime).join(' · ') : '+ Set times'}
                       {r.schedules.length > 3 && ` +${r.schedules.length - 3}`}
                     </button>

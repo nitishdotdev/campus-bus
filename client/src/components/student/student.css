@@ -7,7 +7,8 @@
   --nb-paper: #fffdf5;
   --nb-cream: #fff8dc;
   --nb-yellow: #ffdf00;
-  --nb-sky: #87ceeb;
+  --nb-welcome-sky: #87ceeb;
+  --nb-sky: var(--nb-welcome-sky);
   --nb-green: #b8f2a6;
   --nb-coral: #ff9da6;
   --nb-light-yellow: #ffea80;
@@ -336,7 +337,7 @@
 .nb-dashboard { display: grid; gap: 20px; }
 .nb-welcome {
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 240px; align-items: center; gap: 16px;
-  padding: 22px 26px; background: var(--nb-sky); color: #000; border: var(--nb-border); border-radius: var(--nb-radius); box-shadow: var(--nb-card-shadow); overflow: hidden;
+  padding: 22px 26px; background: var(--nb-welcome-sky); color: #000; border: var(--nb-border); border-radius: var(--nb-radius); box-shadow: var(--nb-card-shadow); overflow: hidden;
 }
 .nb-welcome h2 { margin: 0 0 6px; font-family: var(--nb-display); font-weight: 850; font-size: 30px; line-height: 1.15; }
 .nb-welcome p { margin: 0; font-size: 16px; font-weight: 600; }
@@ -605,8 +606,6 @@
 .nb-journey-route p { margin: 0; font-weight: 700; }
 .nb-journey-ticket strong { font: 850 clamp(20px, 2vw, 28px)/1.15 var(--nb-display); }
 .nb-journey-links { justify-content: flex-start; }
-/* Keep the target above 44 CSS px after fractional layout in Firefox. */
-.nb-journey-route .nb-btn { min-block-size: 45px; }
 .nb-journey-route a:not(.nb-btn), .nb-journey-jump {
   display: inline-flex;
   align-items: center;
@@ -758,6 +757,8 @@
 .nb-boarding-label { display: block; width: fit-content; padding: 2px 6px; background: var(--ride-mint); color: #111; border-radius: 4px; font-size: .8rem; }
 .nb-journey .nb-stats { gap: 0; border: var(--nb-border); border-radius: 10px; background: var(--nb-cream); }
 .nb-journey .nb-stat { min-height: 70px; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: inherit; padding: 10px 14px; flex-direction: row; align-items: center; }
+/* Summary links sit on the shared themed surface, not on the original pastel tiles. */
+.nb-journey .nb-stats .nb-stat { color: var(--nb-ink); }
 .nb-journey .nb-stat + .nb-stat { border-inline-start: 2px dashed var(--nb-ink); }
 .nb-journey .nb-stat-text { display: flex; flex: 1; justify-content: space-between; gap: 6px; align-items: center; flex-wrap: wrap; }
 .nb-journey .nb-stat-value { font-size: 1.45rem; }
@@ -859,7 +860,8 @@
 .nb.student-shell .nb-page .nb-field select { width: 100%; }
 .nb.student-shell .nb-card-alert { background: #ffd0d4; color: #111; }
 .nb.student-shell .nb-card-alert .nb-muted { color: #3d3a34; }
-.nb.student-shell .nb-journey .nb-journey-route .nb-btn { background: #111; color: white; }
+/* Keep My Bus above 44 CSS px after fractional layout in Firefox. */
+.nb.student-shell .nb-journey .nb-journey-route .nb-btn { min-height: 45px; background: #111; color: white; }
 .nb.student-shell .nb-journey .nb-journey-route .nb-btn:hover { background: #333; }
 .nb.student-shell .nb-journey .nb-journey-ticket :focus-visible { outline-color: #0047ff; outline-offset: -2px; }
 .nb.student-shell .nb-page .nb-tag { white-space: normal; }
