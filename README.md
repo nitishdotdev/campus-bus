@@ -1,62 +1,64 @@
 <p align="center">
-  <img src="client/public/brand/campusbus-logo.svg" alt="CampusBus" width="120">
+  <img src="client/public/brand/campusbus-logo.svg" alt="" width="104">
 </p>
 
 <h1 align="center">CampusBus</h1>
 
 <p align="center">
-  <strong>Track your campus bus. Know when it arrives.</strong><br>
-  Live GPS bus tracking, estimated arrival times and transport management for colleges.
+  <strong>Track your campus bus. Know when it arrives.</strong>
 </p>
 
 <p align="center">
-  <a href="https://mycampusbus.vercel.app"><strong>Try the live site →</strong></a>
-  &nbsp;·&nbsp;
-  <a href="docs/DEVELOPMENT.md">Run it locally</a>
-  &nbsp;·&nbsp;
-  <a href="TEST_REPORT.md">Verification</a>
-  &nbsp;·&nbsp;
-  <a href="CONTRIBUTING.md">Contribute</a>
-  &nbsp;·&nbsp;
+  Live GPS tracking, estimated arrival times and transport management for colleges, in one web app for students, drivers and administrators.
+</p>
+
+<p align="center">
+  <a href="https://mycampusbus.vercel.app"><img src="https://img.shields.io/badge/live_site-mycampusbus.vercel.app-ffcf16?style=for-the-badge&labelColor=20201f&logoColor=ffcf16" alt="Live site: mycampusbus.vercel.app"></a>
+  <a href="https://github.com/nitishdotdev/campus-bus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/nitishdotdev/campus-bus/ci.yml?style=for-the-badge&label=CI&labelColor=20201f" alt="CI status"></a>
+</p>
+
+<p align="center">
+  <a href="https://mycampusbus.vercel.app"><strong>Try the live site</strong></a> ·
+  <a href="docs/DEVELOPMENT.md">Run it locally</a> ·
+  <a href="TEST_REPORT.md">Verification</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a> ·
   <a href="SUPPORT.md">Get help</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/nitishdotdev/campus-bus/actions/workflows/ci.yml"><img src="https://github.com/nitishdotdev/campus-bus/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-</p>
+<table>
+  <tr>
+    <td width="68%" align="center">
+      <img src="docs/branding/screenshots/desktop-home-after.webp" alt="CampusBus on desktop: a live bus tracking demo with a fictional bus, next stop and ETA" width="100%">
+    </td>
+    <td width="32%" align="center">
+      <img src="docs/branding/screenshots/mobile-login-after.webp" alt="CampusBus sign-in on a phone-sized screen" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Landing page with a demonstration bus. The data is fictional.</sub></td>
+    <td align="center"><sub>Sign-in on a phone.</sub></td>
+  </tr>
+</table>
 
-<p align="center">
-  <img src="docs/branding/screenshots/desktop-home-after.webp" alt="CampusBus landing page on desktop, showing a live bus tracking demo with a fictional bus, next stop and ETA" width="900">
-</p>
+## Why it exists
 
-## Why CampusBus exists
+Students wait at stops without knowing whether their bus is on its way, delayed or gone. Transport teams juggle drivers, vehicles, routes and service notices. CampusBus puts both on one live map, for every college it serves.
 
-Students wait at stops without knowing whether their bus is on its way, delayed or already gone. Transport teams juggle drivers, vehicles, routes and service notices across several colleges. CampusBus puts both sides on one live map.
+## Features
 
-## What it does
-
-- **Live bus tracking.** Drivers share GPS during an active trip. Students and administrators see the last accepted position, with a clear freshness state.
-- **Estimated arrival times.** Each student sees the next stop and an ETA computed from the bus's route progress.
-- **Multi-college transport.** Each college has its own buses, drivers, routes and announcements. Data is isolated by college.
-- **Role-based dashboards.**
-  - *Students* track buses, check schedules and read announcements.
-  - *Drivers* start and end trips, and see their assignment and route.
-  - *College administrators* manage their fleet, routes and service updates, with a live fleet view.
-  - *Platform administrators* onboard and manage colleges.
-
-A bus without an accepted GPS fix is shown as "location unknown". CampusBus never places a bus at a guessed or default position.
-
-## Technology
-
-| Layer | Stack |
+| Role | What they get |
 |---|---|
-| Frontend | React 19, React Router 7, Vite 7, Leaflet with OpenStreetMap tiles |
-| Backend | Node.js 22, Express 5, Socket.IO 4.8 |
-| Data | PostgreSQL 16, plain SQL migrations |
-| Shared code | TypeScript domain rules for freshness, geofencing and telemetry, used by client and server |
-| Testing | Vitest and fast-check, real-PostgreSQL integration tests, Playwright with axe |
+| **Students** | Live bus positions on a map, the next stop and an ETA, schedules, and service announcements. |
+| **Drivers** | Start and end a trip. GPS is shared only during that trip. The driver sees their assignment and route. |
+| **College administrators** | Fleet and route management, a live fleet view, and service updates for their own college. |
+| **Platform administrators** | Onboard colleges and manage them. Administrator accounts use MFA. |
 
-Production runs on Vercel (web app and same-origin API proxy), Render (API and realtime sockets) and Neon (PostgreSQL over verified TLS).
+- **Honest positions.** A bus without an accepted GPS fix shows as *location unknown*. CampusBus never places a bus at a guessed or default point.
+- **Clear freshness.** Each position shows whether it is live, weak, last known or offline.
+- **Multi-college by design.** Each college's buses, drivers, routes and announcements are kept separate.
+- **Installable.** The web app is a progressive web app with an offline fallback.
+
+## How it works
 
 ```mermaid
 flowchart LR
@@ -68,9 +70,11 @@ flowchart LR
   Web[Web app on Vercel] -->|same-origin HTTP| API
 ```
 
-## Get started
+The server validates every GPS sample and decides the bus's position. Clients never write position data directly. Each update carries a version, so an older message cannot overwrite newer state.
 
-Full setup, demo accounts and troubleshooting are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The short version:
+**Stack:** React 19, Vite 7 and Leaflet on the front end; Node.js 22, Express 5 and Socket.IO 4.8 on the back end; PostgreSQL 16 with plain SQL migrations; TypeScript throughout, with domain rules shared by client and server.
+
+## Get started
 
 ```bash
 git clone https://github.com/nitishdotdev/campus-bus.git
@@ -82,7 +86,7 @@ npm run db:migrate
 npm run dev              # web on http://localhost:5173, API on :4000
 ```
 
-Requirements: Node.js 22 LTS and PostgreSQL 16. The repository uses npm workspaces.
+Requirements: Node.js 22 LTS and PostgreSQL 16. Demo accounts, the bootstrap command, GPS testing notes and troubleshooting are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Documentation
 
@@ -97,18 +101,18 @@ Requirements: Node.js 22 LTS and PostgreSQL 16. The repository uses npm workspac
 | Check what has been verified | [Test report](TEST_REPORT.md) |
 | Browse everything | [Documentation index](docs/README.md) |
 
-## Status and limits
+## Status
 
-- Automated checks run in CI. Results, skipped gates and the evidence behind them are in [TEST_REPORT.md](TEST_REPORT.md).
-- Physical-device GPS testing has **not** been completed. GPS-dependent production readiness is therefore **not verified**. The procedure is in [GPS_REAL_DEVICE_TEST.md](docs/GPS_REAL_DEVICE_TEST.md).
+- Automated checks run in CI. Results, skipped gates and their evidence are in [TEST_REPORT.md](TEST_REPORT.md).
+- **Physical-device GPS testing has not been completed.** GPS-dependent production readiness is therefore **not verified**. The procedure is in [GPS_REAL_DEVICE_TEST.md](docs/GPS_REAL_DEVICE_TEST.md).
 - Routes and schedules in the demo data are invented and labelled UNVERIFIED.
 - Background GPS tracking is not promised. Drivers keep the driver screen open during a trip.
 
-## Contributing and security
+## Contributing, support and security
 
-- Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
-- Report security concerns through [SECURITY.md](SECURITY.md), never through a public issue.
-- Get help with product, account or bug questions through [SUPPORT.md](SUPPORT.md).
+- [Contributing](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+- [Support](SUPPORT.md) for account, bus, bug and feature questions.
+- [Security policy](SECURITY.md). Report vulnerabilities privately, never in a public issue.
 
 ## Maintainer
 
@@ -120,4 +124,4 @@ The map shows "© OpenStreetMap contributors" through the Leaflet attribution co
 
 ## License
 
-No software license has been granted yet. The source code is publicly visible, but that does not make it open-source or grant permission to use, copy, modify or redistribute it. Ask the maintainer before reuse.
+No software license has been granted. The source code is publicly visible, but that does not make it open-source or grant any right to use, copy, modify or redistribute it. Ask the maintainer before reuse.
