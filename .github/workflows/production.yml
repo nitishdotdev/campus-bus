@@ -46,18 +46,41 @@ jobs:
       actions: read
     env:
       RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.RELEASE_SHA }}
+      - name: Require the release to be the tip of main and to have passed CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ENABLED: ${{ vars.CAMPUSBUS_DEPLOY_ENABLED }}
+        run: |
+          if [[ "$RELEASE_ENABLED" != true || ! "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ||
+                "$GITHUB_WORKFLOW_SHA" != "$RELEASE_SHA" || "$GITHUB_SHA" != "$RELEASE_SHA" ||
+                "$(git rev-parse HEAD)" != "$RELEASE_SHA" ]]; then
+            echo "::error::Release disabled or workflow/event/checkout SHA differs from the requested SHA."
+            exit 1
+          fi
+          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [[ "$tip" != "$RELEASE_SHA" ]]; then
+            echo "::error::main is at $tip, not $RELEASE_SHA. Deploy the current tip instead."
+            exit 1
+          fi
+          conclusion="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --event push --commit "$RELEASE_SHA" --limit 10 \
+            --json headSha,conclusion --jq ".[] | select(.headSha == \"$RELEASE_SHA\") | .conclusion" | head -n 1)"
+          if [[ "$conclusion" != "success" ]]; then
+            echo "::error::CI for $RELEASE_SHA has not passed (found: ${conclusion:-none})."
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
-      - name: Check deployment credentials are configured (names only)
+      - name: Confirm the Vercel project and production domain
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           for name in VERCEL_ORG_ID VERCEL_PROJECT_ID VERCEL_TOKEN; do
             if [[ -z "${!name}" ]]; then
@@ -65,23 +88,6 @@ jobs:
               exit 1
             fi
           done
-      - name: Require the release to be the tip of main and to have passed CI
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
-          if [[ "$tip" != "$RELEASE_SHA" ]]; then
-            echo "::error::main is at $tip, not $RELEASE_SHA. Deploy the current tip instead."
-            exit 1
-          fi
-          conclusion="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --limit 30 \
-            --json headSha,conclusion --jq ".[] | select(.headSha == \"$RELEASE_SHA\") | .conclusion" | head -n 1)"
-          if [[ "$conclusion" != "success" ]]; then
-            echo "::error::CI for $RELEASE_SHA has not passed (found: ${conclusion:-none})."
-            exit 1
-          fi
-      - name: Confirm the Vercel project and production domain
-        run: |
           team=""
           case "$VERCEL_ORG_ID" in team_*) team="?teamId=$VERCEL_ORG_ID" ;; esac
           status="$(curl --silent --show-error --max-time 20 -o /tmp/vercel-project.json -w '%{http_code}' \
@@ -120,6 +126,10 @@ jobs:
             exit 1
           fi
       - name: Deploy the verified frontend to Vercel production
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           # Re-check readiness and main immediately before the frontend deploy.
           # This also rejects a newer backend that won the race after the wait.

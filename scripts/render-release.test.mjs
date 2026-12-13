@@ -17,7 +17,7 @@ test('an exact ready revision skips the request', async () => {
   const calls = [];
   const result = await requestRenderRelease({ ...settings, fetchImpl: async (url) => {
     calls.push(url.href);
-    return new Response(null, { status: 200, headers: { 'x-campusbus-revision': revision } });
+    return Response.json({ status: 'ready' }, { status: 200, headers: { 'x-campusbus-revision': revision } });
   } });
   assert.equal(result, 'already-ready');
   assert.deepEqual(calls, [origin + '/api/ready']);
@@ -45,10 +45,15 @@ test('invalid configuration fails before any network access', async () => {
     { mode: 'unknown' }, { revision: 'main' }, { hook: '' },
     { hook: hook.replace('srv-testfixture', 'srv-otherfixture') },
     { hook: hook.replace('api.render.com', 'hooks.example') },
-    { hook: hook + '&ref=main' }, { hook: hook + '&key=second' }
+    { hook: hook + '&ref=main' }, { hook: hook + '&key=second' },
+    { origin: '' }, { origin: 'http://render-fixture.example' }
   ]) {
-    await assert.rejects(requestRenderRelease({ ...settings, ...change, fetchImpl: () => assert.fail('Unexpected request') }),
-      error => !error.message.includes('Unexpected request') && !error.message.includes('fixture-only'));
+    let calls = 0;
+    await assert.rejects(requestRenderRelease({ ...settings, ...change, fetchImpl: async () => {
+      calls++;
+      return new Response(null, { status: 500 });
+    } }), error => !error.message.includes('fixture-only'));
+    assert.equal(calls, 0);
   }
 });
 

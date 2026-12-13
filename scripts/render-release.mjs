@@ -19,12 +19,20 @@ export async function requestRenderRelease({
       [...target.searchParams.keys()].some(key => key !== 'key')) {
     throw new Error('Render deploy hook must match the configured service and contain only its deploy key.');
   }
+  let readiness;
+  try {
+    const service = new URL(origin);
+    if (service.protocol !== 'https:' || service.username || service.password ||
+        service.pathname !== '/' || service.search || service.hash) throw new Error();
+    readiness = new URL('/api/ready', service);
+  } catch { throw new Error('Configure the HTTPS Render origin without a path or credentials.'); }
 
   try {
-    const ready = await fetchImpl(new URL('/api/ready', origin), {
+    const ready = await fetchImpl(readiness, {
       redirect: 'error', headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(10_000)
     });
-    if (ready.status === 200 && ready.headers.get('x-campusbus-revision') === revision) return 'already-ready';
+    if (ready.status === 200 && ready.headers.get('x-campusbus-revision') === revision &&
+        (await ready.json())?.status === 'ready') return 'already-ready';
   } catch {
     // A cold start is not proof the requested revision is deployed. The pinned, environment-gated
     // workflow owns backend initiation in this mode; the subsequent full revision gate is mandatory.
