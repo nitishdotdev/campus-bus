@@ -1,3 +1,4 @@
+import { useIsDemo } from '../../lib/rolePath';
 import { useState } from 'react';
 import { formatKolkataDateTime } from '@campusbus/shared';
 import { useApiData } from '../../lib/useApiData';
@@ -33,6 +34,7 @@ const FILTERS: { value: Filter; label: string }[] = [
 
 /** Your own trips, newest first. Only the server's records are shown; no tracks are reconstructed. */
 export function DriverHistoryPage() {
+  const demo = useIsDemo();
   const [filter, setFilter] = useState<Filter>('all');
   const [offset, setOffset] = useState(0);
   const path = `/api/driver/trips?status=${filter}&limit=${PAGE_SIZE}&offset=${offset}`;
@@ -89,7 +91,7 @@ export function DriverHistoryPage() {
                   <div><dt>Started</dt><dd><time dateTime={t.startedAt}>{formatKolkataDateTime(t.startedAt)}</time></dd></div>
                   <div><dt>Ended</dt><dd>{t.endedAt ? <time dateTime={t.endedAt}>{formatKolkataDateTime(t.endedAt)}</time> : 'Still running'}</dd></div>
                   <div><dt>Duration</dt><dd>{formatDuration(t.startedAt, t.endedAt, now)}</dd></div>
-                  <div><dt>GPS source</dt><dd>{t.source === 'simulated' ? 'Simulated (development only)' : 'Device GPS'}</dd></div>
+                  <div><dt>GPS source</dt><dd>{demo ? 'Simulated in this tab' : t.source === 'simulated' ? 'Simulated (development only)' : 'Device GPS'}</dd></div>
                 </dl>
                 {t.status === 'ended' && t.source === 'production' && <TripChatArchive id={t.id} />}
               </li>

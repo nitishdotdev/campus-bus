@@ -1,3 +1,4 @@
+import { useIsDemo } from '../../lib/rolePath';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LiveMap, type MapStop, type StopPinEditor } from '../LiveMap';
 import { api } from '../../lib/api';
@@ -19,6 +20,7 @@ function isRoad(road: Road | null): road is Road {
 
 /** Source of truth is always the selected stops. Provider geometry and estimates are optional, transient previews. */
 export function RoutePreview({ drafts, label, disabled, pinEditor }: { pinEditor?: StopPinEditor; drafts: StopDraft[]; label: string; disabled: boolean }) {
+  const demo = useIsDemo();
   const checked = useMemo(() => checkStops(drafts, true), [drafts]);
   const stops = useMemo(() => drafts.flatMap((s, index): MapStop[] => {
     const lat = parseCoord(s.lat, -90, 90), lng = parseCoord(s.lng, -180, 180);
@@ -52,14 +54,18 @@ export function RoutePreview({ drafts, label, disabled, pinEditor }: { pinEditor
   };
   return <div className="route-builder-preview">
     <button type="button" className="admin-btn" onClick={() => void preview()} disabled={disabled || !checked.ok || current?.state === 'loading'}>
-      {current?.state === 'loading' ? 'Finding a road route…' : 'Preview road route'}
+      {current?.state === 'loading' ? (demo ? 'Calculating simulated route…' : 'Finding a road route…') : (demo ? 'Preview simulated route' : 'Preview road route')}
     </button>
     <p className="admin-muted" role="status">
-      {!checked.ok ? (checked.message.includes('distinct') ? checked.message : 'Give every stop a name and coordinates to preview the road route.') :
+      {demo ? (!checked.ok ? 'Give each demo stop a name and coordinates.' :
+        current?.state === 'failed' ? 'Road preview unavailable for these stops. You can still save them.' :
+        current?.state === 'loading' ? 'Loading the demo road route…' :
+        road ? `Demo road route: ${(road.distanceM / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 })} km · simulated service.` :
+        'Preview roads between the listed demo landmarks.') : (!checked.ok ? (checked.message.includes('distinct') ? checked.message : 'Give every stop a name and coordinates to preview the road route.') :
         current?.state === 'failed' ? `Road preview unavailable. ${current.reason} Only the schematic is shown; you can still save your stops.` :
         current?.state === 'loading' ? 'Requesting a road route. The map shows the schematic until a route is returned.' :
         road ? `Road preview: ${(road.distanceM / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 })} km · about ${road.durationS < 60 ? 'less than 1 min' : `${Math.round(road.durationS / 60)} min`}. This is a routing estimate, not a timetable.` :
-        'Schematic only. Preview the road route to see an estimated distance and travel time.'}
+        'Schematic only. Preview the road route to see an estimated distance and travel time.')}
     </p>
     {(stops.length > 0 || (pinEditor && pinEditor.target >= 0)) && <LiveMap pinEditor={disabled ? undefined : pinEditor} stops={stops} buses={NO_BUSES} label={label} roadGeometry={road?.geometry}
       hideSchematic={stops.length !== drafts.length} fitStopEdits />}

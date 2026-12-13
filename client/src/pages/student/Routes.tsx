@@ -9,8 +9,10 @@ import { useStudent } from '../../components/student/StudentLayout';
 import { Icon } from '../../components/student/Icons';
 import { LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
+import { usePath } from '../../lib/rolePath';
 
 export function StudentRoutesPage() {
+  const p = usePath();
   const { routes, routesError, savedRoutes, savedRoutesError } = useStudent();
   const visible = routes?.filter((route) => savedRoutes?.includes(route.id));
   return (
@@ -21,7 +23,7 @@ export function StudentRoutesPage() {
       {routes === null && !routesError && <p className="nb-loading-line" role="status">Loading routes…</p>}
       {savedRoutesError && <p role="alert">{savedRoutesError}</p>}
       {savedRoutes === null && !savedRoutesError && <p role="status">Loading saved routes…</p>}
-      {savedRoutes && visible?.length === 0 && <p className="nb-empty">No active saved routes. Open a route from <Link to="/student/buses">Available Buses</Link> to save it.</p>}
+      {savedRoutes && visible?.length === 0 && <p className="nb-empty">No active saved routes. Open a route from <Link to={p('/student/buses')}>Available Buses</Link> to save it.</p>}
       <ul className="nb-card-grid" aria-label="Routes">
         {visible?.map((r) => (
           <li key={r.id} className="nb-card">
@@ -37,7 +39,7 @@ export function StudentRoutesPage() {
             <p className="nb-muted">
               {r.schedules.length > 0 ? `Departs ${r.schedules.map((s) => s.departureTime).join(', ')} (IST)` : 'No schedule published'}
             </p>
-            <Link className="nb-btn nb-btn-yellow" to={`/student/routes/${r.id}`}>
+            <Link className="nb-btn nb-btn-yellow" to={p(`/student/routes/${r.id}`)}>
               View live map<span className="sr-only"> for {r.name}</span>
             </Link>
           </li>
@@ -48,17 +50,27 @@ export function StudentRoutesPage() {
 }
 
 export function StudentRouteDetailPage() {
+  const p = usePath();
   const { id } = useParams();
   const routeId = Number(id);
   const { routes, routesError } = useStudent();
   const route = routes?.find((r) => r.id === routeId) ?? null;
 
   if (routes === null && !routesError) return <p className="nb-loading-line" role="status">Loading route…</p>;
+  if (!route && routesError) {
+    return (
+      <section className="nb-page">
+        <h1 className="nb-page-title">Route unavailable</h1>
+        <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>
+        <Link to={p('/student/routes')}>Back to Saved Routes</Link>
+      </section>
+    );
+  }
   if (!route) {
     return (
       <section className="nb-page">
         <h1 className="nb-page-title">Route not found</h1>
-        <p>This route is not open to students. <Link to="/student/routes">Back to Saved Routes</Link></p>
+        <p>This route is not open to students. <Link to={p('/student/routes')}>Back to Saved Routes</Link></p>
       </section>
     );
   }
@@ -66,6 +78,7 @@ export function StudentRouteDetailPage() {
 }
 
 function RouteDetail({ route }: { route: RouteDto }) {
+  const p = usePath();
   const navigate = useNavigate();
   const preferences = useApiData<BoardingPreference>('/api/boarding-preference');
   const preferred = preferences.data?.preference;
@@ -84,11 +97,11 @@ function RouteDetail({ route }: { route: RouteDto }) {
 
   return (
     <section className="nb-page" aria-labelledby="route-title">
-      <p><Link to="/student/routes" className="nb-backlink">← Saved Routes</Link></p>
+      <p><Link to={p('/student/routes')} className="nb-backlink">← Saved Routes</Link></p>
       <h1 id="route-title" className="nb-page-title">{route.name}</h1>
       <div className="nb-route-actions">
         <SaveRouteButton routeId={route.id} />
-        <Link className="nb-btn nb-btn-yellow" to={`/student?route=${route.id}#live-panel`}>Track this route →</Link>
+        <Link className="nb-btn nb-btn-yellow" to={p(`/student?route=${route.id}#live-panel`)}>Track this route →</Link>
       </div>
       <BoardingForm route={route} preferences={preferences} />
       <div className="nb-route-layout">
@@ -101,7 +114,7 @@ function RouteDetail({ route }: { route: RouteDto }) {
           {live.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
           <LiveMap stops={route.stops} buses={buses} label={`Live map for ${route.name}`}
             boardingPosition={boarding?.position}
-            onSelect={id => navigate(`/student?route=${route.id}&bus=${id}#live-panel`)} />
+            onSelect={id => navigate(p(`/student?route=${route.id}&bus=${id}#live-panel`))} />
         </div>
 
         <section className="nb-panel" aria-labelledby="buses-heading">
@@ -130,6 +143,7 @@ function RouteDetail({ route }: { route: RouteDto }) {
 }
 
 export function BusRow({ bus, status, nowMs }: { bus: BusLive; status: TrackingStatus; nowMs: number }) {
+  const p = usePath();
   const ageS = bus.position ? Math.max(0, Math.round((nowMs - Date.parse(bus.position.recordedAt)) / 1000)) : null;
   const next = bus.completed ? 'Route complete' : bus.nextStopName ?? 'Next stop unknown';
   return (
@@ -148,7 +162,7 @@ export function BusRow({ bus, status, nowMs }: { bus: BusLive; status: TrackingS
           ? `Last update ${formatKolkataTime(bus.position.recordedAt)}${ageS !== null ? ` (${ageS}s ago)` : ''}${status === 'STALE' ? ' · last known position' : ''}`
           : 'Location unknown until the driver sends a first fix.'}
       </p>
-      {bus.routeId && <Link className="nb-journey-jump" to={`/student?route=${bus.routeId}&bus=${bus.busId}#live-panel`}>Track {bus.busCode} →</Link>}
+      {bus.routeId && <Link className="nb-journey-jump" to={p(`/student?route=${bus.routeId}&bus=${bus.busId}#live-panel`)}>Track {bus.busCode} →</Link>}
     </li>
   );
 }

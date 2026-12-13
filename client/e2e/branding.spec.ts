@@ -52,7 +52,11 @@ test('browser, install and social assets are published as images', async ({ page
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /\/brand\/social-preview\.png$/);
   await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', /\/brand\/social-preview\.png$/);
   const structured = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent()) ?? '{}');
-  expect(structured).toMatchObject({ '@type': 'Organization', name: 'CampusBus', logo: expect.stringContaining(brandSrc) });
+  const graph = structured['@graph'];
+  const organization = graph.find((entry: { '@type': string }) => entry['@type'] === 'Organization');
+  expect(organization).toMatchObject({ '@type': 'Organization', name: 'CampusBus', logo: { '@id': expect.any(String) } });
+  const logo = graph.find((entry: { '@id': string }) => entry['@id'] === organization.logo['@id']);
+  expect(logo).toMatchObject({ '@type': 'ImageObject', contentUrl: expect.stringContaining(brandSrc) });
 
   for (const route of ['/404.html', '/offline.html']) {
     await page.goto(route);

@@ -1,0 +1,42 @@
+import { expect, test } from '@playwright/test';
+
+test('administrator demo keeps fleet controls accessible and navigation inside the workspace', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/demo/admin');
+  await expect(page.getByRole('heading', { name: 'Fleet overview' })).toBeVisible();
+  const fleet = page.getByRole('region', { name: 'Live Fleet Tracking', exact: true });
+  await expect(fleet.getByText('Simulated', { exact: false }).first()).toBeVisible();
+  await expect(fleet.getByText('Connected', { exact: true })).toHaveCount(0);
+  const inventory = page.locator('.demo-inventory');
+  await expect(inventory.getByRole('link', { name: 'Total buses' })).toBeHidden();
+  await inventory.locator('summary').click();
+  await expect(inventory.getByRole('link', { name: 'Total buses' })).toHaveAttribute('href', '/demo/admin/buses');
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  const menu = page.getByRole('navigation', { name: 'Administrator navigation' });
+  const sidebar = page.locator('.admin-sidebar');
+  await expect(sidebar).toBeVisible();
+  const bar = await page.locator('.admin-header').boundingBox();
+  const panel = await sidebar.boundingBox();
+  expect(panel!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height - 1);
+  await menu.getByRole('link', { name: /^Incidents/ }).click();
+  await expect(page).toHaveURL(/\/demo\/admin\/alerts$/);
+  await expect(page.getByRole('region', { name: 'Demo controls' })).toBeVisible();
+});
+
+test('fleet search opens an idle bus without inventing a GPS marker', async ({ page }) => {
+  await page.goto('/demo/admin');
+  const fleet = page.getByRole('region', { name: 'Live Fleet Tracking', exact: true });
+  const search = fleet.getByRole('searchbox');
+  await search.fill('Sunrise Express');
+  const bus = fleet.getByRole('link', { name: /Sunrise Express.*CB-05/ });
+  await expect(bus).toBeVisible();
+  await expect(fleet.getByText('No active trip', { exact: false })).toBeVisible();
+  await expect(fleet.locator('.fleet-marker-wrap')).toHaveCount(0);
+  await fleet.getByLabel('Filter fleet').selectOption('running');
+  await expect(fleet.getByText(/No buses match/)).toBeVisible();
+  await expect(bus).toHaveCount(0);
+  await fleet.getByLabel('Filter fleet').selectOption('all');
+  await bus.click();
+  await expect(page).toHaveURL(/\/demo\/admin\/buses\?bus=5$/);
+  await expect(page.getByRole('button', { name: 'Edit bus CB-05' })).toBeVisible();
+});

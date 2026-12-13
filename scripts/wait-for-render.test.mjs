@@ -1,10 +1,10 @@
 // Regression tests for scripts/wait-for-render.sh. They run the real script against a local HTTP
 // server that imitates a Render free-tier cold start (a slow first answer) and a service that never wakes.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,22 +14,24 @@ const script = resolve(dirname(fileURLToPath(import.meta.url)), 'wait-for-render
 // A git repository whose refs/heads/main is the release commit, so `git ls-remote origin` succeeds.
 function releaseRepo() {
   const dir = mkdtempSync(join(tmpdir(), 'wait-for-render-'));
+  after(() => rmSync(dir, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main');
   git('-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'release');
   git('remote', 'add', 'origin', dir);
-  return { dir, sha: git('rev-parse', 'HEAD') };
+  return { dir, sha: git('rev-parse', 'HEAD'), advance: () =>
+    git('-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'new release') };
 }
 
-// `respond(requestNumber)` returns { delayMs, status, revision }.
+// `respond(requestNumber)` returns { delayMs, status, revision, body }.
 async function withServer(respond, run) {
   let requests = 0;
   const server = createServer((req, res) => {
     requests += 1;
-    const { delayMs = 0, status = 200, revision } = respond(requests);
+    const { delayMs = 0, status = 200, revision, body } = respond(requests);
     setTimeout(() => {
       res.writeHead(status, { 'Content-Type': 'application/json', ...(revision ? { 'x-campusbus-revision': revision } : {}) });
-      res.end(JSON.stringify({ status: status === 200 ? 'ready' : 'unavailable' }));
+      res.end(body ?? JSON.stringify({ status: status === 200 ? 'ready' : 'unavailable' }));
     }, delayMs);
   });
   await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
@@ -124,4 +126,34 @@ test('the attempt count must be a positive integer', () => {
     env: { PATH: process.env.PATH, RELEASE_SHA: repo.sha, RENDER_ORIGIN: 'http://127.0.0.1:9' }
   });
   assert.notEqual(result.status, 0);
+});
+
+for (const [reason, response] of [
+  ['HTTP 503', { status: 503, body: '{"status":"ready"}' }],
+  ['redirect', { status: 302, body: '{"status":"ready"}' }],
+  ['pending migrations', { body: '{"status":"not_ready","reason":"migrations_pending"}' }],
+  ['HTML fallback', { body: '<html>not the API</html>' }]
+]) {
+  test(`a matching revision cannot override ${reason}`, async () => {
+    const repo = releaseRepo();
+    await withServer(() => ({ revision: repo.sha, ...response }), async (origin, requests) => {
+      const result = await runScript({ repo, origin, attempts: 1, requestTimeout: 2, retryDelay: 0 });
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stderr, /did not report HTTP 200/);
+      assert.equal(requests(), 1);
+    });
+  });
+}
+
+test('a release superseded while waiting for readiness cannot proceed', async () => {
+  const repo = releaseRepo();
+  await withServer(() => {
+    repo.advance();
+    return { revision: repo.sha };
+  }, async (origin, requests) => {
+    const result = await runScript({ repo, origin, attempts: 2, requestTimeout: 2, retryDelay: 0 });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /superseded by main/);
+    assert.equal(requests(), 1);
+  });
 });

@@ -2,7 +2,8 @@ import { currentForecast } from './currentForecast';
 import { useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { computeTrackingStatus, LiveBusView, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
-import { api, ApiError, SOCKET_URL } from './api';
+import { api, ApiError, isDemoTransportActive, registerProductionLivePause, SOCKET_URL } from './api';
+import { demoFleetSnapshot } from '../demo/adapter';
 import { useThresholds } from './config';
 
 /** `hideDisabled` drops buses an administrator has disabled, for student-facing views. */
@@ -72,6 +73,8 @@ class LiveConnection {
   }
 
   add(subscriber: Subscriber): void {
+    // The public demo never opens the production realtime connection; its channel answers instead.
+    if (isDemoTransportActive()) return;
     this.subscribers.add(subscriber);
     clearTimeout(this.releaseTimer);
     this.releaseTimer = undefined;
@@ -100,11 +103,11 @@ class LiveConnection {
   }
 
   emit(event: string, payload: unknown, ack: (response: AckPayload) => void): void {
-    if (this.socket && this.connected) this.socket.emit(event, payload, ack);
+    if (!isDemoTransportActive() && this.socket && this.connected) this.socket.emit(event, payload, ack);
   }
 
   emitLiveSubscription(room: string, event: string, payload: unknown, ack: (response?: AckPayload) => void): void {
-    if (!this.socket || !this.connected) {
+    if (isDemoTransportActive() || !this.socket || !this.connected) {
       ack();
       return;
     }
@@ -124,6 +127,7 @@ class LiveConnection {
   }
 
   private open(): void {
+    if (isDemoTransportActive()) return;
     const socket = io(SOCKET_URL, {
       path: '/socket.io',
       transports: ['websocket'],
@@ -163,12 +167,12 @@ class LiveConnection {
 
   private async authenticateAndConnect(): Promise<void> {
     const socket = this.socket;
-    if (!socket || this.authenticatingSocket === socket) return;
+    if (isDemoTransportActive() || !socket || this.authenticatingSocket === socket) return;
     this.authenticatingSocket = socket;
     try {
       // Each attempt exchanges the same-origin session for a fresh one-use ticket.
       const { ticket } = await api<{ ticket: string }>('POST', this.ticketPath);
-      if (this.socket !== socket) return;
+      if (isDemoTransportActive() || this.socket !== socket) return;
       socket.auth = { ticket };
       socket.connect();
     } catch (err) {
@@ -204,7 +208,7 @@ class LiveConnection {
   }
 
   private scheduleRetry(): void {
-    if (this.subscribers.size === 0 || this.retryTimer) return;
+    if (isDemoTransportActive() || this.subscribers.size === 0 || this.retryTimer) return;
     const socket = this.socket;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
@@ -220,6 +224,13 @@ class LiveConnection {
 
   private close(): void {
     this.releaseTimer = undefined;
+    this.teardown();
+  }
+
+  pause(): void {
+    clearTimeout(this.releaseTimer);
+    this.releaseTimer = undefined;
+    this.authenticatingSocket = null;
     this.teardown();
   }
 
@@ -241,6 +252,65 @@ class LiveConnection {
 
 const liveConnection = new LiveConnection();
 const platformConnection = new LiveConnection('/api/super-admin/socket-ticket');
+
+registerProductionLivePause(() => {
+  liveConnection.pause();
+  platformConnection.pause();
+});
+
+/** The part of a connection that hooks use, so the demo channel can stand in for the production one. */
+type LiveChannel = Pick<LiveConnection, 'isConnected' | 'add' | 'remove' | 'emit' | 'emitLiveSubscription'>;
+
+const DEMO_PUSH_MS = 5_000;
+
+/**
+ * Live channel used while the public demo is mounted. It reports a connection, answers subscriptions from the
+ * visitor's simulated fleet, and pushes simulated bus updates on a fixed interval while anyone is subscribed.
+ * No socket is opened and nothing reaches the production realtime server.
+ */
+class DemoLiveChannel {
+  private subscribers = new Set<Subscriber>();
+  private timer: ReturnType<typeof setInterval> | undefined;
+
+  isConnected(): boolean {
+    return true;
+  }
+
+  add(subscriber: Subscriber): void {
+    this.subscribers.add(subscriber);
+    subscriber.onConnection(true);
+    subscriber.subscribe();
+    this.timer ??= setInterval(() => this.push(), DEMO_PUSH_MS);
+  }
+
+  remove(subscriber: Subscriber): void {
+    this.subscribers.delete(subscriber);
+    if (this.subscribers.size === 0) {
+      clearInterval(this.timer);
+      this.timer = undefined;
+    }
+  }
+
+  emit(): void {
+    // The demo has no server-side rooms to join or leave.
+  }
+
+  emitLiveSubscription(_room: string, _event: string, payload: unknown, ack: (response?: AckPayload) => void): void {
+    const routeId = typeof payload === 'object' && payload !== null && 'routeId' in payload ? Number((payload as { routeId: unknown }).routeId) : undefined;
+    const snapshot = demoFleetSnapshot(routeId);
+    ack(snapshot ? { ok: true, ...snapshot } : { ok: false, error: { message: 'This demo has ended. Start a new demo to continue.' } });
+  }
+
+  private push(): void {
+    const snapshot = demoFleetSnapshot();
+    if (!snapshot) return;
+    for (const subscriber of this.subscribers) {
+      for (const bus of snapshot.buses) subscriber.onUpdate(bus);
+    }
+  }
+}
+
+const demoLiveChannel = new DemoLiveChannel();
 
 /**
  * Live bus state for a route or the whole fleet.
@@ -281,7 +351,7 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
     let authFailed = false;
     // The ordering rules (removals, tombstones, snapshot checkpoints) live in LiveBusView, which is tested directly.
     const view = new LiveBusView((b) => scope.kind !== 'route' || b.routeId === scope.routeId);
-    const connection = scope.kind === 'platformFleet' ? platformConnection : liveConnection;
+    const connection: LiveChannel = isDemoTransportActive() ? demoLiveChannel : scope.kind === 'platformFleet' ? platformConnection : liveConnection;
     const update = (patch: Partial<Omit<ScopedFleet, 'key'>>) => {
       if (!active) return;
       setFleet(previous => ({ ...(previous?.key === scopeKey ? previous : emptyFleet), ...patch, key: scopeKey }));
@@ -474,7 +544,7 @@ export function useAssignmentEvents(): void {
       onAuthError: () => undefined
     };
     liveConnection.add(subscriber);
-    const poll = setInterval(() => { if (!liveConnection.isConnected() && navigator.onLine) refresh(); }, POLL_MS);
+    const poll = setInterval(() => { if (!isDemoTransportActive() && !liveConnection.isConnected() && navigator.onLine) refresh(); }, POLL_MS);
     return () => { clearInterval(poll); liveConnection.remove(subscriber); };
   }, []);
 }

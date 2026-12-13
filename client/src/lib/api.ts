@@ -27,7 +27,43 @@ export function isNetworkError(err: unknown): boolean {
 export const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || undefined;
 const BASE = import.meta.env.VITE_API_BASE_URL || '';
 
+/**
+ * Handles API calls in place of the network. The public demo installs one while a /demo page is mounted,
+ * so its dashboards run against synthetic in-browser data. It is cleared on unmount and is never installed
+ * on the real sign-in, sign-up or production dashboard routes.
+ */
+export type DemoTransport = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) => Promise<unknown>;
+let demoTransport: DemoTransport | null = null;
+let pauseProductionLive: (() => void) | undefined;
+
+// The realtime module stays lazy. If it has loaded, pause its connections on entering a demo.
+export function registerProductionLivePause(pause: () => void): void {
+  pauseProductionLive = pause;
+}
+
+export function pauseProductionLiveForDemo(): void {
+  pauseProductionLive?.();
+}
+
+export function setDemoTransport(transport: DemoTransport | null): void {
+  demoTransport = transport;
+}
+
+// Guard the route even before mount and while leaving. A missing or stale
+// simulated transport must never cause a demo request to fall through to fetch.
+export function isDemoPath(pathname = typeof window === 'undefined' ? '' : window.location.pathname): boolean {
+  return /^\/demo(?:\/|$)/i.test(pathname);
+}
+
+export function isDemoTransportActive(): boolean {
+  return isDemoPath();
+}
+
 export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  if (isDemoPath()) {
+    if (!demoTransport) throw new ApiError(503, 'DEMO_UNAVAILABLE', 'The demo is not ready. Start a new demo to continue.');
+    return demoTransport(method, path, body) as Promise<T>;
+  }
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;

@@ -33,9 +33,32 @@ export const publicPages = {
     title: 'Contact & Support | CampusBus',
     description: 'Contact CampusBus for technical support, bug reports, feature suggestions, campus onboarding, and privacy inquiries.',
   },
+  '/features': {
+    title: 'Features | CampusBus',
+    description: 'Explore CampusBus features: live bus positions, route and stop views, arrival estimates when data is recent, announcements, and college fleet management.',
+  },
+  '/live-bus-tracking': {
+    title: 'Live Campus Bus Tracking | CampusBus',
+    description: 'How CampusBus GPS bus tracking works, what the Live, Weak signal and Last known labels mean, and why arrival times are estimates.',
+  },
+  '/for-students': {
+    title: 'Student Bus Tracking | CampusBus',
+    description: 'Track your college bus on a live map, check routes and stops, see arrival estimates when they are available, and read transport announcements.',
+  },
+  '/for-drivers': {
+    title: 'Driver Solutions | CampusBus',
+    description: 'How campus bus drivers start assigned trips, share GPS location during service, and end trips in CampusBus.',
+  },
+  '/for-colleges': {
+    title: 'College Transport Management | CampusBus',
+    description: 'How colleges manage buses, drivers, routes, schedules and announcements in CampusBus, with each college’s transport data kept separate.',
+  },
 } as const;
 
 export type PublicPath = keyof typeof publicPages;
+
+/** One description of the product, reused by structured data and llms.txt so every surface says the same thing. */
+export const productDescription = 'CampusBus is a multi-college bus tracking and transport management web app for students, drivers and college transport teams.';
 
 export function publicPath(pathname: string): PublicPath | undefined {
   const path = pathname.replace(/\/+$/, '') || '/';
@@ -43,7 +66,7 @@ export function publicPath(pathname: string): PublicPath | undefined {
 }
 
 export const publicNavigation = [
-  { to: '/#features', label: 'Features' },
+  { to: '/features', label: 'Features' },
   { to: '/how-it-works', label: 'How It Works' },
   { to: '/about', label: 'About' },
 ] as const;
@@ -88,9 +111,23 @@ export const campusRoles = [
 export const faqs = [
   ['What is CampusBus?', 'CampusBus is a campus transport management platform that connects students, drivers and administrators through GPS-based bus tracking, route information, announcements and emergency alerts.'],
   ['How do I track my campus bus?', 'Sign in to your student account, select your bus or route, and view its latest available location, next stop and estimated arrival time.'],
-  ['Who can use CampusBus?', 'CampusBus is designed for students, bus drivers and campus administrators. Each role has a dedicated dashboard with relevant features and permissions.'],
+  ['Who can use CampusBus?', 'Students, drivers and college administrators have separate campus dashboards. Platform administrators onboard and manage colleges through a separate dashboard.'],
   ['How accurate is the live bus location and ETA?', 'Location accuracy depends on GPS signal strength, internet connectivity and the driver’s device. Estimated arrival times may vary due to traffic and other conditions.'],
   ['How do I receive updates about bus delays or emergencies?', 'Check the announcements in your dashboard for updates published by authorized campus personnel, including announcements marked as alerts.'],
   ['Can my college use CampusBus?', 'CampusBus is designed for educational institutions looking to simplify bus tracking and fleet management. Contact the CampusBus team to discuss availability and onboarding.'],
   ['How can I report an issue or suggest a feature?', 'Use the contact or support information provided on the CampusBus website to report technical issues, submit feedback or request assistance.'],
+  ['How does CampusBus work?', 'A driver shares GPS location during an assigned trip. CampusBus checks each update on the server, keeps the latest accepted position for each bus, and shows that position on the live map to signed-in students and administrators.'],
+  ['How does live GPS tracking work?', 'A bus position is labelled Live when its last accepted update is recent and accurate. By default, an update within 15 seconds is Live. An update that is older or less accurate is labelled Weak signal, and an update older than 60 seconds is labelled Last known. If no accepted position exists, CampusBus shows no position rather than guessing one.'],
+  ['How do drivers share their location?', 'A driver signs in with the account provided by the transport office, starts the assigned trip, and allows location access on the device. The driver dashboard sends location updates while the trip is active, and the driver ends the trip when service finishes.'],
+  ['How are estimated arrival times calculated?', 'CampusBus estimates arrival from recent accepted bus movement and the distance to upcoming stops in route order. When reliable data is missing, an estimate may be unavailable. Estimates are approximate and do not include live traffic.'],
+  ['How do colleges manage buses and routes?', 'Administrators add buses, drivers, routes and stops, set schedules, assign drivers to buses and trips, monitor active trips, and publish announcements and alerts from the administrator dashboard.'],
+  ['Can CampusBus support multiple colleges?', 'Yes. Each college has its own buses, routes, drivers, trips and announcements, and CampusBus keeps that transport data separate for each college. The CampusBus team sets up each college’s account.'],
+  ['How does CampusBus protect student information?', 'Each account has a role, and the server checks that role on every request, so students cannot reach driver or administrator functions. Passwords are stored as hashes and sessions use secure tokens. Students do not share their own GPS location with CampusBus. The Privacy Policy describes what is collected and why.'],
+  ['Can students access another college’s transport data?', 'No. Students and administrators see only the buses, routes and announcements for their own college, and the server refuses requests for another college’s records.'],
+  ['What happens when a driver’s internet connection fails?', 'The driver app keeps the latest location update, retries sending it, and stops after repeated failures or when the update is too old to be useful. It then shows the driver an offline status. CampusBus does not store a backlog of old positions to send later. Students see the last accepted position with its status label until new updates arrive.'],
+  ['What happens when GPS information becomes outdated?', 'CampusBus does not invent a position. The map labels an update that is older than the live window or less accurate as Weak signal, and an older update as Last known. Arrival estimates are withheld when the tracking data does not support a reliable forecast.'],
+  ['How can a college register or request access?', 'Contact CampusBus through the Contact page to discuss onboarding. Administrator and driver accounts are not open to public signup; they are issued for each college.'],
+  ['What if my college is not listed?', 'The list includes colleges that are accepting public student enrollment. If yours is not listed, ask your transport office for an invitation code or check whether it has onboarded.'],
+  ['Why is my bus not showing live?', 'Your bus may not be on an active trip, or the driver’s phone may have lost GPS or connectivity. A last known position is not a live location.'],
+  ['Does CampusBus work on mobile devices?', 'CampusBus is built as a responsive web app for mobile browsers. Driver location sharing depends on the phone allowing location access, and GPS accuracy varies by device and signal strength.'],
 ] as const;

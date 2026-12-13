@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
 import { useOperationUpdates } from '../../lib/live';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 
 interface Item {
   key: string;
@@ -12,12 +13,14 @@ interface Item {
 }
 
 export function TransportNotifications() {
+  const p = usePath();
+  const demo = useIsDemo();
   const { user } = useAuth();
   const updates = useApiData<{ items: Item[] }>('/api/notifications');
   useOperationUpdates('all', updates.invalidate);
   const seen = useRef<Set<string> | null>(null);
   const [permissionMessage, setPermissionMessage] = useState('');
-  const supported = typeof Notification !== 'undefined' && window.isSecureContext;
+  const supported = !demo && typeof Notification !== 'undefined' && window.isSecureContext;
   const preferenceKey = `campusbus:browser-notices:${user?.id}`;
 
   const [enabled, setEnabled] = useState(() => {
@@ -82,7 +85,7 @@ export function TransportNotifications() {
         }
       }}>Browser alerts · {enabled ? 'On' : 'Off'}</button>}
       {permissionMessage && <p role="status">{permissionMessage}</p>}
-      <p><Link to="/student/settings">Notification settings</Link></p>
+      <p><Link to={p('/student/settings')}>Notification settings</Link></p>
     </section>
   );
 }

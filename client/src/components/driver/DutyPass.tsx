@@ -1,3 +1,4 @@
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatKolkataTime, type TrackingStatus } from '@campusbus/shared';
@@ -7,9 +8,11 @@ import { StatusBadge } from '../StatusBadge';
 import { TripBadge } from './DriverParts';
 
 /** Destination board on the left, punched timetable stub on the right. */
-export function DutyPass({ status, cursor, nextStop, eta }: {
-  status: TrackingStatus; cursor: number | null; nextStop: string; eta: string;
+export function DutyPass({ busName, status, cursor, nextStop, eta }: {
+  busName: string | undefined; status: TrackingStatus; cursor: number | null; nextStop: string; eta: string;
 }) {
+  const p = usePath();
+  const demo = useIsDemo();
   const { data, trip } = useDriver();
   const a = data?.assignment;
   const route = data?.route;
@@ -40,31 +43,31 @@ export function DutyPass({ status, cursor, nextStop, eta }: {
             <span>{a.routeCode}</span>
             <TripBadge live={Boolean(trip)} label={trip ? 'TRIP IN PROGRESS' : 'NO ACTIVE TRIP'} />
           </div>
-          <h2 id="assignment-heading"><Link aria-label={`Open My Bus · ${a.busCode}`} to="/driver/bus">{a.busCode}</Link></h2>
+          <h2 id="assignment-heading"><Link aria-label={`Open My Bus · ${a.busCode}`} to={p('/driver/bus')}>{busName ?? a.busCode}</Link></h2>
           <strong>{a.routeName}</strong>
         </div>
         <Coach />
       </header>
-      <dl className="nb-ops-facts">
+      {(!demo || trip) && <dl className={trip ? 'nb-ops-facts nb-ops-facts-active' : 'nb-ops-facts'} aria-label={trip ? 'Next stop and arrival' : 'Assignment details'}>
         <div>
           <dt>{trip ? 'Next stop' : 'Next planned departure'}</dt>
-          <dd>{trip ? nextStop : planned ? <Link to="/driver/trips">{planned.schedule.departureTime} <small>{day} · IST</small></Link>
-            : <Link to="/driver/trips">View timetable</Link>}</dd>
+          <dd>{trip ? nextStop : planned ? <Link to={p('/driver/trips')}>{planned.schedule.departureTime} <small>{day} · IST</small></Link>
+            : <Link to={p('/driver/trips')}>View timetable</Link>}</dd>
         </div>
         {trip ? <div><dt>ETA</dt><dd>{eta}</dd></div>
           : <div><dt>Today&apos;s Trips</dt><dd>{route?.schedules.filter(s => s.days.includes(today)).length ?? '—'}</dd></div>}
-      </dl>
-      <div className="duty-pass-footer">
+      </dl>}
+      {!demo && <div className="duty-pass-footer">
         {trip ? <>
           <p className="nb-trip-since">Trip active since {formatKolkataTime(trip.startedAt)}
             {trip.source === 'simulated' ? ' · SIMULATED GPS (development)' : ''}</p>
           <StatusBadge status={status} />
         </> : <>
-          <Link to="/driver/bus">{a.acknowledgedAt ? 'Assignment confirmed' : 'Review assignment'}</Link>
+          <Link to={p('/driver/bus')}>{a.acknowledgedAt ? 'Assignment confirmed' : 'Review assignment'}</Link>
           <span>{data.bus ? `${data.bus.capacity} seats` : 'Capacity unknown'}</span>
         </>}
-      </div>
-      {total > 0 && <div className="duty-route">
+      </div>}
+      {!demo && total > 0 && <div className="duty-route">
         <span>{trip ? `${reached} / ${total} reached` : route?.stops[0]?.name}</span>
         {trip ? <progress aria-label="Stops reached" max={total} value={reached} /> : <b>{total} stops</b>}
         <span>{route?.stops[total - 1]?.name}</span>

@@ -1,5 +1,6 @@
 import { useOperationUpdates } from '../../lib/live';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
 import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, failureText, useFocusTarget, type AdminNoticeMessage } from '../../components/admin/adminShared';
@@ -22,6 +23,8 @@ interface DriverRow {
 
 /** Driver accounts: create, enable or disable, issue a temporary password, and see the current assignment and trip. */
 export function DriversPage() {
+  const path = usePath();
+  const demo = useIsDemo();
   const live = useAdminLive();
   const [searchParams] = useSearchParams();
   const location = useLocation();
@@ -61,11 +64,11 @@ export function DriversPage() {
     setCreating(true);
     setMsg(null);
     try {
-      await api('POST', '/api/admin/drivers', { fullName: fullName.trim(), email: email.trim(), password });
+      await api('POST', '/api/admin/drivers', demo ? { fullName: fullName.trim() } : { fullName: fullName.trim(), email: email.trim(), password });
       setFullName('');
       setEmail('');
       setPassword('');
-      setMsg({ tone: 'success', text: 'Driver account created. The driver must change the initial password at first sign-in.' });
+      setMsg({ tone: 'success', text: demo ? 'Fictional driver added to this demo.' : 'Driver account created. The driver must change the initial password at first sign-in.' });
       drivers.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
@@ -123,6 +126,7 @@ export function DriversPage() {
             <label htmlFor="driver-name">Full name</label>
             <input disabled={creating} id="driver-name" required maxLength={120} value={fullName} onChange={(e) => setFullName(e.target.value)} />
           </div>
+          {!demo && <>
           <div className="admin-field">
             <label htmlFor="driver-email">Email</label>
             <input disabled={creating} id="driver-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -139,9 +143,10 @@ export function DriversPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </div>
+          </>}
           <button className="admin-btn admin-btn-primary" type="submit" disabled={creating}>Create driver</button>
         </form>
-        <p className="admin-muted">The driver must change this password at first sign-in.</p>
+        <p className="admin-muted">{demo ? 'Use a fictional name. No email, password, or real account is created.' : 'The driver must change this password at first sign-in.'}</p>
       </section>
 
       {issued && <TemporaryPasswordPanel name={issued.name} password={issued.password} onClose={() => setIssued(null)} />}
@@ -189,10 +194,10 @@ export function DriversPage() {
                         Enable
                       </button>
                     )}
-                    <button className="admin-btn" type="button" aria-label={`Issue temporary password for ${d.fullName}`} onClick={() => setPendingPassword(d)}>
+                        {!demo && <button className="admin-btn" type="button" aria-label={`Issue temporary password for ${d.fullName}`} onClick={() => setPendingPassword(d)}>
                       Temporary password
-                    </button>
-                    {d.status === 'active' && <Link className="admin-btn" to={`/admin/trips?driver=${d.id}#assign`}>
+                    </button>}
+                    {d.status === 'active' && <Link className="admin-btn" to={path(`/admin/trips?driver=${d.id}#assign`)}>
                       Assign bus<span className="sr-only"> to {d.fullName}</span>
                     </Link>}
                   </td>

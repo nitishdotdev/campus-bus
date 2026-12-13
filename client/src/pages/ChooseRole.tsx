@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { AuthLayout, AuthPortrait, roleNames } from '../components/auth/AuthLayout';
 import { Accent, CornerFoliage, Icon } from '../components/landing/Artwork';
+import { TryDemo } from '../components/demo/TryDemo';
 
 const roles = [
   {
@@ -50,6 +51,7 @@ export function ChooseRole() {
           ))}
         </div>
         {!registration && <p className="cb-role-registration"><Link to="/signup">Create a student account</Link></p>}
+        <TryDemo />
       </main>
       <footer className="cb-auth-footer">
         <CornerFoliage />

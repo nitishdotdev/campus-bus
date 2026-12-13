@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useCallback, useState, type FormEvent } from 'react';
+import { useIsDemo, usePath } from '../../lib/rolePath';
+import { demoBusName } from '../../demo/fixtures';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
 import { useEmptyPageRecovery, AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
@@ -28,6 +30,8 @@ export function BusesPage() {
 }
 
 function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolean }) {
+  const path = usePath();
+  const isDemo = useIsDemo();
   const live = useAdminLive();
   const linked = bus !== null;
   const busId = bus && /^[1-9]\d*$/.test(bus) && Number.isSafeInteger(Number(bus)) ? Number(bus) : null;
@@ -164,7 +168,7 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
-      {linked ? <Link className="admin-btn" to="/admin/buses">Show all buses</Link> : <>
+      {linked ? <Link className="admin-btn" to={path('/admin/buses')}>Show all buses</Link> : <>
         <section className="admin-card" aria-labelledby="add-bus-heading">
           <h2 id="add-bus-heading">Add a bus</h2>
           <form id="new-bus" className="admin-form admin-toolbar" aria-label="Add bus" onSubmit={create}>
@@ -235,10 +239,15 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
               {rows.map((b) => (
                 <Fragment key={b.id}>
                   <tr>
-                    <th scope="row">{b.code}{b.registrationNumber && <p className="admin-muted">{b.registrationNumber}</p>}</th>
+                    <th scope="row">
+                      {isDemo && demoBusName(b.id, b.code) ? (
+                        <>{demoBusName(b.id, b.code)}<p className="admin-muted">Bus {b.code}</p></>
+                      ) : b.code}
+                      {b.registrationNumber && <p className="admin-muted">{b.registrationNumber}</p>}
+                    </th>
                     <td>{b.capacity}</td>
                     <td>{b.driverName ?? (b.status === 'active' && !showArchived
-                      ? <Link to={`/admin/trips?bus=${b.id}#assign`}>Assign driver</Link> : '—')}</td>
+                      ? <Link to={path(`/admin/trips?bus=${b.id}#assign`)}>Assign driver</Link> : '—')}</td>
                     <td>{b.routeCode ?? '—'}</td>
                     <td><span className="admin-badge">{b.status === 'active' ? 'Active' : 'Disabled'}</span></td>
                     <td>{gpsCell(b)}</td>

@@ -39,12 +39,7 @@ function PublicNavbar() {
         <ul>
           {publicNavigation.map(({ to, label }) => (
             <li key={to}>
-              <Link to={to} aria-current={pathname.replace(/\/$/, '') === to ? 'page' : undefined} onClick={() => {
-                setMenuOpen(false);
-                if (to === '/#features' && window.location.hash === '#features') {
-                  document.getElementById('features')?.focus();
-                }
-              }}>{label}</Link>
+              <Link to={to} aria-current={pathname.replace(/\/$/, '') === to ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{label}</Link>
             </li>
           ))}
         </ul>

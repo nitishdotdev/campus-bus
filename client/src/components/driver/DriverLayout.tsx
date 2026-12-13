@@ -1,3 +1,4 @@
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { TelemetrySource } from '@campusbus/shared';
@@ -82,6 +83,7 @@ export function useLiveRoute(): LiveRoute | null {
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean; badge?: boolean }[] = [
   { to: '/driver', label: 'Dashboard', icon: 'home', end: true },
+  { to: '/driver/trips', label: 'My Trips', icon: 'calendar' },
   { to: '/driver/bus', label: 'My Bus', icon: 'bus' },
   { to: '/driver/live-location', label: 'Live Location', icon: 'pin' },
   { to: '/driver/announcements', label: 'Announcements', icon: 'megaphone', badge: true },
@@ -101,6 +103,7 @@ function LiveRouteProvider({ routeId, children }: { routeId: number | null; chil
  * read it through useDriver(), so moving between pages never starts a second watcher.
  */
 export function DriverRoot() {
+  const demo = useIsDemo();
   const { user } = useAuth();
   // Keeps the socket open even without a bus, so an assignment made while this page is open still arrives.
   useAssignmentEvents();
@@ -164,7 +167,7 @@ export function DriverRoot() {
       setMessage(null);
       endingByDriverRef.current = false;
       try {
-        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source, scheduleId, assignmentId }, AbortSignal.timeout(30_000));
+        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source: demo ? 'simulated' : source, scheduleId, assignmentId }, AbortSignal.timeout(30_000));
         setData(previous => previous?.assignment?.id === assignmentId && !previous.activeTrip
           ? { ...previous, activeTrip: r.trip } : previous);
       } catch (err) {
@@ -175,7 +178,7 @@ export function DriverRoot() {
         setBusy(false);
       }
     },
-    [reconcile, setData, trip, aData]
+    [demo, reconcile, setData, trip, aData]
   );
 
   const endTrip = useCallback(async () => {
@@ -245,6 +248,8 @@ export function DriverRoot() {
 }
 
 function DriverShell({ unreadCount, children }: { unreadCount: number; children: ReactNode }) {
+  const p = usePath();
+  const isDemo = useIsDemo();
   const location = useLocation();
   useEffect(() => {
     if (!location.hash) {
@@ -303,25 +308,25 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
   return (
     <div className="nb nb-driver">
       <header className="nb-header">
-        <Link to="/driver" className="nb-brand" aria-label="CampusBus driver home">
+        <Link to={p('/driver')} className="nb-brand" aria-label="CampusBus driver home">
           <CampusBusLogo size={34} />
           <span className="nb-wordmark"><Wordmark /></span>
         </Link>
         <span className="nb-divider" aria-hidden="true" />
         <span className="nb-header-label">Driver</span>
         <div className="nb-header-end">
-          <Link to="/driver#driver-notifications" className="nb-bell" aria-label={`Assignment notifications, ${notifications.unreadCount} unread`}>
+          <Link to={p('/driver#driver-notifications')} className="nb-bell" aria-label={`Assignment notifications, ${notifications.unreadCount} unread`}>
             <Icon name="route" />
             {notifications.unreadCount > 0 && <span className="nb-count" aria-hidden="true">{notifications.unreadCount}</span>}
           </Link>
-          <Link to="/driver/announcements" className="nb-bell" aria-label={`Announcements, ${unreadCount} unread`}>
+          <Link to={p('/driver/announcements')} className="nb-bell" aria-label={`Announcements, ${unreadCount} unread`}>
             <Icon name="bell" />
             {unreadCount > 0 && <span className="nb-count" aria-hidden="true">{unreadCount}</span>}
           </Link>
-          <button type="button" className="cb-theme" aria-label="Toggle dark theme"
+          {!isDemo && <button type="button" className="cb-theme" aria-label="Toggle dark theme"
             onClick={() => applyTheme(currentTheme() === 'dark' ? 'light' : 'dark')}>
             <Icon name="sun" />
-          </button>
+          </button>}
           <button
             ref={menuButtonRef}
             type="button"
@@ -355,8 +360,8 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
                   <strong>{user?.fullName}</strong>
                   <span className="nb-muted">{user?.email}</span>
                 </p>
-                <Link to="/driver/settings" onClick={() => setProfileOpen(false)}>Account settings</Link>
-                <Link to="/account/password" onClick={() => setProfileOpen(false)}>Change password</Link>
+                <Link to={p('/driver/settings')} onClick={() => setProfileOpen(false)}>Account settings</Link>
+                {!isDemo && <Link to="/account/password" onClick={() => setProfileOpen(false)}>Change password</Link>}
                 <button type="button" onClick={doSignOut} disabled={signingOut}>
                   {signingOut ? 'Signing out…' : 'Sign out'}
                 </button>
@@ -377,7 +382,7 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
             <ul className="nb-nav">
               {NAV.map((item) => (
                 <li key={item.to}>
-                  <NavLink to={item.to} end={item.end} className={({ isActive }) => `nb-navlink${isActive ? ' active' : ''}`} onClick={() => setMenuOpen(false)}>
+                  <NavLink to={p(item.to)} end={item.end} className={({ isActive }) => `nb-navlink${isActive ? ' active' : ''}`} onClick={() => setMenuOpen(false)}>
                     <Icon name={item.icon} />
                     <span>{item.label}</span>
                     {item.badge && unreadCount > 0 && (
@@ -393,7 +398,7 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
           </nav>
           <button type="button" className="nb-logout" onClick={doSignOut} disabled={signingOut}>
             <Icon name="logout" />
-            <span>{signingOut ? 'Signing out…' : 'Logout'}</span>
+            <span>{signingOut ? 'Signing out…' : isDemo ? 'Exit demo' : 'Logout'}</span>
           </button>
           {signOutError && <p className="nb-alert nb-alert-error" role="alert">{signOutError}</p>}
 
@@ -411,10 +416,10 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
         </main>
       </div>
       {!menuOpen && <nav className="driver-dock" aria-label="Duty shortcuts">
-        <NavLink to="/driver" end><Icon name="home" />Duty</NavLink>
-        <NavLink to="/driver/trips"><Icon name="calendar" />Schedule</NavLink>
-        <NavLink to="/driver/live-location"><Icon name="navigate" />GPS</NavLink>
-        <NavLink to="/driver/announcements"><Icon name="bell" />News {unreadCount > 0 && <span>{unreadCount}</span>}</NavLink>
+        <NavLink to={p('/driver')} end><Icon name="home" />Duty</NavLink>
+        <NavLink to={p('/driver/trips')}><Icon name="calendar" />Schedule</NavLink>
+        <NavLink to={p('/driver/live-location')}><Icon name="navigate" />GPS</NavLink>
+        <NavLink to={p('/driver/announcements')}><Icon name="bell" />News {unreadCount > 0 && <span>{unreadCount}</span>}</NavLink>
       </nav>}
       {children}
     </div>

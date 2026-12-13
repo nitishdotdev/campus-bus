@@ -548,10 +548,24 @@ describe('trips, telemetry and concurrency', () => {
   });
 
   it('ending the trip removes live status and rejects further telemetry', async () => {
-    const ended = await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(d1), body: {} });
+    const live = () => sql<{ version: number; trip_active: boolean }>(
+      'SELECT version, trip_active FROM bus_live WHERE trip_id = $1', [tripId]
+    );
+    const before = await live();
+    expect(before).toEqual([{ version: expect.any(Number), trip_active: true }]);
+    const end = () => call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(d1), body: {} });
+    const [ended, duplicate] = await Promise.all([end(), end()]);
     expect(ended.status).toBe(200);
-    const again = await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(d1), body: {} });
+    expect(ended.body.trip).toMatchObject({ id: tripId, status: 'ended', endedAt: expect.any(String) });
+    expect(duplicate.status).toBe(200);
+    expect(duplicate.body.trip).toEqual(ended.body.trip);
+    const again = await end();
     expect(again.status).toBe(200);
+    expect(again.body.trip).toEqual(ended.body.trip);
+    expect(await live()).toEqual([{ version: before[0]!.version + 1, trip_active: false }]);
+    expect(await sql('SELECT status, end_reason, ended_at FROM trips WHERE id = $1', [tripId])).toEqual([
+      { status: 'ended', end_reason: 'completed', ended_at: new Date(ended.body.trip.endedAt) }
+    ]);
     const late = await call('POST', `/api/driver/trips/${tripId}/telemetry`, { ...writeAs(d1), body: sample(9, 28.6692, Date.now() - 1000) });
     expect(late.status).toBe(409);
     const student = await login('authz@test.dev');
@@ -1736,6 +1750,7 @@ describe('platform administration (Option A)', () => {
     expect(ok.status).toBe(200);
     expect(ok.body.scope).toBe('platform');
     expect(ok.body.recoveryCodes).toHaveLength(10);
+    expect(new Set(ok.body.recoveryCodes).size).toBe(10);
     for (const c of ok.body.recoveryCodes) expect(c).toMatch(/^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/);
     expect(ok.cookie).toBeTruthy();
 
@@ -1746,6 +1761,7 @@ describe('platform administration (Option A)', () => {
     expect(factor[0]!.secret_sealed).not.toContain(base32Encode(ownerSecret));
     const hashes = await sql<{ code_hash: string }>('SELECT code_hash FROM platform_recovery_codes WHERE user_id = $1', [ownerId]);
     expect(hashes).toHaveLength(10);
+    expect(new Set(hashes.map(row => row.code_hash)).size).toBe(10);
     for (const row of hashes) expect(row.code_hash).toMatch(/^[a-f0-9]{64}$/);
     expect(hashes.map((h) => h.code_hash)).not.toContain(ok.body.recoveryCodes[0]);
 
@@ -2182,12 +2198,22 @@ describe('platform administration (Option A)', () => {
       const { cookie, csrf } = await platformSession(OWNER);
       const hash = tokenHashOf(cookie);
       await ageSession(hash, "UPDATE sessions SET last_active_at = now() - interval '10 minutes' WHERE token_hash = $1");
+      const [before] = await sql<{ absolute_expires_at: Date }>(
+        'SELECT absolute_expires_at FROM sessions WHERE token_hash = $1', [hash]
+      );
       const res = await call('POST', '/api/super-admin/activity', { cookie, csrf });
       expect(res.status).toBe(200);
       const body = res.body as { idleExpiresAt: string; absoluteExpiresAt: string; idleTimeoutMs: number };
       expect(body.idleTimeoutMs).toBe(PLATFORM_IDLE_MS);
       expect(new Date(body.idleExpiresAt).getTime() - Date.now()).toBeGreaterThan(PLATFORM_IDLE_MS - 60_000);
-      expect(Date.now() - (await lastActive(hash)).getTime()).toBeLessThan(60_000);
+      const activeAt = await lastActive(hash);
+      expect(Date.now() - activeAt.getTime()).toBeLessThan(60_000);
+      expect(new Date(body.idleExpiresAt).getTime()).toBe(activeAt.getTime() + PLATFORM_IDLE_MS);
+      const [after] = await sql<{ absolute_expires_at: Date }>(
+        'SELECT absolute_expires_at FROM sessions WHERE token_hash = $1', [hash]
+      );
+      expect(body.absoluteExpiresAt).toBe(before!.absolute_expires_at.toISOString());
+      expect(after!.absolute_expires_at).toEqual(before!.absolute_expires_at);
     });
 
     it('the absolute lifetime cannot be extended by activity', async () => {
@@ -2555,5 +2581,57 @@ describe('initial platform owner provisioning', () => {
     await expect(provisionPlatformOwner(db, { ...renew, enrollmentCode: randomBytes(32).toString('base64url') }))
       .rejects.toThrow(/already completed/);
     expect((await sign(ownerPassword, replacement)).body.mfa.purpose).toBe('verify');
+  });
+});
+
+describe('terminal telemetry retries', () => {
+  it('returns route completion and the original receipt without updating persisted state', async () => {
+    const email = 'receipt-replay@t.test';
+    const [driver] = await sql<{ id: number }>(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ($1, 'Receipt driver', 'driver', $2) RETURNING id",
+      [email, await hashPassword(PASSWORD)]
+    );
+    const [route] = await sql<{ id: number }>("INSERT INTO routes (code, name) VALUES ('REPLAY-ROUTE', 'Receipt replay route') RETURNING id");
+    const [bus] = await sql<{ id: number }>("INSERT INTO buses (code, capacity) VALUES ('REPLAY-BUS', 30) RETURNING id");
+    await sql("INSERT INTO stops (route_id, position, name, lat, lng) VALUES ($1, 0, 'Origin', 28.6692, 77.4538), ($1, 1, 'Terminal', 28.6730, 77.4538)", [route!.id]);
+    await sql('INSERT INTO bus_live (bus_id, route_id) VALUES ($1, $2)', [bus!.id, route!.id]);
+    await sql('INSERT INTO assignments (driver_id, bus_id, route_id) VALUES ($1, $2, $3)', [driver!.id, bus!.id, route!.id]);
+    const session = await login(email, 'driver');
+    const start = await call('POST', '/api/driver/trips', { ...writeAs(session), body: { source: 'production' } });
+    expect(start.status).toBe(201);
+    const tripId = start.body.trip.id as number;
+    const at = Date.now() - 45_000;
+    const sample = (seq: number, lat: number, offsetMs: number) => ({
+      seq, lat, lng: 77.4538, accuracyM: 6, recordedAt: new Date(at + offsetMs).toISOString()
+    });
+    const send = (body: ReturnType<typeof sample>) => call('POST', `/api/driver/trips/${tripId}/telemetry`, { ...writeAs(session), body });
+    const persisted = async () => ({
+      live: await sql('SELECT version, next_stop_index, received_at FROM bus_live WHERE bus_id = $1', [bus!.id]),
+      samples: await sql('SELECT seq, received_at FROM telemetry_samples WHERE trip_id = $1 ORDER BY seq', [tripId])
+    });
+
+    try {
+      for (const body of [sample(1, 28.6692, 0), sample(2, 28.6692, 6000), sample(3, 28.6730, 26000)]) {
+        expect((await send(body)).body.accepted).toBe(true);
+      }
+      const terminal = sample(4, 28.6730, 32000);
+      const first = await send(terminal);
+      expect(first.status).toBe(200);
+      expect(first.body).toMatchObject({ accepted: true, completed: true, nextStopIndex: 2 });
+      expect(Number.isFinite(Date.parse(first.body.acceptedAt))).toBe(true);
+      const before = await persisted();
+      expect(before.samples).toHaveLength(4);
+      expect(before.live).toMatchObject([{ next_stop_index: 2 }]);
+
+      for (const replay of await Promise.all([send(terminal), send(terminal)])) {
+        expect(replay.status).toBe(200);
+        expect(replay.body).toMatchObject({
+          accepted: false, reason: 'DUPLICATE', nextStopIndex: 2, completed: true, acceptedAt: first.body.acceptedAt
+        });
+      }
+      expect(await persisted()).toEqual(before);
+    } finally {
+      await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(session), body: {} });
+    }
   });
 });

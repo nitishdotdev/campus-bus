@@ -1,3 +1,4 @@
+import { useIsDemo } from '../../lib/rolePath';
 import { useState } from 'react';
 import { INCIDENT_LABELS, type IncidentType } from '@campusbus/shared';
 import { AsyncStatus, PageHeader, Unsupported, whenText } from '../../components/admin/adminShared';
@@ -42,6 +43,7 @@ const WINDOWS: WindowDays[] = [7, 30, 90];
 
 /** Read-only operational figures. Every number comes from the server when the page loads. */
 export function ReportsPage() {
+  const demo = useIsDemo();
   const [days, setDays] = useState<WindowDays>(30);
   const report = useApiData<Report>(`/api/admin/reports?days=${days}`);
   // Show a report only when it matches the selected window, so a changed window never shows old figures.
@@ -54,7 +56,7 @@ export function ReportsPage() {
     <div className="admin-page admin-management">
       <PageHeader
         title="Reports"
-        lead="Figures are calculated from the database when this page loads, and nothing is estimated or stored. Days are Asia/Kolkata calendar days, today included."
+        lead={demo ? 'Figures are calculated from this demo’s simulated activity. Days are Asia/Kolkata calendar days, today included.' : 'Figures are calculated from the database when this page loads, and nothing is estimated or stored. Days are Asia/Kolkata calendar days, today included.'}
         actions={
           <div className="admin-field">
             <label htmlFor="report-window">Time window</label>

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Accent, CampusBuilding, Icon, RolePortrait, StreetBus, type IconName } from '../components/landing/Artwork';
 import { TrackingPreview } from '../components/landing/TrackingPreview';
 import { AccountLink } from '../components/public/PublicLayout';
+import { TryDemo } from '../components/demo/TryDemo';
 import { campusRoles } from '../lib/publicSite';
 import { FaqAnswers } from '../components/public/FaqAnswers';
 
@@ -78,10 +79,11 @@ export function Landing() {
         <div className="lp-final-campus"><CampusBuilding /></div>
         <AccountLink className="lp-button lp-final-button" signup />
       </section>
+      <TryDemo landing />
       <section className="lp-section lp-faq" id="faq" tabIndex={-1} aria-labelledby="faq-title">
         <h2 id="faq-title" className="lp-sticker lp-primary">FAQ</h2>
         <div className="lp-faq-list">
-          <FaqAnswers />
+          <FaqAnswers summary />
         </div>
       </section>
     </>

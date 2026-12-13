@@ -1,3 +1,5 @@
+import { demoBusName } from '../../demo/fixtures';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useOperationUpdates } from '../../lib/live';
@@ -78,12 +80,13 @@ function useCampusCounts(): CountsState {
 function CampusTotals({ counts }: { counts: CountsState }) {
   const live = useAdminLive();
   const activeTrips = live.buses.filter(bus => bus.tripActive).length;
+  const path = usePath();
   return (
     <dl className="stat-row admin-stats" aria-label="Campus totals" aria-busy={counts.state === 'loading'}>
       {CARDS.map((c) => (
         <div className={`card stat admin-stat ${c.tone}`} key={c.key}>
           <dt>
-            <Link to={c.to} className="admin-stat-link">
+            <Link to={path(c.to)} className="admin-stat-link">
               <AdminIcon name={c.icon} size={30} />
               <span>{c.label}</span>
             </Link>
@@ -100,17 +103,18 @@ function CampusTotals({ counts }: { counts: CountsState }) {
 }
 
 function Readiness({ counts }: { counts: CountsState }) {
+  const path = usePath();
   return (
     <>
     {counts.state === 'unavailable' && <p role="alert" className="admin-notice admin-notice-warn">
-      Fleet counts could not be refreshed. Retrying automatically. <Link to="/admin/alerts">Review incidents</Link>
+      Fleet counts could not be refreshed. Retrying automatically. <Link to={path('/admin/alerts')}>Review incidents</Link>
     </p>}
     {counts.state === 'ready' && (
       <dl className="admin-operations-summary" aria-label="Fleet readiness">
         <div><dt>Active buses</dt><dd>{counts.value.activeBuses}</dd></div>
         <div><dt>Assigned drivers</dt><dd>{counts.value.assignedDrivers}</dd></div>
-        <div className={counts.value.unassignedDrivers ? 'needs-assignment' : undefined}><dt><Link to="/admin/assignments#assign">Unassigned active drivers</Link></dt><dd>{counts.value.unassignedDrivers}</dd></div>
-        <div className={counts.value.openIncidents ? 'needs-incident-review' : undefined}><dt><Link to="/admin/alerts">Open incidents</Link></dt><dd>{counts.value.openIncidents}</dd></div>
+        <div className={counts.value.unassignedDrivers ? 'needs-assignment' : undefined}><dt><Link to={path('/admin/assignments#assign')}>Unassigned active drivers</Link></dt><dd>{counts.value.unassignedDrivers}</dd></div>
+        <div className={counts.value.openIncidents ? 'needs-incident-review' : undefined}><dt><Link to={path('/admin/alerts')}>Open incidents</Link></dt><dd>{counts.value.openIncidents}</dd></div>
       </dl>
     )}
     {counts.state === 'ready' && counts.value.fleetSetup && <FleetSetupNotice setup={counts.value.fleetSetup} />}
@@ -119,6 +123,7 @@ function Readiness({ counts }: { counts: CountsState }) {
 }
 
 function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
+  const path = usePath();
   const { enabledBuses, enabledBusesWithoutAssignment, studentVisibleBuses } = setup;
   if (enabledBuses > 0 && enabledBusesWithoutAssignment === 0 && studentVisibleBuses === enabledBuses) return null;
 
@@ -130,16 +135,18 @@ function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
         {enabledBusesWithoutAssignment} without an active assignment, {studentVisibleBuses} visible to students.
       </p>
       <nav aria-label="Setup shortcuts">
-        {enabledBuses === 0 && <Link to="/admin/buses">Manage buses</Link>}
-        {studentVisibleBuses === 0 && <Link to="/admin/routes">Manage routes and stops</Link>}
-        {studentVisibleBuses === 0 && <Link to="/admin/drivers">Manage drivers</Link>}
-        <Link to="/admin/assignments#assign">Assign a driver</Link>
+        {enabledBuses === 0 && <Link to={path('/admin/buses')}>Manage buses</Link>}
+        {studentVisibleBuses === 0 && <Link to={path('/admin/routes')}>Manage routes and stops</Link>}
+        {studentVisibleBuses === 0 && <Link to={path('/admin/drivers')}>Manage drivers</Link>}
+        <Link to={path('/admin/assignments#assign')}>Assign a driver</Link>
       </nav>
     </section>
   );
 }
 
 function Welcome() {
+  const demo = useIsDemo();
+  const path = usePath();
   const { user } = useAuth();
   const name = user?.fullName?.trim();
   const campus = useApiData<{ campus: { name: string } }>('/api/campus');
@@ -159,11 +166,11 @@ function Welcome() {
       </svg>
       <div className="admin-banner-copy">
         <span className="admin-desk-label"><AdminIcon name="route" size={20} /> {campus.data?.campus.name ?? 'Transport operations'}</span>
-        <h1 id="admin-welcome" className="admin-banner-title">Welcome, {name ? name : 'Admin'}!</h1>
+        <h1 id="admin-welcome" className="admin-banner-title">{demo ? 'Fleet overview' : `Welcome, ${name || 'Admin'}!`}</h1>
       </div>
       <nav aria-label="Operations shortcuts" className="admin-desk-links">
-        <Link className="admin-btn" to="/admin/alerts"><AdminIcon name="alert" size={18} /> Review incidents</Link>
-        <Link className="admin-btn admin-btn-primary" to="/admin/assignments#assign"><AdminIcon name="trip" size={18} /> New assignment</Link>
+        <Link className="admin-btn" to={path('/admin/alerts')}><AdminIcon name="alert" size={18} /> Review incidents</Link>
+        <Link className="admin-btn admin-btn-primary" to={path('/admin/assignments#assign')}><AdminIcon name="trip" size={18} /> New assignment</Link>
       </nav>
     </section>
   );
@@ -172,8 +179,10 @@ function Welcome() {
 /** Fleet map with its bus list. The bus list is the keyboard route to every marker. */
 function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
   const mapRoutes = useMemo<FleetRouteStops[]>(() => routes.map(r => ({ routeId: r.id, routeCode: r.code, stops: r.stops })), [routes]);
+  const path = usePath();
   const live = useAdminLive();
   const navigate = useNavigate();
+  const demo = useIsDemo();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [fitToken, setFitToken] = useState(0);
   const [focusToken, setFocusToken] = useState(0);
@@ -187,7 +196,10 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
     if (view === 'idle' && bus.tripActive) return false;
     if (view === 'unassigned' && bus.driverName) return false;
     if (view === 'attention' && live.statusOf(bus) === 'LIVE') return false;
-    return [bus.busCode, bus.routeCode, bus.driverName, bus.registrationNumber].some(value => value?.toLowerCase().includes(query));
+    const matches = (value: string | null | undefined) => value?.toLowerCase().includes(query);
+    if ([bus.busCode, bus.routeCode, bus.driverName, bus.registrationNumber].some(matches)) return true;
+    return (demo && matches(demoBusName(bus.busId, bus.busCode))) ||
+      routes.some(route => route.id === bus.routeId && route.stops.some(stop => matches(stop.name)));
   }) : live.buses;
   const placed = visible.filter(bus => bus.position);
   const shownRoutes = new Set(visible.map(bus => bus.routeId));
@@ -204,7 +216,8 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
     setSearch(nextSearch);
     select(null);
   }
-  const liveLabel = live.connected ? 'Connected' : live.transportConnected ? 'Waiting for snapshot' : live.loaded ? 'Disconnected' : 'Connecting…';
+  const liveLabel = live.connected ? (demo ? 'Simulated' : 'Connected')
+    : live.transportConnected ? 'Waiting for snapshot' : live.loaded ? 'Disconnected' : 'Connecting…';
   const running = live.buses.filter(bus => bus.tripActive);
   const exceptions = visible.filter(bus => bus.tripActive).filter(bus => live.statusOf(bus) !== 'LIVE');
   return (
@@ -230,11 +243,11 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
 
       <div className="admin-fleet-tools">
         {live.loaded && <span className="dispatch-signal">
-          <b>{running.filter(bus => live.statusOf(bus) === 'LIVE').length}/{running.length}</b> active trips with live GPS
+          <b>{running.filter(bus => live.statusOf(bus) === 'LIVE').length}/{running.length}</b> active trips with {demo ? 'simulated positions' : 'live GPS'}
         </span>}
         <label>
-          <span className="sr-only">Search fleet by bus, route or driver</span>
-          <input type="search" placeholder="Bus, route or driver" value={search}
+          <span className="sr-only">Search fleet by bus, route or driver, or by stop</span>
+          <input type="search" placeholder="Bus, route, driver or stop" value={search}
             onChange={event => changeFilter(view, event.target.value)} />
         </label>
         <label>
@@ -254,12 +267,12 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
           {visible.length ? `${visible.length} matching · ${placed.length} on map · ${visible.length - placed.length} without GPS` : 'No buses match. Change the search or reset filters.'}
         </p>
       )}
-      {live.loaded && (live.connected || view === 'attention') && exceptions.length > 0 && (
+      {live.loaded && (live.connected || filtered) && exceptions.length > 0 && (
         <details className="admin-notice admin-notice-warn">
           <summary>Check GPS · {exceptions.length} {exceptions.length === 1 ? 'bus' : 'buses'}</summary>
           <ul>{exceptions.map(bus => (
             <li key={bus.busId}>
-              <Link to={`/admin/buses?bus=${bus.busId}`}>{bus.busCode}</Link> · {bus.driverName ?? 'Unassigned'} · <StatusBadge status={live.statusOf(bus)} />
+              <Link to={path(`/admin/buses?bus=${bus.busId}`)}>{bus.busCode}</Link> · {bus.driverName ?? 'Unassigned'} · <StatusBadge status={live.statusOf(bus)} />
             </li>
           ))}</ul>
         </details>
@@ -274,10 +287,11 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
             routes={filtered ? mapRoutes.filter(route => shownRoutes.has(route.routeId)) : mapRoutes}
             focusToken={focusToken}
             follow={follow}
+            onPauseFollow={() => setFollowTrip(null)}
             nowMs={live.nowMs}
             selectedId={selected?.busId ?? null}
             onSelect={select}
-            onOpenDetails={(id) => navigate(`/admin/buses?bus=${id}`)}
+            onOpenDetails={(id) => navigate(path(`/admin/buses?bus=${id}`))}
             fitToken={fitToken}
             label="Live fleet map of campus buses and routes"
           />
@@ -301,6 +315,8 @@ const ACTIONS: { label: string; to: string; icon: AdminIconName; tone: string }[
 ];
 
 function QuickActions() {
+  const demo = useIsDemo();
+  const path = usePath();
   return (
     <section className="admin-panel admin-quick" aria-labelledby="quick-actions-title">
       <header className="admin-panel-head tone-blue-head">
@@ -310,9 +326,9 @@ function QuickActions() {
         </div>
       </header>
       <ul className="admin-quick-grid">
-        {ACTIONS.map((a) => (
+        {ACTIONS.filter(a => !demo || a.to !== '/admin/trips#assign').map((a) => (
           <li key={a.label}>
-            <Link to={a.to} className={`admin-quick-tile ${a.tone}`}>
+            <Link to={path(a.to)} className={`admin-quick-tile ${a.tone}`}>
               <AdminIcon name={a.icon} size={30} />
               <span>{a.label}</span>
             </Link>
@@ -326,6 +342,7 @@ function QuickActions() {
 // Use the same versioned, college-scoped snapshot as the map. This also avoids
 // a second active-trip list lagging starts and completions by a polling interval.
 function OngoingTrips() {
+  const path = usePath();
   const live = useAdminLive();
   const running = live.buses.filter(bus => bus.tripActive);
   return (
@@ -335,7 +352,7 @@ function OngoingTrips() {
           <AdminIcon name="trip" />
           <h2 id="ongoing-trips-title">Ongoing Trips</h2>
         </div>
-        <Link className="admin-view-all" to="/admin/trips">View All <AdminIcon name="arrow" size={16} /></Link>
+        <Link className="admin-view-all" to={path('/admin/trips')}>View All <AdminIcon name="arrow" size={16} /></Link>
       </header>
       <AsyncStatus loading={!live.loaded && !live.error} error={live.error} empty={live.loaded && running.length === 0}>
         No trips are running right now.
@@ -358,7 +375,7 @@ function OngoingTrips() {
               {running.map(bus => (
                 <tr key={bus.busId}>
                   <th scope="row">
-                    <Link to={`/admin/buses?bus=${bus.busId}`}>{bus.busCode}</Link>
+                    <Link to={path(`/admin/buses?bus=${bus.busId}`)}>{bus.busCode}</Link>
                     {bus.source === 'simulated' && <span className="admin-badge admin-badge-sim">Simulated</span>}
                   </th>
                   <td>{bus.routeCode ?? '—'}</td>
@@ -378,6 +395,7 @@ function OngoingTrips() {
 
 /** Latest administrative actions from the audit log. Metadata is never shown here. */
 function RecentActivity() {
+  const path = usePath();
   const live = useAdminLive();
   const { data, error } = useDeskData<{ items: AuditRow[] }>('/api/admin/audit?limit=6', 30_000);
   const rows = data?.items ?? null;
@@ -388,7 +406,7 @@ function RecentActivity() {
           <AdminIcon name="history" />
           <h2 id="recent-activity-title">Recent Activity</h2>
         </div>
-        <Link className="admin-view-all" to="/admin/activity">View All <AdminIcon name="arrow" size={16} /></Link>
+        <Link className="admin-view-all" to={path('/admin/activity')}>View All <AdminIcon name="arrow" size={16} /></Link>
       </header>
       <AsyncStatus loading={rows === null && !error} error={error} empty={!!rows && rows.length === 0}>
         No administrative activity has been recorded yet.
@@ -415,6 +433,7 @@ function RecentActivity() {
 
 /** The administrator dashboard: welcome, campus totals, live fleet, quick actions, trips and activity. */
 export function AdminOverview() {
+  const demo = useIsDemo();
   const counts = useCampusCounts();
   const { data, error: routeError, reload } = useDeskData<{ routes: RouteDto[] }>('/api/routes', 60_000);
   return (
@@ -426,7 +445,12 @@ export function AdminOverview() {
         <button type="button" className="admin-btn" onClick={reload}>Retry routes</button>
       </p>}
       <LiveFleetPanel routes={data?.routes ?? []} />
-      <CampusTotals counts={counts} />
+      {demo ? (
+        <details className="demo-inventory">
+          <summary>Campus totals</summary>
+          <CampusTotals counts={counts} />
+        </details>
+      ) : <CampusTotals counts={counts} />}
       <div className="dispatch-tools">
         {data && <DepartureBoard routes={data.routes} />}
         <QuickActions />

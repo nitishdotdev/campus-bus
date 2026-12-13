@@ -76,8 +76,20 @@ jobs:
           test -z "$(find client/dist -name '*.map' -print -quit)"
           grep -F 'wss://campus-bus-klef.onrender.com' client/dist/index.html
           grep -F "name=\"campusbus-revision\" content=\"$GITHUB_SHA\"" client/dist/index.html
+      - name: SEO audit of the production client build
+        run: npm run seo:audit
+
+      - name: SEO audit of an isolated preview build
+        run: |
+          preview_dist="$(mktemp -d)"
+          (cd client && VERCEL_ENV=preview npx --no-install vite build --outDir "$preview_dist" --emptyOutDir)
+          node scripts/seo-audit.mjs "$preview_dist" --preview
+
       - name: Unit, property and integration tests
         run: npm test
+
+      - name: Targeted GPS reliability mutation checks
+        run: node scripts/test-reliability-mutations.mjs
 
       - name: Backup and restore drill
         run: npm run verify:recovery
@@ -85,6 +97,9 @@ jobs:
       - name: Install Chromium for browser tests
         working-directory: client
         run: npx playwright install --with-deps chromium
+
+      - name: Browser smoke for prerendered production HTML
+        run: node client/scripts/seo-smoke.mjs
 
       - name: Browser end-to-end and accessibility tests (Chromium)
         env:

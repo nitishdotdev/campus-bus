@@ -1,3 +1,4 @@
+import { useIsDemo } from '../../lib/rolePath';
 import { useState, type FormEvent } from 'react';
 import { INCIDENT_LABELS, INCIDENT_TYPES, type IncidentType } from '@campusbus/shared';
 import { ApiError, api } from '../../lib/api';
@@ -139,6 +140,7 @@ function UpdateStatusDialog({ onClose }: { onClose: () => void }) {
 /** Report Issue. Uses the existing incident endpoint, which notifies the transport office only. */
 function ReportIssueDialog({ onClose }: { onClose: () => void }) {
   const { trip, data } = useDriver();
+  const demo = useIsDemo();
   const [type, setType] = useState<IncidentType>('BREAKDOWN');
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -152,7 +154,7 @@ function ReportIssueDialog({ onClose }: { onClose: () => void }) {
     try {
       await api('POST', '/api/driver/incidents', { type, note: note.trim() || undefined });
       setNote('');
-      setStatus({ tone: 'ok', text: 'Report sent to the transport office. This does not contact emergency services.' });
+      setStatus({ tone: 'ok', text: demo ? 'Saved in the Admin demo. No real report was sent.' : 'Report sent to the transport office. This does not contact emergency services.' });
     } catch (err) {
       setStatus({ tone: 'error', text: err instanceof ApiError ? err.message : 'Could not send the report.' });
     } finally {
@@ -171,6 +173,7 @@ function ReportIssueDialog({ onClose }: { onClose: () => void }) {
               : `Linked to ${data?.assignment?.busCode}. No trip is active.`
             : ''}
         </p>
+        {demo && <p className="nb-muted">This report stays in the demo. Do not enter personal information.</p>}
         <fieldset className="nb-fieldset">
           <legend>Category</legend>
           <div className="nb-radio-grid">
@@ -194,7 +197,7 @@ function ReportIssueDialog({ onClose }: { onClose: () => void }) {
         <div className="nb-dialog-actions">
           <button type="button" className="nb-btn" onClick={onClose}>Close</button>
           <button type="submit" className="nb-btn nb-btn-danger" disabled={busy || !hasBus || status?.tone === 'ok'}>
-            {busy ? 'Sending…' : 'Send report'}
+            {busy ? 'Sending…' : demo ? 'Save demo report' : 'Send report'}
           </button>
         </div>
       </form>

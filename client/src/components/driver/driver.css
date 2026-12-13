@@ -380,3 +380,31 @@
 .nb-driver .nb-ops-schedule select { max-width: 100%; }
 .nb-driver .nb-ops-progress .nb-fineprint { margin: 10px 16px 0; }
 .nb-driver .nb-header .nb-brand { color: #14130f; }
+.nb-driver .nb-duty .nb-ops-facts-active { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.demo-frame .nb-driver .duty-pass-head h2 { font-size: clamp(22px, 3vw, 36px); }
+.demo-frame .nb-driver .nb-duty .nb-ops-actions-row { grid-template-columns: minmax(0, 1fr); }
+.demo-frame .nb-driver .nb-duty .nb-ops-actions-row .nb-ops-secondary-action {
+  min-height: 44px;
+  box-shadow: none;
+  background: var(--nb-paper);
+  color: var(--nb-ink);
+}
+.demo-frame .nb-driver .nb-duty .nb-ops-hint { font-size: 14px; }
+.demo-frame .nb-driver .nb-demo-map-note {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 16px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.demo-frame .nb-driver .nb-demo-map-note a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

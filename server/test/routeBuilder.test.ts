@@ -84,6 +84,24 @@ describe('route builder validation and provider privacy', () => {
       geometry: { type: 'LineString', coordinates: [[0,0],[0,91]] } }] })).preview(stops)).rejects.toMatchObject({ status: 502 });
   });
 
+  it('limits cumulative decoded bytes, accepts exactly 1 MiB and retries an oversized lookup', async () => {
+    // Both bodies are valid JSON and each chunk fits; only the combined byte count differs.
+    const streamed = (extra: number) => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(524_288).fill(32));
+        controller.enqueue(new Uint8Array(524_286 + extra).fill(32));
+        controller.enqueue(new TextEncoder().encode('[]'));
+        controller.close();
+      }
+    }), { headers: { 'content-type': 'application/json' } });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(streamed(1)).mockResolvedValueOnce(streamed(0));
+    const provider = new RouteBuilderProvider(origins, fetcher);
+    await expect(provider.geocode('Gate', undefined, 7)).rejects.toMatchObject({ status: 502, code: 'ROUTE_PROVIDER_ERROR' });
+    await expect(provider.geocode('Gate', undefined, 7)).resolves.toEqual({ matches: [] });
+    await expect(provider.geocode('Gate', undefined, 7)).resolves.toEqual({ matches: [] });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it('aborts timed-out requests, enforces an in-flight cap and releases the budget afterwards', async () => {
     vi.useFakeTimers();
     const hanging: typeof fetch = (_url, options) => new Promise((_resolve, reject) => {

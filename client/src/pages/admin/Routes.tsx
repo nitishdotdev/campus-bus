@@ -1,3 +1,4 @@
+import { usePath } from '../../lib/rolePath';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useBeforeUnload, useBlocker, useLocation, useSearchParams } from 'react-router-dom';
 import { NewRouteBuilder } from '../../components/admin/NewRouteBuilder';
@@ -36,6 +37,7 @@ function toDrafts(stops: PositionedStop[]): StopDraft[] {
 
 /** Routes, their ordered stops, departure times, and enable or disable. */
 export function RoutesPage() {
+  const path = usePath();
   const [searchParams] = useSearchParams();
   const location = useLocation();
   useFocusTarget('new-route', searchParams.get('new') === '1' || location.hash === '#new-route');
@@ -63,7 +65,7 @@ export function RoutesPage() {
   const [editorMsg, setEditorMsg] = useState<AdminNoticeMessage | null>(null);
   const [removedDepartures, setRemovedDepartures] = useState<string[]>([]);
   const [pendingDisable, setPendingDisable] = useState<RouteRow | null>(null);
-  const [switchTo, setSwitchTo] = useState<RouteRow | null>(null);
+  const [switchTo, setSwitchTo] = useState<{ row: RouteRow; timetable: boolean } | null>(null);
   const [saving, setSaving] = useState<'create' | 'name' | 'stops' | 'times' | 'status' | null>(null);
   const savedTimes = route?.schedules.map((schedule) => schedule.departureTime) ?? [];
   const editorDirty = route !== null && (
@@ -90,12 +92,20 @@ export function RoutesPage() {
   const cancelDisable = useCallback(() => setPendingDisable(null), []);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
-  // Moves focus to the editor when a route is opened or created.
+  const timesRef = useRef<HTMLInputElement>(null);
+  const focusTimes = useRef(false);
   useEffect(() => {
-    if (routeId !== null) headingRef.current?.focus();
+    if (routeId !== null) (focusTimes.current ? timesRef : headingRef).current?.focus();
   }, [routeId]);
 
-  const openEditor = (r: RouteRow) => {
+  const requestEditor = (row: RouteRow, timetable = false) => {
+    if (routeId === row.id) (timetable ? timesRef : headingRef).current?.focus();
+    else if (editorDirty) setSwitchTo({ row, timetable });
+    else openEditor(row, timetable);
+  };
+
+  const openEditor = (r: RouteRow, timetable = false) => {
+    focusTimes.current = timetable;
     setRoute(r);
     setNewTime('');
     setPin(null);
@@ -253,7 +263,7 @@ export function RoutesPage() {
 
       <nav className="dispatch-links" aria-label="Route tools">
         <a href="#new-route">Create route</a>
-        <a href="#timetable">Departure board</a>
+        <a href="#timetable">Routes &amp; schedules</a>
         {route && <a href="#route-times">Edit departures · {route.code}</a>}
       </nav>
       <section className="admin-card" aria-labelledby="create-route-heading">
@@ -295,18 +305,14 @@ export function RoutesPage() {
                   <td>{r.stops.length}</td>
                   <td>
                     <button className="dispatch-time" type="button" disabled={saving !== null}
-                      aria-label={`Manage departures for ${r.name}`} onClick={() => {
-                        if (routeId !== r.id && editorDirty) return setSwitchTo(r);
-                        if (routeId !== r.id) openEditor(r);
-                        requestAnimationFrame(() => document.getElementById('route-times')?.focus());
-                      }}>
+                      aria-label={`Schedule for ${r.name}`} onClick={() => requestEditor(r, true)}>
                       {r.schedules.length ? r.schedules.slice(0, 3).map(item => item.departureTime).join(' · ') : '+ Set times'}
                       {r.schedules.length > 3 && ` +${r.schedules.length - 3}`}
                     </button>
                   </td>
                   <td><span className="admin-badge">{r.status === 'active' ? 'Active' : 'Disabled'}</span></td>
                   <td className="admin-row-actions">
-                    <button className="admin-btn" type="button" disabled={saving !== null} onClick={() => routeId === r.id ? headingRef.current?.focus() : editorDirty ? setSwitchTo(r) : openEditor(r)}>
+                    <button className="admin-btn" type="button" disabled={saving !== null} onClick={() => requestEditor(r)}>
                       Edit<span className="sr-only"> {r.name}</span>
                     </button>
                     {r.status === 'active' ? (
@@ -336,7 +342,7 @@ export function RoutesPage() {
 
           <nav className="dispatch-links" aria-label="Route editor">
             <a href="#route-times">Departure settings</a>
-            {route.status === 'active' && <Link to={`/admin/trips?route=${route.id}#assign`}>Assign a bus →</Link>}
+            {route.status === 'active' && <Link to={path(`/admin/trips?route=${route.id}#assign`)}>Assign a bus →</Link>}
           </nav>
           <form className="admin-toolbar" aria-label="Rename route" onSubmit={rename}>
             <div className="admin-field">
@@ -431,7 +437,7 @@ export function RoutesPage() {
               </div>
               <div className="admin-field">
                 <label htmlFor="route-times">Departure times (HH:MM, comma separated, Asia/Kolkata)</label>
-                <input id="route-times" disabled={saving !== null} value={timesDraft} onChange={(e) => setTimesDraft(e.target.value)} />
+                <input id="route-times" ref={timesRef} disabled={saving !== null} value={timesDraft} onChange={(e) => setTimesDraft(e.target.value)} />
               </div>
               {Array.from(new Set(timesDraft.split(',').map((time) => time.trim()).filter((time) => CLOCK.test(time)))).map((time) => {
                 const settings = departureSettings[time] ?? { days: MONDAY_TO_FRIDAY, arrivalTime: null, direction: null };
@@ -472,12 +478,12 @@ export function RoutesPage() {
       {switchTo && (
         <ConfirmDialog
           title="Discard unsaved route changes?"
-          message={`Your unsaved changes will be lost if you open ${switchTo.name}.`}
+          message={`Your unsaved changes will be lost if you open ${switchTo.row.name}.`}
           confirmLabel="Discard and open route"
           danger
           onCancel={() => setSwitchTo(null)}
           onConfirm={() => {
-            openEditor(switchTo);
+            openEditor(switchTo.row, switchTo.timetable);
             setSwitchTo(null);
           }}
         />

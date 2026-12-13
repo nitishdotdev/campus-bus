@@ -1,3 +1,5 @@
+import { useIsDemo, usePath } from '../../lib/rolePath';
+import { demoBusName } from '../../demo/fixtures';
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { formatKolkataTime, type BusLive } from '@campusbus/shared';
@@ -18,6 +20,7 @@ function ageOf(bus: BusLive, now: number) {
 }
 
 function RunSheet({ bus, route, close }: { bus: BusLive; route: RouteDto | undefined; close: () => void }) {
+  const path = usePath();
   const { statusOf, nowMs } = useAdminLive();
   const forecasts = new Map(bus.forecast?.stops.map(stop => [stop.position, stop]));
   const position = bus.position;
@@ -39,7 +42,7 @@ function RunSheet({ bus, route, close }: { bus: BusLive; route: RouteDto | undef
         {bus.source === 'simulated' && <b>Simulated trip</b>}
         <div><StatusBadge status={status} /> {ageOf(bus, nowMs)}</div>
         {position && <span>±{Math.round(position.accuracyM)} m · {speed === null ? 'Speed unavailable' : `${speed} km/h`}</span>}
-        <Link to={`/admin/buses?bus=${bus.busId}`}>Bus details <AdminIcon name="arrow" size={15} /></Link>
+        <Link to={path(`/admin/buses?bus=${bus.busId}`)}>Bus details <AdminIcon name="arrow" size={15} /></Link>
       </div>
       {active && bus.stopCount > 0 && <>
         <label>{bus.completed ? 'Route complete' : `${bus.nextStopIndex} of ${bus.stopCount} stops passed`}
@@ -75,6 +78,8 @@ export function FleetRail({ buses, selected, route, select }: {
   buses: BusLive[]; selected: BusLive | undefined; route: RouteDto | undefined; select: (id: number | null) => void;
 }) {
   const { statusOf, nowMs, loaded } = useAdminLive();
+  const demo = useIsDemo();
+  const path = usePath();
   const placed = buses.filter(bus => bus.position);
   const waiting = buses.filter(bus => !bus.position);
   return <div className="dispatch-rail">
@@ -87,7 +92,7 @@ export function FleetRail({ buses, selected, route, select }: {
             <tbody>{placed.map(bus => <tr key={bus.busId} aria-selected={selected?.busId === bus.busId}>
               <th scope="row">
                 <button type="button" aria-label={`Select bus ${bus.busCode}`} aria-pressed={selected?.busId === bus.busId} onClick={() => select(bus.busId)}>
-                  {bus.busCode}<small>{bus.routeCode ?? 'No route'}</small>
+                  {demo && demoBusName(bus.busId, bus.busCode) || bus.busCode}<small>{bus.routeCode ?? 'No route'}</small>
                 </button>
               </th>
               <td>
@@ -99,11 +104,13 @@ export function FleetRail({ buses, selected, route, select }: {
         </>}
         {waiting.length > 0 && <>
           <h3>Without GPS <span>{waiting.length}</span></h3>
-          {waiting.map(bus => <button type="button" key={bus.busId} aria-label={`Inspect bus ${bus.busCode}`}
+          {waiting.map(bus => <div key={bus.busId} className="dispatch-waiting">
+            <Link to={path(`/admin/buses?bus=${bus.busId}`)}>{demo && demoBusName(bus.busId, bus.busCode)} {bus.busCode}</Link>
+            <button type="button" aria-label={`Inspect bus ${bus.busCode}`}
             aria-pressed={selected?.busId === bus.busId} onClick={() => select(bus.busId)}>
-            <strong>{bus.busCode}</strong> · {bus.routeCode ?? 'No route'}
+            <strong>{bus.routeCode ?? 'No route'}</strong>
             <small>{bus.busStatus === 'disabled' ? 'Disabled' : bus.tripActive ? 'Awaiting GPS' : 'No active trip'} · {bus.driverName ?? 'No driver'}</small>
-          </button>)}
+          </button></div>)}
         </>}
       </div>
     )}
@@ -115,6 +122,7 @@ const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
 
 /** Published service only. A scheduled departure never implies a trip has started. */
 export function DepartureBoard({ routes }: { routes: RouteDto[] }) {
+  const path = usePath();
   const { nowMs } = useAdminLive();
   const service = useServiceNotices();
   const minute = Math.floor(nowMs / 60_000);
@@ -132,7 +140,7 @@ export function DepartureBoard({ routes }: { routes: RouteDto[] }) {
   return <section className="admin-panel dispatch-board" aria-label="Published departures">
     <header className="admin-panel-head tone-blue-head">
       <h2>Today’s timetable · IST</h2>
-      <Link className="admin-view-all" to="/admin/routes">Routes <AdminIcon name="arrow" size={16} /></Link>
+      <Link className="admin-view-all" to={path('/admin/routes')}>Routes <AdminIcon name="arrow" size={16} /></Link>
     </header>
     {service.error && <p role="status">Service changes could not refresh.</p>}
     {!departures.length && <p>No more published departures today.</p>}

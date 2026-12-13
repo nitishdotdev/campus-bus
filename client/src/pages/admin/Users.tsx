@@ -1,3 +1,4 @@
+import { useIsDemo } from '../../lib/rolePath';
 import { useCallback, useEffect, useState } from 'react';
 import { AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
@@ -25,6 +26,7 @@ const ROLE_LABEL: Record<Role, string> = { student: 'Student', driver: 'Driver',
  * temporary password. Administrator rows are read-only here.
  */
 export function UsersPage({ initialRole }: { initialRole?: Role }) {
+  const demo = useIsDemo();
   const [roleFilter, setRoleFilter] = useState<RoleFilter>(initialRole ?? '');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
   const [offset, setOffset] = useState(0);
@@ -94,6 +96,7 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {issued && <TemporaryPasswordPanel name={issued.name} password={issued.password} onClose={() => setIssued(null)} />}
 
+      {demo ? <p>Only fictional driver accounts are listed. Student invitations and password resets are not available in the demo.</p> : <>
       <form className="admin-toolbar" onSubmit={async (event) => {
         event.preventDefault();
         if (inviting) return;
@@ -120,6 +123,7 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
         <label>Invitation code <input readOnly value={invite.invitation} onFocus={(event) => event.currentTarget.select()} /></label>
         <button className="admin-btn" type="button" onClick={() => setInvite(null)}>Hide code</button>
       </div>}
+      </>}
 
       <div className="admin-toolbar">
         <div className="admin-field">
@@ -213,9 +217,9 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
                             Enable
                           </button>
                         )}
-                        <button className="admin-btn" type="button" aria-label={`Issue temporary password for ${u.fullName}`} onClick={() => setPendingPassword(u)}>
+                        {!demo && <button className="admin-btn" type="button" aria-label={`Issue temporary password for ${u.fullName}`} onClick={() => setPendingPassword(u)}>
                           Temporary password
-                        </button>
+                        </button>}
                       </>
                     )}
                   </td>

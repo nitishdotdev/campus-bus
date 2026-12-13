@@ -1,18 +1,20 @@
-import { defineConfig, loadEnv } from 'vite';
+import { createServer, defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import indexNow from './indexnow.json';
 import { PRODUCTION_ORIGIN, publicPages, type PublicPath } from './src/lib/publicSite';
-import { pageHead, pageHeadMarker } from './src/lib/publicMetadata';
+import { llmsTxt, pageHead, pageHeadMarker, robotsTxt } from './src/lib/publicMetadata';
 
 const apiTarget = process.env.CAMPUSBUS_API ?? 'http://127.0.0.1:4000';
 
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd());
   const socketUrl = env.VITE_SOCKET_URL;
-  if (process.env.VERCEL_ENV === 'preview' && socketUrl &&
+  const preview = process.env.VERCEL_ENV === 'preview' || process.env.VERCEL_TARGET_ENV === 'preview';
+  if (preview && socketUrl &&
       socketUrl !== 'https://campus-bus-isolated-release-preview.onrender.com') {
     throw new Error('Preview sockets require the isolated CampusBus preview service.');
   }
-  const releaseRevision = env.VITE_RELEASE_REVISION || (process.env.VERCEL_ENV === 'preview' ? process.env.VERCEL_GIT_COMMIT_SHA : undefined);
+  const releaseRevision = env.VITE_RELEASE_REVISION || (preview ? process.env.VERCEL_GIT_COMMIT_SHA : undefined);
   const apiBase = env.VITE_API_BASE_URL;
   if (releaseRevision && !/^[a-f0-9]{40}$/.test(releaseRevision)) {
     throw new Error('VITE_RELEASE_REVISION must be a full Git commit SHA.');
@@ -38,7 +40,7 @@ export default defineConfig(({ command, mode }) => {
           "default-src 'self'",
           "script-src 'self'",
           "style-src 'self' 'unsafe-inline'",
-          "img-src 'self' data: https://*.tile.openstreetmap.org",
+          "img-src 'self' data: https://tile.openstreetmap.org https://maps.geoapify.com",
           "font-src 'self' data:",
           `connect-src ${connectSrc}`,
           "object-src 'none'",
@@ -49,28 +51,56 @@ export default defineConfig(({ command, mode }) => {
           html,
           tags: [
             { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: csp }, injectTo: 'head-prepend' },
+            ...(preview ? [{ tag: 'meta', attrs: { name: 'robots', content: 'noindex, nofollow' } }] : []),
             ...(releaseRevision ? [{ tag: 'meta', attrs: { name: 'campusbus-revision', content: releaseRevision } }] : [])
           ]
         };
       },
       generateBundle: {
         order: 'post',
-        handler(_options, bundle) {
+        async handler(_options, bundle) {
           const index = bundle['index.html'];
           if (!index || index.type !== 'asset' || typeof index.source !== 'string' || !index.source.includes(pageHeadMarker)) {
             this.error('The CampusBus HTML template is missing its page metadata marker.');
           }
           const template = index.source;
-          index.source = template.replace(pageHeadMarker, pageHead('/'));
+          const rootMarker = '<div id="root"></div>';
+          if (!template.includes(rootMarker)) this.error('The CampusBus HTML template has no empty app root.');
           this.emitFile({ type: 'asset', fileName: 'app.html', source: template.replace(pageHeadMarker, pageHead()) });
           const paths = Object.keys(publicPages) as PublicPath[];
-          for (const path of paths) {
-            if (path === '/') continue;
-            this.emitFile({ type: 'asset', fileName: `${path.slice(1)}.html`, source: template.replace(pageHeadMarker, pageHead(path)) });
+          // Use the real route tree and initial signed-out state; no server, fetch, or browser is needed.
+          const renderer = await createServer({
+            configFile: false,
+            appType: 'custom',
+            esbuild: { jsx: 'automatic' },
+            server: { middlewareMode: true, watch: null, ws: false },
+          });
+          try {
+            const { renderPublicPage } = await renderer.ssrLoadModule('/src/entry-prerender.tsx') as typeof import('./src/entry-prerender');
+            for (const path of paths) {
+              const body = renderPublicPage(path);
+              if (!body.includes('<main') || !body.includes('<h1')) this.error(`Prerendered page is incomplete: ${path}`);
+              const source = template.replace(pageHeadMarker, () => pageHead(path))
+                .replace(rootMarker, () => `<div id="root">${body}</div>`);
+              if (path === '/') index.source = source;
+              else this.emitFile({ type: 'asset', fileName: `${path.slice(1)}.html`, source });
+            }
+          } finally {
+            await renderer.close();
           }
           const urls = paths.map((path) => `  <url><loc>${PRODUCTION_ORIGIN}${path}</loc></url>`).join('\n');
           const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
-          this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemap });
+          this.emitFile({ type: 'asset', fileName: 'robots.txt', source: preview ? 'User-agent: *\nDisallow: /\n' : robotsTxt(PRODUCTION_ORIGIN) });
+          if (!preview) {
+            if (!/^[a-f0-9]{32}$/.test(indexNow.key)) this.error('Invalid public IndexNow proof format.');
+            this.emitFile({ type: 'asset', fileName: `${indexNow.key}.txt`, source: indexNow.key });
+            this.emitFile({ type: 'asset', fileName: '.well-known/security.txt', source:
+              `Contact: ${PRODUCTION_ORIGIN}/contact#security-reporting\nExpires: 2027-06-13T00:00:00Z\nPreferred-Languages: en\nCanonical: ${PRODUCTION_ORIGIN}/.well-known/security.txt\n`
+            });
+
+            this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemap });
+            this.emitFile({ type: 'asset', fileName: 'llms.txt', source: llmsTxt() });
+          }
         }
       }
     }],

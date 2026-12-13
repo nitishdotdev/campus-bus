@@ -34,6 +34,19 @@ test('trip management stays reachable from the My Bus page', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'My Trips', level: 1 })).toBeVisible();
 });
 
+test('My Trips starts the assigned demo bus and returns to its controls without leaving demo mode', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/demo/driver/trips');
+  const trip = page.getByRole('region', { name: 'Active trip' });
+  await expect(trip).toContainText('CB-05');
+  await expect(trip).toContainText('Sunrise Express');
+  await trip.getByRole('button', { name: 'Start simulated trip' }).click();
+  await expect(trip).toContainText('IN PROGRESS');
+  await trip.getByRole('link', { name: 'View trip controls' }).click();
+  await expect(page).toHaveURL(/\/demo\/driver$/);
+  await expect(page.getByRole('button', { name: 'End Trip', exact: true })).toBeEnabled();
+});
+
 test('the desktop driver welcome banner keeps its shared styling without duplicating the account portrait', async ({ page }) => {
   await page.setViewportSize({ width: 1025, height: 900 });
   await signInDriver(page);

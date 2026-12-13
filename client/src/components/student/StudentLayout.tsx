@@ -11,6 +11,7 @@ import { ThemeToggle } from '../auth/AuthLayout';
 import { Icon, type IconName } from './Icons';
 import './student.css';
 import './mobileNav.css';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 
 interface StudentData {
   routes: RouteDto[] | null;
@@ -104,6 +105,8 @@ export function StudentRoot() {
 }
 
 function StudentShell({ unreadCount }: { unreadCount: number }) {
+  const p = usePath();
+  const isDemo = useIsDemo();
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -182,14 +185,14 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
   return (
     <div className="nb student-shell">
       <header className="nb-header">
-        <Link to="/student" className="nb-brand" aria-label="CampusBus home">
+        <Link to={p('/student')} className="nb-brand" aria-label="CampusBus home">
           <CampusBusLogo size={34} />
           <span className="nb-wordmark"><Wordmark /></span>
         </Link>
         <span className="nb-divider" aria-hidden="true" />
         <span className="nb-header-label">Student</span>
         <div className="nb-header-end">
-          <Link to="/student/announcements" className="nb-bell" aria-label={`Announcements, ${unreadCount} unread`}>
+          <Link to={p('/student/announcements')} className="nb-bell" aria-label={`Announcements, ${unreadCount} unread`}>
             <Icon name="bell" />
             {unreadCount > 0 && <span className="nb-count" aria-hidden="true">{unreadCount}</span>}
           </Link>
@@ -215,8 +218,8 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
                   <strong>{user?.fullName}</strong>
                   <span className="nb-muted">{user?.email}</span>
                 </p>
-                <Link to="/student/settings" onClick={() => setProfileOpen(false)}>Account settings</Link>
-                <Link to="/account/password" onClick={() => setProfileOpen(false)}>Change password</Link>
+                <Link to={p('/student/settings')} onClick={() => setProfileOpen(false)}>Account settings</Link>
+                {!isDemo && <Link to="/account/password" onClick={() => setProfileOpen(false)}>Change password</Link>}
                 <button type="button" onClick={doSignOut} disabled={signingOut}>
                   {signingOut ? 'Signing out…' : 'Sign out'}
                 </button>
@@ -254,7 +257,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
                 <li key={item.to}>
                   <NavLink
                     title={item.label}
-                    to={item.to}
+                    to={p(item.to)}
                     end={item.end}
                     className={({ isActive }) => `nb-navlink${isActive ? ' active' : ''}`}
                     onClick={() => setMenuOpen(false)}
@@ -274,7 +277,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
           </nav>
           <button type="button" className="nb-logout" onClick={doSignOut} disabled={signingOut}>
             <Icon name="logout" />
-            <span>{signingOut ? 'Signing out…' : 'Logout'}</span>
+            <span>{signingOut ? 'Signing out…' : isDemo ? 'Exit demo' : 'Logout'}</span>
           </button>
           {signOutError && <p className="nb-alert nb-alert-error" role="alert">{signOutError}</p>}
 

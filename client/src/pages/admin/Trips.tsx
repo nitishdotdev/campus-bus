@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useAdminLive } from '../../components/admin/adminContext';
 import { useEmptyPageRecovery, AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, etaText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
@@ -41,6 +42,8 @@ interface AssignmentOptions {
 
 /** Trips running now and recent history, assignment of drivers to buses and routes, and assignment endings. */
 export function TripsPage() {
+  const demo = useIsDemo();
+  const path = usePath();
   const live = useAdminLive();
   const [searchParams] = useSearchParams();
   const location = useLocation();
@@ -56,7 +59,10 @@ export function TripsPage() {
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedSnapshot, setSelectedSnapshot] = useState<TripRow | null>(null);
-  const selectTrip = (t: TripRow) => {
+  const detailTrigger = useRef<HTMLButtonElement | null>(null);
+  const selectTrip = (t: TripRow, trigger: HTMLButtonElement) => {
+    detailTrigger.current = trigger;
+    if (t.id === selectedId) document.getElementById('trip-detail-heading')?.focus();
     setSelectedId(t.id);
     setSelectedSnapshot(t);
   };
@@ -140,7 +146,7 @@ export function TripsPage() {
         replacesAssignmentId: replacement?.id
       });
       resetAssignment();
-      setMsg({ tone: 'success', text: replacement ? 'Assignment replaced. The driver has been notified.' : 'Assignment created.' });
+      setMsg({ tone: 'success', text: replacement ? (demo ? 'Demo assignment replaced.' : 'Assignment replaced. The driver has been notified.') : 'Assignment created.' });
       setAssignOffset(0);
       assignments.invalidate();
       options.invalidate();
@@ -184,7 +190,14 @@ export function TripsPage() {
       <PageHeader
         title="Trips and assignments"
         lead="Drivers start and end trips from their devices."
-        actions={<Link className="admin-btn" to="/admin/routes#timetable">Manage departures →</Link>}
+        actions={
+          <nav className="dispatch-links" aria-label="Trip sections">
+            <a href="#ongoing-heading">Running</a>
+            <a href="#assignments-heading">Assignments</a>
+            <a href="#recent-heading">History</a>
+            <Link to={path('/admin/routes#timetable')}>Manage departures →</Link>
+          </nav>
+        }
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
@@ -237,14 +250,14 @@ export function TripsPage() {
             <strong>{bus?.code ?? 'Choose bus'}</strong><span>→</span>{route.name}
           </p>}
         {options.data && <div className="admin-row-actions">
-          {!options.data.drivers.length && <Link to="/admin/drivers?new=1">Add a driver</Link>}
-          {!options.data.buses.length && <Link to="/admin/buses?new=1">Add a bus</Link>}
-          {!options.data.routes.length && <Link to="/admin/routes?new=1">Create a route</Link>}
+          {!options.data.drivers.length && <Link to={path('/admin/drivers?new=1')}>Add a driver</Link>}
+          {!options.data.buses.length && <Link to={path('/admin/buses?new=1')}>Add a bus</Link>}
+          {!options.data.routes.length && <Link to={path('/admin/routes?new=1')}>Create a route</Link>}
         </div>}
       </section>
 
       <section aria-labelledby="ongoing-heading">
-        <h2 id="ongoing-heading">Ongoing trips</h2>
+        <h2 id="ongoing-heading" tabIndex={-1}>Ongoing trips</h2>
         <AsyncStatus
           loading={ongoing.loading || (ongoing.data === null && ongoing.error === null)}
           error={ongoing.error}
@@ -284,7 +297,7 @@ export function TripsPage() {
                       <td>{cells.eta}</td>
                       <td>{cells.status}</td>
                       <td>
-                        <button className="admin-btn" type="button" onClick={() => selectTrip(t)} aria-pressed={selectedId === t.id}>
+                        <button className="admin-btn" type="button" onClick={(event) => selectTrip(t, event.currentTarget)} aria-pressed={selectedId === t.id}>
                           Details<span className="sr-only"> for trip on bus {t.busCode}</span>
                         </button>
                       </td>
@@ -313,14 +326,19 @@ export function TripsPage() {
               <dd>{detail.source === 'simulated' ? 'Simulated (test data, not device GPS)' : 'Production (device GPS)'}</dd>
             </div>
           </dl>
-          <button className="admin-btn" type="button" onClick={() => { setSelectedId(null); setSelectedSnapshot(null); }}>
+          <button className="admin-btn" type="button" onClick={() => {
+            setSelectedId(null);
+            setSelectedSnapshot(null);
+            if (detailTrigger.current?.isConnected) detailTrigger.current.focus();
+            else document.getElementById('ongoing-heading')?.focus();
+          }}>
             Close details
           </button>
         </section>
       )}
 
       <section aria-labelledby="recent-heading">
-        <h2 id="recent-heading">Recent trips</h2>
+        <h2 id="recent-heading" tabIndex={-1}>Recent trips</h2>
         <AsyncStatus
           loading={recent.loading || (recent.data === null && recent.error === null)}
           error={recent.error}
@@ -351,7 +369,7 @@ export function TripsPage() {
                     <td>{t.routeCode}</td>
                     <td>{t.driverName}</td>
                     <td>
-                      <button className="admin-btn" type="button" onClick={() => selectTrip(t)} aria-pressed={selectedId === t.id}>
+                      <button className="admin-btn" type="button" onClick={(event) => selectTrip(t, event.currentTarget)} aria-pressed={selectedId === t.id}>
                         Details<span className="sr-only"> for trip on bus {t.busCode}</span>
                       </button>
                     </td>
@@ -365,7 +383,7 @@ export function TripsPage() {
       </section>
 
       <section aria-labelledby="assignments-heading">
-        <h2 id="assignments-heading">Assignments</h2>
+        <h2 id="assignments-heading" tabIndex={-1}>Assignments</h2>
         <AsyncStatus
           loading={assignments.loading || (assignments.data === null && assignments.error === null)}
           error={assignments.error}

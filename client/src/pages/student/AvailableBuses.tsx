@@ -1,18 +1,23 @@
 import { arrivalLabel } from '../../lib/currentForecast';
 import { useServiceNotices } from '../../components/ServiceNotices';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { formatKolkataTime } from '@campusbus/shared';
 import { etaLabel, nextDeparture, useAccessibleFleet } from '../../lib/studentData';
 import { useStudent } from '../../components/student/StudentLayout';
 import { Icon } from '../../components/student/Icons';
 import { StatusBadge } from '../../components/StatusBadge';
+import { useIsDemo, usePath } from '../../lib/rolePath';
+import { demoBusName } from '../../demo/fixtures';
 
 type TripFilter = 'all' | 'live' | 'active' | 'scheduled' | 'inactive';
 type FleetBus = ReturnType<typeof useAccessibleFleet>['buses'][number];
 type StopLike = { name: string; position: number };
 
 export function AvailableBusesPage() {
+  const isDemo = useIsDemo();
+  const filterId = useId();
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const { routes, routesError, savedRoutes, savedRoutesError, savingRoute, toggleSavedRoute } = useStudent();
   const fleet = useAccessibleFleet(routes);
   const service = useServiceNotices();
@@ -45,7 +50,7 @@ export function AvailableBusesPage() {
       if (destination && !route?.stops.some((stop, index) => stop.name === destination &&
         index > (boarding ? route.stops.findIndex(origin => origin.name === boarding) : 0))) return false;
       if (!q) return true;
-      return [b.busCode, b.registrationNumber ?? '', b.routeName, route?.code ?? '', ...(route?.stops.map((stop) => stop.name) ?? [])]
+      return [b.busCode, (isDemo && demoBusName(b.busId, b.busCode)) || '', b.registrationNumber ?? '', b.routeName, route?.code ?? '', ...(route?.stops.map((stop) => stop.name) ?? [])]
         .some((value) => value.toLowerCase().includes(q));
     });
     if (sort === 'live') chosen.sort((a, b) => Number(b.status === 'LIVE') - Number(a.status === 'LIVE'));
@@ -60,10 +65,11 @@ export function AvailableBusesPage() {
       chosen.sort((a, b) => (order.get(a.routeId ?? -1) ?? '9').localeCompare(order.get(b.routeId ?? -1) ?? '9'));
     }
     return chosen;
-  }, [fleet.buses, fleet.nowMs, service.data, routes, query, trip, savedRoutes, savedOnly, boarding, destination, sort]);
+  }, [fleet.buses, fleet.nowMs, service.data, routes, query, trip, savedRoutes, savedOnly, boarding, destination, sort, isDemo]);
 
   const loading = routes === null && !routesError || (routes !== null && !fleet.loaded);
-  const filtersActive = Boolean(query || trip !== 'all' || savedOnly || boarding || destination || sort !== 'bus');
+  const filterCount = [trip !== 'all', savedOnly, boarding, destination, sort !== 'bus'].filter(Boolean).length;
+  const filtersActive = Boolean(query || filterCount);
 
   const resetFilters = () => {
     setQuery(''); setParams({}); setSort('bus'); setSavedOnly(false); setBoarding(''); setDestination('');
@@ -72,39 +78,51 @@ export function AvailableBusesPage() {
   return (
     <section className="nb-page" aria-labelledby="buses-title">
       <h1 id="buses-title" className="nb-page-title">Available Buses</h1>
-      <p className="nb-muted">Choose your boarding stop and destination to find buses travelling in the right direction.</p>
-
-      <div className="nb-toolbar nb-toolbar-filters" role="search" aria-label="Filter buses">
+      <div className="nb-bus-search" role="search" aria-label="Filter buses">
         <label className="nb-field">
           <span>Search by bus or route</span>
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="e.g. CB-01" />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Bus number, route or stop" />
         </label>
-        <label className="nb-field">
-          <span>Trip</span>
-          <select value={trip} onChange={(e) => setParams(e.target.value === 'all' ? {} : { trip: e.target.value })}>
-            <option value="all">All buses</option>
-            <option value="live">Live buses</option>
-            <option value="active">Trip in progress</option>
-            <option value="scheduled">Scheduled buses</option>
-            <option value="inactive">Not on a trip</option>
-          </select>
-        </label>
-        <label className="nb-field"><span>Boarding stop</span><select value={boarding} onChange={(e) => { setBoarding(e.target.value); setDestination(''); }}>
-          <option value="">Any stop</option>{stops.map((stop) => <option key={stop}>{stop}</option>)}
-        </select></label>
-        <label className="nb-field"><span>Destination</span><select value={destination} onChange={(e) => setDestination(e.target.value)}>
-          <option value="">Any destination</option>{destinations.map((stop) => <option key={stop}>{stop}</option>)}
-        </select></label>
-        <label className="nb-field"><span>Sort by</span><select value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="bus">Bus number</option><option value="live">Live buses first</option>
-          <option value="saved">Saved routes first</option><option value="departure">Earliest upcoming departure</option>
-        </select></label>
-        <div className="nb-filter-actions">
-          <label className="nb-check">
-            <input type="checkbox" checked={savedOnly} disabled={!savedRoutes} onChange={(e) => setSavedOnly(e.target.checked)} />
-            <span>Saved routes only</span>
-          </label>
-          <button type="button" className="nb-btn" disabled={!filtersActive} onClick={resetFilters}>Reset filters</button>
+        <div>
+          <button
+            type="button"
+            className="nb-bus-filter-toggle"
+            aria-expanded={filtersOpen}
+            aria-controls={`${filterId}-options`}
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <span aria-hidden="true">{filtersOpen ? '▾' : '▸'}</span>
+            Filters &amp; sorting{filterCount > 0 && ` (${filterCount} active)`}
+          </button>
+          <div id={`${filterId}-options`} className="nb-toolbar nb-toolbar-filters" hidden={!filtersOpen}>
+            <div className="nb-field">
+              <label htmlFor={`${filterId}-trip`}>Trip</label>
+              <select id={`${filterId}-trip`} value={trip} onChange={(e) => setParams(e.target.value === 'all' ? {} : { trip: e.target.value })}>
+                <option value="all">All buses</option>
+                <option value="live">Live buses</option>
+                <option value="active">Trip in progress</option>
+                <option value="scheduled">Scheduled buses</option>
+                <option value="inactive">Not on a trip</option>
+              </select>
+            </div>
+            <div className="nb-field"><label htmlFor={`${filterId}-boarding`}>Boarding stop</label><select id={`${filterId}-boarding`} value={boarding} onChange={(e) => { setBoarding(e.target.value); setDestination(''); }}>
+              <option value="">Any stop</option>{stops.map((stop) => <option key={stop}>{stop}</option>)}
+            </select></div>
+            <div className="nb-field"><label htmlFor={`${filterId}-destination`}>Destination</label><select id={`${filterId}-destination`} value={destination} onChange={(e) => setDestination(e.target.value)}>
+              <option value="">Any destination</option>{destinations.map((stop) => <option key={stop}>{stop}</option>)}
+            </select></div>
+            <div className="nb-field"><label htmlFor={`${filterId}-sort`}>Sort by</label><select id={`${filterId}-sort`} value={sort} onChange={(e) => setSort(e.target.value)}>
+              <option value="bus">Bus number</option><option value="live">Live buses first</option>
+              <option value="saved">Saved routes first</option><option value="departure">Earliest upcoming departure</option>
+            </select></div>
+            <div className="nb-filter-actions">
+              <label className="nb-check">
+                <input type="checkbox" checked={savedOnly} disabled={!savedRoutes} onChange={(e) => setSavedOnly(e.target.checked)} />
+                <span>Saved routes only</span>
+              </label>
+              <button type="button" className="nb-btn" disabled={!filtersActive} onClick={resetFilters}>Reset filters</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -153,6 +171,9 @@ function BusCard({ bus: b, stops, boarding, isSaved, savesReady, saving, onToggl
   saving: boolean;
   onToggleSaved: () => void;
 }) {
+  const p = usePath();
+  const isDemo = useIsDemo();
+  const friendlyName = isDemo ? demoBusName(b.busId, b.busCode) : undefined;
   // Only an active, unfinished trip has a next stop. Only that one stop is highlighted.
   const nextName = b.tripActive && !b.completed ? b.nextStopName ?? null : null;
   const nextIndex = b.tripActive && !b.completed ? b.nextStopIndex : -1;
@@ -167,11 +188,25 @@ function BusCard({ bus: b, stops, boarding, isSaved, savesReady, saving, onToggl
     <li className="nb-card nb-bus-card">
       <div className="nb-bus-card-head">
         <div>
-          <h2 className="nb-card-title">{b.busCode}</h2>
+          <h2 className="nb-card-title">{friendlyName ?? b.busCode}</h2>
+          {friendlyName && <small className="nb-muted">Bus {b.busCode}</small>}
           <p className="nb-bus-card-route">{b.routeName}</p>
         </div>
         <StatusBadge status={b.status} />
       </div>
+
+      <p className="nb-bus-next">
+        {nextName ? <>Next stop: <strong>{nextName}</strong></> : b.completed && b.tripActive ? 'Route complete' : 'No next stop yet'}
+        {nextName && <span className="nb-bus-eta"> · ETA {etaLabel(b, b.status)}</span>}
+      </p>
+      {pickup && <p className="nb-pickup"><strong>{pickup.name}</strong>
+        {pickup.position < nextIndex || b.completed ? 'Already passed' : prediction
+          ? arrivalLabel(prediction.etaS, prediction.uncertaintyS) : 'No reliable ETA yet'}</p>}
+      {b.routeId !== null && (
+        <Link className="nb-btn nb-btn-yellow nb-track-bus" to={p(`/student?route=${b.routeId}&bus=${b.busId}#live-panel`)}>
+          <Icon name="pin" size={18} /> View Live Map &amp; Details
+        </Link>
+      )}
 
       <dl className="nb-bus-facts">
         <div><dt>Driver</dt><dd>{b.driverName ?? 'Unassigned'}</dd></div>
@@ -190,13 +225,6 @@ function BusCard({ bus: b, stops, boarding, isSaved, savesReady, saving, onToggl
         <div><dt>Speed</dt><dd>{speed}</dd></div>
       </dl>
 
-      <p className="nb-bus-next">
-        {nextName ? <>Next stop: <strong>{nextName}</strong></> : b.completed && b.tripActive ? 'Route complete' : 'No next stop yet'}
-        {b.tripActive && <span className="nb-bus-eta"> · ETA {etaLabel(b, b.status)}</span>}
-      </p>
-      {pickup && <p className="nb-pickup"><strong>{pickup.name}</strong>
-        {pickup.position < nextIndex || b.completed ? 'Already passed' : prediction
-          ? arrivalLabel(prediction.etaS, prediction.uncertaintyS) : 'No reliable ETA yet'}</p>}
       <p className="nb-bus-meta">
         Registration {b.registrationNumber ?? 'unpublished'} · Last GPS fix {b.position ? formatKolkataTime(b.position.recordedAt) : 'none yet'}
       </p>
@@ -217,13 +245,8 @@ function BusCard({ bus: b, stops, boarding, isSaved, savesReady, saving, onToggl
       )}
 
       <div className="nb-card-actions">
-        {b.routeId !== null && (
-          <Link className="nb-btn nb-btn-yellow" to={`/student?route=${b.routeId}&bus=${b.busId}#live-panel`}>
-            <Icon name="pin" size={18} /> View Live Map &amp; Details
-          </Link>
-        )}
         {b.tripActive && b.status === 'LIVE' && b.tripId && (
-          <Link className="nb-btn" to={`/student/chat?trip=${b.tripId}`}>Open Bus Chat</Link>
+          <Link className="nb-btn" to={p(`/student/chat?trip=${b.tripId}`)}>Open Bus Chat</Link>
         )}
         {b.routeId !== null && (
           <button type="button" className="nb-btn" aria-pressed={isSaved} disabled={!savesReady || saving} onClick={onToggleSaved}>
@@ -231,7 +254,7 @@ function BusCard({ bus: b, stops, boarding, isSaved, savesReady, saving, onToggl
           </button>
         )}
         {b.routeId !== null && (
-          <Link className="nb-btn" to={`/student/routes/${b.routeId}`}>
+          <Link className="nb-btn" to={p(`/student/routes/${b.routeId}`)}>
             View route <span className="sr-only">for {b.routeName}</span>
           </Link>
         )}

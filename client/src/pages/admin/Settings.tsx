@@ -1,3 +1,4 @@
+import { useIsDemo } from '../../lib/rolePath';
 import { useRef, useState, type FormEvent } from 'react';
 import { ApiError, api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
@@ -8,6 +9,7 @@ import { PASSWORD_CHANGE_PATH, useAuth } from '../../lib/auth';
 
 /** Account, appearance and campus information for the signed-in administrator. College transport settings are saved on the server; appearance is local. */
 export function SettingsPage() {
+  const demo = useIsDemo();
   const { user } = useAuth();
 
   return (
@@ -25,18 +27,18 @@ export function SettingsPage() {
         ) : (
           <AsyncStatus loading={false} error="Your account details are not available. Sign in again." empty={false} />
         )}
-        <div className="admin-row-actions">
+        {demo ? <p>Account passwords are not used in the demo.</p> : <div className="admin-row-actions">
           <Link className="admin-btn" to={PASSWORD_CHANGE_PATH}>Change password</Link>
-        </div>
+        </div>}
       </section>
 
-      <section className="admin-card" aria-labelledby="appearance-heading">
+      {!demo && <section className="admin-card" aria-labelledby="appearance-heading">
         <h2 id="appearance-heading">Appearance</h2>
         <div className="admin-setting">
           <p>Use the dark theme on this device. Your choice is remembered in this browser.</p>
           <ThemeToggle />
         </div>
-      </section>
+      </section>}
 
       <section className="admin-card" aria-labelledby="timezone-heading">
         <h2 id="timezone-heading">Time zone</h2>
