@@ -1,0 +1,19 @@
+# @nitishdotdev maintains CampusBus. Specific lines document responsibility;
+# required approvals, if any, are controlled separately in repository rules.
+* @nitishdotdev
+
+# Ownership and release controls
+/.github/ @nitishdotdev
+/AGENTS.md @nitishdotdev
+/scripts/ @nitishdotdev
+/render.yaml @nitishdotdev
+
+# Application boundaries and shared contracts
+/client/ @nitishdotdev
+/client/vercel.json @nitishdotdev
+/server/ @nitishdotdev
+/server/migrations/ @nitishdotdev
+/shared/ @nitishdotdev
+
+# Public documentation
+/docs/ @nitishdotdev

@@ -94,7 +94,7 @@ Status key: VERIFIED (evidence at the stated commit), FIXED (change made, verifi
 2. **Backend (Render).** Redeploy the previous successful deploy of `main`. Database migrations in this candidate are additive (no drops), so the older code runs against the newer schema. Confirm with `/api/ready`.
 3. **Secret rotation mismatch.** If `API_PROXY_SECRET` differs between providers, every `/api` call through Vercel returns 503. Set the Render value to match Vercel, or the reverse, and redeploy that side. Do not disable the check.
 4. **Listener problem.** If revocation stops working but the API is healthy, set `DATABASE_DIRECT_URL` on Render. The 30-second sweep still closes sockets in the meantime.
-5. Record the rollback in `CONTINUATION_HANDOFF.md`.
+5. Record the rollback in `docs/archive/CONTINUATION_HANDOFF.md`.
 
 ## Blockers (external)
 

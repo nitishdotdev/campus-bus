@@ -93,7 +93,7 @@ Scope: the repository as delivered in round 3 (`shared`, `server`, `client`, scr
 
 1. `npm audit --omit=dev` and `npm audit` must report zero findings.
 2. `npm test` and `npm run test:e2e` must pass; the recovery and admin tests cover the controls above.
-3. Review any new route against the role and CSRF rules in `docs/ARCHITECTURE.md` and `CLAUDE.md`.
+3. Review any new route against the role and CSRF rules in `docs/ARCHITECTURE.md` and `AGENTS.md`.
 4. Re-check the production configuration on the live service: `COOKIE_SECURE`, `DATABASE_SSL`, `APP_ORIGINS`, `TRUST_PROXY`, `ALLOW_SIMULATED_GPS`, `DEMO_PASSWORD` unset.
 
 
