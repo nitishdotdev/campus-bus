@@ -1,6 +1,6 @@
 # CampusBus documentation
 
-Start with the [project README](../README.md) for setup and the [contributor guide](../CONTRIBUTING.md) for pull requests. Coding agents should read [AGENTS.md](../AGENTS.md) and [CLAUDE.md](../CLAUDE.md) before making changes.
+Start with the [project README](../README.md) for setup and the [contributor guide](../CONTRIBUTING.md) for pull requests. Coding agents should read [AGENTS.md](../AGENTS.md), the authoritative guide, before making changes.
 
 | If you need to… | Start here |
 | --- | --- |
