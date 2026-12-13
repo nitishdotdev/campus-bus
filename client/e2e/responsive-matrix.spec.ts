@@ -161,11 +161,20 @@ for (const [role, cfg] of Object.entries(ROLES)) {
         await expect(page.locator('h1').first()).toBeVisible({ timeout: 20_000 });
         // Wait for the first data to settle: the page must have made at least one successful API call.
         await expect.poll(() => responses.some((r) => r.status >= 200 && r.status < 300 && r.path !== '/api/auth/me'), { timeout: 20_000 }).toBe(true);
-        await page.waitForLoadState('networkidle').catch(() => undefined);
+        // Polling and cancelled requests can keep networkidle pending after the route has rendered.
+        // Wait on visible application state instead; never swallow a failed readiness check.
+        if (route.marker) await expect(page.locator('body')).toContainText(route.marker, { useInnerText: true });
+        await expect(page.locator('main [role="status"]:visible').filter({ hasText: /^Loading\b/i })).toHaveCount(0);
 
         for (const width of WIDTHS) {
           await page.setViewportSize({ width, height: 800 });
-          await page.waitForTimeout(150);
+          // Let responsive media queries and ResizeObservers run, then measure the settled layout.
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+            await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+            const transitions = document.getAnimations().filter((animation) => animation instanceof CSSTransition);
+            await Promise.allSettled(transitions.map((animation) => animation.finished));
+          });
           const where = `${route.path} @${width}`;
 
           const bad = responses.filter((r) => r.status >= 300 && r.status !== 304);

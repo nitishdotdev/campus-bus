@@ -13,7 +13,9 @@ test('a saved route stays in sync across student pages and reload', async ({ pag
   await page.getByRole('link', { name: 'Saved Routes', exact: true }).click();
   const route = page.getByRole('list', { name: 'Routes', exact: true }).getByRole('listitem');
   await expect(route).toHaveCount(1);
-  const name = await route.getByRole('heading').innerText();
+  // CB-01 is assigned to route A by the seed. Don't learn the expected result from the saved list.
+  const name = 'Placeholder route A';
+  await expect(route.getByRole('heading')).toHaveText(name);
   await page.getByRole('link', { name: 'Schedules', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Saved routes only' }).check();
   await expect(page.locator('.nb-schedule-card h2').first()).toHaveText(name);
@@ -25,6 +27,10 @@ test('a saved route stays in sync across student pages and reload', async ({ pag
   await page.getByRole('button', { name: 'Remove saved route' }).click();
   await expect(page.getByRole('button', { name: 'Save route', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await page.getByRole('link', { name: 'Saved Routes', exact: true }).click();
+  await expect(page.getByText(/no active saved routes/i)).toBeVisible();
+  // A successful DELETE response alone updates local state, even if the database row survived.
+  expect(await apiCall(page, 'GET', '/api/saved-routes')).toMatchObject({ status: 200, json: { routeIds: [] } });
+  await page.reload();
   await expect(page.getByText(/no active saved routes/i)).toBeVisible();
 });
 

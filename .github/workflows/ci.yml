@@ -88,6 +88,9 @@ jobs:
       - name: Unit, property and integration tests
         run: npm test
 
+      - name: Targeted GPS reliability mutation checks
+        run: node scripts/test-reliability-mutations.mjs
+
       - name: Backup and restore drill
         run: npm run verify:recovery
 
