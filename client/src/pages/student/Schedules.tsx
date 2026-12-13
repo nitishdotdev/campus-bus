@@ -1,5 +1,5 @@
 import { ServiceNotices, useServiceNotices } from '../../components/ServiceNotices';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { daysLabel, ISO_DAY_SHORT, kolkataIsoWeekday, useAccessibleFleet } from '../../lib/studentData';
 import { useApiData } from '../../lib/useApiData';
@@ -20,6 +20,7 @@ function serviceTime(now: number) {
 }
 
 export function SchedulesPage() {
+  const filterId = useId();
   const p = usePath();
   const { routes, routesError, savedRoutes, savedRoutesError } = useStudent();
   const fleet = useAccessibleFleet(routes);
@@ -88,23 +89,23 @@ export function SchedulesPage() {
       {next && <p className="nb-tag">Next published departure · {next.route.name} · {next.offset === 0 ? 'Today' : ISO_DAY_SHORT[(today - 1 + next.offset) % 7]} at {next.schedule.departureTime}</p>}
       <ServiceNotices routeId={routeFilter ? Number(routeFilter) : undefined} />
       <div className="nb-toolbar nb-toolbar-filters" role="search" aria-label="Filter schedules">
-        <label className="nb-field"><span>View</span><select value={period} onChange={(e) => setPeriod(e.target.value)}>
+        <div className="nb-field"><label htmlFor={`${filterId}-view`}>View</label><select id={`${filterId}-view`} value={period} onChange={(e) => setPeriod(e.target.value)}>
           <option value="weekly">Weekly schedules</option><option value="today">Today</option><option value="upcoming">Upcoming departures</option>
-        </select></label>
+        </select></div>
         <label className="nb-field"><span>Search</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
-        <label className="nb-field"><span>Route</span><select value={routeFilter} onChange={(e) => setRouteFilter(e.target.value)}>
+        <div className="nb-field"><label htmlFor={`${filterId}-route`}>Route</label><select id={`${filterId}-route`} value={routeFilter} onChange={(e) => setRouteFilter(e.target.value)}>
           <option value="">All routes</option>{routeList.map((route) => <option key={route.id} value={route.id}>{route.name}</option>)}
-        </select></label>
-        <label className="nb-field"><span>Bus</span><select value={busFilter} onChange={(e) => setBusFilter(e.target.value)}>
+        </select></div>
+        <div className="nb-field"><label htmlFor={`${filterId}-bus`}>Bus</label><select id={`${filterId}-bus`} value={busFilter} onChange={(e) => setBusFilter(e.target.value)}>
           <option value="">All buses</option>{fleet.buses.map((bus) => <option key={bus.busId} value={bus.busId}>{bus.busCode}</option>)}
-        </select></label>
+        </select></div>
         <label className="nb-field"><span>Service date</span><input type="date" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} /></label>
-        <label className="nb-field"><span>Day</span><select value={dayFilter} onChange={(e) => setDayFilter(e.target.value)}>
+        <div className="nb-field"><label htmlFor={`${filterId}-day`}>Day</label><select id={`${filterId}-day`} value={dayFilter} onChange={(e) => setDayFilter(e.target.value)}>
           <option value="">Any day</option>{ISO_DAY_SHORT.map((day, index) => <option key={day} value={index + 1}>{day}</option>)}
-        </select></label>
-        <label className="nb-field"><span>Boarding stop</span><select value={stopFilter} onChange={(e) => setStopFilter(e.target.value)}>
+        </select></div>
+        <div className="nb-field"><label htmlFor={`${filterId}-stop`}>Boarding stop</label><select id={`${filterId}-stop`} value={stopFilter} onChange={(e) => setStopFilter(e.target.value)}>
           <option value="">Any stop</option>{stops.map((stop) => <option key={stop}>{stop}</option>)}
-        </select></label>
+        </select></div>
         <label className="nb-check"><input type="checkbox" checked={savedOnly} disabled={!savedRoutes} onChange={(e) => setSavedOnly(e.target.checked)} /> <span>Saved routes only</span></label>
       </div>
       {savedRoutesError && <p className="nb-alert nb-alert-warn" role="status">Saved routes filter is unavailable: {savedRoutesError}</p>}
