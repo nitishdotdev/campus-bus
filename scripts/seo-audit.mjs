@@ -43,9 +43,9 @@ if (locs.length === 0) fail('sitemap.xml contains no URLs');
 const titleOwners = new Map();
 const origin = 'https://mycampusbus.vercel.app';
 const linked = new Map();
-function plain(html) {
-  return html.replace(/<!--.*?-->/gs, '').replace(/<[^>]*>/g, '')
-    .replace(/&(amp|lt|gt|quot|#x27|#39);/g, (_entity, name) =>
+// FAQ answers are React text nodes, not HTML. Decode only their escaped text.
+function decodeText(text) {
+  return text.replace(/&(amp|lt|gt|quot|#x27|#39);/g, (_entity, name) =>
       ({ amp: '&', lt: '<', gt: '>', quot: '"', '#x27': "'", '#39': "'" })[name]);
 }
 for (const loc of locs) {
@@ -79,8 +79,8 @@ for (const loc of locs) {
       if (url.pathname === '/faq') {
         const answers = graph.find(node => node['@type'] === 'FAQPage')?.mainEntity
           .map(node => [node.name, node.acceptedAnswer.text]);
-        const visible = [...body.matchAll(/<details><summary>([\s\S]*?)<\/summary><p>([\s\S]*?)<\/p><\/details>/g)]
-          .map(([, question, answer]) => [plain(question), plain(answer)]);
+        const visible = [...body.matchAll(/<details><summary>([^<]*)<\/summary><p>([^<]*)<\/p><\/details>/g)]
+          .map(([, question, answer]) => [decodeText(question), decodeText(answer)]);
         if (visible.length < 8 || JSON.stringify(visible) !== JSON.stringify(answers)) fail('FAQ body and JSON-LD differ');
       }
     } catch {
