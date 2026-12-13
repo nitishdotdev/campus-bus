@@ -20,6 +20,10 @@ This is seven selected non-equivalent GPS/state faults, not a repository-wide mu
 
 `npm test` now discovers script and client source tests by pattern rather than requiring each filename to be added manually. The Render readiness script tests need Git, Bash, a writable temporary directory and loopback binding.
 
+## Separate server ETA experiment
+
+In a disposable copy of main, all nine prior forecast tests passed independently when the travel-speed cap was removed, exact capture expiry was delayed by 1 ms, or dynamic uncertainty was replaced with a constant. The new `server/test/eta-projection.test.ts` detects each and passes on the unchanged production projection. Its expected ~1,112 m and 56 s follow independently from 0.02° of longitude at 60° latitude and a 20 m/s ceiling. It invokes `toBusLive` and the actual predictor over a typed synthetic database row, not a mocked forecast. These three additional experiments are separate from the seven-fault recurring gate. Run `npm run build -w @campusbus/shared` and `npm exec -- vitest run --root server test/arrivals.test.ts test/eta-projection.test.ts` to exercise the restored forecast contracts; this does not validate SQL, physical GPS or map providers.
+
 ## Priorities and limitations
 
 - **P1 code fixed, hosted confirmation pending:** a caught SQL error can leave PostgreSQL in an aborted transaction. PostgreSQL completes the subsequent COMMIT with a ROLLBACK command tag, which the wrapper previously ignored. The wrapper now rejects rather than reporting a successful write. A failed rollback also discards the connection without hiding the original error. Disposable PostgreSQL 16.16 confirmed the rolled-back row was absent; the transaction wrapper's real driver-backed regression still needs hosted PostgreSQL. The connection-discard mock tests the driver's release request, not PostgreSQL itself.
