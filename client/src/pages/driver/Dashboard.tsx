@@ -1,4 +1,4 @@
-import { usePath } from '../../lib/rolePath';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useThresholds } from '../../lib/config';
 import { ServiceNotices } from '../../components/ServiceNotices';
 import { useMemo, useState } from 'react';
@@ -22,6 +22,7 @@ import { PanelHead, TripBadge, connectionText, gpsSummary, permissionText, short
  */
 export function DriverDashboard() {
   const p = usePath();
+  const demo = useIsDemo();
   const { user } = useAuth();
   const d = useDriver();
   const live = useLiveRoute();
@@ -58,7 +59,7 @@ export function DriverDashboard() {
       <section className="nb-welcome nb-welcome-driver" aria-labelledby="driver-welcome-heading">
         <div className="nb-welcome-text">
           <h2 id="driver-welcome-heading">Welcome back, {firstName}!</h2>
-          <p>{d.trip ? 'Keep this tab visible. Park safely before using controls.' : 'Check your route and allow location access before leaving.'}</p>
+          <p>{demo ? 'Try a trip with simulated location. Your device GPS stays off.' : d.trip ? 'Keep this tab visible. Park safely before using controls.' : 'Check your route and allow location access before leaving.'}</p>
         </div>
       </section>
 
@@ -183,6 +184,7 @@ export function DriverDashboard() {
 
 /** The primary action for the trip. One clear start or end control, plus the status update while a trip runs. */
 function TripActions() {
+  const demo = useIsDemo();
   const d = useDriver();
   const a = d.data?.assignment ?? null;
   const [scheduleId, setScheduleId] = useState('');
@@ -191,7 +193,8 @@ function TripActions() {
   const canStart = Boolean(a) && !d.trip && !d.busy && d.data !== null;
 
   let hint: string;
-  if (d.trip) hint = 'Students see accepted locations. Locking your screen or switching tabs may pause GPS.';
+  if (demo) hint = d.trip ? 'Demo dashboards receive simulations from this tab.' : 'Start a trip to demonstrate movement on the route.';
+  else if (d.trip) hint = 'Students see accepted locations. Locking your screen or switching tabs may pause GPS.';
   else if (d.busy) hint = 'Starting…';
   else hint = 'Choose a departure if scheduled. Start while parked and wait for a server receipt.';
 
@@ -213,11 +216,11 @@ function TripActions() {
           <button
             type="button"
             className="nb-btn nb-btn-go nb-ops-primary"
-            aria-label="Start trip and share location"
+            aria-label={demo ? "Start simulated trip" : "Start trip and share location"}
             disabled={!canStart}
-            onClick={() => void d.startTrip('production', selectedDeparture?.id)}
+            onClick={() => void d.startTrip(demo ? 'simulated' : 'production', selectedDeparture?.id)}
           >
-            <Icon name="play" size={22} /> Start Trip
+            <Icon name="play" size={22} /> {demo ? 'Start simulated trip' : 'Start Trip'}
           </button>
         ) : (
           <button type="button" className="nb-btn nb-btn-danger nb-ops-primary" disabled={d.busy} onClick={() => d.openDialog('end')}>
@@ -233,7 +236,7 @@ function TripActions() {
       <p className="nb-muted nb-ops-hint" role="status">
         {!a && d.data !== null ? 'Start is unavailable until a bus is assigned.' : hint}
       </p>
-      {d.simulationAllowed && !d.trip && a && d.data?.route && (
+      {!demo && d.simulationAllowed && !d.trip && a && d.data?.route && (
         <button type="button" className="nb-btn nb-btn-quiet nb-ops-sim" onClick={() => void d.startTrip('simulated')} disabled={d.busy}>
           Start simulated trip (dev only)
           <span className="sr-only"> Uses a simulated route, not GPS. Available only in development.</span>
@@ -245,6 +248,7 @@ function TripActions() {
 
 /** Device fixes and server receipts can age independently. No timer in the live region. */
 function DeliveryStrip() {
+  const demo = useIsDemo();
   const { telemetry: t, trip } = useDriver();
   const thresholds = useThresholds();
   const blocked = ['denied', 'unsupported', 'insecure'].includes(t.permission);
@@ -257,7 +261,7 @@ function DeliveryStrip() {
   return (
     <div className="nb-duty-signals">
       <div className={gps === 'Acquired' ? 'is-confirmed' : ''}>{trip?.source === 'simulated' ? 'Simulation' : 'Device GPS'}<strong>{gps}</strong></div>
-      <div className={receipt === 'Received' ? 'is-confirmed' : ''}>Server<strong>{receipt}</strong></div>
+      <div className={receipt === 'Received' ? 'is-confirmed' : ''}>{demo ? 'Demo workspace' : 'Server'}<strong>{receipt}</strong></div>
     </div>
   );
 }

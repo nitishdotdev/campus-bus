@@ -101,6 +101,7 @@ function LiveRouteProvider({ routeId, children }: { routeId: number | null; chil
  * read it through useDriver(), so moving between pages never starts a second watcher.
  */
 export function DriverRoot() {
+  const demo = useIsDemo();
   const { user } = useAuth();
   // Keeps the socket open even without a bus, so an assignment made while this page is open still arrives.
   useAssignmentEvents();
@@ -157,7 +158,7 @@ export function DriverRoot() {
       setMessage(null);
       endingByDriverRef.current = false;
       try {
-        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source, scheduleId });
+        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source: demo ? 'simulated' : source, scheduleId });
         setTrip(r.trip);
         reload();
       } catch (err) {
@@ -166,7 +167,7 @@ export function DriverRoot() {
         setBusy(false);
       }
     },
-    [reload]
+    [demo, reload]
   );
 
   const endTrip = useCallback(async () => {
@@ -298,7 +299,7 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
             <Icon name="bell" />
             {unreadCount > 0 && <span className="nb-count" aria-hidden="true">{unreadCount}</span>}
           </Link>
-          <ThemeToggle />
+          {!isDemo && <ThemeToggle />}
           <button
             ref={menuButtonRef}
             type="button"
@@ -370,7 +371,7 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
           </nav>
           <button type="button" className="nb-logout" onClick={doSignOut} disabled={signingOut}>
             <Icon name="logout" />
-            <span>{signingOut ? 'Signing out…' : 'Logout'}</span>
+            <span>{signingOut ? 'Signing out…' : isDemo ? 'Exit demo' : 'Logout'}</span>
           </button>
           {signOutError && <p className="nb-alert nb-alert-error" role="alert">{signOutError}</p>}
           <div className="nb-foliage" aria-hidden="true" />
