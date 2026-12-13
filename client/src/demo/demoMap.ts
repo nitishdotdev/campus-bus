@@ -1,9 +1,9 @@
 import L from 'leaflet';
-import { geoapifyTiles } from '../lib/mapGeometry';
+import { openStreetMapTiles } from '../lib/mapGeometry';
 import { demoLandmarks } from './geography';
 import './demoMap.css';
 
-/** Unconfigured demos stay entirely local. Configured demos request only raster images. */
+/** Live street images only. Routes, vehicles, simulation and the offline corridor stay local. */
 export function installDemoMap(map: L.Map, onError: () => void): void {
   const container = map.getContainer();
   container.classList.add('demo-corridor');
@@ -14,12 +14,13 @@ export function installDemoMap(map: L.Map, onError: () => void): void {
     disposed = true;
     container.classList.remove('demo-corridor');
   });
-  const tiles = geoapifyTiles();
-  if (!tiles) {
+  if (!navigator.onLine) {
     drawCorridor(map, onError);
     return;
   }
-  // Quota, network and key errors all return to the same offline map, not another provider.
+  // Only the visible Leaflet viewport, with ordinary HTTP caching and no prefetch.
+  const tiles = openStreetMapTiles({ updateWhenIdle: true });
+  // A failed tile returns to the bundled corridor, never to another tile provider.
   tiles.once('tileerror', () => {
     if (disposed) return;
     tiles.remove();
