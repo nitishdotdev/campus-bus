@@ -31,7 +31,8 @@
     "db:backup": "node --env-file-if-exists=.env scripts/db-backup.mjs",
     "db:restore": "node --env-file-if-exists=.env scripts/db-restore.mjs",
     "verify:recovery": "npm run verify:recovery -w @campusbus/server",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "seo:audit": "node scripts/seo-audit.mjs client/dist"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

@@ -21,57 +21,93 @@ Constraints from the brief:
 - Working branch: `feat/seo-aeo-geo-launch`
 - Pull request: not yet opened. The brief asks for a draft PR titled "feat: comprehensive SEO, AEO and GEO pre-launch optimization".
 
-## Milestone 1: audit (this commit)
+## Milestone 1: audit
 
-Status: audit complete. No product behaviour changed.
+Commit `fb4e616`. Audit complete. No product behaviour changed.
 
 Findings from the preliminary read of `main`:
 
-- **Existing SEO code to reuse, not duplicate:** `client/public/robots.txt`, `client/src/lib/publicMetadata.ts`, `server/src/lib/entry.ts`, `client/vercel.json`, `client/vite.config.ts`, and the tests `server/test/seo.test.ts` and `server/test/canonical-domain.test.ts`. The public Playwright spec is `client/e2e/public-pages.spec.ts`.
-- **Rendering:** the client is a Vite React 19 single-page app with React Router 7. Public HTML is therefore empty until JavaScript runs. Prerendering or static generation of public routes is required for the spec's raw-HTML goals. Prerender only public routes and keep authenticated routes client-only.
-- **Public routes present:** `/`, `/about`, `/how-it-works`, `/faq`, `/contact`, `/privacy`, `/terms`, `/code-of-conduct`, plus sign-in and sign-up. The brief's proposed routes `/features`, `/for-students`, `/for-drivers`, `/for-colleges`, `/college-transport-management` and `/live-bus-tracking` do not exist. Add them only where they have distinct, accurate content.
-- **Product scope to verify before any claim:** `README.md` describes a single campus, RKGIT in Ghaziabad. The brief's multi-college FAQ and GEO claims must be checked against the implementation. Tenant-isolation tests exist (`server/test/tenant-isolation.test.ts`), but the multi-college capability is not yet verified.
+- **Existing SEO code, reused and extended:** `client/src/lib/publicSite.ts` (page registry, FAQ, product description), `client/src/lib/publicMetadata.ts` (head metadata and structured data), `client/vite.config.ts` (build-time pages, sitemap, robots, llms.txt), `client/vercel.json` (rewrites and headers), `server/src/app.ts` (runtime sitemap and robots), and the tests `server/test/seo.test.ts` and `server/test/canonical-domain.test.ts`.
+- **Rendering:** the client is a Vite React 19 single-page app. Public pages get build-time head metadata but their body content is still rendered by JavaScript. See limitations.
+- **Product scope:** the code has college-scoped migrations, college lifecycle, platform administrators and tenant-isolation tests, so the multi-college statements in the FAQ are grounded in the code. `README.md` still describes a single campus; reconcile that wording before launch.
 - **Deployment:** Vercel serves the built client and proxies same-origin HTTP. Render serves the API and direct Socket.IO. Neon is the database.
-- **Agent rules:** `CLAUDE.md` and `AGENTS.md` set invariants, including authorization on every path, server-side truth, no mass assignment, and tenant isolation. The SEO work must respect them. Never push, deploy or touch external services without an explicit instruction in the current session.
-- **Existing CI:** `.github/workflows/` contains `ci.yml`, `acceptance.yml`, `production.yml`, `admin-recovery.yml` and `provision-platform-owner.yml`. The SEO regression checks should extend `ci.yml`.
+- **Agent rules:** `CLAUDE.md` sets invariants. The SEO work does not touch authorization, telemetry, sessions or tenancy.
+- **Existing CI:** `.github/workflows/ci.yml` is the place to add the SEO audit (not yet done).
 
-## Pending (not started)
+## Milestone 2: implementation (this commit)
 
-- Baseline Lighthouse, accessibility and technical SEO measurements.
-- Keyword and competitor research (no fabricated volumes or difficulty scores).
-- Technical SEO architecture: a single source of truth for public routes, canonical domain and metadata.
-- Prerendering of public routes.
-- Public page content and the dedicated FAQ.
-- JSON-LD generation.
-- Crawler policies: `robots.txt` with separate search, AI-search, user-retrieval and training policies.
-- Sitemap, `llms.txt` (optional), IndexNow (dry run first), security.txt if verified contact details exist.
-- Automated SEO regression tests in CI.
-- `docs/SEARCH_DISCOVERABILITY.md` and the final engineering report.
+Status: implemented but not run. Lint, typecheck, unit, integration, E2E, build and audit have **not** been executed for this commit. Verification is deferred to the repository owner.
+
+Implemented:
+
+- **Single source of truth:** all public routes, titles, descriptions and the canonical origin live in `client/src/lib/publicSite.ts`. The build, the server, the runtime head component and the sitemap read from it.
+- **New public pages**, each with distinct content and metadata:
+  - `/features`, `/for-students`, `/for-drivers`, `/for-colleges`, `/live-bus-tracking`
+  - The brief's `/college-transport-management` was consolidated into `/for-colleges`.
+- **FAQ:** the seven existing questions are kept. The brief's missing questions are added, and every answer is checked against the code (freshness labels and thresholds, ETA estimator, driver retry behaviour, tenancy, student location handling).
+- **Structured data:** one connected `@graph` per page with stable `@id` values. The site graph (Organization, ImageObject logo, WebSite, SoftwareApplication) is emitted on `/`. Each page adds its page type (`WebPage`, `AboutPage`, `ContactPage` or `FAQPage`) and a `BreadcrumbList` on subpages. The FAQ JSON-LD is generated from the same array as the visible FAQ. No ratings, offers, addresses, founder profiles or social profiles are included.
+- **Metadata:** canonical, description, Open Graph (including `og:locale` and `og:site_name`) and Twitter tags on every public page. JSON is escaped before it is placed in a script tag.
+- **robots.txt:** generated at build time (`client/public/robots.txt` removed). The wildcard group disallows only `/api/` and `/socket.io/`. Search and answer crawlers and user-requested retrieval agents are allowed public pages. Training crawlers (GPTBot, ClaudeBot, Google-Extended, CCBot, Applebot-Extended) are disallowed. Authenticated application shells are protected by `noindex` and server authorization, not by robots.txt.
+- **sitemap.xml:** generated from the same page registry. The runtime server route serves only pages that were built. `lastmod` is omitted because the build has no reliable per-page change date.
+- **llms.txt:** generated from the same product description and page list. It is optional and experimental. It contains only public facts and the public support email from the Contact page.
+- **Rewrites:** `client/vercel.json` and the server's page list include the new slugs.
+- **Audit command:** `npm run seo:audit` checks the built output (sitemap resolves, canonicals match, titles and descriptions unique, JSON-LD parses, robots does not block public pages, training crawlers disallowed, llms.txt present, app shell noindex). It has **not been run**.
+
+Files changed in this milestone:
+
+- `client/src/lib/publicSite.ts`
+- `client/src/lib/publicMetadata.ts`
+- `client/vite.config.ts`
+- `client/vercel.json`
+- `client/src/App.tsx`
+- `client/src/pages/PublicPages.tsx` (exported `PageHeader` only)
+- `client/src/pages/ProductPages.tsx` (new)
+- `client/public/robots.txt` (deleted; now generated)
+- `server/src/app.ts`
+- `scripts/seo-audit.mjs` (new)
+- `package.json` (`seo:audit` script)
+- `CLAUDE.md` (SEO rules)
+- `docs/SEO_AEO_GEO_HANDOFF.md`
+
+## Known limitations and owner actions
+
+- **Prerendering is partial.** Head metadata and structured data are in the static HTML of each public page. Body content is still rendered by JavaScript. Full static prerendering of public bodies needs a build step and a hydration review, which was not verified in this pass.
+- **Verify the `X-Robots-Tag` rule on production.** `client/vercel.json` sends `X-Robots-Tag: noindex` for requests matching direct `.html` paths. The public pages are reached through rewrites to `*.html`. Confirm on a production deployment that the public pages do not return `noindex`. If they do, correct the rule before launch.
+- **IndexNow is not implemented.** The brief asks for a generated verification key, but section 16 forbids inventing verification tokens, so the key and submission workflow are owner actions. No submission is performed.
+- **security.txt is not added.** No verified security contact was found beyond a personal email address.
+- **Crawler tokens are unverified.** The crawler names come from the brief and were not re-checked against each vendor's documentation in this pass.
+- **Keyword research is not done.** No search volumes or difficulty scores were fabricated, and none were collected.
+- **Analytics and search-console verification are owner actions.** No tokens or IDs were added.
+- **Preview deployments are not blocked from indexing by this change.** Preview hosts need a `noindex` policy decided by the owner.
+- **README wording.** `README.md` describes a single campus. Align it with the multi-college statements before launch.
+- **Lighthouse and accessibility baselines were not measured.**
+- **Automated SEO checks are not wired into CI.** `seo:audit` exists but is not in `.github/workflows/ci.yml`.
 
 ## Decisions requiring owner approval
 
-- Whether multi-college language may appear on public pages, given the single-campus README.
-- Whether to enable IndexNow submissions in production.
+- Whether to enable IndexNow submissions in production, and where the key file should live.
 - Whether to enable Google Analytics 4 or use a privacy-respecting alternative.
-- Whether to allow training crawlers (default: restricted).
-- Whether to open the draft PR now or after the baseline measurements.
+- Whether to allow training crawlers (default: disallowed).
+- Whether preview deployments should be marked `noindex`.
+- Whether to open the draft PR now or after the baselines are recorded.
 
 ## Commands
 
-Commands are taken from `CLAUDE.md`. Run them from the repository root after `npm install`:
+Run from the repository root after `npm install`:
 
+- Build: `npm run build`
+- SEO audit on the built client: `npm run seo:audit`
 - Lint: `npm run lint`
 - Typecheck: `npm run typecheck`
 - Tests: `npm test`
 - Browser end-to-end: `npm run test:e2e`
-- Build: `npm run build`
-
-No SEO-specific command exists yet.
 
 ## Latest test results
 
-Not run in this milestone. Audit only.
+None for milestone 2. Milestone 1 made no code changes.
 
 ## Next recommended action
 
-Establish baselines: run the existing lint, typecheck, unit and build commands on `main`, record results in this file, then start the technical SEO architecture (single source of truth for public routes and canonical domain) in a separate commit.
+1. Owner: run `npm run build && npm run seo:audit`, then the full lint, typecheck and test suite, and fix anything they report.
+2. Owner: verify the `X-Robots-Tag` behaviour on the production public pages (see limitations).
+3. Next engineering pass: prerender public page bodies, add the audit to CI, record baselines.

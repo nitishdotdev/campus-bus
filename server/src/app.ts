@@ -261,7 +261,7 @@ export function createApp(opts: AppOptions): express.Express {
     const privateShell = path.join(dir, 'app.html');
     const generatedSitemap = path.join(dir, 'sitemap.xml');
     const publicHtml = new Map([['/', indexFile]]);
-    for (const page of ['how-it-works', 'about', 'privacy', 'terms', 'contact', 'faq', 'code-of-conduct']) {
+    for (const page of ['how-it-works', 'about', 'privacy', 'terms', 'contact', 'faq', 'code-of-conduct', 'features', 'live-bus-tracking', 'for-students', 'for-drivers', 'for-colleges']) {
       const file = path.join(dir, `${page}.html`);
       if (existsSync(file)) publicHtml.set(`/${page}`, file);
     }
@@ -296,12 +296,13 @@ export function createApp(opts: AppOptions): express.Express {
       app.get(route, (_req, res) => { res.type('html').send(html); });
     }
     if (siteOrigin) {
+      // robots.txt is generated at build time (client/vite.config.ts); reuse it and point it at this deployment's origin.
+      const builtRobots = path.join(dir, 'robots.txt');
       app.get('/robots.txt', (_req, res) => {
-        res.type('text/plain').send(`User-agent: *
-Disallow:
-
-Sitemap: ${siteOrigin}/sitemap.xml
-`);
+        if (!existsSync(builtRobots)) return res.sendStatus(404);
+        const text = readFileSync(builtRobots, 'utf8');
+        const rebased = buildOrigin ? text.replaceAll(buildOrigin, siteOrigin) : text;
+        res.type('text/plain').send(rebased.includes('Sitemap:') ? rebased : `${rebased.trimEnd()}\n\nSitemap: ${siteOrigin}/sitemap.xml\n`);
       });
     }
 

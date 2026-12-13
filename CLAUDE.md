@@ -99,6 +99,7 @@ docs/              API, deployment, architecture, GPS device test
   - Test responsive changes at the widths in `DESIGN.md`, and inspect screenshots by eye before reporting them as correct.
 - No TODOs in core flows, no fake buttons, no silent failures, no production mock data.
 - Do not add dependencies casually. Check the advisory status (`npm audit`) first.
+- SEO and structured data: public routes, titles, descriptions and the canonical origin come only from `client/src/lib/publicSite.ts`. Head metadata, JSON-LD, robots.txt and llms.txt come from `client/src/lib/publicMetadata.ts` and the build in `client/vite.config.ts`. Do not add a second source. Structured data must describe only what the page shows. Do not add ratings, prices, addresses, partner colleges or social profiles without a verified source. Run `npm run seo:audit` after a client build when changing public pages.
 
 ## Safety rules for agents
 

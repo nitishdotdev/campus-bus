@@ -9,6 +9,7 @@ import { Landing } from './pages/Landing';
 import { PublicLayout } from './components/public/PublicLayout';
 import { PublicMetadata } from './components/public/PublicMetadata';
 import { About, CodeOfConduct, Contact, FrequentlyAskedQuestions, HowItWorks, Privacy, Terms } from './pages/PublicPages';
+import { Features, ForColleges, ForDrivers, ForStudents, LiveBusTracking } from './pages/ProductPages';
 import { ChooseRole } from './pages/ChooseRole';
 import { PublicAuth } from './components/auth/AuthLayout';
 import { SignIn } from './pages/SignIn';
@@ -72,6 +73,11 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="/contact" element={<Contact />} />
       <Route path="/faq" element={<FrequentlyAskedQuestions />} />
       <Route path="/code-of-conduct" element={<CodeOfConduct />} />
+      <Route path="/features" element={<Features />} />
+      <Route path="/live-bus-tracking" element={<LiveBusTracking />} />
+      <Route path="/for-students" element={<ForStudents />} />
+      <Route path="/for-drivers" element={<ForDrivers />} />
+      <Route path="/for-colleges" element={<ForColleges />} />
     </Route>
     <Route path="/choose-role" element={<PublicAuth><ChooseRole /></PublicAuth>} />
     <Route path="/signup" element={<PublicAuth><SignUp /></PublicAuth>} />

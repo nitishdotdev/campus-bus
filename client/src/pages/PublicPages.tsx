@@ -6,7 +6,7 @@ import { AccountLink } from '../components/public/PublicLayout';
 import { FaqAnswers } from '../components/public/FaqAnswers';
 import { campusRoles, externalRel, socialLinks, supportEmail } from '../lib/publicSite';
 
-function PageHeader({ title, intro }: { title: string; intro: string }) {
+export function PageHeader({ title, intro }: { title: string; intro: string }) {
   return (
     <header className="lp-info-header">
       <div><h1>{title}</h1><p>{intro}</p></div>
