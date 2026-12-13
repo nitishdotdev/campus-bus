@@ -35,6 +35,11 @@ export function Landing() {
             <AccountLink className="lp-button lp-primary" tracking />
             <Link className="lp-button" to="/about">About CampusBus</Link>
           </div>
+          <ul className="lp-hero-stickers" aria-label="CampusBus highlights">
+            <li className="lp-sticker lp-green">Live GPS</li>
+            <li className="lp-sticker lp-blue">Real-time</li>
+            <li className="lp-sticker lp-pink">3 roles</li>
+          </ul>
         </div>
         <TrackingPreview />
       </div>
