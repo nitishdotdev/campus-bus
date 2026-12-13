@@ -56,7 +56,7 @@ try {
   await page.goto(base + '/faq');
   await page.getByText('How do I track my campus bus?', { exact: true }).press('Enter');
   assert.ok(await page.getByText(/select your bus or route/).isVisible());
-  await page.waitForFunction(() => document.title === 'Frequently Asked Questions | CampusBus');
+  await page.waitForFunction(() => globalThis.document.title === 'Frequently Asked Questions | CampusBus');
   assert.deepEqual(failures, []);
   console.log('Built SEO smoke passed: no-JS FAQ, hydration, demo interaction, navigation.');
 } finally {
