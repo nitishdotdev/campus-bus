@@ -134,3 +134,46 @@ describe('api() reads', () => {
     expect(err).not.toBeInstanceOf(ApiError);
   });
 });
+
+describe('older browsers without newer AbortSignal methods', () => {
+  function hideStaticMethod(name: 'any' | 'timeout') {
+    const descriptor = Object.getOwnPropertyDescriptor(AbortSignal, name);
+    Object.defineProperty(AbortSignal, name, { configurable: true, value: undefined });
+    return () => {
+      if (descriptor) Object.defineProperty(AbortSignal, name, descriptor);
+      else Reflect.deleteProperty(AbortSignal, name);
+    };
+  }
+
+  it('reaches the college directory even without AbortSignal.any', async () => {
+    stubFetch(async () => ok());
+    const restore = hideStaticMethod('any');
+    try {
+      const caller = new AbortController();
+      await expect(api('GET', '/api/auth/student-colleges?q=', undefined, caller.signal)).resolves.toEqual({ ok: true });
+      expect(calls).toHaveLength(1);
+    } finally { restore(); }
+  });
+
+  it('preserves the read budget when AbortSignal.timeout is missing', async () => {
+    const restore = hideStaticMethod('timeout');
+    try {
+      const signal = readSignal(undefined, 20);
+      await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+      expect(isReadTimeout(signal.reason)).toBe(true);
+    } finally { restore(); }
+  });
+
+  it('propagates parent cancellation when both methods are missing', () => {
+    const restoreAny = hideStaticMethod('any');
+    const restoreTimeout = hideStaticMethod('timeout');
+    try {
+      const caller = new AbortController();
+      const signal = readSignal(caller.signal);
+      caller.abort();
+      expect(signal.aborted).toBe(true);
+      expect(isReadTimeout(signal.reason, caller.signal)).toBe(false);
+      expect(readSignal(caller.signal).aborted).toBe(true);
+    } finally { restoreTimeout(); restoreAny(); }
+  });
+});
