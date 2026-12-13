@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { formatKolkataTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
@@ -62,10 +62,14 @@ export function StudentRouteDetailPage() {
       </section>
     );
   }
-  return <RouteDetail route={route} />;
+  return <RouteDetail key={route.id} route={route} />;
 }
 
 function RouteDetail({ route }: { route: RouteDto }) {
+  const navigate = useNavigate();
+  const preferences = useApiData<BoardingPreference>('/api/boarding-preference');
+  const preferred = preferences.data?.preference;
+  const boarding = preferred?.routeId === route.id ? route.stops.find(stop => stop.id === preferred.stopId) : undefined;
   const live = useLiveBuses({ kind: 'route', routeId: route.id, hideDisabled: true });
   const everConnected = useEverConnected(live.connected);
   const buses: MapBus[] = useMemo(
@@ -82,8 +86,11 @@ function RouteDetail({ route }: { route: RouteDto }) {
     <section className="nb-page" aria-labelledby="route-title">
       <p><Link to="/student/routes" className="nb-backlink">← Saved Routes</Link></p>
       <h1 id="route-title" className="nb-page-title">{route.name}</h1>
-      <SaveRouteButton routeId={route.id} />
-      <BoardingForm key={route.id} route={route} />
+      <div className="nb-route-actions">
+        <SaveRouteButton routeId={route.id} />
+        <Link className="nb-btn nb-btn-yellow" to={`/student?route=${route.id}#live-panel`}>Track this route →</Link>
+      </div>
+      <BoardingForm route={route} preferences={preferences} />
       <div className="nb-route-layout">
         <div className="nb-panel nb-map-panel">
           <header className="nb-panel-head nb-yellow">
@@ -92,8 +99,9 @@ function RouteDetail({ route }: { route: RouteDto }) {
           </header>
           {everConnected && !live.connected && <p className="nb-alert nb-alert-warn" role="status">Live updates paused. Showing the last known positions.</p>}
           {live.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
-          <LiveMap stops={route.stops} buses={buses} label={`Live map for ${route.name}`} />
-          <p className="nb-fineprint">Route lines join stops in order. They are schematic, not road directions.</p>
+          <LiveMap stops={route.stops} buses={buses} label={`Live map for ${route.name}`}
+            boardingPosition={boarding?.position}
+            onSelect={id => navigate(`/student?route=${route.id}&bus=${id}#live-panel`)} />
         </div>
 
         <section className="nb-panel" aria-labelledby="buses-heading">
@@ -111,7 +119,7 @@ function RouteDetail({ route }: { route: RouteDto }) {
             <h3>Stops in order</h3>
             <ol className="nb-stop-list">
               {route.stops.map((s) => (
-                <li key={s.position}>{s.name}</li>
+                <li key={s.position}>{s.name}{s.id === boarding?.id && <strong className="nb-boarding-label">Your boarding stop</strong>}</li>
               ))}
             </ol>
           </div>
@@ -122,7 +130,7 @@ function RouteDetail({ route }: { route: RouteDto }) {
 }
 
 export function BusRow({ bus, status, nowMs }: { bus: BusLive; status: TrackingStatus; nowMs: number }) {
-  const ageS = bus.position ? Math.max(0, Math.round((nowMs - Date.parse(bus.position.receivedAt)) / 1000)) : null;
+  const ageS = bus.position ? Math.max(0, Math.round((nowMs - Date.parse(bus.position.recordedAt)) / 1000)) : null;
   const next = bus.completed ? 'Route complete' : bus.nextStopName ?? 'Next stop unknown';
   return (
     <li className="bus-row nb-bus-row">
@@ -137,9 +145,10 @@ export function BusRow({ bus, status, nowMs }: { bus: BusLive; status: TrackingS
       {bus.tripActive && <p className="nb-muted">ETA: {etaLabel(bus, status)}</p>}
       <p className="nb-muted">
         {bus.position
-          ? `Last update ${formatKolkataTime(bus.position.receivedAt)}${ageS !== null ? ` (${ageS}s ago)` : ''}${status === 'STALE' ? ' · last known position' : ''}`
+          ? `Last update ${formatKolkataTime(bus.position.recordedAt)}${ageS !== null ? ` (${ageS}s ago)` : ''}${status === 'STALE' ? ' · last known position' : ''}`
           : 'Location unknown until the driver sends a first fix.'}
       </p>
+      {bus.routeId && <Link className="nb-journey-jump" to={`/student?route=${bus.routeId}&bus=${bus.busId}#live-panel`}>Track {bus.busCode} →</Link>}
     </li>
   );
 }
@@ -158,8 +167,7 @@ function SaveRouteButton({ routeId }: { routeId: number }) {
   );
 }
 
-function BoardingForm({ route }: { route: RouteDto }) {
-  const preferences = useApiData<BoardingPreference>('/api/boarding-preference');
+function BoardingForm({ route, preferences }: { route: RouteDto; preferences: ReturnType<typeof useApiData<BoardingPreference>> }) {
   const [stop, setStop] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -167,12 +175,14 @@ function BoardingForm({ route }: { route: RouteDto }) {
   const preferred = current?.routeId === route.id;
   const chosen = stop ?? (preferred && current.stopId !== null ? String(current.stopId) : '');
   async function update(remove: boolean) {
+    if (busy) return;
     setBusy(true);
     setMessage('');
     try {
       if (remove) await api('DELETE', '/api/boarding-preference');
       else await api('PUT', '/api/boarding-preference', { routeId: route.id, stopId: chosen ? Number(chosen) : null });
-      preferences.reload();
+      preferences.setData({ preference: remove ? null : { routeId: route.id, stopId: chosen ? Number(chosen) : null } });
+      setStop(null);
       setMessage(remove ? 'Boarding preference cleared.' : 'Boarding preference saved.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not update boarding preference.');
@@ -182,10 +192,10 @@ function BoardingForm({ route }: { route: RouteDto }) {
   }
 
   return (
-    <form className="nb-toolbar" onSubmit={(event) => { event.preventDefault(); void update(false); }}>
+    <form className="nb-toolbar nb-boarding-form" onSubmit={(event) => { event.preventDefault(); void update(false); }}>
       <label className="nb-field">
         <span>Preferred boarding stop</span>
-        <select value={chosen} onChange={(event) => setStop(event.target.value)}>
+        <select value={chosen} disabled={busy} onChange={(event) => { setStop(event.target.value); setMessage(''); }}>
           <option value="">No specific stop</option>
           {route.stops.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
@@ -193,7 +203,7 @@ function BoardingForm({ route }: { route: RouteDto }) {
       <button className="nb-btn" type="submit" disabled={busy || !preferences.data}>Set as preferred route</button>
       {preferred && <button className="nb-btn" type="button" disabled={busy} onClick={() => void update(true)}>Clear preference</button>}
       {message && <p role="status">{message}</p>}
-      {preferences.error && <p role="alert">{preferences.error}</p>}
+      {preferences.error && <p role="alert">{preferences.error} <button className="nb-btn" type="button" onClick={preferences.reload}>Retry</button></p>}
     </form>
   );
 }

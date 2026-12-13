@@ -14,3 +14,72 @@
   }
   .nb-navlink .nb-badge { position: absolute; top: -8px; right: -6px; min-width: 22px; height: 22px; font-size: 11px; }
 }
+
+/* The driver also imports student.css. Keep this frame local to the rider. */
+.student-shell .nb-header {
+  background: var(--nb-paper);
+  box-shadow: none;
+}
+.student-shell .nb-wordmark { font-size: clamp(20px, 2vw, 28px); }
+.student-shell .nb-header-label {
+  background: var(--lp-blue);
+  border: 2px solid #111;
+  border-radius: 0;
+  box-shadow: 2px 2px 0 #111;
+  padding: 4px 10px;
+  font: 900 13px var(--font);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.student-shell .nb-main { max-width: 1720px; width: 100%; margin-inline: auto; }
+.student-shell .nb-sidebar { background: var(--nb-paper); }
+.student-shell .nb-sidebar-top {
+  flex-flow: row nowrap;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 2px dashed;
+}
+.student-shell .nb-sidebar-portrait { width: 60px; height: 60px; flex: none; }
+.student-shell .nb-pass-name { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.student-shell .nb-pass-name span {
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: .1em;
+  font-weight: 800;
+}
+.student-shell .nb-pass-name strong { font-size: 17px; line-height: 1.1; letter-spacing: -.03em; }
+.student-shell .nb-nav { gap: 6px; }
+.student-shell .nb-navlink {
+  font-size: 14px;
+  border-width: 2px;
+  padding-inline: 9px;
+}
+.student-shell .nb-navlink.active { box-shadow: 3px 3px 0 var(--nb-ink); }
+.student-shell .nb-badge { color: #111; background: var(--lp-pink); }
+.student-shell .nb-logout {
+  flex: none;
+  margin: auto 0 20px;
+  background: var(--nb-paper);
+  color: var(--nb-ink);
+  border-width: 2px;
+  box-shadow: 3px 3px 0 var(--nb-ink);
+}
+.student-shell .nb-logout:hover { color: #111; background: var(--nb-coral); }
+.student-shell :is(button, a, input, select, textarea) { scroll-margin-top: 80px; }
+@media (min-width: 1025px) {
+  .student-shell .nb-body { grid-template-columns: 230px minmax(0, 1fr); }
+  .student-shell .nb-sidebar-sticky { top: 64px; height: calc(100dvh - 64px); }
+}
+@media (max-width: 1024px) {
+  .student-shell .nb-sidebar {
+    position: fixed;
+    inset: 64px 0 auto;
+    max-height: calc(100dvh - 64px);
+  }
+  .student-shell .nb-sidebar-portrait { width: 44px; height: 44px; }
+}
+@media (max-width: 767px) {
+  .student-shell .nb-nav { gap: 12px; }
+  .student-shell .nb-navlink { border-color: var(--nb-ink); }
+  .student-shell .nb-sidebar { inset-block-start: 60px; max-height: calc(100dvh - 60px); }
+}

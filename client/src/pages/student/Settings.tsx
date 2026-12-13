@@ -16,7 +16,7 @@ export function StudentSettingsPage() {
   };
 
   return (
-    <section className="nb-page" aria-labelledby="settings-title">
+    <section className="nb-page nb-ride-settings" aria-labelledby="settings-title">
       <h1 id="settings-title" className="nb-page-title">Settings</h1>
 
       <section className="nb-panel nb-form-panel" aria-labelledby="account-heading">
@@ -37,10 +37,10 @@ export function StudentSettingsPage() {
             <dd>Student</dd>
           </div>
           <div><dt>College</dt><dd>{college.data?.campus.name ?? (college.error ? 'Unavailable' : 'Loading…')}</dd></div>
-          <div><dt>Transport contact</dt><dd>{college.data?.campus.transportEmail ? <a href={`mailto:${college.data.campus.transportEmail}`}>{college.data.campus.transportEmail}</a> : 'Unpublished'}</dd>
+          <div><dt>Transport contact</dt><dd>{college.data?.campus.transportEmail ? <a href={`mailto:${college.data.campus.transportEmail}`}>{college.data.campus.transportEmail}</a> : college.error ? 'Unavailable' : college.data ? 'Unpublished' : 'Loading…'}</dd>
           </div>
         </dl>
-        {college.error && <p className="nb-alert nb-alert-warn" role="alert">{college.error}</p>}
+        {college.error && <p className="nb-alert nb-alert-warn" role="alert">{college.error} <button className="nb-btn" type="button" onClick={college.reload}>Retry</button></p>}
         <p><Link className="nb-btn" to="/account/password">Change password</Link></p>
       </section>
 
@@ -83,7 +83,7 @@ function NotificationSettings() {
   return (
     <section className="nb-panel nb-form-panel" aria-labelledby="notices-heading">
       <header className="nb-panel-head nb-sky"><h2 id="notices-heading">Notifications</h2></header>
-      {saved.error && <p role="alert">{saved.error}</p>}
+      {saved.error && <p role="alert">{saved.error} <button className="nb-btn" type="button" onClick={saved.reload}>Retry</button></p>}
       {saved.loading && !values && <p role="status">Loading notification settings…</p>}
       {values && <form onSubmit={async (event) => {
         event.preventDefault();
@@ -105,12 +105,12 @@ function NotificationSettings() {
           <legend>Show transport updates for</legend>
           {(Object.keys(labels) as (keyof Preferences)[]).map((key) =>
             <label className="nb-radio" key={key}>
-              <input type="checkbox" checked={values[key]} onChange={(event) => setDraft({ ...values, [key]: event.target.checked })} />
+              <input type="checkbox" checked={values[key]} onChange={(event) => { setNotice(null); setDraft({ ...values, [key]: event.target.checked }); }} />
               {labels[key]}
             </label>
           )}
         </fieldset>
-        <button type="submit" className="nb-btn" disabled={busy}>Save notification settings</button>
+        <button type="submit" className="nb-btn" disabled={busy}>{busy ? 'Saving…' : 'Save notification settings'}</button>
       </form>}
       {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     </section>

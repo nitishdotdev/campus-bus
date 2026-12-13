@@ -1,3 +1,5 @@
+import { arrivalLabel } from '../../lib/currentForecast';
+import { useServiceNotices } from '../../components/ServiceNotices';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { formatKolkataTime } from '@campusbus/shared';
@@ -13,6 +15,7 @@ type StopLike = { name: string; position: number };
 export function AvailableBusesPage() {
   const { routes, routesError, savedRoutes, savedRoutesError, savingRoute, toggleSavedRoute } = useStudent();
   const fleet = useAccessibleFleet(routes);
+  const service = useServiceNotices();
   const [query, setQuery] = useState('');
   const [params, setParams] = useSearchParams();
   const trip = (params.get('trip') ?? 'all') as TripFilter;
@@ -21,7 +24,10 @@ export function AvailableBusesPage() {
   const [boarding, setBoarding] = useState('');
   const [destination, setDestination] = useState('');
   const stops = [...new Set(routes?.flatMap((route) => route.stops.map((stop) => stop.name)))].sort();
-  const destinations = [...new Set(routes?.flatMap((route) => route.stops.at(-1)?.name ?? []))].sort();
+  const destinations = [...new Set(routes?.flatMap(route => {
+    const from = boarding ? route.stops.findIndex(stop => stop.name === boarding) : 0;
+    return from === -1 ? [] : route.stops.slice(from + 1).map(stop => stop.name);
+  }))].sort();
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -36,7 +42,8 @@ export function AvailableBusesPage() {
       if (trip === 'inactive' && b.tripActive) return false;
       if (savedOnly && (b.routeId === null || !savedRoutes?.includes(b.routeId))) return false;
       if (boarding && !route?.stops.some((stop) => stop.name === boarding)) return false;
-      if (destination && route?.stops.at(-1)?.name !== destination) return false;
+      if (destination && !route?.stops.some((stop, index) => stop.name === destination &&
+        index > (boarding ? route.stops.findIndex(origin => origin.name === boarding) : 0))) return false;
       if (!q) return true;
       return [b.busCode, b.registrationNumber ?? '', b.routeName, route?.code ?? '', ...(route?.stops.map((stop) => stop.name) ?? [])]
         .some((value) => value.toLowerCase().includes(q));
@@ -46,13 +53,14 @@ export function AvailableBusesPage() {
       Number(savedRoutes?.includes(b.routeId ?? -1) ?? false) - Number(savedRoutes?.includes(a.routeId ?? -1) ?? false));
     if (sort === 'departure') {
       const order = new Map(routes?.map((route) => {
-        const next = nextDeparture([route]);
+        const next = nextDeparture([route], fleet.nowMs, (scheduleId, date) => Boolean(service.data?.notices.some(
+          notice => notice.scheduleId === scheduleId && notice.serviceDate === date && notice.status === 'cancelled')));
         return [route.id, next ? `${next.offset}:${next.schedule.departureTime}` : '9'];
       }));
       chosen.sort((a, b) => (order.get(a.routeId ?? -1) ?? '9').localeCompare(order.get(b.routeId ?? -1) ?? '9'));
     }
     return chosen;
-  }, [fleet.buses, routes, query, trip, savedRoutes, savedOnly, boarding, destination, sort]);
+  }, [fleet.buses, fleet.nowMs, service.data, routes, query, trip, savedRoutes, savedOnly, boarding, destination, sort]);
 
   const loading = routes === null && !routesError || (routes !== null && !fleet.loaded);
   const filtersActive = Boolean(query || trip !== 'all' || savedOnly || boarding || destination || sort !== 'bus');
@@ -64,7 +72,7 @@ export function AvailableBusesPage() {
   return (
     <section className="nb-page" aria-labelledby="buses-title">
       <h1 id="buses-title" className="nb-page-title">Available Buses</h1>
-      <p className="nb-muted">Buses on routes open to you. Positions update every few seconds while the page is open.</p>
+      <p className="nb-muted">Choose your boarding stop and destination to find buses travelling in the right direction.</p>
 
       <div className="nb-toolbar nb-toolbar-filters" role="search" aria-label="Filter buses">
         <label className="nb-field">
@@ -81,7 +89,7 @@ export function AvailableBusesPage() {
             <option value="inactive">Not on a trip</option>
           </select>
         </label>
-        <label className="nb-field"><span>Boarding stop</span><select value={boarding} onChange={(e) => setBoarding(e.target.value)}>
+        <label className="nb-field"><span>Boarding stop</span><select value={boarding} onChange={(e) => { setBoarding(e.target.value); setDestination(''); }}>
           <option value="">Any stop</option>{stops.map((stop) => <option key={stop}>{stop}</option>)}
         </select></label>
         <label className="nb-field"><span>Destination</span><select value={destination} onChange={(e) => setDestination(e.target.value)}>
@@ -100,6 +108,7 @@ export function AvailableBusesPage() {
         </div>
       </div>
 
+      {sort === 'departure' && service.error && <p role="status">Cancellations are unavailable. Sorting by published timetable.</p>}
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Buses could not load: {routesError}</p>}
       {fleet.error && fleet.loaded && !fleet.ok && <p className="nb-alert nb-alert-warn" role="status">{fleet.buses.length ? 'Could not refresh bus positions. Showing the last known values.' : 'Could not load buses. Retrying automatically.'}</p>}
       {savedRoutesError && <p className="nb-alert nb-alert-error" role="alert">{savedRoutesError}</p>}
@@ -122,6 +131,7 @@ export function AvailableBusesPage() {
               key={b.busId}
               bus={b}
               stops={stopList}
+              boarding={boarding}
               isSaved={isSaved}
               savesReady={savedRoutes !== null && savingRoute === null}
               saving={savingRoute !== null && savingRoute === b.routeId}
@@ -134,9 +144,10 @@ export function AvailableBusesPage() {
   );
 }
 
-function BusCard({ bus: b, stops, isSaved, savesReady, saving, onToggleSaved }: {
+function BusCard({ bus: b, stops, boarding, isSaved, savesReady, saving, onToggleSaved }: {
   bus: FleetBus;
   stops: StopLike[];
+  boarding: string;
   isSaved: boolean;
   savesReady: boolean;
   saving: boolean;
@@ -145,6 +156,8 @@ function BusCard({ bus: b, stops, isSaved, savesReady, saving, onToggleSaved }: 
   // Only an active, unfinished trip has a next stop. Only that one stop is highlighted.
   const nextName = b.tripActive && !b.completed ? b.nextStopName ?? null : null;
   const nextIndex = b.tripActive && !b.completed ? b.nextStopIndex : -1;
+  const pickup = boarding ? stops.find(stop => stop.name === boarding) : undefined;
+  const prediction = b.forecast?.stops.find(stop => stop.position === pickup?.position);
   const speed = b.status === 'LIVE' && b.position?.speedMps != null ? `${Math.round(b.position.speedMps * 3.6)} km/h` : 'Unavailable';
   const tripState = b.tripActive ? (b.completed ? 'Route complete' : 'In progress') : 'Not on a trip';
   const hasCapacity = b.capacity != null && b.capacity > 0;
@@ -181,8 +194,11 @@ function BusCard({ bus: b, stops, isSaved, savesReady, saving, onToggleSaved }: 
         {nextName ? <>Next stop: <strong>{nextName}</strong></> : b.completed && b.tripActive ? 'Route complete' : 'No next stop yet'}
         {b.tripActive && <span className="nb-bus-eta"> · ETA {etaLabel(b, b.status)}</span>}
       </p>
+      {pickup && <p className="nb-pickup"><strong>{pickup.name}</strong>
+        {pickup.position < nextIndex || b.completed ? 'Already passed' : prediction
+          ? arrivalLabel(prediction.etaS, prediction.uncertaintyS) : 'No reliable ETA yet'}</p>}
       <p className="nb-bus-meta">
-        Registration {b.registrationNumber ?? 'unpublished'} · Last GPS fix {b.position ? formatKolkataTime(b.position.receivedAt) : 'none yet'}
+        Registration {b.registrationNumber ?? 'unpublished'} · Last GPS fix {b.position ? formatKolkataTime(b.position.recordedAt) : 'none yet'}
       </p>
 
       {stops.length > 0 && (
@@ -192,6 +208,7 @@ function BusCard({ bus: b, stops, isSaved, savesReady, saving, onToggleSaved }: 
             return (
               <li key={stop.position} className={isNext ? 'is-next' : undefined} aria-current={isNext ? 'step' : undefined}>
                 {stop.name}
+                {stop.position < nextIndex && <span className="nb-stop-tag">Passed</span>}
                 {isNext && <span className="nb-stop-tag">Next</span>}
               </li>
             );
