@@ -166,7 +166,7 @@ test('public browsing loads no optional analytics or tracking cookies', async ({
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Footer navigation' }).getByRole('link', { name: 'Privacy' }).click();
   await expect(page.getByRole('heading', { name: 'Cookies and browser storage' })).toBeVisible();
-  await expect(page.getByText('CampusBus does not use optional analytics or advertising trackers in this release.')).toBeVisible();
+  await expect(page.getByText('CampusBus does not use third-party analytics trackers, session recordings or advertising trackers.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Operational diagnostics' })).toBeVisible();
   const urls = [...requests].map((url) => new URL(url));

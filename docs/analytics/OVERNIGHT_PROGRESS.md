@@ -113,3 +113,16 @@ production recovery point.
   cases and 5 date/report unit checks passed. These are not production data
   or a substitute for exact-head hosted checks and a fresh production
   recovery point.
+
+### Hosted browser regression repair
+
+Hosted CI on `d25f9e0` passed 226 browser checks per engine; the same two
+assertions failed in Chromium, Firefox and WebKit. The privacy test referenced
+superseded copy and the section-picker test assumed only 12 destinations.
+The repair keeps the public no-tracker cookie and network assertions, checks
+the current disclosure, and verifies the names/values of all 14 destinations
+while preserving keyboard, browser history, and 320px viewport coverage.
+No application or collection code changed. Both repairs, private report and
+observed retention passed four local Chromium checks on a disposable
+PostgreSQL/API stack, plus scoped lint and E2E typecheck. The repaired revision
+still needs the exact hosted three-browser matrix and separate release gates.
