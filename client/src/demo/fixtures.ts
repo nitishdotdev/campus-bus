@@ -89,6 +89,8 @@ export const DEMO_BUSES: DemoBusFixture[] = [
 ];
 
 /** Never reuse a fixture identity for a renamed or newly created vehicle. */
+export const DEMO_VISITOR_DRIVER_NAME = 'Varun Kapoor';
+
 export function demoBusName(busId: number, busCode: string): string | undefined {
   return DEMO_BUSES.find(bus => bus.id === busId && bus.code === busCode)?.displayName;
 }

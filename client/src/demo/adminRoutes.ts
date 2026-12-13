@@ -1,5 +1,6 @@
 import { haversineMeters, INCIDENT_TYPES } from '@campusbus/shared';
 import { DEMO_ROUTES } from './fixtures';
+import { demoRoadLegs } from './geography';
 import {
   assignedDriverName, recordAudit, type AdminAssignment, type AdminBus, type AdminRoute,
   type DemoAdminState
@@ -10,7 +11,7 @@ import { finishTrip, type DemoIncident, type DemoWorkspace, type TripLogEntry } 
 
 // College Admin endpoints for the public demo. Every read and write uses the visitor's in-memory workspace.
 // Anything that would reach a real service is answered with DEMO_UNSUPPORTED (invitations, password resets),
-// and route geometry is computed locally from synthetic campus coordinates, so no request leaves the tab.
+// and route previews use the offline demo road extract, so no request leaves the tab.
 
 const DAY_MS = 86_400_000;
 const TELEMETRY_INTERVAL_S = 5;
@@ -18,6 +19,7 @@ const TELEMETRY_RETENTION_DAYS = 30;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SYNTHETIC_ROUTE_SPEED_MPS = 7;
+const DEMO_LANDMARK_RADIUS_M = 75;
 
 type Admin = DemoAdminState;
 
@@ -249,10 +251,14 @@ const CAMPUS_PLACES: { label: string; lat: number; lng: number }[] = (() => {
 })();
 
 function previewRoute(stops: StopInput[]) {
+  const legs = demoRoadLegs(stops);
+  if (!legs) fail(422, 'DEMO_ROAD_UNAVAILABLE', 'A demo road is available only between supported landmarks.');
+  // The simulator loops, but the builder previews the requested journey, not a return to the depot.
+  const geometry = legs.slice(0, -1).flatMap((leg, index) => leg.slice(index === 0 ? 0 : 1).map(point => ({ ...point })));
   let distanceM = 0;
-  for (let i = 1; i < stops.length; i++) distanceM += haversineMeters(stops[i - 1]!, stops[i]!);
+  for (let i = 1; i < geometry.length; i++) distanceM += haversineMeters(geometry[i - 1]!, geometry[i]!);
   return {
-    geometry: stops.map((stop) => ({ lat: stop.lat, lng: stop.lng })),
+    geometry,
     distanceM: Math.round(distanceM),
     durationS: Math.round(distanceM / SYNTHETIC_ROUTE_SPEED_MPS)
   };
@@ -271,7 +277,8 @@ function reportsFor(ws: DemoWorkspace, nowMs: number, days: number) {
   });
   const completed = trips.filter((item) => item.endedMs !== null);
   const durations = completed.map((item) => ((item.endedMs as number) - item.startedMs) / 60_000);
-  const busesWithFix = demoBusStates(ws, nowMs).filter((bus) => bus.tripActive);
+  const runningBuses = demoBusStates(ws, nowMs).filter((bus) => bus.tripActive);
+  const busesWithFix = runningBuses.filter((bus) => bus.position !== null);
   const activeBuses = admin.buses.filter((bus) => !bus.archived && bus.status === 'active');
 
   const byDay: { day: string; started: number; ended: number }[] = [];
@@ -303,7 +310,7 @@ function reportsFor(ws: DemoWorkspace, nowMs: number, days: number) {
       activeBuses: activeBuses.length,
       disabledBuses: admin.buses.filter((bus) => !bus.archived && bus.status === 'disabled').length,
       busesWithFixInWindow: busesWithFix.length,
-      busesOnTripNow: busesWithFix.length,
+      busesOnTripNow: runningBuses.length,
       gpsAvailabilityPct: activeBuses.length === 0 ? null : Math.round((busesWithFix.length / activeBuses.length) * 100)
     },
     trips: {
@@ -650,7 +657,7 @@ export const ADMIN_ROUTES: Route[] = [
         const d = haversineMeters({ lat, lng }, place);
         return best === null || d < best.d ? { ...place, d } : best;
       }, null);
-      return { matches: nearest ? [{ label: nearest.label, lat: nearest.lat, lng: nearest.lng }] : [] };
+      return { matches: nearest && nearest.d <= DEMO_LANDMARK_RADIUS_M ? [{ label: nearest.label, lat: nearest.lat, lng: nearest.lng }] : [] };
     }
   },
   {

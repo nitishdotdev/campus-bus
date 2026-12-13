@@ -153,6 +153,22 @@ describe('shared College Admin demo workspace', () => {
     await expect(handleDemoRequest('GET', '/api/driver/trips?status=ended')).resolves.toMatchObject({ total: 2 });
   });
 
+  it('previews roads only up to the requested destination and declines unknown demo locations', async () => {
+    const stops = DEMO_ROUTES[0]!.stops.slice(0, 3).map(({ name, lat, lng }, position) => ({ name, lat, lng, position }));
+    const preview = '/api/admin/route-builder/preview';
+    const road = await handleDemoRequest('POST', preview, { stops }) as { geometry: { lat: number; lng: number }[] };
+    expect(road.geometry.length).toBeGreaterThan(stops.length);
+    expect(road.geometry[0]).toEqual({ lat: stops[0]!.lat, lng: stops[0]!.lng });
+    expect(road.geometry.at(-1)).toEqual({ lat: stops[2]!.lat, lng: stops[2]!.lng });
+    const away = { lat: stops[0]!.lat + 0.1, lng: stops[0]!.lng };
+    await expect(handleDemoRequest('POST', preview, { stops: [{ ...stops[0], ...away }, stops[1]] }))
+      .rejects.toMatchObject({ code: 'DEMO_ROAD_UNAVAILABLE' });
+    await expect(handleDemoRequest('POST', '/api/admin/route-builder/reverse', away)).resolves.toEqual({ matches: [] });
+    await expect(handleDemoRequest('POST', '/api/admin/route-builder/reverse', {
+      lat: stops[0]!.lat, lng: stops[0]!.lng
+    })).resolves.toMatchObject({ matches: [{ label: stops[0]!.name }] });
+  });
+
   it('publishes and archives a demo announcement for Dashboard readers', async () => {
     const created = await handleDemoRequest('POST', '/api/admin/announcements', {
       title: 'Library stop notice', body: 'A simulated service notice.'

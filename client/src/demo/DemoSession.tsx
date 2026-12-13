@@ -5,6 +5,7 @@ import { AuthContext, type AuthState, type SessionUser } from '../lib/auth';
 import { registerDemoCleanup } from '../lib/demoLifecycle';
 import { PathBaseContext } from '../lib/rolePath';
 import { handleDemoRequest } from './adapter';
+import { DEMO_VISITOR_DRIVER_NAME } from './fixtures';
 import { endDemoWorkspace, ensureDemoWorkspace, isDemoExpired, startDemoWorkspace } from './store';
 import './demo.css';
 
@@ -18,7 +19,7 @@ export type DemoRole = 'student' | 'driver' | 'admin';
 
 const DEMO_USERS: Record<DemoRole, SessionUser> = {
   student: { id: 0, email: 'student@demo.example', fullName: 'Demo Student', role: 'student' },
-  driver: { id: 0, email: 'driver@demo.example', fullName: 'Demo Driver', role: 'driver' },
+  driver: { id: 0, email: 'driver@demo.example', fullName: DEMO_VISITOR_DRIVER_NAME, role: 'driver' },
   admin: { id: 0, email: 'admin@demo.example', fullName: 'Demo College Admin', role: 'admin' }
 };
 
