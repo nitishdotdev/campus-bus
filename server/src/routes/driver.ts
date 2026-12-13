@@ -52,38 +52,43 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
 
   router.get('/assignment', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
-    const { rows } = await db.query<{
-      id: number;
-      bus_id: number;
-      bus_code: string;
-      driver_acknowledged_at: Date | null;
-      bus_capacity: number;
-      bus_status: string;
-      route_id: number;
-      route_code: string;
-      route_name: string;
-    }>(
-      `SELECT a.id, a.driver_acknowledged_at, a.bus_id, b.code AS bus_code, b.capacity AS bus_capacity, b.status AS bus_status,
-              a.route_id, r.code AS route_code, r.name AS route_name
-         FROM assignments a JOIN buses b ON b.id = a.bus_id JOIN routes r ON r.id = a.route_id
-        WHERE a.driver_id = $1 AND a.active`,
-      [req.user!.id]
-    );
-    const a = rows[0];
-    const route = a ? await getRoute(db, a.route_id, false) : null;
-    const trip = await db.query<TripRow>(
-      "SELECT * FROM trips WHERE driver_id = $1 AND status = 'active' LIMIT 1",
-      [req.user!.id]
-    );
-    res.json({
-      assignment: a
-        ? { id: a.id, acknowledgedAt: a.driver_acknowledged_at, busId: a.bus_id, busCode: a.bus_code, routeId: a.route_id, routeCode: a.route_code, routeName: a.route_name }
-        : null,
-      bus: a ? { capacity: a.bus_capacity, status: a.bus_status } : null,
-      route,
-      activeTrip: trip.rows[0] ? toTripSummary(trip.rows[0]) : null,
-      telemetryIntervalMs: 5000
+    // Read the assignment, stops and trip on one tenant-bound connection. A
+    // replacement cannot interleave and return a new trip beside the old bus.
+    const snapshot = await withTransaction(db, async (c) => {
+      const { rows } = await c.query<{
+        id: number;
+        bus_id: number;
+        bus_code: string;
+        driver_acknowledged_at: Date | null;
+        bus_capacity: number;
+        bus_status: string;
+        route_id: number;
+        route_code: string;
+        route_name: string;
+      }>(
+        `SELECT a.id, a.driver_acknowledged_at, a.bus_id, b.code AS bus_code, b.capacity AS bus_capacity, b.status AS bus_status,
+                a.route_id, r.code AS route_code, r.name AS route_name
+           FROM assignments a JOIN buses b ON b.id = a.bus_id JOIN routes r ON r.id = a.route_id
+          WHERE a.driver_id = $1 AND a.active FOR SHARE OF a`,
+        [req.user!.id]
+      );
+      const a = rows[0];
+      const route = a ? await getRoute(c, a.route_id, false, req.user!.id) : null;
+      const trip = a ? await c.query<TripRow>(
+        "SELECT * FROM trips WHERE driver_id = $1 AND assignment_id = $2 AND status = 'active' LIMIT 1",
+        [req.user!.id, a.id]
+      ) : null;
+      return {
+        assignment: a
+          ? { id: a.id, acknowledgedAt: a.driver_acknowledged_at, busId: a.bus_id, busCode: a.bus_code, routeId: a.route_id, routeCode: a.route_code, routeName: a.route_name }
+          : null,
+        bus: a ? { capacity: a.bus_capacity, status: a.bus_status } : null,
+        route,
+        activeTrip: trip?.rows[0] ? toTripSummary(trip.rows[0]) : null,
+        telemetryIntervalMs: 5000
+      };
     });
+    res.json(snapshot);
   });
 
   // Explicit, optional acceptance. Identify the exact assignment the driver saw so a delayed
@@ -251,6 +256,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
   router.post('/trips/:id/end', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const trip = await endTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, idParam(req.params.id));
+    hub.notifyUser(req.user!.id, 'trip:ended', {});
     hub.publishOperation(req.user!.collegeId, 'transport');
     res.json({ trip });
   });

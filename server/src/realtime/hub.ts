@@ -7,7 +7,7 @@ import pg from 'pg';
 import { collegeDb, type Db } from '../db.js';
 import { REVOCATION_CHANNEL, type SessionScope } from '../lib/sessions.js';
 import { consumeSocketTicket, validPlatformSockets, validSocketTicket } from '../lib/socketTickets.js';
-import { driverRouteSnapshot, routeSnapshot, studentRouteSnapshot, fleetRows, platformFleetSnapshot, toBusLive } from '../services/live.js';
+import { assignedRecipient, driverRouteSnapshot, routeSnapshot, studentRouteSnapshot, fleetRows, platformFleetSnapshot, toBusLive } from '../services/live.js';
 
 export type OperationChange = 'announcements' | 'incidents' | 'transport';
 
@@ -41,6 +41,8 @@ const PLATFORM_FLEET = 'platform:fleet';
 const PLATFORM_OPERATIONS = 'platform:operations';
 const chatRoom = (collegeId: number, tripId: number) => `college:${collegeId}:chat:${tripId}`;
 const chatSchema = z.strictObject({ tripId: z.number().int().positive() });
+const routeRoom = (collegeId: number, routeId: number, role: 'student' | 'admin') =>
+  `college:${collegeId}:route:${routeId}:${role}`;
 const routeIdSchema = z.strictObject({ routeId: z.number().int().positive() });
 const driverRoom = (driverId: number, routeId: number) => `driver-route:${driverId}:${routeId}`;
 type Ack = (response: { ok: true; buses: BusLive[]; serverTime: string } | { ok: false; error: { code: string; message: string } }) => void;
@@ -142,58 +144,91 @@ export function attachRealtime(
     expiry.unref();
     socket.once('disconnect', () => clearTimeout(expiry));
 
+    // Discard an in-flight join when the user navigates away or sends a newer request.
+    // Only keep entries for pending requests, never for every room a socket has visited.
+    const joining = new Map<string, symbol>();
+    const roomFor = (routeId: number) => me.role === 'driver'
+      ? driverRoom(me.userId, routeId)
+      : routeRoom(me.collegeId, routeId, me.role);
+    const leave = (room: string) => {
+      joining.delete(room);
+      void socket.leave(room);
+    };
+
     socket.on('route:subscribe', async (payload: unknown, ack?: Ack) => {
+      if (typeof ack !== 'function') return;
+      const parsed = routeIdSchema.safeParse(payload);
+      if (!parsed.success) return ack({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'Invalid route.' } });
+      const { routeId } = parsed.data;
+      const room = roomFor(routeId);
+      const request = Symbol();
+      joining.set(room, request);
+      const current = () => socket.connected && joining.get(room) === request;
+      const denied = () => {
+        leave(room);
+        ack({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
+      };
       try {
-        const { routeId } = routeIdSchema.parse(payload);
-        if (me.role === 'driver') {
-          // Join before reading the snapshot: an update published while the snapshot is
-          // being read is then delivered too, and the client keeps the newer version.
-          await socket.join(driverRoom(me.userId, routeId));
-          const buses = await driverRouteSnapshot(db, routeId, me.userId, deps.thresholds);
-          if (!buses) {
-            void socket.leave(driverRoom(me.userId, routeId));
-            return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
-          }
-          return ack?.({ ok: true, buses, serverTime: new Date().toISOString() });
-        }
-        const { rows } = await db.query<{ status: string }>('SELECT status FROM routes WHERE id = $1', [routeId]);
-        const route = rows[0];
-        if (!route || (route.status !== 'active' && me.role !== 'admin')) {
-          return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
-        }
-        await socket.join(`college:${me.collegeId}:route:${routeId}`);
-        // A student gets the same availability rule as GET /api/buses and GET /api/routes/:id/live.
-        const buses = me.role === 'admin'
-          ? await routeSnapshot(db, routeId, deps.thresholds)
-          : await studentRouteSnapshot(db, routeId, deps.thresholds);
-        ack?.({ ok: true, buses, serverTime: new Date().toISOString() });
+        // Authorize before joining. Then read a fresh snapshot inside the room so
+        // a concurrent update is delivered even if it happens during the read.
+        const { rows } = me.role === 'driver'
+          ? await db.query(`SELECT 1 FROM assignments a JOIN routes r ON r.id = a.route_id
+              WHERE a.driver_id = $1 AND a.active AND a.route_id = $2 AND r.status = 'active'`, [me.userId, routeId])
+          : await db.query("SELECT 1 FROM routes WHERE id = $1 AND (status = 'active' OR $2::boolean)", [routeId, me.role === 'admin']);
+        if (!current()) return;
+        if (!rows.length) return denied();
+        await socket.join(room);
+        const buses = me.role === 'driver'
+          ? await driverRouteSnapshot(db, routeId, me.userId, deps.thresholds)
+          : me.role === 'admin'
+            ? await routeSnapshot(db, routeId, deps.thresholds)
+            : await studentRouteSnapshot(db, routeId, deps.thresholds);
+        if (!current()) return;
+        if (!buses) return denied();
+        ack({ ok: true, buses, serverTime: new Date().toISOString() });
       } catch {
-        ack?.({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'Invalid route.' } });
+        if (!current()) return;
+        leave(room);
+        ack({ ok: false, error: { code: 'LIVE_UNAVAILABLE', message: 'Live route is temporarily unavailable.' } });
+      } finally {
+        if (current()) joining.delete(room);
       }
     });
 
     socket.on('route:unsubscribe', (payload: unknown) => {
       const parsed = routeIdSchema.safeParse(payload);
-      if (parsed.success) void socket.leave(me.role === 'driver' ? driverRoom(me.userId, parsed.data.routeId) : `college:${me.collegeId}:route:${parsed.data.routeId}`);
+      if (parsed.success) leave(roomFor(parsed.data.routeId));
     });
 
     socket.on('chat:subscribe', async (payload: unknown, ack?: (result: { ok: boolean }) => void) => {
+      if (typeof ack !== 'function') return;
+      const parsed = chatSchema.safeParse(payload);
+      if (!parsed.success || me.role !== 'student') return ack({ ok: false });
+      const { tripId } = parsed.data;
+      const room = chatRoom(me.collegeId, tripId);
+      const request = Symbol();
+      joining.set(room, request);
       try {
-        const { tripId } = chatSchema.parse(payload);
-        const authorized = me.role === 'student' && await isChatMember(db, tripId, me.userId);
-        if (authorized) await socket.join(chatRoom(me.collegeId, tripId));
-        ack?.({ ok: authorized });
+        const authorized = await isChatMember(db, tripId, me.userId);
+        if (!socket.connected || joining.get(room) !== request) return;
+        if (authorized) await socket.join(room);
+        else leave(room);
+        ack({ ok: authorized });
       } catch {
-        ack?.({ ok: false });
+        if (joining.get(room) === request) leave(room);
+        ack({ ok: false });
+      } finally {
+        if (joining.get(room) === request) joining.delete(room);
       }
     });
 
     socket.on('chat:unsubscribe', (payload: unknown) => {
       const chat = chatSchema.safeParse(payload);
-      if (chat.success) void socket.leave(chatRoom(me.collegeId, chat.data.tripId));
+      if (chat.success) leave(chatRoom(me.collegeId, chat.data.tripId));
     });
 
     socket.on('fleet:subscribe', async (_payload: unknown, ack?: Ack) => {
+      if (typeof ack !== 'function') return;
       if (me.role !== 'admin') {
         return ack?.({ ok: false, error: { code: 'FORBIDDEN', message: 'Admins only.' } });
       }
@@ -249,7 +284,8 @@ export function attachRealtime(
       const hashes = connected.map((socket) => (socket.data as SocketData).sessionHash);
       const { rows } = await deps.db.query<{ token_hash: string }>(
         `SELECT s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id
-         WHERE s.token_hash = ANY($1::text[]) AND s.revoked_at IS NULL AND s.expires_at > now()
+         JOIN colleges c ON c.id = u.college_id AND c.status = 'active'
+         WHERE s.scope = 'college' AND s.token_hash = ANY($1::text[]) AND s.revoked_at IS NULL AND s.expires_at > now()
            AND u.status = 'active' AND NOT u.must_change_password`,
         [hashes]
       );
@@ -346,18 +382,22 @@ export function attachRealtime(
       notifyUser(userId, 'assignment:released', { routeId });
       io.in(`user:${userId}`).socketsLeave(driverRoom(userId, routeId));
     },
-    publishBus(bus: BusLive, collegeId: number, driverId?: number, previousRouteId?: number | null): void {
+    publishBus(bus: BusLive, collegeId: number, _driverId?: number, previousRouteId?: number | null): void {
       const rooms = [`college:${collegeId}:fleet`];
       if (bus.routeId !== null) {
-        rooms.push(`college:${collegeId}:route:${bus.routeId}`);
-        if (driverId !== undefined) rooms.push(driverRoom(driverId, bus.routeId));
+        rooms.push(routeRoom(collegeId, bus.routeId, 'admin'));
+        // Never trust the driver from a prior write to still own this bus.
+        const recipient = assignedRecipient(bus);
+        if (recipient !== undefined) {
+          rooms.push(routeRoom(collegeId, bus.routeId, 'student'), driverRoom(recipient, bus.routeId));
+        }
       }
       io.to(rooms).emit('bus:update', bus);
       publishPlatform(PLATFORM_FLEET, 'bus:update', bus);
       // The previous route's subscribers only learn that the bus is no longer theirs. The new route's
       // data is not sent to them.
       if (previousRouteId !== undefined && previousRouteId !== null && previousRouteId !== bus.routeId) {
-        io.to(`college:${collegeId}:route:${previousRouteId}`).emit('bus:removed', {
+        io.to([routeRoom(collegeId, previousRouteId, 'admin'), routeRoom(collegeId, previousRouteId, 'student')]).emit('bus:removed', {
           busId: bus.busId, routeId: previousRouteId, version: bus.version, serverTime: bus.serverTime
         });
       }

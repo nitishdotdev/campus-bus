@@ -12,6 +12,10 @@ For transition guards and source ownership, see [State and ownership map](STATE_
 4. `server/src/realtime/hub.ts` publishes authorized updates. Keep college queries scoped and platform tickets separate. `shared/src/liveView.ts` reconciles versioned snapshots and removals. `client/src/lib/currentForecast.ts` projects countdowns on the server clock and hides non-live or expired estimates. Never mutate the socket store from a timer.
 5. From the repository root after building shared, run `npm test -w server -- test/arrivals.test.ts` for deterministic traces. For real PostgreSQL and sockets use `cd client && npx playwright test zzzz-four-role-operations --project=chromium --trace off` with local disposable campusbus_e2e only. The harness resets its database. Never use a production URL.
 
+At dwell confirmation, the trip transaction inspects up to 32 preceding samples. Displacement beyond GPS noise plus 2 m/s resets the dwell. A higher reported speed requires positions consistent with a standstill for the entire candidate window. In overlapping fences the bus must be clearly nearer the new marker. Consecutive identical stop coordinates cannot be distinguished and will stall progression. Use distinct surveyed boarding points.
+
+The live predictor compares median reported speeds with several displacement windows over the latest 15 seconds, ending at the last stationary sample. It discounts upload delay, withholds unresolved conflicting speeds and increases uncertainty for sparse readings, positional error and intermediate stops. These margins are heuristics. Timestamp, motion and overlap fixtures live in `shared/test/{telemetry,stops}.test.ts` and `server/test/arrivals.test.ts`.
+
 Stop chords and a 20-second intermediate dwell are low-confidence heuristics. For calibration, first obtain verified direction-specific polylines, version them with ordered stops, and compare predicted versus confirmed arrivals by segment on held-out trips. Measure availability, absolute error and bias before changing confidence. Keep identifiers and raw GPS out of aggregate reports.
 
 ## System overview

@@ -168,7 +168,7 @@ These require any signed-in role.
 
 - `position` is `null` when no accepted fix exists. Never treat a missing position as coordinates.
 - `etaToNextStopS` and `etaUncertaintyS` are `null` when there is not enough reliable speed data.
-- `receivedAt` is the server time of acceptance. Freshness is computed from it, not from the device's `recordedAt`.
+- `receivedAt` is the server time of acceptance. Freshness uses the earlier of receipt and device capture so a delayed fix cannot look fresh.
 - The client computes the tracking status (LIVE, DEGRADED, STALE, OFFLINE, SCHEDULED, UNKNOWN) from `receivedAt`, `accuracyM` and the thresholds above.
 
 ## Driver (role: `driver`)
@@ -191,7 +191,7 @@ These require any signed-in role.
 - `seq`: integer ≥ 1, strictly increasing per trip.
 - `lat`/`lng`: numbers. Range and placeholder checks run in the domain validator.
 - `accuracyM`: 0–10 000. Fixes worse than `GEOFENCE_MAX_ACCURACY_M` do not advance stops.
-- `recordedAt`: must not be in the future and must not be stale beyond the configured window.
+- `recordedAt`: send a zoned ISO timestamp with seconds. Invalid calendar dates, timestamps over 30 seconds ahead, fixes older than 10 minutes and fixes more than 60 seconds before trip start are rejected.
 - `speedMps` ≤ 60 and `headingDeg` 0–360 when present.
 - `source` must match the trip.
 - Rate limit: 120 per minute per driver.

@@ -30,6 +30,7 @@ const RELEASE_GRACE_MS = 250;
 type OperationChange = 'announcements' | 'incidents' | 'transport';
 
 interface Subscriber {
+  room?: string;
   onOperation?: (change: OperationChange) => void;
   subscribe: () => void;
   onUpdate: (bus: BusLive) => void;
@@ -54,6 +55,13 @@ class LiveConnection {
   private socket: Socket | null = null;
   private subscribers = new Set<Subscriber>();
   private connected = false;
+  private pendingJoins = new Map<string, Set<(response?: AckPayload) => void>>();
+  private readonly resume = () => {
+    if (!this.socket || this.connected || !this.retryTimer || !this.subscribers.size) return;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    void this.authenticateAndConnect();
+  };
   private authenticatingSocket: Socket | null = null;
   private delay = RETRY_MIN_MS;
   private releaseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -72,11 +80,20 @@ class LiveConnection {
     } else if (this.connected) {
       subscriber.onConnection(true);
       subscriber.subscribe();
+    } else if (!this.retryTimer && !this.authenticatingSocket && !this.socket.active) {
+      this.scheduleRetry();
     }
   }
 
   remove(subscriber: Subscriber): void {
     this.subscribers.delete(subscriber);
+    const room = subscriber.room;
+    if (room && !Array.from(this.subscribers).some(s => s.room === room)) {
+      this.pendingJoins.delete(room);
+      const [kind, id] = room.split(':');
+      if (this.connected && kind === 'route') this.socket?.emit('route:unsubscribe', { routeId: Number(id) });
+      if (this.connected && kind === 'chat') this.socket?.emit('chat:unsubscribe', { tripId: Number(id) });
+    }
     if (this.subscribers.size === 0 && !this.releaseTimer) {
       this.releaseTimer = setTimeout(() => this.close(), RELEASE_GRACE_MS);
     }
@@ -86,13 +103,23 @@ class LiveConnection {
     if (this.socket && this.connected) this.socket.emit(event, payload, ack);
   }
 
-  emitLiveSubscription(event: string, payload: unknown, ack: (response?: AckPayload) => void): void {
+  emitLiveSubscription(room: string, event: string, payload: unknown, ack: (response?: AckPayload) => void): void {
     if (!this.socket || !this.connected) {
       ack();
       return;
     }
+    // A single ACK can hydrate multiple simultaneous consumers of the same room.
+    const pending = this.pendingJoins.get(room);
+    if (pending) {
+      pending.add(ack);
+      return;
+    }
+    const callbacks = new Set([ack]);
+    this.pendingJoins.set(room, callbacks);
     this.socket.timeout(LIVE_ACK_TIMEOUT_MS).emit(event, payload, (error: Error | null, response?: AckPayload) => {
-      ack(error ? undefined : response);
+      if (this.pendingJoins.get(room) !== callbacks) return;
+      this.pendingJoins.delete(room);
+      for (const callback of callbacks) callback(error ? undefined : response);
     });
   }
 
@@ -105,6 +132,7 @@ class LiveConnection {
       timeout: 10_000
     });
     this.socket = socket;
+    window.addEventListener('online', this.resume);
     socket.on('connect', () => this.handleConnect(socket));
     socket.on('disconnect', () => this.handleDown(socket));
     socket.on('connect_error', () => this.handleDown(socket));
@@ -121,6 +149,7 @@ class LiveConnection {
     const assignmentChanged = () => window.dispatchEvent(new Event(ASSIGNMENT_CHANGED_EVENT));
     socket.on('assignment:released', assignmentChanged);
     socket.on('assignment:assigned', assignmentChanged);
+    socket.on('assignment:updated', assignmentChanged);
     socket.on('assignment:acknowledged', assignmentChanged);
     socket.on('trip:ended', assignmentChanged);
     socket.on('operations:changed', (change: OperationChange) => {
@@ -169,6 +198,7 @@ class LiveConnection {
     if (this.socket !== socket) return;
     socket.auth = {};
     this.connected = false;
+    this.pendingJoins.clear();
     for (const subscriber of this.subscribers) subscriber.onConnection(false);
     this.scheduleRetry();
   }
@@ -179,7 +209,7 @@ class LiveConnection {
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
       if (this.socket === socket && this.subscribers.size > 0 && !this.connected) void this.authenticateAndConnect();
-    }, this.delay);
+    }, this.delay * (0.8 + Math.random() * 0.2));
     this.delay = Math.min(this.delay * 2, RETRY_MAX_MS);
   }
 
@@ -194,6 +224,8 @@ class LiveConnection {
   }
 
   private teardown(): void {
+    window.removeEventListener('online', this.resume);
+    this.pendingJoins.clear();
     clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
     const socket = this.socket;
@@ -258,12 +290,13 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
       if (!authFailed && changed) update({ buses: view.state() });
     };
 
+    const controller = new AbortController();
     const fetchSnapshot = async (): Promise<Snapshot> => {
       if (scope.kind === 'route') {
-        const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', `/api/routes/${scope.routeId}/live`);
+        const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', `/api/routes/${scope.routeId}/live`, undefined, controller.signal);
         return { buses: r.buses, serverTime: r.serverTime };
       }
-      const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', scope.kind === 'platformFleet' ? '/api/super-admin/fleet' : '/api/admin/fleet');
+      const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', scope.kind === 'platformFleet' ? '/api/super-admin/fleet' : '/api/admin/fleet', undefined, controller.signal);
       return { buses: r.buses, serverTime: r.serverTime };
     };
 
@@ -271,12 +304,16 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
       if (!active || authFailed || requestId < appliedSnapshot) return;
       appliedSnapshot = requestId;
       const parsed = Date.parse(serverTime);
-      if (Number.isFinite(parsed)) offsetRef.current = parsed - Date.now();
+      if (Number.isFinite(parsed)) {
+        offsetRef.current = parsed - Date.now();
+        setNowMs(parsed);
+      }
       show(view.snapshot(incoming, checkpoint));
       update({ loaded: true, error: null });
     };
 
     const subscriber: Subscriber = {
+      room: scopeKey,
       subscribe: () => {
         if (authFailed || subscriptionPending || subscriptionReady || !connection.isConnected()) return;
         subscriptionPending = true;
@@ -285,7 +322,7 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
         const payload = scope.kind === 'route' ? { routeId: scope.routeId } : {};
         const checkpoint = view.checkpoint();
         const requestId = ++nextSnapshot;
-        connection.emitLiveSubscription(event, payload, (ack) => {
+        connection.emitLiveSubscription(scopeKey, event, payload, (ack) => {
           if (!active || authFailed || generation !== subscriptionGeneration) return;
           subscriptionPending = false;
           if (ack?.ok && ack.buses && ack.serverTime && connection.isConnected()) {
@@ -300,10 +337,10 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
       // Archive/restore can remove or add a bus without a bus:update payload.
       // Refetch the college admin fleet using the existing tenant-scoped transport signal.
       onOperation: (change) => {
-        if (scope.kind === 'fleet' && change === 'transport') load();
+        if (scope.kind !== 'platformFleet' && change === 'transport') load();
       },
       onRemove: (busId, routeId, version) => {
-        if (scope.kind === 'route' && routeId !== scope.routeId) return;
+        if (scope.kind !== 'route' || routeId !== scope.routeId) return;
         show(view.remove(busId, version));
       },
       onConnection: (isConnected) => {
@@ -324,31 +361,62 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
       }
     };
 
-    const load = () => {
-      if (authFailed) return;
+    // At most one REST request plus one trailing read after an invalidation.
+    // A slow cold start must not spawn a queue of overlapping fallback requests.
+    let reading = false;
+    let invalidated = false;
+    const load = (polling = false) => {
+      if (!active || authFailed) return;
+      if (reading) {
+        if (!polling) invalidated = true;
+        return;
+      }
+      reading = true;
       const checkpoint = view.checkpoint();
       const requestId = ++nextSnapshot;
       fetchSnapshot()
         .then((s) => applySnapshot(s.buses, s.serverTime, checkpoint, requestId))
-        .catch((e: Error) => active && !authFailed && requestId >= appliedSnapshot && update({ error: e.message }));
+        .catch((e: Error) => {
+          if (!active || authFailed || requestId < appliedSnapshot) return;
+          if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
+            // A revoked scope must not retain the last authorized positions.
+            view.snapshot([], view.checkpoint());
+            update({ buses: {}, error: e.message, connected: false });
+            subscriptionReady = false;
+          } else if (!polling || !subscriptionReady) update({ error: e.message });
+        })
+        .finally(() => {
+          reading = false;
+          if (invalidated) {
+            invalidated = false;
+            load();
+          }
+        });
     };
     load();
     connection.add(subscriber);
 
     const poll = setInterval(() => {
-      if (authFailed || (scope.kind !== 'platformFleet' && subscriptionReady)) return;
+      if (authFailed || !navigator.onLine || (scope.kind !== 'platformFleet' && subscriptionReady)) return;
       if (!subscriptionReady) subscriber.subscribe();
-      const checkpoint = view.checkpoint();
-      const requestId = ++nextSnapshot;
-      fetchSnapshot()
-        .then((s) => applySnapshot(s.buses, s.serverTime, checkpoint, requestId))
-        .catch(() => undefined);
+      load(true);
     }, POLL_MS);
+
+    const resume = () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      setNowMs(Date.now() + offsetRef.current);
+      if (!subscriptionReady) subscriber.subscribe();
+      load(true);
+    };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
 
     return () => {
       active = false;
+      controller.abort();
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
       clearInterval(poll);
-      if (scope.kind === 'route') connection.emit('route:unsubscribe', { routeId: scope.routeId }, () => undefined);
       connection.remove(subscriber);
       offsetRef.current = 0;
       setFleet(previous => previous?.key === scopeKey ? undefined : previous);
@@ -414,21 +482,31 @@ export function useAssignmentEvents(): void {
 export function useChatUpdates(tripId: number, reload: () => void) {
   const [connected, setConnected] = useState(false);
   useEffect(() => {
+    let active = true;
+    let joined = false;
+    const room = `chat:${tripId}`;
     const subscriber: Subscriber = {
-      subscribe: () => liveConnection.emit('chat:subscribe', { tripId }, (ack) => {
-        setConnected(ack.ok);
-        if (ack.ok) reload();
+      room,
+      subscribe: () => liveConnection.emitLiveSubscription(room, 'chat:subscribe', { tripId }, (ack) => {
+        if (!active) return;
+        joined = ack?.ok === true;
+        setConnected(joined);
+        if (joined) reload();
       }),
       onChatChange: (changed) => { if (changed === tripId) reload(); },
       onUpdate: () => undefined,
-      onConnection: (up) => { if (!up) setConnected(false); },
-      onAuthError: () => setConnected(false)
+      onConnection: (up) => { if (!up) { joined = false; setConnected(false); } },
+      onAuthError: () => { joined = false; setConnected(false); }
     };
     liveConnection.add(subscriber);
-    const poll = setInterval(reload, POLL_MS);
+    const poll = setInterval(() => {
+      if (!navigator.onLine) return;
+      if (!joined && liveConnection.isConnected()) subscriber.subscribe();
+      reload();
+    }, POLL_MS);
     return () => {
+      active = false;
       clearInterval(poll);
-      liveConnection.emit('chat:unsubscribe', { tripId }, () => undefined);
       liveConnection.remove(subscriber);
     };
   }, [tripId, reload]);
