@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+- `GET /api/driver/trips`: the signed-in driver's own trips, newest first, filterable by status and paginated. Other drivers' trips are never returned.
+- Driver GPS state adds an "insecure page" permission state.
+- The production smoke workflow verifies all three existing account roles, including role boundaries, CSRF, WebSocket ticket reuse and session revocation.
+- Icons for play, pause, stop, alert, navigate and refresh.
+- Available Buses and Schedules pages, built from existing endpoints.
+- Per-browser read state for announcements, used by the unread count.
+
 ### Changed
 - Driver dashboard redesigned in the neubrutalist style, sharing the student shell: header with unread bell and profile menu, eight-item sidebar, welcome banner, four statistic cards from real data, Live Trip & Location map, Current Trip panel, Trip Controls, Quick Actions and Recent Announcements (`docs/DRIVER_DASHBOARD.md`).
 - Driver pages moved to nested routes under `/driver`: Dashboard, My Trips, My Bus, Live Location, Announcements, Trip History and Settings. The old `pages/Driver.tsx` was removed.
@@ -9,27 +17,13 @@
 - End Trip asks for confirmation, keeps map controls below the dialog, and leaves location sharing active if the end request fails.
 - The theme helpers moved to `client/src/lib/theme.ts`. The student layout re-exports them; student behaviour is unchanged.
 - `GET /api/driver/assignment` adds a `bus` object with the bus capacity and status.
-
-### Added
-- `GET /api/driver/trips`: the signed-in driver's own trips, newest first, filterable by status and paginated. Other drivers' trips are never returned.
-- Driver GPS state adds an "insecure page" permission state.
-- The production smoke workflow verifies all three existing account roles, including role boundaries, CSRF, WebSocket ticket reuse and session revocation.
-- Icons for play, pause, stop, alert, navigate and refresh.
-
-### Not added, on purpose
-- Pause and resume stay visible as disabled controls. Private location links, vehicle registration and type, notification preferences, and passenger updates have labelled unavailable states.
-- Driver profile editing remains unavailable. Theme preference is saved on this device.
-
-### Changed
 - Student dashboard redesigned in the neubrutalist style: header with unread bell and profile menu, sidebar navigation, welcome banner, four statistic cards from live data, Live Bus Tracking map with route and bus selection, Tracked Bus panel, Quick Actions and Latest Announcements (`docs/STUDENT_DASHBOARD.md`).
 - Student pages moved to nested routes under `/student`: Dashboard, Available Buses, Routes & Stops, Schedules, Announcements and Settings. The old `pages/Student.tsx` was removed.
 - `LiveMap` accepts optional selection, click-to-select and recenter props. Driver and admin maps are unchanged unless they opt in.
 
-### Added
-- Available Buses and Schedules pages, built from existing endpoints.
-- Per-browser read state for announcements, used by the unread count.
-
-### Not added, on purpose
+### Not included, on purpose
+- Pause and resume stay visible as disabled controls. Private location links, vehicle registration and type, notification preferences, and passenger updates have labelled unavailable states.
+- Driver profile editing remains unavailable. Theme preference is saved on this device.
 - Bus Chat and Saved Routes: not in the PRD. The Quick Action slot that the reference gives to Saved Routes now opens Available Buses.
 
 ## Release candidate: round 3 final (2026-12-04)
