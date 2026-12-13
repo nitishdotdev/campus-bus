@@ -120,7 +120,7 @@ export function useDriverTelemetry({
   // Position source. Permission and errors are surfaced, never hidden.
   useEffect(() => {
     if (tripId === null || source === null) return;
-    if (source === 'simulated' && isDemoTransportActive()) {
+    if (isDemoTransportActive()) {
       // The public demo follows the same simulated route as the Student view. It never reads the device.
       setPermission('granted');
       const sample = () => {

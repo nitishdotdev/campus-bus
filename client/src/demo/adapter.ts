@@ -530,9 +530,9 @@ function match(method: Method, path: string): { handler: Handler; params: string
 export const handleDemoRequest: DemoTransport = async (method, rawPath, body) => {
   const [path, search = ''] = rawPath.split('?');
   const nowMs = Date.now();
+  if (isDemoExpired(nowMs)) fail(401, 'DEMO_EXPIRED', 'This demo session has ended. Start a new demo to continue.');
   const workspace = currentWorkspace();
   if (!workspace) fail(401, 'DEMO_ENDED', 'This demo has ended. Start a new demo to continue.');
-  if (isDemoExpired(nowMs)) fail(401, 'DEMO_EXPIRED', 'This demo session has ended. Start a new demo to continue.');
   const found = match(method, path);
   if (!found) fail(404, 'DEMO_UNSUPPORTED', 'This part of CampusBus is not available in the demo.');
   return found.handler({ workspace, nowMs, params: found.params, body, query: new URLSearchParams(search) });

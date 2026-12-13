@@ -17,7 +17,6 @@ const TELEMETRY_INTERVAL_S = 5;
 const TELEMETRY_RETENTION_DAYS = 30;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PASSWORD_MIN = 12;
 const SYNTHETIC_ROUTE_SPEED_MPS = 7;
 
 type Admin = DemoAdminState;
@@ -445,15 +444,11 @@ export const ADMIN_ROUTES: Route[] = [
     pattern: /^\/api\/admin\/drivers$/,
     handler: ({ body, workspace, nowMs }) => {
       const input = bodyObject(body);
-      strictKeys(input, ['email', 'fullName', 'password']);
-      const email = text(input.email, 'Email', 3, 254).toLowerCase();
-      if (!EMAIL.test(email)) invalid('Enter a valid email address.');
+      strictKeys(input, ['fullName']);
       const fullName = text(input.fullName, 'Full name', 1, 120);
-      text(input.password, 'Password', PASSWORD_MIN, 128);
       const admin = workspace.admin;
-      if (admin.drivers.some((driver) => driver.email === email && !driver.archived)) fail(409, 'EMAIL_TAKEN', 'That email is already in use.');
       const id = admin.nextDriverId++;
-      // The password is checked for length only and never stored, so the demo keeps no credentials.
+      const email = `driver${id}@demo.example`;
       admin.drivers.push({ id, name: fullName, email, status: 'active', archived: false });
       recordAudit(admin, 'driver.created', 'user', id, nowMs);
       return { user: { id, email, fullName, role: 'driver', status: 'active' } };
@@ -485,14 +480,7 @@ export const ADMIN_ROUTES: Route[] = [
   {
     method: 'POST',
     pattern: /^\/api\/admin\/users\/(\d+)\/temporary-password$/,
-    handler: ({ params, workspace, nowMs }) => {
-      const id = positiveInt(Number(params[0]), 'User');
-      // Shown once in the response and never stored or audited. It is a demo label, not a usable credential.
-      const driver = findDriverRecord(workspace.admin, id);
-      const temporaryPassword = `demo-temp-${Math.random().toString(36).slice(2, 10)}`;
-      recordAudit(workspace.admin, 'driver.temporary_password_issued', 'user', id, nowMs);
-      return { user: { id, fullName: driver.name, role: 'driver' }, temporaryPassword, mustChangePassword: true };
-    }
+    handler: () => fail(403, 'DEMO_UNSUPPORTED', 'Password resets are not available in the demo.')
   },
   {
     method: 'POST',
@@ -804,18 +792,24 @@ export const ADMIN_ROUTES: Route[] = [
       if (bus.status !== 'active') fail(409, 'BUS_DISABLED', 'This bus is disabled.');
       const route = findRouteRecord(admin, routeId);
       if (route.status !== 'active') fail(409, 'ROUTE_DISABLED', 'This route is disabled.');
+      let replaced: AdminAssignment | undefined;
       if (input.replacesAssignmentId !== undefined) {
-        const replaced = admin.assignments.find((item) => item.id === positiveInt(input.replacesAssignmentId, 'Assignment') && item.active);
+        const replacementId = positiveInt(input.replacesAssignmentId, 'Assignment');
+        replaced = admin.assignments.find((item) => item.id === replacementId && item.active);
         if (!replaced) fail(404, 'NOT_FOUND', 'The assignment to replace is not active.');
-        endAssignment(workspace, replaced, nowMs);
+        if (activeTripOnBus(workspace, replaced.busId, nowMs)) {
+          fail(409, 'TRIP_ACTIVE', 'End the running trip before changing this assignment.');
+        }
       }
-      if (admin.assignments.some((item) => item.active && item.driverId === driverId)) fail(409, 'DRIVER_ASSIGNED', 'This driver already has an active assignment.');
-      if (admin.assignments.some((item) => item.active && item.busId === busId)) fail(409, 'BUS_ASSIGNED', 'This bus already has an active assignment.');
+      if (admin.assignments.some((item) => item !== replaced && item.active && item.driverId === driverId)) fail(409, 'DRIVER_ASSIGNED', 'This driver already has an active assignment.');
+      if (admin.assignments.some((item) => item !== replaced && item.active && item.busId === busId)) fail(409, 'BUS_ASSIGNED', 'This bus already has an active assignment.');
       if (bus.routeId !== routeId && activeTripOnBus(workspace, busId, nowMs)) fail(409, 'TRIP_ACTIVE', 'This bus is running a trip on another route.');
+      if (replaced) endAssignment(workspace, replaced, nowMs);
       bus.routeId = routeId;
       const assignment: AdminAssignment = { id: admin.nextAssignmentId++, driverId, busId, routeId, active: true, createdAtMs: nowMs, endedAtMs: null };
       admin.assignments.push(assignment);
       recordAudit(admin, 'assignment.created', 'assignment', assignment.id, nowMs);
+      if (replaced) recordAudit(admin, 'assignment.ended', 'assignment', replaced.id, nowMs);
       return { assignmentId: assignment.id };
     }
   },
@@ -828,7 +822,10 @@ export const ADMIN_ROUTES: Route[] = [
       strictKeys(input, ['active']);
       if (input.active !== false) invalid('Only ending an assignment is supported.');
       const assignment = workspace.admin.assignments.find((item) => item.id === id);
-      if (!assignment || !assignment.active) fail(404, 'NOT_FOUND', 'Assignment not found.');
+      if (!assignment) fail(404, 'NOT_FOUND', 'Assignment not found.');
+      if (!assignment.active) return { ok: true };
+      // Explicit revocation mirrors production: end the running synthetic trip, then release the assignment.
+      finishTrip(workspace, assignment.busId, nowMs);
       endAssignment(workspace, assignment, nowMs);
       recordAudit(workspace.admin, 'assignment.ended', 'assignment', id, nowMs);
       return { ok: true };

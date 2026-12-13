@@ -39,19 +39,21 @@ export function setDemoTransport(transport: DemoTransport | null): void {
   demoTransport = transport;
 }
 
-export function isDemoTransportActive(): boolean {
-  return demoTransport !== null;
+// Guard the route even before mount and while leaving. A missing or stale
+// simulated transport must never cause a demo request to fall through to fetch.
+export function isDemoPath(pathname = typeof window === 'undefined' ? '' : window.location.pathname): boolean {
+  return /^\/demo(?:\/|$)/i.test(pathname);
 }
 
-/**
- * The session probe always reaches the real endpoint. It reports the visitor's own sign-in state, so leaving a demo
- * finds the right account state even when the probe was issued while the demo was mounting. The demo never uses
- * this response to authenticate anything.
- */
-const SESSION_PROBE = '/api/auth/me';
+export function isDemoTransportActive(): boolean {
+  return isDemoPath();
+}
 
 export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  if (demoTransport && path !== SESSION_PROBE) return demoTransport(method, path, body) as Promise<T>;
+  if (isDemoPath()) {
+    if (!demoTransport) throw new ApiError(503, 'DEMO_UNAVAILABLE', 'The demo is not ready. Start a new demo to continue.');
+    return demoTransport(method, path, body) as Promise<T>;
+  }
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import type { Role } from '@campusbus/shared';
-import { api, setCsrfToken } from './api';
+import { api, isDemoPath, setCsrfToken } from './api';
 import type { MfaChallenge } from './platform';
 
 export interface SessionUser {
@@ -37,15 +38,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [mustChangePassword, setMustChange] = useState(false);
   const [loading, setLoading] = useState(true);
+  const inDemo = isDemoPath(useLocation().pathname);
   // Advanced by every action that changes the session. A session check started before the change
   // was sent without the new cookie, so its answer must not overwrite the result of that action.
   const sessionEpoch = useRef(0);
 
   useEffect(() => {
-    let active = true;
+    // Keep the real account state intact while the demo provides its own
+    // context. Probe only on genuine routes, including after leaving a demo.
+    if (inDemo) return;
+    const controller = new AbortController();
     const epoch = sessionEpoch.current;
-    const isCurrent = () => active && epoch === sessionEpoch.current;
-    api<SessionResponse>('GET', '/api/auth/me')
+    const isCurrent = () => !controller.signal.aborted && !isDemoPath() && epoch === sessionEpoch.current;
+    api<SessionResponse>('GET', '/api/auth/me', undefined, controller.signal)
       .then((r) => {
         if (!isCurrent() || r.scope === 'platform') return;
         setCsrfToken(r.csrfToken);
@@ -56,12 +61,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (isCurrent()) setUser(null);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (isCurrent()) setLoading(false);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, []);
+  }, [inDemo]);
 
   const signIn = useCallback(async (email: string, password: string, role: Role, enrollmentToken?: string) => {
     sessionEpoch.current += 1;

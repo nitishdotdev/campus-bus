@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Accent, CampusBuilding, Icon, RolePortrait, StreetBus, type IconName } from '../components/landing/Artwork';
 import { TrackingPreview } from '../components/landing/TrackingPreview';
 import { AccountLink } from '../components/public/PublicLayout';
+import { TryDemo } from '../components/demo/TryDemo';
 import { campusRoles } from '../lib/publicSite';
 import { FaqAnswers } from '../components/public/FaqAnswers';
 
@@ -33,9 +34,9 @@ export function Landing() {
           <p className="lp-lead">See where your bus is, what stop is next, and when it’s expected to arrive.</p>
           <div className="lp-hero-actions">
             <AccountLink className="lp-button lp-primary" tracking />
-            <Link className="lp-button" to="/demo">Try Live Demo</Link>
             <Link className="lp-button" to="/about">About CampusBus</Link>
           </div>
+          <TryDemo landing />
           <ul className="lp-hero-stickers" aria-label="CampusBus highlights">
             <li className="lp-sticker lp-green">Live GPS</li>
             <li className="lp-sticker lp-blue">Real-time</li>

@@ -1,3 +1,4 @@
+import { useIsDemo } from '../lib/rolePath';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -83,6 +84,7 @@ export interface LiveMapOptions {
  * The view is fitted to the route only once, on first load.
  */
 export function LiveMap({ stops, buses, label, selectedId = null, onSelect, recenterControl = false, trackingControls = false, roadGeometry, hideSchematic = false, fitStopEdits = false, pinEditor }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
+  const demo = useIsDemo();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState(false);
@@ -131,7 +133,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     else if (start) map.setView([start.lat, start.lng], 15);
     else map.setView(WORLD_VIEW, WORLD_ZOOM);
     // Tile failures never hide the bus positions or stops; they only add a notice.
-    osmTileLayer(setTileState).addTo(map);
+    if (!demo) osmTileLayer(setTileState).addTo(map);
     stopLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     map.on('click', ({ latlng }: L.LeafletMouseEvent) => {
@@ -149,7 +151,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
       stopLayerRef.current = null;
       markers.clear();
     };
-  }, []);
+  }, [demo]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -272,7 +274,8 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
   }, []);
   return (
     <>
-      {(tileState === 'failed' || offline) && (
+      {demo && <p className="map-notice">Demo map: simulated routes and vehicles. No street tiles are loaded.</p>}
+      {!demo && (tileState === 'failed' || offline) && (
         <p className="alert alert-warn map-notice" role="status">
           {offline
             ? 'You are offline. Street map tiles need a connection.'

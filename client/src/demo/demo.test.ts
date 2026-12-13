@@ -3,10 +3,7 @@ import { api, ApiError, isDemoTransportActive, setDemoTransport } from '../lib/a
 import { handleDemoRequest } from './adapter';
 import { DEMO_ROUTES } from './fixtures';
 import { pointAlongRoute, demoBusStates } from './simulator';
-import { DEMO_SESSION_MS, endDemoWorkspace, isDemoExpired, startDemoWorkspace } from './store';
-
-// These tests are written for the verification run. The client package does not yet have a unit-test runner,
-// so they are not executed by `npm test`.
+import { DEMO_SESSION_MS, currentWorkspace, endDemoWorkspace, ensureDemoWorkspace, isDemoExpired, startDemoWorkspace } from './store';
 
 describe('demo transport isolation', () => {
   let fetchSpy: ReturnType<typeof vi.fn>;
@@ -14,6 +11,7 @@ describe('demo transport isolation', () => {
   beforeEach(() => {
     fetchSpy = vi.fn(() => Promise.reject(new Error('network must not be used in the demo')));
     vi.stubGlobal('fetch', fetchSpy);
+    vi.stubGlobal('window', { location: { pathname: '/demo/student' } });
     startDemoWorkspace(Date.now());
     setDemoTransport(handleDemoRequest);
   });
@@ -43,15 +41,33 @@ describe('demo transport isolation', () => {
     await expect(api('GET', '/api/routes')).rejects.toMatchObject({ code: 'DEMO_EXPIRED', status: 401 });
   });
 
-  it('clears the transport on unmount so production calls use the network again', () => {
+  it('fails closed while a demo is mounted without a ready transport', async () => {
     setDemoTransport(null);
-    expect(isDemoTransportActive()).toBe(false);
+    expect(isDemoTransportActive()).toBe(true);
+    await expect(api('GET', '/api/routes')).rejects.toMatchObject({ code: 'DEMO_UNAVAILABLE' });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('never sends the session probe to the demo', async () => {
-    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ user: null, csrfToken: 'x' }), { status: 200 }));
-    await api('GET', '/api/auth/me');
+  it('never sends the session probe to production from a demo route', async () => {
+    await expect(api('GET', '/api/auth/me')).rejects.toMatchObject({ code: 'DEMO_UNSUPPORTED' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('uses normal auth outside demo even if transport cleanup is delayed', async () => {
+    vi.stubGlobal('window', { location: { pathname: '/signin' } });
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ user: null }), { status: 200 }));
+    expect(isDemoTransportActive()).toBe(false);
+    await expect(api('GET', '/api/auth/me')).resolves.toEqual({ user: null });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not silently restart an expired workspace when switching roles', () => {
+    startDemoWorkspace(0);
+    ensureDemoWorkspace(DEMO_SESSION_MS);
+    expect(isDemoExpired(DEMO_SESSION_MS)).toBe(true);
+    expect(currentWorkspace()).toBeNull();
+    startDemoWorkspace(DEMO_SESSION_MS);
+    expect(isDemoExpired(DEMO_SESSION_MS)).toBe(false);
   });
 });
 

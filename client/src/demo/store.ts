@@ -88,6 +88,7 @@ export interface DemoWorkspace {
   runtimes: Map<number, BusRuntime>;
   tripLog: TripLogEntry[];
   savedRouteIds: number[];
+  trackedBus: { busId: number; routeId: number } | null;
   boarding: { routeId: number; stopId: number | null } | null;
   readAnnouncementIds: Set<number>;
   notificationPreferences: DemoNotificationPreferences;
@@ -141,6 +142,7 @@ function seededWorkspace(startedAt: number): DemoWorkspace {
     runtimes,
     tripLog,
     savedRouteIds: [DEMO_ROUTES[0].id],
+    trackedBus: null,
     boarding: { routeId: DEMO_ROUTES[0].id, stopId: DEMO_ROUTES[0].stops[1].id },
     readAnnouncementIds: new Set(),
     notificationPreferences: { trips: true, service: true, announcements: true, chat: false },
@@ -172,9 +174,11 @@ function seededWorkspace(startedAt: number): DemoWorkspace {
 }
 
 let workspace: DemoWorkspace | null = null;
+let expired = false;
 
 /** Starts a fresh workspace with the seeded dataset. Called when the demo opens and on reset. */
 export function startDemoWorkspace(nowMs: number = Date.now()): DemoWorkspace {
+  expired = false;
   workspace = seededWorkspace(nowMs);
   return workspace;
 }
@@ -184,17 +188,22 @@ export function currentWorkspace(): DemoWorkspace | null {
   return workspace;
 }
 
-/** Starts a workspace only when none is running or the running one has expired. */
+/** Role switches must not silently give an expired session a new deadline. */
 export function ensureDemoWorkspace(nowMs: number = Date.now()): void {
-  if (!workspace || isDemoExpired(nowMs)) startDemoWorkspace(nowMs);
+  if (!isDemoExpired(nowMs) && !workspace) startDemoWorkspace(nowMs);
 }
 
 export function endDemoWorkspace(): void {
   workspace = null;
+  expired = false;
 }
 
 export function isDemoExpired(nowMs: number = Date.now()): boolean {
-  return workspace !== null && nowMs - workspace.startedAt >= DEMO_SESSION_MS;
+  if (workspace && nowMs - workspace.startedAt >= DEMO_SESSION_MS) {
+    workspace = null;
+    expired = true;
+  }
+  return expired;
 }
 
 export function announcementCreatedAt(ageMinutes: number, nowMs: number): string {

@@ -68,7 +68,7 @@ export function SignIn() {
         <summary>Need help signing in?</summary>
         <p>Contact your campus transport office. An administrator can issue a temporary password for a student or driver account.</p>
       </details>
-      {role === 'student' && <TryDemo />}
+      <TryDemo />
     </AuthForm>
   );
 }

@@ -11,11 +11,12 @@ import './demo.css';
 // dashboard, routes API calls to the in-memory demo transport, and shows the Demo Mode bar. The real
 // session cookie, CSRF token and production sockets are never read or changed while this is mounted.
 
-export type DemoRole = 'student' | 'driver';
+export type DemoRole = 'student' | 'driver' | 'admin';
 
 const DEMO_USERS: Record<DemoRole, SessionUser> = {
   student: { id: 0, email: 'student@demo.example', fullName: 'Demo Student', role: 'student' },
-  driver: { id: 0, email: 'driver@demo.example', fullName: 'Demo Driver', role: 'driver' }
+  driver: { id: 0, email: 'driver@demo.example', fullName: 'Demo Driver', role: 'driver' },
+  admin: { id: 0, email: 'admin@demo.example', fullName: 'Demo College Admin', role: 'admin' }
 };
 
 const EXPIRY_CHECK_MS = 15_000;
@@ -33,6 +34,7 @@ export function DemoSession({ role, children }: DemoSessionProps) {
   const navigate = useNavigate();
   const [generation, setGeneration] = useState(0);
   const [ended, setEnded] = useState(false);
+  const [transportReady, setTransportReady] = useState(false);
 
   // Keeps a running workspace when the visitor moves between demo pages; starts one otherwise.
   useState(ensureDemoWorkspace);
@@ -44,9 +46,10 @@ export function DemoSession({ role, children }: DemoSessionProps) {
     return () => clearInterval(timer);
   }, []);
 
-  // Layout effects run before child effects, so the dashboard's first requests already use the demo transport.
+  // Mount the dashboard only after installing its isolated transport.
   useLayoutEffect(() => {
     setDemoTransport(handleDemoRequest);
+    setTransportReady(true);
     return () => setDemoTransport(null);
   }, []);
 
@@ -95,7 +98,7 @@ export function DemoSession({ role, children }: DemoSessionProps) {
               <button type="button" className="nb-btn nb-btn-yellow" onClick={reset}>Start a new demo</button>
             </section>
           ) : (
-            <div key={generation} className="demo-body">{children}</div>
+            <div key={generation} className="demo-body">{transportReady && children}</div>
           )}
         </div>
       </PathBaseContext.Provider>

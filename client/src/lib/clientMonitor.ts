@@ -1,5 +1,5 @@
 import { clientDiagnosticRouteArea } from '@campusbus/shared';
-import { api } from './api';
+import { api, isDemoPath } from './api';
 
 // Reports unexpected client errors so they appear in the server logs. A report carries only fixed fields: the event
 // kind, the route area (for example "/driver", never an identifier or query string), the release revision, and the
@@ -33,7 +33,7 @@ export function errorNameOf(value: unknown): (typeof NAMES)[number] | 'other' {
 
 export function reportClientError(kind: ReportKind, errorName: string, now: number = Date.now()): boolean {
   // A report that is itself failing must not produce another report.
-  if (sending) return false;
+  if (isDemoPath() || sending) return false;
   if (sentTotal >= MAX_PER_PAGE_VIEW) return false;
   const last = lastSentAt.get(kind) ?? 0;
   if (now - last < MIN_INTERVAL_MS) return false;

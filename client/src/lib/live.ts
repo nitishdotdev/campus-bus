@@ -86,11 +86,11 @@ class LiveConnection {
   }
 
   emit(event: string, payload: unknown, ack: (response: AckPayload) => void): void {
-    if (this.socket && this.connected) this.socket.emit(event, payload, ack);
+    if (!isDemoTransportActive() && this.socket && this.connected) this.socket.emit(event, payload, ack);
   }
 
   emitLiveSubscription(event: string, payload: unknown, ack: (response?: AckPayload) => void): void {
-    if (!this.socket || !this.connected) {
+    if (isDemoTransportActive() || !this.socket || !this.connected) {
       ack();
       return;
     }
@@ -100,6 +100,7 @@ class LiveConnection {
   }
 
   private open(): void {
+    if (isDemoTransportActive()) return;
     const socket = io(SOCKET_URL, {
       path: '/socket.io',
       transports: ['websocket'],
@@ -137,12 +138,12 @@ class LiveConnection {
 
   private async authenticateAndConnect(): Promise<void> {
     const socket = this.socket;
-    if (!socket || this.authenticatingSocket === socket) return;
+    if (isDemoTransportActive() || !socket || this.authenticatingSocket === socket) return;
     this.authenticatingSocket = socket;
     try {
       // Each attempt exchanges the same-origin session for a fresh one-use ticket.
       const { ticket } = await api<{ ticket: string }>('POST', this.ticketPath);
-      if (this.socket !== socket) return;
+      if (isDemoTransportActive() || this.socket !== socket) return;
       socket.auth = { ticket };
       socket.connect();
     } catch (err) {
@@ -177,7 +178,7 @@ class LiveConnection {
   }
 
   private scheduleRetry(): void {
-    if (this.subscribers.size === 0 || this.retryTimer) return;
+    if (isDemoTransportActive() || this.subscribers.size === 0 || this.retryTimer) return;
     const socket = this.socket;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
@@ -193,6 +194,13 @@ class LiveConnection {
 
   private close(): void {
     this.releaseTimer = undefined;
+    this.teardown();
+  }
+
+  pause(): void {
+    clearTimeout(this.releaseTimer);
+    this.releaseTimer = undefined;
+    this.authenticatingSocket = null;
     this.teardown();
   }
 
@@ -212,6 +220,11 @@ class LiveConnection {
 
 const liveConnection = new LiveConnection();
 const platformConnection = new LiveConnection('/api/super-admin/socket-ticket');
+
+export function stopProductionLiveConnections(): void {
+  liveConnection.pause();
+  platformConnection.pause();
+}
 
 /** The part of a connection that hooks use, so the demo channel can stand in for the production one. */
 type LiveChannel = Pick<LiveConnection, 'isConnected' | 'add' | 'remove' | 'emit' | 'emitLiveSubscription'>;
@@ -306,7 +319,7 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
     let authFailed = false;
     // The ordering rules (removals, tombstones, snapshot checkpoints) live in LiveBusView, which is tested directly.
     const view = new LiveBusView((b) => scope.kind !== 'route' || b.routeId === scope.routeId);
-    const connection: LiveChannel = scope.kind === 'platformFleet' ? platformConnection : isDemoTransportActive() ? demoLiveChannel : liveConnection;
+    const connection: LiveChannel = isDemoTransportActive() ? demoLiveChannel : scope.kind === 'platformFleet' ? platformConnection : liveConnection;
     const update = (patch: Partial<Omit<ScopedFleet, 'key'>>) => {
       if (!active) return;
       setFleet(previous => ({ ...(previous?.key === scopeKey ? previous : emptyFleet), ...patch, key: scopeKey }));
