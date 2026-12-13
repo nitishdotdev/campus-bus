@@ -13,4 +13,4 @@ Start with the [project README](../README.md) for setup and the [contributor gui
 
 The repository has three application workspaces: `client/` (React UI and browser tests), `server/` (HTTP API, Socket.IO and database migrations), and `shared/` (domain contracts and shared logic). See [architecture decisions](ARCHITECTURE.md) for the authoritative implementation of the telemetry-to-dashboard flow.
 
-Older audits, dated handoffs and PR-specific checklists are historical evidence. Retain their original context, but use the latest deployed revision and exact-commit checks for a new release decision.
+Older audits, dated handoffs and PR-specific checklists are historical evidence. Dated handoffs are collected in the [archive](archive/README.md). Retain their original context, but use the latest deployed revision and exact-commit checks for a new release decision.
