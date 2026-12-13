@@ -22,6 +22,20 @@ test('My Bus offers a touch-sized route selection link when no route is preferre
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/student\/buses$/);
   await expect(page.getByRole('heading', { name: 'Available Buses', exact: true })).toBeVisible();
+  const search = page.getByRole('search', { name: 'Filter buses' });
+  const filters = search.locator('summary');
+  const trip = search.getByRole('combobox', { name: 'Trip', exact: true });
+  const map = page.getByRole('link', { name: /View Live Map & Details/ }).first();
+  await expect(map).toBeInViewport();
+  await expect(trip).toBeHidden();
+  await filters.press('Enter');
+  await trip.selectOption('live');
+  await filters.press('Enter');
+  await expect(filters).toContainText('1 active');
+  await filters.press('Enter');
+  await search.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(trip).toHaveValue('all');
+  await expect(map).toBeVisible();
 });
 test('capture student dashboard and fleet across responsive sizes', async ({ page }) => {
   await page.context().route('https://**.tile.openstreetmap.org/**', (route) => route.abort());

@@ -184,10 +184,11 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
     if (view === 'attention' && live.statusOf(bus) === 'LIVE') return false;
     const matches = (value: string | null | undefined) => value?.toLowerCase().includes(query);
     if ([bus.busCode, bus.routeCode, bus.driverName].some(matches)) return true;
-    return demo && (matches(demoBusName(bus.busId, bus.busCode)) ||
-      routes.some(route => route.routeId === bus.routeId && route.stops.some(stop => matches(stop.name))));
+    return (demo && matches(demoBusName(bus.busId, bus.busCode))) ||
+      routes.some(route => route.routeId === bus.routeId && route.stops.some(stop => matches(stop.name)));
   }) : live.buses;
   const placed = visible.filter(bus => bus.position);
+  const idleMatches = filtered ? visible.filter(bus => !bus.position && !bus.tripActive) : [];
   const shownRoutes = new Set(visible.map(bus => bus.routeId));
   function changeFilter(nextView: string, nextSearch: string) {
     setView(nextView);
@@ -223,8 +224,8 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
 
       <div className="admin-fleet-tools">
         <label>
-          <span className="sr-only">Search fleet by bus, route or driver{demo && ' or stop'}</span>
-          <input type="search" placeholder={demo ? 'Bus, route, driver or stop' : 'Bus, route or driver'} value={search}
+          <span className="sr-only">Search fleet by bus, route or driver, or by stop</span>
+          <input type="search" placeholder="Bus, route, driver or stop" value={search}
             onChange={event => changeFilter(view, event.target.value)} />
         </label>
         <label>
@@ -239,10 +240,24 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
       </div>
       {filtered && live.loaded && (
         <p className="admin-match-count" role="status">
-          {visible.length ? `${visible.length} matching · ${placed.length} on map · ${visible.length - placed.length} without GPS` : 'No buses match. Change the search or reset filters.'}
+          {visible.length ? `${visible.length} matching · ${placed.length} on map · ${visible.length - placed.length} off map` : 'No buses match. Change the search or reset filters.'}
         </p>
       )}
-      {live.loaded && (live.connected || view === 'attention') && exceptions.length > 0 && (
+      {live.loaded && idleMatches.length > 0 && (
+        <details className="admin-notice" open={idleMatches.length === 1}>
+          <summary>Idle buses · {idleMatches.length}</summary>
+          <ul>{idleMatches.map(bus => {
+            const name = demo ? demoBusName(bus.busId, bus.busCode) : undefined;
+            return (
+              <li key={bus.busId}>
+                <Link to={path(`/admin/buses?bus=${bus.busId}`)}>{name ? `${name} · ${bus.busCode}` : bus.busCode}</Link>
+                {' · No active trip'}
+              </li>
+            );
+          })}</ul>
+        </details>
+      )}
+      {live.loaded && (live.connected || filtered) && exceptions.length > 0 && (
         <details className="admin-notice admin-notice-warn">
           <summary>Check GPS · {exceptions.length} {exceptions.length === 1 ? 'bus' : 'buses'}</summary>
           <ul>{exceptions.map(bus => (
@@ -266,7 +281,7 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
       />
 
       <div className="admin-live-list">
-        <h3 className="admin-subhead">Buses on the map</h3>
+        {(!filtered || placed.length > 0) && <h3 className="admin-subhead">Buses on the map</h3>}
         {!live.loaded && <p className="admin-loading" role="status">Loading positions…</p>}
         {live.loaded && !filtered && placed.length === 0 && <EmptyState>No bus has an accepted GPS fix yet. Buses appear here once a driver's device reports a position.</EmptyState>}
         {placed.length > 0 && (

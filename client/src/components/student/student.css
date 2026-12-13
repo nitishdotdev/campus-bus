@@ -232,11 +232,11 @@
 /* Bus cards: grouped facts instead of a long label and value stack. */
 .nb-bus-card { min-width: 0; gap: 12px; }
 .nb-bus-card .nb-card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.nb-bus-card .nb-card-actions > :first-child { grid-column: 1 / -1; }
+.nb-bus-card .nb-card-actions > :only-child, .nb-bus-card .nb-card-actions > :nth-child(3) { grid-column: 1 / -1; }
 .nb-bus-card .nb-card-actions .nb-btn { flex: none; min-width: 0; }
 .nb-bus-card-route { margin: 2px 0 0; font-weight: 700; color: var(--nb-muted); overflow-wrap: anywhere; }
 .nb-bus-facts { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.nb-bus-facts > div { min-width: 0; padding: 8px 10px; border: 2px solid var(--nb-ink); border-radius: var(--nb-radius); background: #fff; }
+.nb-bus-facts > div { min-width: 0; padding: 4px 0; }
 .nb-bus-facts dt { font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--nb-muted); }
 .nb-bus-facts dd { margin: 2px 0 0; font-weight: 800; overflow-wrap: anywhere; }
 .nb-seat-meter { display: block; width: 100%; height: 10px; margin-top: 6px; }
@@ -246,9 +246,6 @@
 .nb-stop-tag { display: inline-block; margin-left: 8px; padding: 0 6px; border: 2px solid var(--nb-ink); border-radius: 4px; background: #fff; font-size: 12px; font-weight: 800; line-height: 1.5; }
 .nb-empty-state { display: grid; justify-items: start; gap: 10px; }
 .nb .nb-card-actions .nb-btn[aria-pressed='true'] { background: var(--nb-yellow); }
-@media (max-width: 380px) {
-  .nb-bus-facts { grid-template-columns: minmax(0, 1fr); }
-}
 .nb-tag { display: inline-block; padding: 2px 10px; border: 2px solid var(--nb-ink); border-radius: 999px; font-size: 12px; font-weight: 800; background: #fff; color: #000; }
 .nb-tag-green { background: var(--nb-green); }
 .nb-tag-pink { background: var(--nb-coral); }
@@ -264,7 +261,15 @@
 .nb-select-label { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
 .nb-select-label select { max-width: 260px; }
 .nb-toolbar { display: flex; gap: 14px; flex-wrap: wrap; margin: 14px 0 18px; }
-/* Filter panel on Available Buses: fields share one grid, so they align at every width. */
+.nb-bus-search { margin-top: 12px; display: grid; gap: 8px; min-width: 0; }
+.nb-bus-search :is(input, details, .nb-field) { min-width: 0; }
+.nb-bus-search summary { cursor: pointer; font-weight: 800; min-height: 44px; padding: 12px 0; box-sizing: border-box; }
+.nb-bus-search summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.nb-bus-search .nb-toolbar-filters { margin: 0 0 12px; }
+.nb-bus-card .nb-track-bus { min-height: 44px; text-align: center; white-space: normal; }
+.nb-bus-card .nb-bus-next strong { font-size: 1.125em; }
+.nb-bus-card .nb-bus-eta { font-variant-numeric: tabular-nums; }
+
 .nb-toolbar-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 14px 16px; align-items: end; }
 .nb-toolbar-filters .nb-field input, .nb-toolbar-filters .nb-field select { width: 100%; min-width: 0; }
 .nb-filter-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }

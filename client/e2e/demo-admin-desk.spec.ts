@@ -22,3 +22,21 @@ test('administrator demo keeps fleet controls accessible and navigation inside t
   await expect(page).toHaveURL(/\/demo\/admin\/alerts$/);
   await expect(page.getByRole('region', { name: 'Demo controls' })).toBeVisible();
 });
+
+test('fleet search opens an idle bus without inventing a GPS marker', async ({ page }) => {
+  await page.goto('/demo/admin');
+  const fleet = page.getByRole('region', { name: 'Live Fleet Tracking', exact: true });
+  const search = fleet.getByRole('searchbox');
+  await search.fill('Sunrise Express');
+  const bus = fleet.getByRole('link', { name: /Sunrise Express.*CB-05/ });
+  await expect(bus).toBeVisible();
+  await expect(fleet.getByText('No active trip', { exact: false })).toBeVisible();
+  await expect(fleet.locator('.fleet-marker-wrap')).toHaveCount(0);
+  await fleet.getByLabel('Filter fleet').selectOption('running');
+  await expect(fleet.getByText(/No buses match/)).toBeVisible();
+  await expect(bus).toHaveCount(0);
+  await fleet.getByLabel('Filter fleet').selectOption('all');
+  await bus.click();
+  await expect(page).toHaveURL(/\/demo\/admin\/buses\?bus=5$/);
+  await expect(page.getByRole('button', { name: 'Edit bus CB-05' })).toBeVisible();
+});
