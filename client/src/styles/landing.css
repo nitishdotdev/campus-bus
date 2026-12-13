@@ -457,6 +457,9 @@
   .lp-info-header { grid-template-columns: minmax(0, 1fr); }
   .lp-info-header > .cb-logo { display: none; }
   .lp-footer-main { justify-content: center; }
+  .lp-footer-home nav { flex-basis: 100%; }
+  .lp-footer-home ul { justify-content: center; column-gap: clamp(8px, 3vw, 16px); }
+  .lp-footer-home .lp-footer-conduct { display: none; }
 }
 
 @media (max-width: 950px) {

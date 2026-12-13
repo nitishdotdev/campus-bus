@@ -42,6 +42,33 @@ for (const [path, heading, title] of pages) {
   });
 }
 
+test('mobile landing footer keeps four links together without changing other footers', async ({ page }) => {
+  const footer = page.getByRole('navigation', { name: 'Footer navigation' });
+  const links = footer.getByRole('link');
+  await page.goto('/');
+  for (const width of [320, 390, 480]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(links).toHaveText(['FAQ', 'Privacy', 'Terms', 'Contact']);
+    const boxes = await links.evaluateAll((anchors) => anchors.map((a) => {
+      const { top, right, left, height } = a.getBoundingClientRect();
+      return { top, right, left, height };
+    }));
+    for (const box of boxes) {
+      expect(Math.abs(box.top - boxes[0]!.top), `links align at ${width}px`).toBeLessThan(1);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(width);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+  }
+  await footer.getByRole('link', { name: 'Contact' }).click();
+  await expect(page).toHaveURL(/\/contact$/);
+  await footer.getByRole('link', { name: 'Code of Conduct' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Code of Conduct');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await expect(links).toHaveText(['FAQ', 'Code of Conduct', 'Privacy', 'Terms', 'Contact']);
+});
+
 test('footer and social links use the public destinations and verified profiles', async ({ page }) => {
   await page.goto('/');
   const footer = page.getByRole('navigation', { name: 'Footer navigation' });
