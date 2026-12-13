@@ -54,15 +54,21 @@ export function geoapifyTiles(): L.TileLayer | null {
 }
 
 /**
+ * Shared OpenStreetMap raster source. Requests use the browser's HTTP cache.
  * OpenStreetMap tile layer. The document sends Referrer-Policy: no-referrer (client/vercel.json), which
  * strips the Referer from tile requests; OSM's tile usage policy needs one. This referrerPolicy applies only
  * to the tile image elements, so the document-wide header and its other protections stay as they are.
  */
-export function osmTileLayer(onState: (state: 'ok' | 'failed') => void): L.TileLayer {
-  const tiles = geoapifyTiles() ?? L.tileLayer(OSM_TILE_URL, {
+export function openStreetMapTiles(options: Pick<L.TileLayerOptions, 'updateWhenIdle'> = {}): L.TileLayer {
+  return L.tileLayer(OSM_TILE_URL, {
+    ...options,
     maxZoom: 19,
     referrerPolicy: 'strict-origin-when-cross-origin'
   });
+}
+
+export function osmTileLayer(onState: (state: 'ok' | 'failed') => void): L.TileLayer {
+  const tiles = geoapifyTiles() ?? openStreetMapTiles();
   tiles.options.attribution = [tiles.options.attribution,
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   ].filter(Boolean).join(' · ');

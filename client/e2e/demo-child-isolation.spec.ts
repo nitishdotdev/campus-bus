@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, isOsmTileRequest, test } from './support/test';
 
 const childRoutes = {
   student: ['buses', 'chat', 'routes', 'schedules', 'announcements', 'settings'],
@@ -15,7 +15,7 @@ for (const [role, paths] of Object.entries(childRoutes)) {
     page.on('request', request => {
       const { pathname, origin } = new URL(request.url());
       if (/^\/(api|socket\.io)(\/|$)/.test(pathname) ||
-          (origin !== appOrigin && ['fetch', 'xhr', 'image'].includes(request.resourceType()) && /^https?:/.test(origin))) {
+          (origin !== appOrigin && ['fetch', 'xhr', 'image'].includes(request.resourceType()) && /^https?:/.test(origin) && !isOsmTileRequest(request))) {
         network.push(`${request.method()} ${pathname}`);
       }
     });

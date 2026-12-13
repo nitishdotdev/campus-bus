@@ -39,3 +39,32 @@
   box-shadow: 0 0 0 4px var(--demo-pin-ink);
 }
 .demo-corridor .demo-bus-hit:focus-visible { outline: 3px solid #0047ff; outline-offset: 2px; }
+
+/* Demo dashboard maps are full-bleed within the map panel, not an inset card.
+ * Keep the role-specific heights and fullscreen behaviour; only remove the
+ * surrounding horizontal gutters and duplicate borders/shadows. */
+.demo-frame .nb .nb-map-panel .live-map-wrap {
+  margin: 0;
+  min-width: 0;
+}
+.demo-frame .nb .nb-map-panel .live-map {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  border-inline: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.demo-frame .admin-overview .dispatch-map .fleet-map-wrap {
+  padding: 0;
+  min-width: 0;
+}
+.demo-frame .admin-overview .dispatch-map .fleet-map {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Leave room beneath the control for map attribution, even on a narrow phone. */
+.demo-frame .nb .live-map-recenter { bottom: 36px; }

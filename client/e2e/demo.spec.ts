@@ -1,13 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, isOsmTileRequest, test, type Page } from './support/test';
 
 const servicePath = (pathname: string) => /^\/(?:api|socket\.io)(?:\/|$)/.test(pathname);
 
-function recordDemoTraffic(page: Page) {
+function recordDemoTraffic(page: Page, baseURL: string) {
+  const appOrigin = new URL(baseURL).origin;
   const calls: string[] = [];
   page.on('request', (request) => {
-    const { pathname } = new URL(request.url());
-    if (servicePath(pathname) || new URL(request.url()).hostname.endsWith('.openstreetmap.org')) calls.push(`${request.method()} ${pathname}`);
+    const { origin, pathname } = new URL(request.url());
+    if (servicePath(pathname) || (origin !== appOrigin && !isOsmTileRequest(request))) calls.push(`${request.method()} ${pathname}`);
   });
   page.on('websocket', (socket) => {
     const { pathname } = new URL(socket.url());
@@ -20,8 +21,8 @@ const controls = (page: Page) => page.getByRole('region', { name: 'Demo controls
 const choose = (page: Page, role: 'student' | 'driver' | 'admin') =>
   page.locator(`main a[href="/demo/${role}"]`).click();
 
-test('public demo opens all three isolated dashboards and links back to real sign-in', async ({ page }) => {
-  const calls = recordDemoTraffic(page);
+test('public demo opens all three isolated dashboards and links back to real sign-in', async ({ page, baseURL }) => {
+  const calls = recordDemoTraffic(page, baseURL!);
   await page.goto('/demo');
   await expect(page.getByRole('heading', { name: 'Try CampusBus' })).toBeVisible();
   for (const role of ['student', 'driver', 'admin'] as const) {
@@ -47,8 +48,8 @@ test('public demo opens all three isolated dashboards and links back to real sig
   await expect(controls(page)).toHaveCount(0);
 });
 
-test('simulated Driver trips survive role navigation but not reset or refresh', async ({ page }) => {
-  const calls = recordDemoTraffic(page);
+test('simulated Driver trips survive role navigation but not reset or refresh', async ({ page, baseURL }) => {
+  const calls = recordDemoTraffic(page, baseURL!);
   await page.addInitScript(() => {
     Object.defineProperty(navigator.geolocation, 'watchPosition', {
       value: () => { throw new Error('Demo may not access device GPS'); }
