@@ -1,5 +1,6 @@
 import { haversineMeters, type BusLive, type BusPosition } from '@campusbus/shared';
-import { DEMO_BUSES, DEMO_ROUTES, type DemoRouteFixture } from './fixtures';
+import { assignedDriverName } from './adminModel';
+import type { DemoRouteFixture } from './fixtures';
 import type { DemoWorkspace } from './store';
 
 // Simulated GPS for the demo. Positions are a pure function of the clock and each bus's runtime trip state:
@@ -11,10 +12,11 @@ interface RouteGeometry {
   cumulative: number[];
 }
 
-const geometryCache = new Map<number, RouteGeometry>();
+// Keyed by the route record itself, so an Admin stop edit (which replaces the record) is never served stale geometry.
+const geometryCache = new WeakMap<DemoRouteFixture, RouteGeometry>();
 
 function geometryFor(route: DemoRouteFixture): RouteGeometry {
-  const cached = geometryCache.get(route.id);
+  const cached = geometryCache.get(route);
   if (cached) return cached;
   const { stops } = route;
   const cumulative = [0];
@@ -24,7 +26,7 @@ function geometryFor(route: DemoRouteFixture): RouteGeometry {
     cumulative.push(cumulative[i] + haversineMeters(a, b));
   }
   const geometry = { cumulative };
-  geometryCache.set(route.id, geometry);
+  geometryCache.set(route, geometry);
   return geometry;
 }
 
@@ -58,25 +60,26 @@ function speedAt(baseSpeedMps: number, busId: number, elapsedS: number): number 
  */
 export function demoBusStates(ws: DemoWorkspace, nowMs: number, routeId?: number): BusLive[] {
   const serverTime = new Date(nowMs).toISOString();
-  return DEMO_BUSES
-    .filter((bus) => routeId === undefined || bus.routeId === routeId)
+  const { admin } = ws;
+  return admin.buses
+    .filter((bus) => !bus.archived && (routeId === undefined || bus.routeId === routeId))
     .map((bus): BusLive => {
-      const route = DEMO_ROUTES.find((candidate) => candidate.id === bus.routeId);
-      if (!route) throw new Error(`Demo bus ${bus.code} references an unknown route.`);
+      const route = admin.routes.find((candidate) => candidate.id === bus.routeId && !candidate.archived);
       const runtime = ws.runtimes.get(bus.id);
-      const tripId = runtime?.tripId ?? null;
+      // A bus without a usable route cannot run a trip. It still appears in the fleet with no position.
+      const tripId = route && bus.status === 'active' ? (runtime?.tripId ?? null) : null;
       const base = {
         busId: bus.id,
         busCode: bus.code,
-        busStatus: 'active' as const,
+        busStatus: bus.status,
         capacity: bus.capacity,
         registrationNumber: bus.registrationNumber,
-        driverName: bus.driverName,
-        routeId: route.id,
-        routeCode: route.code,
+        driverName: assignedDriverName(admin, bus.id),
+        routeId: route?.id ?? null,
+        routeCode: route?.code ?? null,
         serverTime
       };
-      if (!runtime || tripId === null) {
+      if (!route || !runtime || tripId === null) {
         return {
           ...base,
           passengerCount: null,
@@ -84,7 +87,7 @@ export function demoBusStates(ws: DemoWorkspace, nowMs: number, routeId?: number
           tripActive: false,
           source: null,
           nextStopIndex: 0,
-          stopCount: route.stops.length,
+          stopCount: route?.stops.length ?? 0,
           nextStopName: null,
           completed: false,
           forecast: null,

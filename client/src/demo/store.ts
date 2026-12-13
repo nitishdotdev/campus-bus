@@ -1,4 +1,5 @@
 import { DEMO_BUSES, DEMO_CHAT_SEED, DEMO_ROUTES, demoTripId } from './fixtures';
+import { seedAdminState, type DemoAdminState } from './adminModel';
 
 // Per-visitor demo workspace. It lives in memory in this tab only: nothing is written to storage,
 // nothing is sent to the server, and it disappears when the visitor exits, resets or the session expires.
@@ -94,6 +95,8 @@ export interface DemoWorkspace {
   lastReadMessageIdByTrip: Map<number, number>;
   nextMessageId: number;
   driver: DemoDriverState;
+  /** Mutable College Admin records: fleet, routes, drivers, assignments, announcements and audit history. */
+  admin: DemoAdminState;
 }
 
 function seededWorkspace(startedAt: number): DemoWorkspace {
@@ -123,8 +126,9 @@ function seededWorkspace(startedAt: number): DemoWorkspace {
     });
   }
 
-  const driverBus = DEMO_BUSES[DEMO_DRIVER_BUS_ID - 1];
-  const driverRoute = DEMO_ROUTES.find((route) => route.id === driverBus.routeId);
+  const admin = seedAdminState(startedAt);
+  const driverBus = admin.buses.find((bus) => bus.id === DEMO_DRIVER_BUS_ID);
+  const driverRoute = admin.routes.find((route) => route.id === driverBus?.routeId);
   const tripLog: TripLogEntry[] = [
     { id: 301, busId: DEMO_DRIVER_BUS_ID, status: 'ended', source: 'simulated', startedAt: new Date(startedAt - 26 * 3_600_000).toISOString(), endedAt: new Date(startedAt - 25.5 * 3_600_000).toISOString() },
     { id: 302, busId: DEMO_DRIVER_BUS_ID, status: 'ended', source: 'simulated', startedAt: new Date(startedAt - 2 * 3_600_000).toISOString(), endedAt: new Date(startedAt - 1.5 * 3_600_000).toISOString() }
@@ -152,7 +156,7 @@ function seededWorkspace(startedAt: number): DemoWorkspace {
       notifications: [{
         id: 1,
         kind: 'assigned',
-        busCode: driverBus.code,
+        busCode: driverBus?.code ?? '',
         routeName: driverRoute?.name ?? '',
         firstStop: driverRoute?.stops[0]?.name ?? null,
         lastStop: driverRoute?.stops[driverRoute.stops.length - 1]?.name ?? null,
@@ -162,7 +166,8 @@ function seededWorkspace(startedAt: number): DemoWorkspace {
         assignmentActive: true
       }],
       occupancyByTrip: new Map()
-    }
+    },
+    admin
   };
 }
 

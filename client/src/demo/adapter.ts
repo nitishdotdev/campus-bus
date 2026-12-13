@@ -1,11 +1,9 @@
 import { DEFAULT_THRESHOLDS, INCIDENT_TYPES, type BusLive } from '@campusbus/shared';
 import { ApiError, type DemoTransport } from '../lib/api';
-import {
-  DEMO_ANNOUNCEMENTS, DEMO_BUSES, DEMO_CAMPUS, DEMO_ROUTES, DEMO_SERVICE_NOTICES, type DemoRouteFixture
-} from './fixtures';
+import { assignedDriverName, type AdminBus, type AdminRoute } from './adminModel';
 import { demoBusStates, demoFixForTrip } from './simulator';
 import {
-  announcementCreatedAt, beginTrip, currentWorkspace, DEMO_DRIVER_BUS_ID, finishTrip, isDemoExpired,
+  beginTrip, currentWorkspace, DEMO_DRIVER_BUS_ID, finishTrip, isDemoExpired,
   type DemoMessage, type DemoNotificationPreferences, type DemoWorkspace
 } from './store';
 
@@ -49,12 +47,14 @@ function positiveInt(value: unknown, label: string): number {
   return value;
 }
 
-function findRoute(routeId: number): DemoRouteFixture | undefined {
-  return DEMO_ROUTES.find((route) => route.id === routeId);
+// Lookups read the visitor's Admin records, so an Admin edit (rename, archive, stop change) is seen by every role.
+function findRoute(workspace: DemoWorkspace, routeId: number | null): AdminRoute | undefined {
+  if (routeId === null) return undefined;
+  return workspace.admin.routes.find((route) => route.id === routeId && !route.archived);
 }
 
-function findBus(busId: number) {
-  return DEMO_BUSES.find((bus) => bus.id === busId);
+function findBus(workspace: DemoWorkspace, busId: number): AdminBus | undefined {
+  return workspace.admin.buses.find((bus) => bus.id === busId && !bus.archived);
 }
 
 function serviceDate(nowMs: number): string {
@@ -84,7 +84,7 @@ function requireDriverTrip(ctx: Pick<Context, 'workspace' | 'nowMs'>, tripId: nu
   return bus;
 }
 
-function routeDto(route: DemoRouteFixture) {
+function routeDto(route: AdminRoute) {
   return {
     id: route.id,
     code: route.code,
@@ -97,8 +97,8 @@ function routeDto(route: DemoRouteFixture) {
 
 function assignmentPayload(ctx: Pick<Context, 'workspace' | 'nowMs'>) {
   const { driver } = ctx.workspace;
-  const bus = findBus(driver.busId);
-  const route = bus ? findRoute(bus.routeId) : undefined;
+  const bus = findBus(ctx.workspace, driver.busId);
+  const route = bus ? findRoute(ctx.workspace, bus.routeId) : undefined;
   const live = demoBusStates(ctx.workspace, ctx.nowMs).find((candidate) => candidate.busId === driver.busId);
   const runtime = ctx.workspace.runtimes.get(driver.busId);
   const activeTrip = live?.tripId && runtime
@@ -141,7 +141,7 @@ function chatRooms(ctx: Pick<Context, 'workspace' | 'nowMs'>) {
   return activeTripBuses(ctx).map((bus) => ({
     tripId: bus.tripId as number,
     busCode: bus.busCode,
-    routeName: findRoute(bus.routeId ?? -1)?.name ?? 'Demo route',
+    routeName: findRoute(ctx.workspace, bus.routeId)?.name ?? 'Demo route',
     driverName: bus.driverName ?? 'Driver',
     status: 'active' as const,
     live: true,
@@ -155,8 +155,16 @@ const ROUTES: Route[] = [
     pattern: /^\/api\/config$/,
     handler: () => ({ thresholds: DEFAULT_THRESHOLDS, simulatedGpsAllowed: true })
   },
-  { method: 'GET', pattern: /^\/api\/campus$/, handler: () => ({ campus: DEMO_CAMPUS }) },
-  { method: 'GET', pattern: /^\/api\/routes$/, handler: () => ({ routes: DEMO_ROUTES.map(routeDto) }) },
+  {
+    method: 'GET',
+    pattern: /^\/api\/campus$/,
+    handler: ({ workspace }) => ({ campus: { name: workspace.admin.campus.name, transportEmail: workspace.admin.campus.transportEmail } })
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/routes$/,
+    handler: ({ workspace }) => ({ routes: workspace.admin.routes.filter((route) => !route.archived).map(routeDto) })
+  },
   {
     method: 'GET',
     pattern: /^\/api\/buses$/,
@@ -167,15 +175,23 @@ const ROUTES: Route[] = [
     pattern: /^\/api\/routes\/(\d+)\/live$/,
     handler: ({ params, workspace, nowMs }) => {
       const routeId = positiveInt(Number(params[0]), 'Route');
-      if (!findRoute(routeId)) fail(404, 'NOT_FOUND', 'That route is not part of the demo.');
+      if (!findRoute(workspace, routeId)) fail(404, 'NOT_FOUND', 'That route is not part of the demo.');
       return { buses: demoBusStates(workspace, nowMs, routeId), serverTime: new Date(nowMs).toISOString() };
     }
   },
   {
     method: 'GET',
     pattern: /^\/api\/announcements$/,
-    handler: ({ nowMs }) => ({
-      items: DEMO_ANNOUNCEMENTS.map(({ ageMinutes, ...item }) => ({ ...item, createdAt: announcementCreatedAt(ageMinutes, nowMs) }))
+    handler: ({ workspace }) => ({
+      items: workspace.admin.announcements
+        .filter((item) => !item.archived)
+        .map((item) => ({
+          id: item.id,
+          title: item.title,
+          body: item.body,
+          severity: item.severity,
+          createdAt: new Date(item.createdAtMs).toISOString()
+        }))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     })
   },
@@ -187,7 +203,7 @@ const ROUTES: Route[] = [
       const ids = bodyObject(body).ids;
       if (!Array.isArray(ids) || ids.length > 100) fail(400, 'INVALID_INPUT', 'Provide up to 100 announcement ids.');
       for (const id of ids) {
-        if (DEMO_ANNOUNCEMENTS.some((item) => item.id === id)) workspace.readAnnouncementIds.add(id as number);
+        if (workspace.admin.announcements.some((item) => item.id === id && !item.archived)) workspace.readAnnouncementIds.add(id as number);
       }
       return { ids: [...workspace.readAnnouncementIds] };
     }
@@ -195,7 +211,13 @@ const ROUTES: Route[] = [
   {
     method: 'GET',
     pattern: /^\/api\/service-notices$/,
-    handler: ({ nowMs }) => ({ notices: DEMO_SERVICE_NOTICES.map((notice) => ({ ...notice, serviceDate: serviceDate(nowMs) })) })
+    handler: ({ workspace, nowMs }) => ({
+      notices: workspace.admin.serviceNotices.map((notice) => ({
+        ...notice,
+        routeName: findRoute(workspace, notice.routeId)?.name ?? '',
+        serviceDate: serviceDate(nowMs)
+      }))
+    })
   },
   { method: 'GET', pattern: /^\/api\/saved-routes$/, handler: ({ workspace }) => ({ routeIds: [...workspace.savedRouteIds] }) },
   {
@@ -203,7 +225,7 @@ const ROUTES: Route[] = [
     pattern: /^\/api\/saved-routes\/(\d+)$/,
     handler: ({ params, workspace }) => {
       const routeId = positiveInt(Number(params[0]), 'Route');
-      if (!findRoute(routeId)) fail(404, 'NOT_FOUND', 'That route is not part of the demo.');
+      if (!findRoute(workspace, routeId)) fail(404, 'NOT_FOUND', 'That route is not part of the demo.');
       if (!workspace.savedRouteIds.includes(routeId)) workspace.savedRouteIds.unshift(routeId);
       return { routeIds: [...workspace.savedRouteIds] };
     }
@@ -224,7 +246,7 @@ const ROUTES: Route[] = [
     handler: ({ body, workspace }) => {
       const input = bodyObject(body);
       const routeId = positiveInt(input.routeId, 'Route');
-      const route = findRoute(routeId);
+      const route = findRoute(workspace, routeId);
       if (!route) fail(404, 'NOT_FOUND', 'That route is not part of the demo.');
       let stopId: number | null = null;
       if (input.stopId !== null && input.stopId !== undefined) {
@@ -249,7 +271,7 @@ const ROUTES: Route[] = [
     handler: (ctx) => ({
       trips: activeTripBuses(ctx).map((bus) => ({
         id: bus.tripId as number,
-        scheduleId: findRoute(bus.routeId ?? -1)?.schedules[0]?.id ?? 0,
+        scheduleId: findRoute(ctx.workspace, bus.routeId)?.schedules[0]?.id ?? 0,
         status: 'active',
         busId: bus.busId,
         routeId: bus.routeId as number,
@@ -264,7 +286,7 @@ const ROUTES: Route[] = [
       items: activeTripBuses(ctx).map((bus) => ({
         key: `trip-${bus.tripId}`,
         title: `${bus.busCode} is running`,
-        detail: `${findRoute(bus.routeId ?? -1)?.name ?? 'Demo route'} · simulated trip`,
+        detail: `${findRoute(ctx.workspace, bus.routeId)?.name ?? 'Demo route'} · simulated trip`,
         href: `/demo/student?route=${bus.routeId}&bus=${bus.busId}#live-panel`
       }))
     })
@@ -492,8 +514,8 @@ const ROUTES: Route[] = [
       const all = workspace.tripLog
         .filter((trip) => status === 'all' || trip.status === status)
         .map((trip) => {
-          const bus = findBus(trip.busId);
-          const route = bus ? findRoute(bus.routeId) : undefined;
+          const bus = findBus(workspace, trip.busId);
+          const route = bus ? findRoute(workspace, bus.routeId) : undefined;
           return {
             id: trip.id,
             status: trip.status,
