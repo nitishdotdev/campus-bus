@@ -11,6 +11,12 @@ const demoRoles = [
     title: 'Student Demo',
     description: 'Explore live bus tracking, routes, schedules, estimated arrival times, saved buses and transport announcements.',
     path: '/demo/student'
+  },
+  {
+    role: 'driver' as const,
+    title: 'Driver Demo',
+    description: 'Start a simulated trip on your assigned bus, follow its route, send updates and review trip history.',
+    path: '/demo/driver'
   }
 ];
 

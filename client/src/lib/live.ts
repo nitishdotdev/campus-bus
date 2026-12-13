@@ -463,7 +463,7 @@ export function useAssignmentEvents(): void {
       onAuthError: () => undefined
     };
     liveConnection.add(subscriber);
-    const poll = setInterval(() => { if (!liveConnection.isConnected() && navigator.onLine) refresh(); }, POLL_MS);
+    const poll = setInterval(() => { if (!isDemoTransportActive() && !liveConnection.isConnected() && navigator.onLine) refresh(); }, POLL_MS);
     return () => { clearInterval(poll); liveConnection.remove(subscriber); };
   }, []);
 }

@@ -16,7 +16,7 @@ import { SignUp } from './pages/SignUp';
 import { AccountEmailLink, VerifyRecoveryEmail } from './pages/AccountEmailLink';
 import { ChangePassword } from './pages/ChangePassword';
 import { DemoLanding } from './pages/demo/DemoLanding';
-import { DemoStudentSession } from './demo/DemoSession';
+import { DemoSession } from './demo/DemoSession';
 
 const PlatformLogin = lazy(() => import('./pages/platform/PlatformLogin').then((m) => ({ default: m.PlatformLogin })));
 const PlatformDashboard = lazy(() => import('./pages/platform/PlatformDashboard').then((m) => ({ default: m.PlatformDashboard })));
@@ -65,6 +65,19 @@ function studentPages() {
   ];
 }
 
+// The Driver pages are shared by the real dashboard (/driver) and the public demo (/demo/driver).
+function driverPages() {
+  return [
+    <Route key="home" index element={<DriverDashboard />} />,
+    <Route key="trips" path="trips" element={<DriverTripsPage />} />,
+    <Route key="bus" path="bus" element={<DriverBusPage />} />,
+    <Route key="live-location" path="live-location" element={<DriverLiveLocationPage />} />,
+    <Route key="announcements" path="announcements" element={<DriverAnnouncementsPage />} />,
+    <Route key="history" path="history" element={<DriverHistoryPage />} />,
+    <Route key="settings" path="settings" element={<DriverSettingsPage />} />
+  ];
+}
+
 function PlatformAuthRoutes() {
   const platformPath = useMatch('/super-admin/*');
   const [params] = useSearchParams();
@@ -106,17 +119,14 @@ const router = createBrowserRouter(createRoutesFromElements(
       {studentPages()}
     </Route>
     <Route path="/demo" element={<DemoLanding />} />
-    <Route path="/demo/student" element={<DemoStudentSession><StudentRoot /></DemoStudentSession>}>
+    <Route path="/demo/student" element={<DemoSession role="student"><StudentRoot /></DemoSession>}>
       {studentPages()}
     </Route>
+    <Route path="/demo/driver" element={<DemoSession role="driver"><DriverRoot /></DemoSession>}>
+      {driverPages()}
+    </Route>
     <Route path="/driver" element={<RequireRole role="driver"><DriverRoot /></RequireRole>}>
-      <Route index element={<DriverDashboard />} />
-      <Route path="trips" element={<DriverTripsPage />} />
-      <Route path="bus" element={<DriverBusPage />} />
-      <Route path="live-location" element={<DriverLiveLocationPage />} />
-      <Route path="announcements" element={<DriverAnnouncementsPage />} />
-      <Route path="history" element={<DriverHistoryPage />} />
-      <Route path="settings" element={<DriverSettingsPage />} />
+      {driverPages()}
     </Route>
     <Route path="/admin" element={<RequireRole role="admin"><AdminLayout /></RequireRole>}>
       <Route index element={<AdminOverview />} />

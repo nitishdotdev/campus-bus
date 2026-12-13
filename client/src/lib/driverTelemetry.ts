@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TelemetrySource } from '@campusbus/shared';
-import { ApiError, api, isNetworkError } from './api';
+import { ApiError, api, isDemoTransportActive, isNetworkError } from './api';
+import { demoFixFor } from '../demo/adapter';
 import { fromPosition, simulatedPath, type Fix, type GpsPermission } from './gps';
 
 export interface TelemetryTrip {
@@ -119,6 +120,20 @@ export function useDriverTelemetry({
   // Position source. Permission and errors are surfaced, never hidden.
   useEffect(() => {
     if (tripId === null || source === null) return;
+    if (source === 'simulated' && isDemoTransportActive()) {
+      // The public demo follows the same simulated route as the Student view. It never reads the device.
+      setPermission('granted');
+      const sample = () => {
+        const demoFix = demoFixFor(tripId);
+        if (!demoFix) return;
+        latestRef.current = { lat: demoFix.lat, lng: demoFix.lng, accuracyM: 5, headingDeg: null, speedMps: demoFix.speedMps, timestampMs: Date.now() };
+        setFix(latestRef.current);
+        setLastFixAt(latestRef.current.timestampMs);
+      };
+      sample();
+      const id = setInterval(sample, simulatedInterval);
+      return () => clearInterval(id);
+    }
     if (source === 'simulated') {
       setPermission('granted');
       const path = simulatedPath(simulatedStops ?? []);

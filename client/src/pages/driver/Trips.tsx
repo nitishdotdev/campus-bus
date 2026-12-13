@@ -1,3 +1,4 @@
+import { usePath } from '../../lib/rolePath';
 import { Link } from 'react-router-dom';
 import { formatKolkataTime } from '@campusbus/shared';
 import { kolkataIsoWeekday } from '../../lib/studentData';
@@ -12,6 +13,7 @@ const DAY_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
  * from published schedules, so they show planned departures, not trips that actually ran.
  */
 export function DriverTripsPage() {
+  const p = usePath();
   const d = useDriver();
   const a = d.data?.assignment ?? null;
   const route = d.data?.route ?? null;
@@ -52,7 +54,7 @@ export function DriverTripsPage() {
               {d.trip ? (
                 <p>
                   {a.routeName} on {a.busCode}, started {formatKolkataTime(d.trip.startedAt)}.{' '}
-                  <Link to="/driver">Open the dashboard to end or update it.</Link>
+                  <Link to={p('/driver')}>Open the dashboard to end or update it.</Link>
                 </p>
               ) : (
                 <div className="nb-inline-actions">
@@ -90,7 +92,7 @@ export function DriverTripsPage() {
         <PanelHead tone="pink" icon="clock" title="Trip details and history" id="trip-details-heading" />
         <div className="nb-panel-body">
           <p>Completed and cancelled trips, with start and end times, are listed in Trip History.</p>
-          <Link className="nb-btn" to="/driver/history">Open Trip History</Link>
+          <Link className="nb-btn" to={p('/driver/history')}>Open Trip History</Link>
         </div>
       </section>
 

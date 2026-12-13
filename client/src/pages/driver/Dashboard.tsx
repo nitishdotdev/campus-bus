@@ -1,3 +1,4 @@
+import { usePath } from '../../lib/rolePath';
 import { useThresholds } from '../../lib/config';
 import { ServiceNotices } from '../../components/ServiceNotices';
 import { useMemo, useState } from 'react';
@@ -20,6 +21,7 @@ import { PanelHead, TripBadge, connectionText, gpsSummary, permissionText, short
  * from the server or the browser's own GPS; nothing is estimated when the data is missing.
  */
 export function DriverDashboard() {
+  const p = usePath();
   const { user } = useAuth();
   const d = useDriver();
   const live = useLiveRoute();
@@ -94,7 +96,7 @@ export function DriverDashboard() {
                 <p className="nb-ops-route">
                   {a.routeName} <span className="nb-muted">{a.routeCode}</span>
                 </p>
-                <Link className="nb-ops-bus-link" to="/driver/bus">Open My Bus · {a.busCode}</Link>
+                <Link className="nb-ops-bus-link" to={p('/driver/bus')}>Open My Bus · {a.busCode}</Link>
               </div>
               <TripBadge live={Boolean(d.trip)} label={d.trip ? 'TRIP IN PROGRESS' : 'NO ACTIVE TRIP'} />
             </header>
@@ -387,6 +389,7 @@ function AssignmentNotifications() {
 }
 
 function NotificationItem({ item, busy, onRead }: { item: DriverNotificationDto; busy: boolean; onRead: () => void }) {
+  const p = usePath();
   const revoked = item.kind === 'revoked';
   const unread = item.readAt === null;
   const stops = item.firstStop && item.lastStop ? `${item.firstStop} to ${item.lastStop}` : 'Stops not set for this route';
@@ -406,7 +409,7 @@ function NotificationItem({ item, busy, onRead }: { item: DriverNotificationDto;
       </p>
       <div className="nb-notif-actions">
         {!revoked && item.assignmentActive && (
-          <Link className="nb-btn nb-btn-yellow" to="/driver/bus">View current assignment</Link>
+          <Link className="nb-btn nb-btn-yellow" to={p('/driver/bus')}>View current assignment</Link>
         )}
         {!revoked && !item.assignmentActive && <span className="nb-muted">This assignment has since changed. Check My Bus for your current assignment.</span>}
         {revoked && <span className="nb-muted">Check My Bus before starting a trip.</span>}
@@ -421,12 +424,13 @@ function NotificationItem({ item, busy, onRead }: { item: DriverNotificationDto;
 }
 
 function QuickActions() {
+  const p = usePath();
   const d = useDriver();
   return (
     <section className="nb-panel nb-driver-actions" aria-labelledby="actions-heading">
       <PanelHead tone="yellow" icon="zap" title="Quick Actions" id="actions-heading" />
       <div className="nb-tiles nb-tiles-3">
-        <Link to="/driver/live-location" className="nb-tile">
+        <Link to={p('/driver/live-location')} className="nb-tile">
           <Icon name="navigate" size={26} />
           <span>Share Live Location</span>
         </Link>
@@ -454,6 +458,7 @@ function RecentAnnouncements({
   isRead: (id: number) => boolean;
   markRead: (ids: number[]) => void;
 }) {
+  const p = usePath();
   return (
     <section className="nb-panel nb-driver-announcements" aria-labelledby="announcements-heading">
       <PanelHead
@@ -461,7 +466,7 @@ function RecentAnnouncements({
         icon="megaphone"
         title="Recent Announcements"
         id="announcements-heading"
-        right={<Link to="/driver/announcements" className="nb-viewall">View all <span aria-hidden="true">→</span></Link>}
+        right={<Link to={p('/driver/announcements')} className="nb-viewall">View all <span aria-hidden="true">→</span></Link>}
       />
       {error && announcements === null && <p className="nb-alert nb-alert-error" role="alert">{error}</p>}
       {announcements === null && !error && <p className="nb-loading-line" role="status">Loading announcements…</p>}

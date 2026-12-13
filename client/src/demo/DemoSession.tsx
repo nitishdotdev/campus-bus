@@ -7,15 +7,15 @@ import { handleDemoRequest } from './adapter';
 import { endDemoWorkspace, ensureDemoWorkspace, isDemoExpired, startDemoWorkspace } from './store';
 import './demo.css';
 
-// The visitor's demo session. It supplies a synthetic signed-in student to the real Student dashboard,
-// routes API calls to the in-memory demo transport, and shows the Demo Mode bar. The real session cookie,
-// CSRF token and production sockets are never read or changed while this is mounted.
+// The visitor's demo session for one dashboard role. It supplies a synthetic signed-in user to the real
+// dashboard, routes API calls to the in-memory demo transport, and shows the Demo Mode bar. The real
+// session cookie, CSRF token and production sockets are never read or changed while this is mounted.
 
-const DEMO_STUDENT: SessionUser = {
-  id: 0,
-  email: 'student@demo.example',
-  fullName: 'Demo Student',
-  role: 'student'
+export type DemoRole = 'student' | 'driver';
+
+const DEMO_USERS: Record<DemoRole, SessionUser> = {
+  student: { id: 0, email: 'student@demo.example', fullName: 'Demo Student', role: 'student' },
+  driver: { id: 0, email: 'driver@demo.example', fullName: 'Demo Driver', role: 'driver' }
 };
 
 const EXPIRY_CHECK_MS = 15_000;
@@ -24,11 +24,12 @@ function refused(): never {
   throw new ApiError(403, 'DEMO_ONLY', 'Real sign-in is not available in the demo.');
 }
 
-interface DemoStudentSessionProps {
+interface DemoSessionProps {
+  role: DemoRole;
   children: ReactNode;
 }
 
-export function DemoStudentSession({ children }: DemoStudentSessionProps) {
+export function DemoSession({ role, children }: DemoSessionProps) {
   const navigate = useNavigate();
   const [generation, setGeneration] = useState(0);
   const [ended, setEnded] = useState(false);
@@ -59,25 +60,27 @@ export function DemoStudentSession({ children }: DemoStudentSessionProps) {
     return () => meta.remove();
   }, []);
 
+  const exitDemo = () => {
+    endDemoWorkspace();
+    navigate('/', { replace: true });
+  };
+
   const auth = useMemo<AuthState>(() => ({
-    user: DEMO_STUDENT,
+    user: DEMO_USERS[role],
     mustChangePassword: false,
     loading: false,
     signIn: refused,
     signUp: refused,
     changePassword: refused,
-    signOut: async () => exitDemo()
-  }), []);
+    signOut: async () => {
+      endDemoWorkspace();
+    }
+  }), [role]);
 
   const reset = () => {
     startDemoWorkspace();
     setEnded(false);
     setGeneration((value) => value + 1);
-  };
-
-  const exitDemo = () => {
-    endDemoWorkspace();
-    navigate('/', { replace: true });
   };
 
   return (

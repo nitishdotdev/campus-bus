@@ -9,6 +9,7 @@ export function TryDemo() {
       <h2 id="try-demo-title">Just exploring? Try a demo.</h2>
       <div className="cb-try-demo-options">
         <Link className="cb-try-demo-option cb-role-student" to="/demo/student">Student Demo</Link>
+        <Link className="cb-try-demo-option cb-role-driver" to="/demo/driver">Driver Demo</Link>
       </div>
     </section>
   );
