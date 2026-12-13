@@ -52,6 +52,10 @@ export function toTripSummary(t: TripRow): TripSummary {
   };
 }
 
+function routeCompleted(nextStopIndex: number, stopCount: number): boolean {
+  return stopCount > 0 && nextStopIndex >= stopCount;
+}
+
 export interface TelemetryResult {
   accepted: boolean;
   /** Original server receipt time, only for a new fix or an exact replay of a stored fix. */
@@ -202,16 +206,18 @@ export async function recordTelemetry(
       if (verdict.reason === 'DUPLICATE') {
         // A different sender can collide on seq. Confirm the persisted payload before
         // reporting its original receipt; a retry must not make an old fix newly live.
-        const { rows: [receipt] } = await c.query<{ received_at: Date }>(
-          `SELECT received_at FROM telemetry_samples
-            WHERE trip_id = $1 AND seq = $2 AND recorded_at = $3
-              AND lat = $4 AND lng = $5 AND accuracy_m = $6
-              AND heading_deg IS NOT DISTINCT FROM $7 AND speed_mps IS NOT DISTINCT FROM $8 AND source = $9`,
-          [t.id, s.seq, recordedAt, s.lat, s.lng, s.accuracyM, s.headingDeg ?? null, s.speedMps ?? null, s.source]
+        const { rows: [state] } = await c.query<{ received_at: Date | null; stop_count: number }>(
+          `SELECT (SELECT received_at FROM telemetry_samples
+                    WHERE trip_id = $1 AND seq = $2 AND recorded_at = $3
+                      AND lat = $4 AND lng = $5 AND accuracy_m = $6
+                      AND heading_deg IS NOT DISTINCT FROM $7 AND speed_mps IS NOT DISTINCT FROM $8 AND source = $9) AS received_at,
+                  (SELECT count(*)::integer FROM stops WHERE route_id = $10) AS stop_count`,
+          [t.id, s.seq, recordedAt, s.lat, s.lng, s.accuracyM, s.headingDeg ?? null, s.speedMps ?? null, s.source, t.route_id]
         );
         return {
-          accepted: false, reason: 'DUPLICATE' as const, nextStopIndex: t.next_stop_index, completed: false,
-          ...(receipt ? { acceptedAt: receipt.received_at.toISOString() } : {})
+          accepted: false, reason: 'DUPLICATE' as const, nextStopIndex: t.next_stop_index,
+          completed: routeCompleted(t.next_stop_index, state!.stop_count),
+          ...(state?.received_at ? { acceptedAt: state.received_at.toISOString() } : {})
         };
       }
       throw fail(422, verdict.reason, `Telemetry rejected: ${verdict.reason}.`);
@@ -271,7 +277,7 @@ export async function recordTelemetry(
       accepted: true,
       acceptedAt: receipt!.received_at.toISOString(),
       nextStopIndex: next.nextIndex,
-      completed: stopRows.rows.length > 0 && next.nextIndex >= stopRows.rows.length,
+      completed: routeCompleted(next.nextIndex, stopRows.rows.length),
       busId: t.bus_id
     };
   });

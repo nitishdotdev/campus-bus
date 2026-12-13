@@ -2571,3 +2571,55 @@ describe('initial platform owner provisioning', () => {
     expect((await sign(ownerPassword, replacement)).body.mfa.purpose).toBe('verify');
   });
 });
+
+describe('terminal telemetry retries', () => {
+  it('returns route completion and the original receipt without updating persisted state', async () => {
+    const email = 'receipt-replay@t.test';
+    const [driver] = await sql<{ id: number }>(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ($1, 'Receipt driver', 'driver', $2) RETURNING id",
+      [email, await hashPassword(PASSWORD)]
+    );
+    const [route] = await sql<{ id: number }>("INSERT INTO routes (code, name) VALUES ('REPLAY-ROUTE', 'Receipt replay route') RETURNING id");
+    const [bus] = await sql<{ id: number }>("INSERT INTO buses (code, capacity) VALUES ('REPLAY-BUS', 30) RETURNING id");
+    await sql("INSERT INTO stops (route_id, position, name, lat, lng) VALUES ($1, 0, 'Origin', 28.6692, 77.4538), ($1, 1, 'Terminal', 28.6730, 77.4538)", [route!.id]);
+    await sql('INSERT INTO bus_live (bus_id, route_id) VALUES ($1, $2)', [bus!.id, route!.id]);
+    await sql('INSERT INTO assignments (driver_id, bus_id, route_id) VALUES ($1, $2, $3)', [driver!.id, bus!.id, route!.id]);
+    const session = await login(email, 'driver');
+    const start = await call('POST', '/api/driver/trips', { ...writeAs(session), body: { source: 'production' } });
+    expect(start.status).toBe(201);
+    const tripId = start.body.trip.id as number;
+    const at = Date.now() - 45_000;
+    const sample = (seq: number, lat: number, offsetMs: number) => ({
+      seq, lat, lng: 77.4538, accuracyM: 6, recordedAt: new Date(at + offsetMs).toISOString()
+    });
+    const send = (body: ReturnType<typeof sample>) => call('POST', `/api/driver/trips/${tripId}/telemetry`, { ...writeAs(session), body });
+    const persisted = async () => ({
+      live: await sql('SELECT version, next_stop_index, received_at FROM bus_live WHERE bus_id = $1', [bus!.id]),
+      samples: await sql('SELECT seq, received_at FROM telemetry_samples WHERE trip_id = $1 ORDER BY seq', [tripId])
+    });
+
+    try {
+      for (const body of [sample(1, 28.6692, 0), sample(2, 28.6692, 6000), sample(3, 28.6730, 26000)]) {
+        expect((await send(body)).body.accepted).toBe(true);
+      }
+      const terminal = sample(4, 28.6730, 32000);
+      const first = await send(terminal);
+      expect(first.status).toBe(200);
+      expect(first.body).toMatchObject({ accepted: true, completed: true, nextStopIndex: 2 });
+      expect(Number.isFinite(Date.parse(first.body.acceptedAt))).toBe(true);
+      const before = await persisted();
+      expect(before.samples).toHaveLength(4);
+      expect(before.live).toMatchObject([{ next_stop_index: 2 }]);
+
+      for (const replay of await Promise.all([send(terminal), send(terminal)])) {
+        expect(replay.status).toBe(200);
+        expect(replay.body).toMatchObject({
+          accepted: false, reason: 'DUPLICATE', nextStopIndex: 2, completed: true, acceptedAt: first.body.acceptedAt
+        });
+      }
+      expect(await persisted()).toEqual(before);
+    } finally {
+      await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(session), body: {} });
+    }
+  });
+});
