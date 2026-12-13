@@ -101,20 +101,23 @@ describe('simulated GPS', () => {
   });
 
   it('never invents a position for a bus without a trip', () => {
-    const idle = demoBusStates(Date.now(), Date.now()).filter((bus) => !bus.tripActive);
+    const now = Date.now();
+    const idle = demoBusStates(startDemoWorkspace(now), now).filter((bus) => !bus.tripActive);
     expect(idle.length).toBeGreaterThan(0);
     for (const bus of idle) expect(bus.position).toBeNull();
   });
 
   it('increases the version of an active bus as time passes', () => {
     const started = 1_000_000;
-    const early = demoBusStates(started, started + 2_000, 1)[0];
-    const later = demoBusStates(started, started + 9_000, 1)[0];
+    const ws = startDemoWorkspace(started);
+    const early = demoBusStates(ws, started + 2_000, 1)[0];
+    const later = demoBusStates(ws, started + 9_000, 1)[0];
     expect(later.version).toBeGreaterThan(early.version);
   });
 
   it('labels every active bus as simulated', () => {
-    const active = demoBusStates(Date.now(), Date.now()).filter((bus) => bus.tripActive);
+    const now = Date.now();
+    const active = demoBusStates(startDemoWorkspace(now), now).filter((bus) => bus.tripActive);
     expect(active.length).toBe(4);
     for (const bus of active) expect(bus.source).toBe('simulated');
   });

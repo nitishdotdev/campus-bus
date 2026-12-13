@@ -1,17 +1,29 @@
-import { DEFAULT_THRESHOLDS, type BusLive } from '@campusbus/shared';
+import { DEFAULT_THRESHOLDS, INCIDENT_TYPES, type BusLive } from '@campusbus/shared';
 import { ApiError, type DemoTransport } from '../lib/api';
-import { DEMO_ANNOUNCEMENTS, DEMO_CAMPUS, DEMO_ROUTES, DEMO_SERVICE_NOTICES, type DemoRouteFixture } from './fixtures';
-import { demoBusStates } from './simulator';
 import {
-  announcementCreatedAt, currentWorkspace, isDemoExpired, type DemoMessage, type DemoNotificationPreferences, type DemoWorkspace
+  DEMO_ANNOUNCEMENTS, DEMO_BUSES, DEMO_CAMPUS, DEMO_ROUTES, DEMO_SERVICE_NOTICES, type DemoRouteFixture
+} from './fixtures';
+import { demoBusStates, demoFixForTrip } from './simulator';
+import {
+  announcementCreatedAt, beginTrip, currentWorkspace, DEMO_DRIVER_BUS_ID, finishTrip, isDemoExpired,
+  type DemoMessage, type DemoNotificationPreferences, type DemoWorkspace
 } from './store';
 
-// Demo transport: answers the Student dashboard's API calls from the visitor's in-memory workspace.
+// Demo transport: answers the dashboards' API calls from the visitor's in-memory workspace.
 // It never sends a request to the network. Unknown paths fail closed with DEMO_UNSUPPORTED, so an
 // endpoint that is not implemented here cannot reach a real service by accident.
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-type Handler = (ctx: { workspace: DemoWorkspace; params: string[]; body: unknown; nowMs: number }) => unknown;
+
+interface Context {
+  workspace: DemoWorkspace;
+  nowMs: number;
+  params: string[];
+  body: unknown;
+  query: URLSearchParams;
+}
+
+type Handler = (ctx: Context) => unknown;
 
 interface Route {
   method: Method;
@@ -20,6 +32,8 @@ interface Route {
 }
 
 const MAX_MESSAGE_LENGTH = 500;
+const TELEMETRY_INTERVAL_MS = 5000;
+const TRIP_PAGE_MAX = 50;
 
 function fail(status: number, code: string, message: string): never {
   throw new ApiError(status, code, message);
@@ -39,8 +53,8 @@ function findRoute(routeId: number): DemoRouteFixture | undefined {
   return DEMO_ROUTES.find((route) => route.id === routeId);
 }
 
-function liveBuses(ctx: { workspace: DemoWorkspace; nowMs: number }, routeId?: number): BusLive[] {
-  return demoBusStates(ctx.workspace.startedAt, ctx.nowMs, routeId);
+function findBus(busId: number) {
+  return DEMO_BUSES.find((bus) => bus.id === busId);
 }
 
 function serviceDate(nowMs: number): string {
@@ -53,63 +67,108 @@ function unreadCount(workspace: DemoWorkspace, tripId: number): number {
   return list.filter((message) => message.id > lastRead && !message.own).length;
 }
 
-function chatRooms(ctx: { workspace: DemoWorkspace; nowMs: number }) {
-  return demoBusStates(ctx.workspace.startedAt, ctx.nowMs)
-    .filter((bus) => bus.tripActive && bus.tripId !== null)
-    .map((bus) => {
-      const route = findRoute(bus.routeId ?? -1);
-      const driver = bus.driverName ?? 'Driver';
-      return {
-        tripId: bus.tripId as number,
-        busCode: bus.busCode,
-        routeName: route?.name ?? 'Demo route',
-        driverName: driver,
-        status: 'active' as const,
-        live: true,
-        unread: unreadCount(ctx.workspace, bus.tripId as number)
-      };
-    });
+function activeTripBuses(ctx: Pick<Context, 'workspace' | 'nowMs'>): BusLive[] {
+  return demoBusStates(ctx.workspace, ctx.nowMs).filter((bus) => bus.tripActive && bus.tripId !== null);
 }
 
-function requireActiveTrip(ctx: { workspace: DemoWorkspace; nowMs: number }, tripId: number) {
-  const trip = demoBusStates(ctx.workspace.startedAt, ctx.nowMs).find((bus) => bus.tripActive && bus.tripId === tripId);
+function requireActiveTrip(ctx: Pick<Context, 'workspace' | 'nowMs'>, tripId: number): BusLive {
+  const trip = activeTripBuses(ctx).find((bus) => bus.tripId === tripId);
   if (!trip) fail(404, 'NOT_FOUND', 'That trip is not running in the demo.');
   return trip;
 }
 
-function toMessage(message: DemoMessage) {
-  return { ...message };
+/** The driver may act only on the trip of the bus assigned to them. Other trips are not theirs. */
+function requireDriverTrip(ctx: Pick<Context, 'workspace' | 'nowMs'>, tripId: number): BusLive {
+  const bus = demoBusStates(ctx.workspace, ctx.nowMs).find((candidate) => candidate.busId === DEMO_DRIVER_BUS_ID);
+  if (!bus || bus.tripId !== tripId) fail(404, 'NOT_FOUND', 'That trip is not one of your trips.');
+  return bus;
+}
+
+function routeDto(route: DemoRouteFixture) {
+  return {
+    id: route.id,
+    code: route.code,
+    name: route.name,
+    status: 'active' as const,
+    stops: route.stops.map((stop, position) => ({ ...stop, position })),
+    schedules: route.schedules.map((schedule) => ({ ...schedule, arrivalTime: null }))
+  };
+}
+
+function assignmentPayload(ctx: Pick<Context, 'workspace' | 'nowMs'>) {
+  const { driver } = ctx.workspace;
+  const bus = findBus(driver.busId);
+  const route = bus ? findRoute(bus.routeId) : undefined;
+  const live = demoBusStates(ctx.workspace, ctx.nowMs).find((candidate) => candidate.busId === driver.busId);
+  const runtime = ctx.workspace.runtimes.get(driver.busId);
+  const activeTrip = live?.tripId && runtime
+    ? {
+        id: live.tripId,
+        source: 'simulated' as const,
+        lastSeq: runtime.lastSeq,
+        nextStopIndex: live.nextStopIndex,
+        startedAt: new Date(runtime.startedAt).toISOString()
+      }
+    : null;
+  return {
+    assignment: bus && route
+      ? {
+          id: driver.assignmentId,
+          acknowledgedAt: driver.acknowledgedAt,
+          busId: bus.id,
+          busCode: bus.code,
+          routeId: route.id,
+          routeCode: route.code,
+          routeName: route.name
+        }
+      : null,
+    bus: bus ? { capacity: bus.capacity, status: 'active' } : null,
+    route: route ? routeDto(route) : null,
+    activeTrip,
+    telemetryIntervalMs: TELEMETRY_INTERVAL_MS
+  };
+}
+
+function isLatitude(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= -90 && value <= 90;
+}
+
+function isLongitude(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= -180 && value <= 180;
+}
+
+function chatRooms(ctx: Pick<Context, 'workspace' | 'nowMs'>) {
+  return activeTripBuses(ctx).map((bus) => ({
+    tripId: bus.tripId as number,
+    busCode: bus.busCode,
+    routeName: findRoute(bus.routeId ?? -1)?.name ?? 'Demo route',
+    driverName: bus.driverName ?? 'Driver',
+    status: 'active' as const,
+    live: true,
+    unread: unreadCount(ctx.workspace, bus.tripId as number)
+  }));
 }
 
 const ROUTES: Route[] = [
-  { method: 'GET', pattern: /^\/api\/config$/, handler: () => ({ thresholds: DEFAULT_THRESHOLDS }) },
-  { method: 'GET', pattern: /^\/api\/campus$/, handler: () => ({ campus: DEMO_CAMPUS }) },
   {
     method: 'GET',
-    pattern: /^\/api\/routes$/,
-    handler: () => ({
-      routes: DEMO_ROUTES.map((route) => ({
-        id: route.id,
-        code: route.code,
-        name: route.name,
-        status: 'active',
-        stops: route.stops.map((stop, position) => ({ ...stop, position })),
-        schedules: route.schedules.map((schedule) => ({ ...schedule, arrivalTime: null }))
-      }))
-    })
+    pattern: /^\/api\/config$/,
+    handler: () => ({ thresholds: DEFAULT_THRESHOLDS, simulatedGpsAllowed: true })
   },
+  { method: 'GET', pattern: /^\/api\/campus$/, handler: () => ({ campus: DEMO_CAMPUS }) },
+  { method: 'GET', pattern: /^\/api\/routes$/, handler: () => ({ routes: DEMO_ROUTES.map(routeDto) }) },
   {
     method: 'GET',
     pattern: /^\/api\/buses$/,
-    handler: ({ nowMs, workspace }) => ({ buses: liveBuses({ workspace, nowMs }), serverTime: new Date(nowMs).toISOString() })
+    handler: ({ workspace, nowMs }) => ({ buses: demoBusStates(workspace, nowMs), serverTime: new Date(nowMs).toISOString() })
   },
   {
     method: 'GET',
     pattern: /^\/api\/routes\/(\d+)\/live$/,
-    handler: ({ params, nowMs, workspace }) => {
+    handler: ({ params, workspace, nowMs }) => {
       const routeId = positiveInt(Number(params[0]), 'Route');
       if (!findRoute(routeId)) fail(404, 'NOT_FOUND', 'That route is not part of the demo.');
-      return { buses: liveBuses({ workspace, nowMs }, routeId), serverTime: new Date(nowMs).toISOString() };
+      return { buses: demoBusStates(workspace, nowMs, routeId), serverTime: new Date(nowMs).toISOString() };
     }
   },
   {
@@ -128,8 +187,7 @@ const ROUTES: Route[] = [
       const ids = bodyObject(body).ids;
       if (!Array.isArray(ids) || ids.length > 100) fail(400, 'INVALID_INPUT', 'Provide up to 100 announcement ids.');
       for (const id of ids) {
-        const known = DEMO_ANNOUNCEMENTS.some((item) => item.id === id);
-        if (known) workspace.readAnnouncementIds.add(id as number);
+        if (DEMO_ANNOUNCEMENTS.some((item) => item.id === id)) workspace.readAnnouncementIds.add(id as number);
       }
       return { ids: [...workspace.readAnnouncementIds] };
     }
@@ -188,31 +246,27 @@ const ROUTES: Route[] = [
   {
     method: 'GET',
     pattern: /^\/api\/scheduled-trips$/,
-    handler: ({ workspace, nowMs }) => ({
-      trips: demoBusStates(workspace.startedAt, nowMs)
-        .filter((bus) => bus.tripActive && bus.tripId !== null)
-        .map((bus) => ({
-          id: bus.tripId as number,
-          scheduleId: findRoute(bus.routeId ?? -1)?.schedules[0]?.id ?? 0,
-          status: 'active',
-          busId: bus.busId,
-          routeId: bus.routeId as number,
-          serviceDate: serviceDate(nowMs)
-        }))
+    handler: (ctx) => ({
+      trips: activeTripBuses(ctx).map((bus) => ({
+        id: bus.tripId as number,
+        scheduleId: findRoute(bus.routeId ?? -1)?.schedules[0]?.id ?? 0,
+        status: 'active',
+        busId: bus.busId,
+        routeId: bus.routeId as number,
+        serviceDate: serviceDate(ctx.nowMs)
+      }))
     })
   },
   {
     method: 'GET',
     pattern: /^\/api\/notifications$/,
-    handler: ({ workspace, nowMs }) => ({
-      items: demoBusStates(workspace.startedAt, nowMs)
-        .filter((bus) => bus.tripActive && bus.routeId !== null)
-        .map((bus) => ({
-          key: `trip-${bus.tripId}`,
-          title: `${bus.busCode} is running`,
-          detail: `${findRoute(bus.routeId ?? -1)?.name ?? 'Demo route'} · simulated trip`,
-          href: `/demo/student?route=${bus.routeId}&bus=${bus.busId}#live-panel`
-        }))
+    handler: (ctx) => ({
+      items: activeTripBuses(ctx).map((bus) => ({
+        key: `trip-${bus.tripId}`,
+        title: `${bus.busCode} is running`,
+        detail: `${findRoute(bus.routeId ?? -1)?.name ?? 'Demo route'} · simulated trip`,
+        href: `/demo/student?route=${bus.routeId}&bus=${bus.busId}#live-panel`
+      }))
     })
   },
   { method: 'GET', pattern: /^\/api\/notifications\/preferences$/, handler: ({ workspace }) => ({ preferences: workspace.notificationPreferences }) },
@@ -238,8 +292,8 @@ const ROUTES: Route[] = [
   {
     method: 'PUT',
     pattern: /^\/api\/chat\/(\d+)\/membership$/,
-    handler: ({ params, nowMs, workspace }) => {
-      requireActiveTrip({ workspace, nowMs }, positiveInt(Number(params[0]), 'Trip'));
+    handler: (ctx) => {
+      requireActiveTrip(ctx, positiveInt(Number(ctx.params[0]), 'Trip'));
       return { ok: true };
     }
   },
@@ -249,7 +303,7 @@ const ROUTES: Route[] = [
     handler: ({ params, nowMs, workspace }) => {
       const tripId = positiveInt(Number(params[0]), 'Trip');
       requireActiveTrip({ workspace, nowMs }, tripId);
-      const messages = (workspace.messagesByTrip.get(tripId) ?? []).map(toMessage);
+      const messages = (workspace.messagesByTrip.get(tripId) ?? []).map((message) => ({ ...message }));
       return { messages, nextBefore: null };
     }
   },
@@ -274,7 +328,7 @@ const ROUTES: Route[] = [
       const list = workspace.messagesByTrip.get(tripId) ?? [];
       list.push(message);
       workspace.messagesByTrip.set(tripId, list);
-      return toMessage(message);
+      return { ...message };
     }
   },
   {
@@ -297,6 +351,163 @@ const ROUTES: Route[] = [
       // Reports are recorded nowhere in the demo: no moderator sees them, and nothing is stored.
       return { ok: true };
     }
+  },
+
+  // Driver dashboard. The visitor is assigned one bus and may act only on that bus's trips.
+  { method: 'GET', pattern: /^\/api\/driver\/assignment$/, handler: (ctx) => assignmentPayload(ctx) },
+  {
+    method: 'POST',
+    pattern: /^\/api\/driver\/assignments\/(\d+)\/acknowledge$/,
+    handler: ({ params, nowMs, workspace }) => {
+      if (positiveInt(Number(params[0]), 'Assignment') !== workspace.driver.assignmentId) fail(404, 'NOT_FOUND', 'That assignment is not yours.');
+      workspace.driver.acknowledgedAt ??= new Date(nowMs).toISOString();
+      return { acknowledgedAt: workspace.driver.acknowledgedAt };
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/driver\/trips$/,
+    handler: ({ body, nowMs, workspace }) => {
+      const input = bodyObject(body);
+      if (input.source !== undefined && input.source !== 'production' && input.source !== 'simulated') {
+        fail(400, 'INVALID_INPUT', 'Trip source must be production or simulated.');
+      }
+      if (input.scheduleId !== undefined && input.scheduleId !== null) positiveInt(input.scheduleId, 'Schedule');
+      const bus = demoBusStates(workspace, nowMs).find((candidate) => candidate.busId === DEMO_DRIVER_BUS_ID);
+      if (bus?.tripId) fail(409, 'TRIP_ACTIVE', 'A trip is already running for your bus.');
+      // Demo trips always use simulated GPS: the visitor's device location is never read in the demo.
+      const tripId = beginTrip(workspace, DEMO_DRIVER_BUS_ID, nowMs);
+      return {
+        trip: {
+          id: tripId,
+          source: 'simulated',
+          lastSeq: 0,
+          nextStopIndex: 0,
+          startedAt: new Date(nowMs).toISOString()
+        }
+      };
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/driver\/trips\/(\d+)\/end$/,
+    handler: ({ params, nowMs, workspace }) => {
+      requireDriverTrip({ workspace, nowMs }, positiveInt(Number(params[0]), 'Trip'));
+      finishTrip(workspace, DEMO_DRIVER_BUS_ID, nowMs);
+      return { ok: true };
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/driver\/trips\/(\d+)\/telemetry$/,
+    handler: ({ params, body, nowMs, workspace }) => {
+      requireDriverTrip({ workspace, nowMs }, positiveInt(Number(params[0]), 'Trip'));
+      const input = bodyObject(body);
+      const seq = positiveInt(input.seq, 'Sequence');
+      if (!isLatitude(input.lat) || !isLongitude(input.lng)) fail(400, 'INVALID_INPUT', 'Coordinates are not valid.');
+      if (input.source !== 'simulated') fail(422, 'SOURCE_MISMATCH', 'This trip uses simulated GPS.');
+      const runtime = workspace.runtimes.get(DEMO_DRIVER_BUS_ID);
+      if (!runtime) fail(404, 'NOT_FOUND', 'That trip is not running in the demo.');
+      const serverTime = new Date(nowMs).toISOString();
+      // Repeats change nothing and out-of-order samples are refused. The bus position comes from the demo
+      // simulator, so a posted coordinate never moves a bus.
+      if (seq === runtime.lastSeq) return { accepted: false, reason: 'DUPLICATE', serverTime };
+      if (seq < runtime.lastSeq) return { accepted: false, reason: 'OUT_OF_ORDER', serverTime };
+      runtime.lastSeq = seq;
+      return { accepted: true, acceptedAt: serverTime, serverTime };
+    }
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/api\/driver\/trips\/(\d+)\/occupancy$/,
+    handler: ({ params, body, nowMs, workspace }) => {
+      const tripId = positiveInt(Number(params[0]), 'Trip');
+      const bus = requireDriverTrip({ workspace, nowMs }, tripId);
+      const passengers = bodyObject(body).passengers;
+      if (typeof passengers !== 'number' || !Number.isInteger(passengers) || passengers < 0 || passengers > (bus.capacity ?? 0)) {
+        fail(400, 'INVALID_INPUT', 'Passenger count must be between 0 and the bus capacity.');
+      }
+      workspace.driver.occupancyByTrip.set(tripId, passengers);
+      return { ok: true, passengers };
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/driver\/incidents$/,
+    handler: ({ body, nowMs, workspace }) => {
+      const input = bodyObject(body);
+      if (typeof input.type !== 'string' || !(INCIDENT_TYPES as readonly string[]).includes(input.type)) {
+        fail(400, 'INVALID_INPUT', 'Choose a valid incident type.');
+      }
+      if (input.note !== undefined && (typeof input.note !== 'string' || input.note.length > 500)) {
+        fail(400, 'INVALID_INPUT', 'Notes must be 500 characters or fewer.');
+      }
+      const incident = {
+        id: workspace.driver.nextIncidentId++,
+        busId: DEMO_DRIVER_BUS_ID,
+        type: input.type,
+        note: typeof input.note === 'string' && input.note.trim() ? input.note.trim() : null,
+        createdAt: new Date(nowMs).toISOString()
+      };
+      workspace.driver.incidents.unshift(incident);
+      return { incident };
+    }
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/driver\/notifications$/,
+    handler: ({ workspace }) => {
+      const items = [...workspace.driver.notifications].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return { items, unreadCount: items.filter((item) => item.readAt === null).length };
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/driver\/notifications\/(\d+)\/read$/,
+    handler: ({ params, nowMs, workspace }) => {
+      const id = positiveInt(Number(params[0]), 'Notification');
+      const item = workspace.driver.notifications.find((candidate) => candidate.id === id);
+      if (!item) fail(404, 'NOT_FOUND', 'That notification is not yours.');
+      item.readAt ??= new Date(nowMs).toISOString();
+      return { ok: true };
+    }
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/driver\/notifications\/read-all$/,
+    handler: ({ nowMs, workspace }) => {
+      for (const item of workspace.driver.notifications) item.readAt ??= new Date(nowMs).toISOString();
+      return { ok: true };
+    }
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/driver\/trips$/,
+    handler: ({ query, workspace, nowMs }) => {
+      const status = query.get('status') ?? 'all';
+      if (!['all', 'active', 'ended'].includes(status)) fail(400, 'INVALID_INPUT', 'Status must be all, active or ended.');
+      const limit = Math.min(TRIP_PAGE_MAX, Math.max(1, Number(query.get('limit') ?? 20) || 20));
+      const offset = Math.max(0, Number(query.get('offset') ?? 0) || 0);
+      const live = demoBusStates(workspace, nowMs).find((bus) => bus.busId === DEMO_DRIVER_BUS_ID);
+      const all = workspace.tripLog
+        .filter((trip) => status === 'all' || trip.status === status)
+        .map((trip) => {
+          const bus = findBus(trip.busId);
+          const route = bus ? findRoute(bus.routeId) : undefined;
+          return {
+            id: trip.id,
+            status: trip.status,
+            source: trip.source,
+            startedAt: trip.startedAt,
+            endedAt: trip.endedAt,
+            busCode: bus?.code ?? '',
+            routeCode: route?.code ?? '',
+            routeName: route?.name ?? '',
+            nextStopIndex: trip.status === 'active' && live?.tripId === trip.id ? live.nextStopIndex : 0
+          };
+        });
+      return { items: all.slice(offset, offset + limit), total: all.length, limit, offset };
+    }
   }
 ];
 
@@ -311,14 +522,14 @@ function match(method: Method, path: string): { handler: Handler; params: string
 
 /** Demo transport for `api()`. Resolves synchronously computed data; rejects for anything outside the demo. */
 export const handleDemoRequest: DemoTransport = async (method, rawPath, body) => {
-  const path = rawPath.split('?')[0];
+  const [path, search = ''] = rawPath.split('?');
   const nowMs = Date.now();
   const workspace = currentWorkspace();
   if (!workspace) fail(401, 'DEMO_ENDED', 'This demo has ended. Start a new demo to continue.');
   if (isDemoExpired(nowMs)) fail(401, 'DEMO_EXPIRED', 'This demo session has ended. Start a new demo to continue.');
   const found = match(method, path);
   if (!found) fail(404, 'DEMO_UNSUPPORTED', 'This part of CampusBus is not available in the demo.');
-  return found.handler({ workspace, params: found.params, body, nowMs });
+  return found.handler({ workspace, nowMs, params: found.params, body, query: new URLSearchParams(search) });
 };
 
 /** Snapshot used by the demo's live channel. Returns null once the workspace has ended. */
@@ -326,6 +537,12 @@ export function demoFleetSnapshot(routeId?: number): { buses: BusLive[]; serverT
   const workspace = currentWorkspace();
   const nowMs = Date.now();
   if (!workspace || isDemoExpired(nowMs)) return null;
-  return { buses: demoBusStates(workspace.startedAt, nowMs, routeId), serverTime: new Date(nowMs).toISOString() };
+  return { buses: demoBusStates(workspace, nowMs, routeId), serverTime: new Date(nowMs).toISOString() };
 }
 
+/** Simulated fix for a running demo trip. The driver's sender reads it in place of device geolocation. */
+export function demoFixFor(tripId: number): { lat: number; lng: number; speedMps: number } | null {
+  const workspace = currentWorkspace();
+  if (!workspace || isDemoExpired()) return null;
+  return demoFixForTrip(workspace, tripId, Date.now());
+}

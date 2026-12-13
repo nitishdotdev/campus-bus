@@ -1,10 +1,19 @@
-import { DEMO_CHAT_SEED, DEMO_ROUTES } from './fixtures';
+import { DEMO_BUSES, DEMO_CHAT_SEED, DEMO_ROUTES, demoTripId } from './fixtures';
 
 // Per-visitor demo workspace. It lives in memory in this tab only: nothing is written to storage,
 // nothing is sent to the server, and it disappears when the visitor exits, resets or the session expires.
 
 /** A demo session ends this long after it starts. Checked on every request, not only in the interface. */
 export const DEMO_SESSION_MS = 30 * 60 * 1000;
+
+/**
+ * Each trip start or end moves a bus to a new version band, so a state from an earlier trip can never
+ * overwrite a later one. Within a band the version rises by one per simulated second.
+ */
+export const VERSION_STRIDE = 1_000_000;
+
+/** The bus assigned to the visitor when they open the driver demo. */
+export const DEMO_DRIVER_BUS_ID = 5;
 
 export interface DemoMessage {
   id: number;
@@ -22,8 +31,61 @@ export interface DemoNotificationPreferences {
   chat: boolean;
 }
 
+/** Live state of one bus in the demo fleet. A bus with no trip has `tripId: null` and no position. */
+export interface BusRuntime {
+  tripId: number | null;
+  startedAt: number;
+  versionBase: number;
+  lastSeq: number;
+}
+
+export interface TripLogEntry {
+  id: number;
+  busId: number;
+  status: 'active' | 'ended';
+  source: 'simulated';
+  startedAt: string;
+  endedAt: string | null;
+}
+
+export interface DemoIncident {
+  id: number;
+  busId: number;
+  type: string;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface DemoAssignmentNotification {
+  id: number;
+  kind: 'assigned' | 'revoked';
+  busCode: string;
+  routeName: string;
+  firstStop: string | null;
+  lastStop: string | null;
+  createdAt: string;
+  readAt: string | null;
+  assignmentId: number;
+  assignmentActive: boolean;
+}
+
+export interface DemoDriverState {
+  assignmentId: number;
+  busId: number;
+  acknowledgedAt: string | null;
+  incidents: DemoIncident[];
+  nextIncidentId: number;
+  notifications: DemoAssignmentNotification[];
+  occupancyByTrip: Map<number, number>;
+}
+
 export interface DemoWorkspace {
   startedAt: number;
+  /** Increases on every trip start or end. Feeds BusRuntime.versionBase. */
+  transitions: number;
+  nextTripId: number;
+  runtimes: Map<number, BusRuntime>;
+  tripLog: TripLogEntry[];
   savedRouteIds: number[];
   boarding: { routeId: number; stopId: number | null } | null;
   readAnnouncementIds: Set<number>;
@@ -31,6 +93,7 @@ export interface DemoWorkspace {
   messagesByTrip: Map<number, DemoMessage[]>;
   lastReadMessageIdByTrip: Map<number, number>;
   nextMessageId: number;
+  driver: DemoDriverState;
 }
 
 function seededWorkspace(startedAt: number): DemoWorkspace {
@@ -48,15 +111,58 @@ function seededWorkspace(startedAt: number): DemoWorkspace {
     });
     messagesByTrip.set(seed.tripId, list);
   }
+
+  // Buses 1 to 4 run a trip from the start of the demo. The driver's bus starts idle.
+  const runtimes = new Map<number, BusRuntime>();
+  for (const bus of DEMO_BUSES) {
+    runtimes.set(bus.id, {
+      tripId: bus.tripActive ? demoTripId(bus.id) : null,
+      startedAt,
+      versionBase: (bus.tripActive ? 1 : 0) * VERSION_STRIDE + 1,
+      lastSeq: 0
+    });
+  }
+
+  const driverBus = DEMO_BUSES[DEMO_DRIVER_BUS_ID - 1];
+  const driverRoute = DEMO_ROUTES.find((route) => route.id === driverBus.routeId);
+  const tripLog: TripLogEntry[] = [
+    { id: 301, busId: DEMO_DRIVER_BUS_ID, status: 'ended', source: 'simulated', startedAt: new Date(startedAt - 26 * 3_600_000).toISOString(), endedAt: new Date(startedAt - 25.5 * 3_600_000).toISOString() },
+    { id: 302, busId: DEMO_DRIVER_BUS_ID, status: 'ended', source: 'simulated', startedAt: new Date(startedAt - 2 * 3_600_000).toISOString(), endedAt: new Date(startedAt - 1.5 * 3_600_000).toISOString() }
+  ];
+
   return {
     startedAt,
+    transitions: 1,
+    nextTripId: 500,
+    runtimes,
+    tripLog,
     savedRouteIds: [DEMO_ROUTES[0].id],
     boarding: { routeId: DEMO_ROUTES[0].id, stopId: DEMO_ROUTES[0].stops[1].id },
     readAnnouncementIds: new Set(),
     notificationPreferences: { trips: true, service: true, announcements: true, chat: false },
     messagesByTrip,
     lastReadMessageIdByTrip: new Map(),
-    nextMessageId
+    nextMessageId,
+    driver: {
+      assignmentId: 1,
+      busId: DEMO_DRIVER_BUS_ID,
+      acknowledgedAt: null,
+      incidents: [],
+      nextIncidentId: 1,
+      notifications: [{
+        id: 1,
+        kind: 'assigned',
+        busCode: driverBus.code,
+        routeName: driverRoute?.name ?? '',
+        firstStop: driverRoute?.stops[0]?.name ?? null,
+        lastStop: driverRoute?.stops[driverRoute.stops.length - 1]?.name ?? null,
+        createdAt: new Date(startedAt - 3 * 3_600_000).toISOString(),
+        readAt: null,
+        assignmentId: 1,
+        assignmentActive: true
+      }],
+      occupancyByTrip: new Map()
+    }
   };
 }
 
@@ -88,4 +194,26 @@ export function isDemoExpired(nowMs: number = Date.now()): boolean {
 
 export function announcementCreatedAt(ageMinutes: number, nowMs: number): string {
   return new Date(nowMs - ageMinutes * 60_000).toISOString();
+}
+
+/** Starts a simulated trip on an idle bus and returns its id. The caller checks the bus is idle first. */
+export function beginTrip(ws: DemoWorkspace, busId: number, nowMs: number): number {
+  ws.transitions += 1;
+  const tripId = ws.nextTripId++;
+  ws.runtimes.set(busId, { tripId, startedAt: nowMs, versionBase: ws.transitions * VERSION_STRIDE, lastSeq: 0 });
+  ws.tripLog.unshift({ id: tripId, busId, status: 'active', source: 'simulated', startedAt: new Date(nowMs).toISOString(), endedAt: null });
+  return tripId;
+}
+
+/** Ends the bus's current trip. Does nothing when the bus has no trip. */
+export function finishTrip(ws: DemoWorkspace, busId: number, nowMs: number): void {
+  const runtime = ws.runtimes.get(busId);
+  if (!runtime || runtime.tripId === null) return;
+  const entry = ws.tripLog.find((trip) => trip.id === runtime.tripId);
+  if (entry) {
+    entry.status = 'ended';
+    entry.endedAt = new Date(nowMs).toISOString();
+  }
+  ws.transitions += 1;
+  ws.runtimes.set(busId, { tripId: null, startedAt: nowMs, versionBase: ws.transitions * VERSION_STRIDE, lastSeq: 0 });
 }
