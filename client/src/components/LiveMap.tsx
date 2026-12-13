@@ -260,14 +260,23 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     return () => document.removeEventListener('fullscreenchange', syncFullscreen);
   }, [trackingControls]);
 
-  const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+  const [offline, setOffline] = useState(() => navigator.onLine === false);
+  useEffect(() => {
+    const refresh = () => setOffline(navigator.onLine === false);
+    window.addEventListener('offline', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      window.removeEventListener('offline', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, []);
   return (
     <>
       {(tileState === 'failed' || offline) && (
         <p className="alert alert-warn map-notice" role="status">
           {offline
-            ? 'You are offline. Street map tiles need a connection. Bus positions below still update when you are back online.'
-            : 'Map tiles could not load. Bus positions and stops are still shown, but the street background is missing.'}
+            ? 'You are offline. Street map tiles need a connection.'
+            : 'Map tiles could not load. Check the street background before relying on the map.'}
         </p>
       )}
       {!hasMapData && !pinEditor && (

@@ -32,3 +32,5 @@
   flex-wrap: wrap;
   height: auto;
 }
+
+[data-theme='dark'] .admin-app :is(.route-pin-start, .route-pin-end) { color: var(--a-text); }

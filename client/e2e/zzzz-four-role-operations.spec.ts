@@ -270,6 +270,41 @@ test('a newly enabled college runs one complete four-role transport service', as
       const denied = await checked<{error:{code:string}}>(A,'GET','/api/super-admin/overview',403);
       expect(denied.error.code).toBe('FORBIDDEN_SCOPE');
     });
+    if (process.env.CAMPUSBUS_CAPTURE === '1' && browser.browserType().name() === 'chromium') {
+      // Disposable loopback accounts only. Never capture credentials, MFA or session storage.
+      const capture = async (page: Page, role: string, url: string, ready: string) => {
+        await page.goto(url);
+        await expect(page.locator(ready).first()).toBeVisible();
+        for (const width of [1280, 390, 320, 480, 768, 1024, 1440, 1920]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+            window.scrollTo(0, 0);
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          });
+          const measured = await page.evaluate(() => ({
+            width: document.documentElement.scrollWidth,
+            viewport: innerWidth,
+            api: performance.getEntriesByType('resource').filter(r => r.name.includes('/api/')).length
+          }));
+          console.log('Layout', role, width, JSON.stringify(measured));
+          expect(measured.width, role + ' at ' + width).toBeLessThanOrEqual(measured.viewport + 1);
+          if (width === 390 || width === 1280) {
+            await page.screenshot({ path: 'dashboard-evidence/' + role + '-' + width + '.jpg', quality: 80, animations: 'disabled' });
+          }
+        }
+      };
+      await Promise.all([
+        capture(A, 'admin', '/admin', '#live-fleet-title'),
+        capture(S, 'student', '/student', '.nb-tracked'),
+        capture(D, 'driver', '/driver', '#driver-welcome-heading'),
+        capture(P, 'platform', '/super-admin/dashboard', '.sa-brief')
+      ]);
+      await capture(A, 'route-builder', '/admin/routes', 'form[aria-label="Create route"], #route-name');
+      const visitor = await newSession(browser);
+      try { await capture(visitor.page, 'signup', '/signup', '#college-search'); }
+      finally { await visitor.context.close(); }
+    }
     await test.step('suspension revokes sessions and reactivation records both transitions', async () => {
       const closed = await college.lifecycle('suspend');
       expect(closed.effects.revokedSessions).toBeGreaterThanOrEqual(3);

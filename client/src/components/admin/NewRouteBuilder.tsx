@@ -183,10 +183,12 @@ export function NewRouteBuilder({ knownStops, busy, creating, editorDirty, onDir
   const dirty = name !== '' || stops.length !== 2 || stops.some((s) => s.name || s.lat || s.lng);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   const update = (stop: NewStop) => {
+    setTarget(null);
     setError('');
     setStops((before) => before.map((s) => s.key === stop.key ? stop : s));
   };
   const moveIntermediate = (key: number, delta: -1 | 1) => {
+    setTarget(null);
     setError('');
     setStops((old) => {
       const from = old.findIndex((s) => s.key === key);
@@ -224,7 +226,7 @@ export function NewRouteBuilder({ knownStops, busy, creating, editorDirty, onDir
       intermediate={i === 0 || i === stops.length - 1 ? undefined : {
         up: i > 1 ? () => moveIntermediate(stop.key, -1) : undefined,
         down: i < stops.length - 2 ? () => moveIntermediate(stop.key, 1) : undefined,
-        remove: () => { setError(''); setStops((old) => old.filter((s) => s.key !== stop.key)); }
+        remove: () => { setTarget(null); setError(''); setStops((old) => old.filter((s) => s.key !== stop.key)); }
       }} />)}
     <div><button className="admin-btn" type="button" disabled={busy || stops.length >= 200} onClick={() => {
       const added = blank(next.current++); setError('');

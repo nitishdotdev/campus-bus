@@ -459,27 +459,39 @@ function RecentActivity() {
 export function AdminOverview() {
   const counts = useCampusCounts();
   const [routes, setRoutes] = useState<FleetRouteStops[]>([]);
+  const [routeError, setRouteError] = useState(false);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
-    const load = () =>
-      api<{ routes: { id: number; code: string; stops: { name: string; lat: number; lng: number }[] }[] }>('GET', '/api/routes')
+    let issued = 0;
+    const load = () => {
+      const request = ++issued;
+      return api<{ routes: { id: number; code: string; stops: { name: string; lat: number; lng: number }[] }[] }>('GET', '/api/routes')
         .then((r) => {
-          if (active) {
+          if (active && request === issued) {
+            setRouteError(false);
             setRoutes(r.routes.map((x) => ({ routeId: x.id, routeCode: x.code, stops: x.stops.map((s) => ({ name: s.name, lat: s.lat, lng: s.lng })) })));
           }
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (active && request === issued) setRouteError(true);
+        });
+    };
     void load();
     const id = setInterval(load, 60_000);
     return () => {
       active = false;
       clearInterval(id);
     };
-  }, []);
+  }, [retry]);
   return (
     <div className="admin-page admin-overview">
       <Welcome />
       <Readiness counts={counts} />
+      {routeError && <p className="admin-notice admin-notice-warn" role="status">
+        Route lines could not refresh. The map may show older routes.{' '}
+        <button type="button" className="admin-btn" onClick={() => setRetry(n => n + 1)}>Retry routes</button>
+      </p>}
       <div className="admin-grid-main">
         <LiveFleetPanel routes={routes} />
         <div className="admin-desk-rail">
