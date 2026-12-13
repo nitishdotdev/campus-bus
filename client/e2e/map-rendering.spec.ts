@@ -5,7 +5,7 @@ import { clientContextOptions } from './support/client';
 // request under production's document policy, usable map dimensions, route geometry and per-route colours.
 const PASSWORD = 'demo-password-change-me';
 const APP_ORIGIN = 'http://127.0.0.1:5173';
-const TILE_URL = '**/*.tile.openstreetmap.org/**';
+const TILE_URL = 'https://tile.openstreetmap.org/**';
 // A valid 1 x 1 transparent PNG, as used by the suite's tile fixture.
 const TILE_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 

@@ -30,6 +30,7 @@ export interface TelemetryState {
   /** Seconds since the server last accepted a sample; null before the first success. */
   lastSuccessAgeS: number | null;
   notice: string | null;
+  retryGps: () => void;
 }
 
 const MAX_RETRIES = 3;
@@ -54,12 +55,14 @@ export function useDriverTelemetry({
   trip: TelemetryTrip | null;
   stops: TelemetryStop[];
   intervalMs: number;
-  onTripEnded: (reason: 'assignment' | 'trip') => void;
+  onTripEnded: (reason: 'assignment' | 'trip', tripId: number) => void;
 }): TelemetryState {
   const [permission, setPermission] = useState<GpsPermission>('unknown');
   const [fix, setFix] = useState<Fix | null>(null);
   const [connection, setConnection] = useState<TelemetryConnection>('idle');
   const [lastSuccess, setLastSuccess] = useState<number | null>(null);
+  const [watchVersion, restartWatch] = useState(0);
+  const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [lastFixAt, setLastFixAt] = useState<number | null>(null);
@@ -84,6 +87,7 @@ export function useDriverTelemetry({
     sentFixRef.current = 0;
     latestRef.current = null;
     pendingRef.current = null;
+    setGpsNotice(null);
     setFix(null);
     setLastFixAt(null);
     setLastSuccess(null);
@@ -95,6 +99,29 @@ export function useDriverTelemetry({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tripId]);
 
+  // An assignment refresh can carry a newer sequence, e.g. when recovering an interrupted send.
+  useEffect(() => {
+    seqRef.current = Math.max(seqRef.current, lastSeq ?? 0);
+  }, [lastSeq]);
+
+  // Read the permission before departure without acquiring a location or triggering a prompt.
+  useEffect(() => {
+    if (tripId !== null || isDemoTransportActive()) return;
+    if (window.isSecureContext === false) { setPermission('insecure'); return; }
+    if (!navigator.geolocation) { setPermission('unsupported'); return; }
+    if (!navigator.permissions?.query) return;
+    let active = true;
+    let status: PermissionStatus | undefined;
+    const update = () => { if (active && status) setPermission(status.state); };
+    void navigator.permissions.query({ name: 'geolocation' }).then(result => {
+      if (!active) return;
+      status = result;
+      update();
+      result.addEventListener('change', update);
+    }).catch(() => { /* Some browsers only expose permission through watchPosition. */ });
+    return () => { active = false; status?.removeEventListener('change', update); };
+  }, [tripId]);
+
   // Ages on screen update once a second, and only while a trip is active.
   useEffect(() => {
     if (tripId === null) return;
@@ -104,7 +131,10 @@ export function useDriverTelemetry({
 
   // Browser connectivity. Sending resumes on the next tick once the network returns.
   useEffect(() => {
-    const up = () => setOnline(true);
+    const up = () => {
+      setOnline(true);
+      setConnection(value => value === 'offline' ? 'idle' : value);
+    };
     const down = () => {
       setOnline(false);
       setConnection('offline');
@@ -136,13 +166,12 @@ export function useDriverTelemetry({
     }
     if (source === 'simulated') {
       setPermission('granted');
-      const path = simulatedPath(simulatedStops ?? []);
-      if (path.length === 0) return;
-      let i = 0;
+      if (!simulatedStops?.length) return;
+      const path = simulatedPath(simulatedStops, simulatedInterval);
+      const terminus = { ...simulatedStops[simulatedStops.length - 1]!, speedMps: 0 };
       const id = setInterval(() => {
-        const p = path[i % path.length]!;
-        i++;
-        latestRef.current = { lat: p.lat, lng: p.lng, accuracyM: 5, headingDeg: null, speedMps: 8, timestampMs: Date.now() };
+        const p = path.next().value ?? terminus;
+        latestRef.current = { lat: p.lat, lng: p.lng, accuracyM: 5, headingDeg: null, speedMps: p.speedMps, timestampMs: Date.now() };
         setFix(latestRef.current);
         setLastFixAt(latestRef.current.timestampMs);
       }, simulatedInterval);
@@ -151,18 +180,29 @@ export function useDriverTelemetry({
     // Geolocation needs a secure context. Without one the browser never asks, so say so.
     if (typeof window !== 'undefined' && window.isSecureContext === false) {
       setPermission('insecure');
-      setNotice('Location needs a secure (https) page. Open CampusBus over https to share GPS.');
+      setGpsNotice('Location needs a secure (https) page. Open CampusBus over https to share GPS.');
       return;
     }
     if (!navigator.geolocation) {
       setPermission('unsupported');
       return;
     }
+    setGpsNotice(null);
+    setGpsFault(null);
+    setPermission('unknown');
     let watching = true;
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         const f = fromPosition(pos);
         if (!watching || !Number.isFinite(f.timestampMs) || f.timestampMs <= (latestRef.current?.timestampMs ?? 0)) return;
+        if (!Number.isFinite(f.lat) || Math.abs(f.lat) > 90 || !Number.isFinite(f.lng) || Math.abs(f.lng) > 180
+          || !Number.isFinite(f.accuracyM) || f.accuracyM < 0 || f.accuracyM > 10000
+          || f.timestampMs > Date.now() + 5000) {
+          setGpsFault('unavailable');
+          setGpsNotice('Invalid GPS reading. Check the device clock and location settings.');
+          return;
+        }
+        setGpsNotice(null);
         latestRef.current = f;
         setFix(f);
         setLastFixAt(f.timestampMs);
@@ -173,15 +213,20 @@ export function useDriverTelemetry({
         if (!watching) return;
         // Each code gets its own state. The browser keeps watching after a timeout or an outage.
         if (err.code === err.PERMISSION_DENIED) {
+          latestRef.current = null;
+          pendingRef.current = null;
+          setFix(null);
+          setLastFixAt(null);
+          setConnection('idle');
           setPermission('denied');
           setGpsFault('denied');
-          setNotice('Location permission is blocked. Allow location for this site, then end and restart the trip.');
+          setGpsNotice('Location permission is blocked. Allow location for this site, then retry GPS while parked.');
         } else if (err.code === err.POSITION_UNAVAILABLE) {
           setGpsFault('unavailable');
-          setNotice('GPS signal is unavailable. Move to an open area. Sending resumes when a fix arrives.');
+          setGpsNotice('GPS signal is unavailable. Move to an open area. Sending resumes when a fix arrives.');
         } else {
           setGpsFault('timeout');
-          setNotice('GPS did not respond in time. Still trying.');
+          setGpsNotice('GPS did not respond in time. Still trying.');
         }
       },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 20_000 }
@@ -190,7 +235,7 @@ export function useDriverTelemetry({
       watching = false;
       navigator.geolocation.clearWatch(watchId);
     };
-  }, [tripId, source, simulatedInterval, simulatedStops]);
+  }, [tripId, source, simulatedInterval, simulatedStops, watchVersion]);
 
   // Sender. One in-flight sample at a time, with bounded retries that reuse the same seq.
   useEffect(() => {
@@ -201,7 +246,11 @@ export function useDriverTelemetry({
     const isStale = (timestampMs: number) => Date.now() - timestampMs > FIX_STALE_S * 1000;
     const send = async () => {
       if (stopped || sending || !navigator.onLine) return;
-      if (pendingRef.current && isStale(pendingRef.current.timestampMs)) pendingRef.current = null;
+      if (pendingRef.current && isStale(pendingRef.current.timestampMs)) {
+        pendingRef.current = null;
+        setConnection('idle');
+        setNotice('The queued location expired. Waiting for a fresh GPS fix.');
+      }
       if (!pendingRef.current) {
         const f = latestRef.current;
         if (!f || f.timestampMs <= sentFixRef.current || isStale(f.timestampMs)) return;
@@ -229,7 +278,7 @@ export function useDriverTelemetry({
       try {
         const result = await api<{ accepted: boolean; acceptedAt?: string; serverTime?: string }>('POST', `/api/driver/trips/${tripId}/telemetry`, pending.body,
           AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || pendingRef.current !== pending) return;
         pendingRef.current = null;
         const receiptTime = Date.parse(result.acceptedAt ?? '');
         const serverTime = Date.parse(result.serverTime ?? '');
@@ -247,12 +296,12 @@ export function useDriverTelemetry({
         setConnection('idle');
         setNotice(null);
       } catch (err) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || pendingRef.current !== pending) return;
         if (err instanceof ApiError && [401, 403, 404, 409].includes(err.status)) {
           stopped = true;
           pendingRef.current = null;
           // NO_ASSIGNMENT and BUS/ROUTE disabled mean the driver lost the bus, not the trip.
-          onTripEndedRef.current(err.code === 'NO_ASSIGNMENT' ? 'assignment' : 'trip');
+          onTripEndedRef.current(err.code === 'NO_ASSIGNMENT' ? 'assignment' : 'trip', tripId);
           return;
         }
         if (err instanceof ApiError && err.status === 422) {
@@ -280,8 +329,11 @@ export function useDriverTelemetry({
         sending = false;
       }
     };
-    const id = setInterval(() => void send(), intervalMs);
+    const resume = () => { void send(); };
+    window.addEventListener('online', resume);
+    const id = setInterval(resume, intervalMs);
     return () => {
+      window.removeEventListener('online', resume);
       controller.abort();
       clearInterval(id);
     };
@@ -299,6 +351,7 @@ export function useDriverTelemetry({
     connection,
     online,
     lastSuccessAgeS: ageS,
-    notice
+    notice: gpsNotice ?? notice,
+    retryGps: () => restartWatch(version => version + 1)
   };
 }

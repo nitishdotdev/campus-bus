@@ -22,3 +22,14 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 | Shaheed Sthal | 9144051094 | 28.6706449, 77.4154736 | 12.5 |
 
 Test all fixtures after refreshing: every leg must connect exactly to both stops and the next leg including closure. Any edited coordinate outside the supported landmarks invalidates cached routing. Keep synthetic operations isolated in memory; no production fallback is permitted.
+
+## Optional street tiles for Leaflet
+
+Default builds make **no external tile requests in the demo**. Authenticated maps keep the existing OSM layer. To switch both to [Geoapify raster tiles](https://apidocs.geoapify.com/docs/maps/map-tiles/):
+
+1. In [Geoapify MyProjects](https://myprojects.geoapify.com/help/api-keys/), choose a dedicated free project and a **browser-only** key. No paid plan, billing upgrade or automatic top-up is authorized. Check [current limits](https://www.geoapify.com/pricing/) and monitor consumption; a map typically needs multiple tiles. Do not use this key for any privileged service.
+2. Set Allowed HTTP referrers to the exact production origin `https://mycampusbus.vercel.app/`. Restrict to the tile API if supported. For preview verification use a separate restricted key for that exact preview origin. Do not allow every Vercel app. Check an unrelated origin is denied. Leaflet sends an origin-only referrer on these images. Geoapify sees IP, origin and requested map area (zoom/x/y), not application records or a GPS payload.
+3. After owner approval, set `VITE_GEOAPIFY_MAP_KEY` in the corresponding **frontend build scope** and rebuild. It is public in browser requests and bundles. Never use a private or unrestricted key. Keep the default test matrix unconfigured. Do not add provider URLs to the application API/WebSocket allowlist.
+4. Inspect a map in each role. Confirm successful OSM Bright PNGs, working zoom, readable Geoapify, OpenMapTiles and OpenStreetMap credits, and no real geolocation or operational requests in demo mode. Block tiles locally and reload: demos must revert to the local corridor; authenticated maps must show the tile warning without hiding accepted positions. Unset the key and rebuild to roll back.
+
+No active production key was supplied for this change. Live Geoapify requests, restrictions and quota are **unverified**. The browser regression intercepts tile responses, including HTTP 429; it does not validate an account or provider. Demo roads and simulation remain local, not live routing. Real route editing separately requires licensed server-side Photon or Nominatim and OSRM-compatible origins (`ROUTE_BUILDER_PHOTON_ORIGIN` or `ROUTE_BUILDER_GEOCODER_ORIGIN`, plus `ROUTE_BUILDER_ROUTER_ORIGIN`). Never substitute public demo servers or the browser tile key. CI fixtures do not prove provider availability.

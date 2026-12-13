@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { INCIDENT_LABELS, formatKolkataDateTime, type IncidentType } from '@campusbus/shared';
 import { useAuth } from '../../lib/auth';
+import { useApiData } from '../../lib/useApiData';
+import { Wordmark } from '../landing/Wordmark';
+import { useLiveBuses, useOperationUpdates } from '../../lib/live';
 import { useIsDemo, usePath } from '../../lib/rolePath';
-import { api } from '../../lib/api';
-import { useLiveBuses } from '../../lib/live';
 import { CampusBusLogo } from '../brand/CampusBusLogo';
 import { AdminIcon, type AdminIconName } from './AdminIcons';
-import { AdminPortrait, SidebarFoliage } from './AdminArt';
+import { AdminPortrait } from './AdminArt';
 import { AdminLiveContext, type AdminLive } from './adminContext';
 import '../../styles/admin.css';
 import '../../demo/adminDesk.css';
@@ -17,20 +18,23 @@ interface NavEntry {
   label: string;
   icon: AdminIconName;
   end?: boolean;
+  section?: string;
 }
 
-/** The ten sidebar destinations in the order of the reference design. Logout is rendered separately. */
+
 export const ADMIN_NAV: NavEntry[] = [
-  { to: '/admin', label: 'Dashboard', icon: 'dashboard', end: true },
-  { to: '/admin/buses', label: 'Fleet (Buses)', icon: 'bus' },
+  { to: '/admin', label: 'Dashboard', icon: 'dashboard', end: true, section: 'Operations' },
+  { to: '/admin/trips', label: 'Trip Management', icon: 'trip' },
+  { to: '/admin/alerts', label: 'Incidents', icon: 'alert' },
+  { to: '/admin/buses', label: 'Fleet (Buses)', icon: 'bus', section: 'Network' },
   { to: '/admin/routes', label: 'Routes & Stops', icon: 'route' },
   { to: '/admin/drivers', label: 'Drivers', icon: 'driver' },
-  { to: '/admin/trips', label: 'Trip Management', icon: 'trip' },
-  { to: '/admin/chat-reports', label: 'Chat reports', icon: 'megaphone' },
-  { to: '/admin/announcements', label: 'Announcements', icon: 'megaphone' },
   { to: '/admin/users', label: 'Users', icon: 'users' },
+  { to: '/admin/announcements', label: 'Announcements', icon: 'megaphone', section: 'Campus' },
+  { to: '/admin/chat-reports', label: 'Chat reports', icon: 'chat' },
   { to: '/admin/reports', label: 'Reports & Analytics', icon: 'chart' },
-  { to: '/admin/settings', label: 'Settings', icon: 'settings' }
+  { to: '/admin/activity', label: 'Activity', icon: 'history' },
+  { to: '/admin/settings', label: 'Settings', icon: 'gear' }
 ];
 
 interface OpenIncident {
@@ -62,7 +66,10 @@ export function AdminLayout() {
   const [navOpen, setNavOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
-  const [incidents, setIncidents] = useState<{ total: number; items: OpenIncident[] } | null>(null);
+  const { data: incidents, error: incidentError, reload, invalidate } =
+    useApiData<{ total: number; items: OpenIncident[] }>('/api/admin/incidents?status=open&limit=5');
+  useOperationUpdates('incidents', invalidate);
+  const headerRef = useRef<HTMLElement>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -115,25 +122,40 @@ export function AdminLayout() {
     setBellOpen(false);
   }, [location.pathname]);
 
-  // Unread notifications are the open incidents. Nothing else in the product has a read state.
+  // Refresh on socket invalidation. Poll only while the fleet channel is unavailable.
   useEffect(() => {
-    let active = true;
-    const load = () =>
-      api<{ total: number; items: OpenIncident[] }>('GET', '/api/admin/incidents?status=open&limit=5')
-        .then((r) => active && setIncidents(r))
-        .catch(() => undefined);
-    void load();
-    const id = setInterval(load, 15_000);
-    return () => {
-      active = false;
-      clearInterval(id);
+    if (live.connected && !incidentError) return;
+    const id = window.setInterval(() => { if (!document.hidden) reload(); }, 15_000);
+    return () => window.clearInterval(id);
+  }, [live.connected, incidentError, reload]);
+
+  useEffect(() => {
+    if (!menuOpen && !bellOpen) return;
+    const dismiss = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('.admin-popover-anchor')) return;
+      setMenuOpen(false);
+      setBellOpen(false);
     };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [menuOpen, bellOpen]);
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const resize = () => { if (desktop.matches) setNavOpen(false); };
+    desktop.addEventListener('change', resize);
+    return () => desktop.removeEventListener('change', resize);
   }, []);
 
   // Escape closes whichever menu is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        headerRef.current?.querySelector<HTMLButtonElement>('.admin-popover-anchor > button[aria-expanded="true"]')?.focus();
         setNavOpen(false);
         setMenuOpen(false);
         setBellOpen(false);
@@ -156,7 +178,7 @@ export function AdminLayout() {
     }
   };
 
-  const openCount = incidents?.total ?? 0;
+  const openCount = incidentError ? 0 : incidents?.total ?? 0;
   const displayName = user?.fullName?.trim() || 'Administrator';
   const username = user?.email ?? '';
 
@@ -164,7 +186,7 @@ export function AdminLayout() {
     <AdminLiveContext.Provider value={liveValue}>
       <div className={`admin-app${navOpen ? ' admin-app-nav-open' : ''}`}>
 
-        <header className="admin-header">
+        <header className="admin-header" ref={headerRef}>
           <div className="admin-header-left">
             <button
               ref={menuButtonRef}
@@ -179,10 +201,10 @@ export function AdminLayout() {
             </button>
             <Link to={path('/admin')} className="admin-brand" aria-label="CampusBus administrator home">
               <CampusBusLogo size={36} />
-              <span className="admin-wordmark">CampusBus</span>
+              <span className="admin-wordmark"><Wordmark /></span>
             </Link>
             <span className="admin-header-sep" aria-hidden="true" />
-            <span className="admin-header-tag">Admin Dashboard</span>
+            <span className="admin-header-tag">Admin</span>
           </div>
 
           <div className="admin-header-right">
@@ -194,6 +216,7 @@ export function AdminLayout() {
                 aria-expanded={bellOpen}
                 aria-controls="admin-notifications"
                 onClick={() => {
+                  if (!bellOpen && !live.connected) reload();
                   setBellOpen((v) => !v);
                   setMenuOpen(false);
                 }}
@@ -205,8 +228,9 @@ export function AdminLayout() {
               {bellOpen && (
                 <div className="admin-popover" id="admin-notifications" role="region" aria-label="Open incidents">
                   <h2 className="admin-popover-title">Open incidents</h2>
-                  {incidents === null && <p className="admin-muted">Loading…</p>}
-                  {incidents && incidents.items.length === 0 && <p className="admin-muted">No open incidents.</p>}
+                  {incidentError && <p role="alert">Incident updates unavailable. <button type="button" onClick={reload}>Retry</button></p>}
+                  {!incidentError && incidents === null && <p className="admin-muted">Loading…</p>}
+                  {!incidentError && incidents && incidents.items.length === 0 && <p className="admin-muted">No open incidents.</p>}
                   {incidents && incidents.items.length > 0 && (
                     <ul className="admin-popover-list">
                       {incidents.items.map((i) => (
@@ -265,35 +289,34 @@ export function AdminLayout() {
             <div className="admin-sidebar-sticky">
             <div className="admin-sidebar-top">
               <div className="admin-sidebar-portrait">
-                <AdminPortrait size={132} />
-                <span className="admin-role-tag">ADMIN</span>
+                <AdminPortrait size={52} />
+              </div>
+              <div className="admin-station">
+                <strong>Fleet desk</strong>
+                <span role="status" data-ready={live.connected}>
+                  {demo ? 'Simulated' : live.connected ? 'Feed connected' : live.transportConnected ? 'Syncing fleet' : live.error ? 'Reconnecting' : 'Connecting'}
+                </span>
               </div>
             </div>
             <nav aria-label="Administrator navigation">
               <ul className="admin-nav">
                 {ADMIN_NAV.map((item) => (
                   <li key={item.to}>
-                    <NavLink to={path(item.to)} end={item.end} className={({ isActive }) => `admin-nav-link${isActive ? ' is-active' : ''}`}>
+                    {item.section && <span className="admin-section">{item.section}</span>}
+                    <NavLink onClick={() => setNavOpen(false)} to={path(item.to)} end={item.end} className={({ isActive }) => `admin-nav-link${isActive ? ' is-active' : ''}`}>
                       <AdminIcon name={item.icon} />
                       <span>{item.label}</span>
+                      {item.to === '/admin/alerts' && openCount > 0 && <span className="admin-open-count">{openCount}</span>}
                     </NavLink>
                   </li>
                 ))}
-                {demo && (
-                  <li>
-                    <NavLink to={path('/admin/alerts')} className={({ isActive }) => `admin-nav-link${isActive ? ' is-active' : ''}`}>
-                      <AdminIcon name="alert" />
-                      <span>Incidents{openCount > 0 ? ` (${openCount})` : ''}</span>
-                    </NavLink>
-                  </li>
-                )}
               </ul>
             </nav>
             <button className="admin-logout" type="button" onClick={onSignOut} disabled={signingOut}>
               <AdminIcon name="logout" />
               <span>{signingOut ? 'Signing out…' : demo ? 'Exit demo' : 'Logout'}</span>
             </button>
-            <SidebarFoliage className="admin-foliage" />
+
             </div>
           </aside>
 

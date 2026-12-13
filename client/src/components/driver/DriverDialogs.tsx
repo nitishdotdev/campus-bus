@@ -4,7 +4,7 @@ import { INCIDENT_LABELS, INCIDENT_TYPES, type IncidentType } from '@campusbus/s
 import { ApiError, api } from '../../lib/api';
 import { Dialog } from './Dialog';
 import { FeatureUnavailable } from './DriverParts';
-import { useDriver, type DialogKind } from './DriverLayout';
+import { useDriver, useLiveRoute, type DialogKind } from './DriverLayout';
 
 export function DriverDialogs({ kind, onClose }: { kind: DialogKind; onClose: () => void }) {
   switch (kind) {
@@ -65,10 +65,12 @@ function EndTripDialog({ onClose }: { onClose: () => void }) {
  */
 function UpdateStatusDialog({ onClose }: { onClose: () => void }) {
   const { trip, stops, reload } = useDriver();
+  const live = useLiveRoute();
+  const bus = live?.buses.find(b => b.tripActive && b.tripId === trip?.id);
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [sending, setSending] = useState(false);
-  const nextStop = trip ? stops[trip.nextStopIndex]?.name ?? null : null;
+  const nextStop = trip ? stops[Math.max(trip.nextStopIndex, bus?.nextStopIndex ?? 0)]?.name ?? null : null;
 
   const reportDelay = async (e: FormEvent) => {
     e.preventDefault();
@@ -114,7 +116,7 @@ function UpdateStatusDialog({ onClose }: { onClose: () => void }) {
           )}
           <div className="nb-dialog-actions">
             <button type="button" className="nb-btn" onClick={onClose}>Close</button>
-            <button type="submit" className="nb-btn nb-btn-danger" disabled={!trip || sending}>
+            <button type="submit" className="nb-btn nb-btn-danger" disabled={!trip || sending || status?.tone === 'ok'}>
               {sending ? 'Sending…' : 'Report delay'}
             </button>
           </div>
@@ -194,7 +196,7 @@ function ReportIssueDialog({ onClose }: { onClose: () => void }) {
         )}
         <div className="nb-dialog-actions">
           <button type="button" className="nb-btn" onClick={onClose}>Close</button>
-          <button type="submit" className="nb-btn nb-btn-danger" disabled={busy || !hasBus}>
+          <button type="submit" className="nb-btn nb-btn-danger" disabled={busy || !hasBus || status?.tone === 'ok'}>
             {busy ? 'Sending…' : demo ? 'Save demo report' : 'Send report'}
           </button>
         </div>

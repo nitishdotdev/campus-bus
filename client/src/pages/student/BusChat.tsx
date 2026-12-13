@@ -41,11 +41,12 @@ export function BusChat() {
   return (
     <section className="nb-page">
       <h1 className="nb-page-title">Bus Chat</h1>
-      <p className="nb-muted">Join a live trip to chat with other students from your college. Ended trips are read-only.</p>
+      <p className="nb-muted">Chat with students on your trip. Ended trips are read-only.</p>
       {listed.loading && !listed.data && <p role="status">Loading trips…</p>}
-      {listed.error && <p role="alert">{listed.error}</p>}
+      {listed.error && <p role="alert">{listed.error} <button className="nb-btn" type="button" onClick={listed.reload}>Retry</button></p>}
       {listed.data && !rooms.length && <p className="nb-empty">No live chats are available.</p>}
-      <ul className="nb-card-grid" aria-label="Trip chats">
+      {tripId && selected && <JoinRoom key={tripId} room={selected} roomsChanged={listed.reload} />}
+      <ul className="nb-card-grid nb-room-list" aria-label="Trip chats">
         {rooms.map((room) => (
           <li className="nb-card" key={room.tripId}>
             <h2 className="nb-card-title">{room.busCode}</h2>
@@ -58,7 +59,6 @@ export function BusChat() {
           </li>
         ))}
       </ul>
-      {tripId && selected && <JoinRoom key={tripId} room={selected} roomsChanged={listed.reload} />}
       {tripId && listed.data && !selected && <p role="status">This trip is unavailable for chat.</p>}
     </section>
   );
@@ -89,6 +89,7 @@ function TripChat({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => 
   const [busy, setBusy] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const [reporting, setReporting] = useState(false);
   const [report, setReport] = useState<number | null>(null);
   const [reason, setReason] = useState('');
   const newest = history.data?.messages[0]?.id;
@@ -114,8 +115,9 @@ function TripChat({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => 
   return (
     <section className="nb-card nb-chat" aria-labelledby="trip-chat-title">
       <h2 id="trip-chat-title" ref={heading} tabIndex={-1}>{room.busCode} trip chat</h2>
+      <p className="nb-muted">{room.routeName} · {room.driverName}</p>
       <p role="status">{connected ? 'Live message updates' : 'Reconnecting. Messages refresh periodically.'}</p>
-      {history.error && <p role="alert">{history.error}</p>}
+      {history.error && <p role="alert">{history.error} <button className="nb-btn" type="button" onClick={history.reload}>Retry</button></p>}
       {!history.data && !history.error && <p role="status">Loading messages…</p>}
       {history.data && !messages.size && <p>No messages yet.</p>}
       {nextBefore && <button className="nb-btn" type="button" disabled={loadingOlder} onClick={async () => {
@@ -140,23 +142,27 @@ function TripChat({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => 
             <strong>{m.own ? 'You' : m.senderName}</strong>
             <time dateTime={m.createdAt}>{formatKolkataTime(m.createdAt)}</time>
             <p>{m.body}</p>
-            {!m.own && <button className="nb-link-btn" type="button" onClick={() => { setReport(m.id); setReason(''); }}>Report message</button>}
+            {!m.own && <button className="nb-link-btn" type="button" disabled={reporting} onClick={() => { setReport(m.id); setReason(''); }}>Report message</button>}
           </li>
         ))}
       </ol>
       {report !== null && <form className="nb-toolbar" onSubmit={async (event) => {
         event.preventDefault();
+        if (reporting || !reason.trim()) return;
+        setReporting(true);
         try {
           await api('POST', `/api/chat/${room.tripId}/reports`, { messageId: report, reason });
           setReport(null);
           setNotice({ text: 'Report sent to your college administrator.' });
         } catch (error) {
           setNotice({ text: error instanceof Error ? error.message : 'Could not send report.', error: true });
+        } finally {
+          setReporting(false);
         }
       }}>
         <label className="nb-field"><span>Reason for reporting</span><input required maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
-        <button className="nb-btn" type="submit" disabled={!reason.trim()}>Send report</button>
-        <button className="nb-btn" type="button" onClick={() => setReport(null)}>Cancel report</button>
+        <button className="nb-btn" type="submit" disabled={reporting || !reason.trim()}>Send report</button>
+        <button className="nb-btn" type="button" disabled={reporting} onClick={() => setReport(null)}>Cancel report</button>
       </form>}
       {room.status === 'ended' && <p className="nb-muted">This trip ended. The chat history is read-only.</p>}
       {room.status === 'active' && <form className="nb-toolbar nb-chat-composer" onSubmit={async (event) => {

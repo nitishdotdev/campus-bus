@@ -4,6 +4,7 @@ import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
 import { useAnnouncements, useReadAnnouncements, useRoutes, type AnnouncementDto, type RouteDto } from '../../lib/studentData';
+import { Wordmark } from '../landing/Wordmark';
 import { CampusBusLogo } from '../brand/CampusBusLogo';
 import studentIllustration from '../../assets/student/student-illustration.png';
 import { ThemeToggle } from '../auth/AuthLayout';
@@ -40,7 +41,7 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean; badge?: '
   { to: '/student', label: 'Dashboard', icon: 'home', end: true },
   { to: '/student/buses', label: 'Available Buses', icon: 'bus' },
   { to: '/student/routes', label: 'Saved Routes', icon: 'route' },
-  { to: '/student/chat', label: 'Bus Chat', icon: 'bell' },
+  { to: '/student/chat', label: 'Bus Chat', icon: 'chat' },
   { to: '/student/schedules', label: 'Schedules', icon: 'calendar' },
   { to: '/student/announcements', label: 'Announcements', icon: 'megaphone', badge: 'unread' },
   { to: '/student/settings', label: 'Settings', icon: 'gear' }
@@ -115,7 +116,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
   const location = useLocation();
-  useEffect(() => { setMenuOpen(false); }, [location.key]);
+  useEffect(() => { setMenuOpen(false); setProfileOpen(false); }, [location.key]);
   useEffect(() => {
     if (!menuOpen) return;
     const close = (event: KeyboardEvent) => {
@@ -135,6 +136,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
       document.removeEventListener('pointerdown', outside);
     };
   }, [menuOpen]);
+  const profileButton = useRef<HTMLButtonElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
   // Close the profile menu on outside click or Escape.
@@ -144,7 +146,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
       if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setProfileOpen(false);
+      if (e.key === 'Escape') { setProfileOpen(false); profileButton.current?.focus(); }
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -167,17 +169,28 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
     }
   }, [navigate, signOut]);
 
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+
   const firstName = user?.fullName.split(' ')[0] ?? 'Student';
 
   return (
-    <div className="nb">
+    <div className="nb student-shell">
       <header className="nb-header">
         <Link to={p('/student')} className="nb-brand" aria-label="CampusBus home">
           <CampusBusLogo size={34} />
-          <span className="nb-wordmark">CampusBus</span>
+          <span className="nb-wordmark"><Wordmark /></span>
         </Link>
         <span className="nb-divider" aria-hidden="true" />
-        <span className="nb-header-label">Student Dashboard</span>
+        <span className="nb-header-label">Student</span>
         <div className="nb-header-end">
           <Link to={p('/student/announcements')} className="nb-bell" aria-label={`Announcements, ${unreadCount} unread`}>
             <Icon name="bell" />
@@ -187,7 +200,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
           <div className="nb-profile" ref={profileRef}>
             <button
               type="button"
-              className="nb-profile-btn"
+              className="nb-profile-btn" ref={profileButton}
               aria-expanded={profileOpen}
               aria-controls="nb-profile-menu"
               onClick={() => setProfileOpen((o) => !o)}
@@ -233,7 +246,10 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
           <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <img className="nb-sidebar-portrait" alt="" src={studentIllustration} />
-            <strong className="nb-mobile-name">{user?.fullName}</strong>
+            <div className="nb-pass-name">
+              <span>Student pass</span>
+              <strong>{user?.fullName}</strong>
+            </div>
           </div>
           <nav aria-label="Primary">
             <ul className="nb-nav">
@@ -264,11 +280,12 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
             <span>{signingOut ? 'Signing out…' : isDemo ? 'Exit demo' : 'Logout'}</span>
           </button>
           {signOutError && <p className="nb-alert nb-alert-error" role="alert">{signOutError}</p>}
-          <div className="nb-foliage" aria-hidden="true" />
+
           </div>
         </aside>
 
         <main id="main" tabIndex={-1} className="nb-main">
+          {!online && <p className="nb-alert nb-alert-error" role="status">Offline · Saved information may be out of date.</p>}
           <Outlet />
         </main>
       </div>

@@ -47,7 +47,7 @@ export function ActivityPage() {
   const list = useApiData<{ items: AuditRow[]; total: number }>(`/api/admin/audit?limit=${PAGE_SIZE}&offset=${offset}`);
 
   return (
-    <div className="admin-page">
+    <div className="admin-page admin-management">
       <PageHeader
         title="Activity"
         lead="Every administrative change, newest first. Details are left out of this view on purpose."

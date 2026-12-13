@@ -13,7 +13,7 @@ export function SettingsPage() {
   const { user } = useAuth();
 
   return (
-    <div className="admin-page">
+    <div className="admin-page admin-management">
       <PageHeader title="Settings" lead="Your account, how the console looks on this device, and the campus it manages." />
 
       <section className="admin-card" aria-labelledby="account-heading">

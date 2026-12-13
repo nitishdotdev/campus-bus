@@ -17,11 +17,17 @@ export function TransportNotifications() {
   const demo = useIsDemo();
   const { user } = useAuth();
   const updates = useApiData<{ items: Item[] }>('/api/notifications');
-  useOperationUpdates('announcements', updates.invalidate);
+  useOperationUpdates('all', updates.invalidate);
   const seen = useRef<Set<string> | null>(null);
   const [permissionMessage, setPermissionMessage] = useState('');
   const supported = !demo && typeof Notification !== 'undefined' && window.isSecureContext;
   const preferenceKey = `campusbus:browser-notices:${user?.id}`;
+
+  const [enabled, setEnabled] = useState(() => {
+    try {
+      return supported && Notification.permission === 'granted' && localStorage.getItem(preferenceKey) === 'on';
+    } catch { return false; }
+  });
 
   useEffect(() => {
     const timer = setInterval(updates.reload, 15_000);
@@ -52,7 +58,7 @@ export function TransportNotifications() {
   }, [updates.data, supported, preferenceKey]);
 
   return (
-    <section className="nb-card" aria-labelledby="transport-notices-heading">
+    <section className="nb-card nb-ride-updates" aria-labelledby="transport-notices-heading">
       <h2 id="transport-notices-heading">Transport updates</h2>
       {updates.error && <p role="alert">{updates.error}</p>}
       {updates.loading && !updates.data && <p role="status">Loading transport updates…</p>}
@@ -60,20 +66,24 @@ export function TransportNotifications() {
       <ul>
         {updates.data?.items.map((item) => <li key={item.key}><Link to={item.href}>{item.title}</Link> · {item.detail}</li>)}
       </ul>
-      {supported && <button className="nb-btn" type="button" onClick={async () => {
+      {supported && <button aria-pressed={enabled} className="nb-btn" type="button" onClick={async () => {
         try {
-          if (localStorage.getItem(preferenceKey) === 'on') {
+          if (enabled) {
+            setEnabled(false);
             localStorage.removeItem(preferenceKey);
             setPermissionMessage('Browser alerts are off.');
             return;
           }
           const permission = await Notification.requestPermission();
-          if (permission === 'granted') localStorage.setItem(preferenceKey, 'on');
+          if (permission === 'granted') {
+            localStorage.setItem(preferenceKey, 'on');
+            setEnabled(true);
+          }
           setPermissionMessage(permission === 'granted' ? 'Browser alerts are on while CampusBus is open.' : 'Browser alerts are unavailable. Updates still appear here.');
         } catch {
           setPermissionMessage('Browser alerts are unavailable. Updates still appear here.');
         }
-      }}>Toggle browser alerts</button>}
+      }}>Browser alerts · {enabled ? 'On' : 'Off'}</button>}
       {permissionMessage && <p role="status">{permissionMessage}</p>}
       <p><Link to={p('/student/settings')}>Notification settings</Link></p>
     </section>

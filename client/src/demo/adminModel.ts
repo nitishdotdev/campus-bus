@@ -73,6 +73,7 @@ export interface AdminServiceNotice {
   id: number;
   routeId: number;
   scheduleId: number;
+  serviceDate: string;
   status: 'delayed' | 'cancelled';
   note: string;
 }
@@ -129,6 +130,10 @@ export const VISITOR_DRIVER_ID = 9;
 const VISITOR_BUS_ID = 5;
 
 /** Seeds the Admin records from the synthetic fixtures. Pure: the same start time always yields the same data. */
+export function demoServiceDate(nowMs: number): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(nowMs);
+}
+
 export function seedAdminState(startedAt: number): DemoAdminState {
   const routes: AdminRoute[] = DEMO_ROUTES.map((route) => ({
     id: route.id,
@@ -207,6 +212,7 @@ export function seedAdminState(startedAt: number): DemoAdminState {
     id: notice.id,
     routeId: notice.routeId,
     scheduleId: notice.scheduleId,
+    serviceDate: demoServiceDate(startedAt),
     status: notice.status,
     note: notice.note
   }));

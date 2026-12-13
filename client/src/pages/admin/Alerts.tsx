@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { INCIDENT_LABELS, type IncidentType } from '@campusbus/shared';
-import { AsyncStatus, Notice, PageHeader, errText, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
+import { useEmptyPageRecovery, AsyncStatus, Notice, PageHeader, errText, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { api } from '../../lib/api';
 import { useOperationUpdates } from '../../lib/live';
@@ -24,31 +24,39 @@ export function AlertsPage() {
   const [view, setView] = useState<View>('open');
   const [offset, setOffset] = useState(0);
   const list = useApiData<{ items: IncidentRow[]; total: number }>(`/api/admin/incidents?status=${view}&limit=${PAGE_SIZE}&offset=${offset}`);
-  useOperationUpdates('incidents', list.reload);
+  useOperationUpdates('incidents', list.invalidate);
+  useEmptyPageRecovery(list.data?.items.length, list.loading, list.error, offset, setOffset);
   const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
 
   const choose = (next: View) => {
+    if (next === view) return;
+    list.setData(null);
     setView(next);
     setOffset(0);
     setMsg(null);
   };
 
+  const [resolving, setResolving] = useState<number | null>(null);
   const resolve = async (incident: IncidentRow) => {
+    if (resolving !== null) return;
+    setResolving(incident.id);
     setMsg(null);
     try {
       await api('PATCH', `/api/admin/incidents/${incident.id}`, { status: 'resolved' });
       setMsg({ tone: 'success', text: `Incident ${incident.id} marked resolved.` });
-      list.reload();
+      list.invalidate();
     } catch (err) {
       setMsg({ tone: 'error', text: errText(err) });
+    } finally {
+      setResolving(null);
     }
   };
 
   return (
-    <div className="admin-page">
+    <div className="admin-page admin-management">
       <PageHeader
         title="Alerts"
-        lead="Incidents reported from driver devices. Open incidents need attention. Marking one resolved records when it was closed."
+        lead="Driver incidents and resolution history."
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
@@ -85,8 +93,8 @@ export function AlertsPage() {
               )}
               {view === 'open' && (
                 <div className="admin-row-actions">
-                  <button className="admin-btn admin-btn-primary" type="button" onClick={() => void resolve(i)}>
-                    Mark resolved<span className="sr-only"> incident {i.id}</span>
+                  <button className="admin-btn admin-btn-primary" type="button" disabled={resolving !== null} onClick={() => void resolve(i)}>
+                    {resolving === i.id ? 'Resolving…' : 'Mark resolved'}<span className="sr-only"> incident {i.id}</span>
                   </button>
                 </div>
               )}
