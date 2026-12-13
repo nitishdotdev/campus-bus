@@ -102,3 +102,10 @@ it('drops an impossible first velocity and withholds a conflicting pair without 
   const pair = [{ ...recent[0]!, speed: 6 }, { ...recent[1]!, speed: 25 }];
   expect(predictArrivals(fix, { upcoming, recent: pair }, now)).toBeNull();
 });
+
+it('withholds a lone velocity contradicted by stationary positions', () => {
+  const samples = [0, 3000, 6000].map(age => ({
+    lat: fix.lat, lng: fix.lng, time: now - age, accuracy: 5, speed: age === 0 ? 9 : null
+  }));
+  expect(predictArrivals({ ...fix, speedMps: 9 }, { upcoming, recent: samples }, now)).toBeNull();
+});

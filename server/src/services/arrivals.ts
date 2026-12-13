@@ -37,7 +37,12 @@ function movingSpeed(position: BusPosition, samples: Sample[], recorded: number)
   // Prefer displacement to a lone reading and withhold on unresolved conflict.
   const reported = median(speeds);
   if (reported === undefined) return observed;
-  if (speeds.length === 1) return observed ?? reported;
+  if (speeds.length === 1) {
+    // One velocity reading can seed the first forecast, but should not
+    // override five seconds of subsequent fixes with no measurable motion.
+    if (observed === undefined && samples.some(s => recorded - s.time >= 5000)) return undefined;
+    return observed ?? reported;
+  }
   if (speeds.length === 2 && reported > speeds[0]! * 2) return observed;
   if (observed !== undefined && (reported > observed * 2 || observed > reported * 2)) return observed;
   return reported;

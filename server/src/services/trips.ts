@@ -29,6 +29,7 @@ export interface TripRow {
   started_at: Date;
   ended_at: Date | null;
   next_stop_index: number;
+  departed_stop_index: number | null;
   candidate_index: number | null;
   candidate_since: Date | null;
   last_seq: number | null;
@@ -258,6 +259,7 @@ export async function recordTelemetry(
       stopRows.rows,
       {
         nextIndex: t.next_stop_index,
+        departedPrevious: t.departed_stop_index === t.next_stop_index - 1,
         candidate:
           t.candidate_index !== null && t.candidate_since
             ? { index: t.candidate_index, sinceMs: t.candidate_since.getTime() }
@@ -271,7 +273,7 @@ export async function recordTelemetry(
     await c.query(
       `UPDATE trips
           SET last_seq = $2, last_recorded_at = $3, last_lat = $4, last_lng = $5, last_accuracy_m = $6,
-              next_stop_index = $7, candidate_index = $8, candidate_since = $9
+              next_stop_index = $7, candidate_index = $8, candidate_since = $9, departed_stop_index = $10
         WHERE id = $1`,
       [
         t.id,
@@ -282,7 +284,8 @@ export async function recordTelemetry(
         s.accuracyM,
         next.nextIndex,
         next.candidate?.index ?? null,
-        next.candidate ? new Date(next.candidate.sinceMs) : null
+        next.candidate ? new Date(next.candidate.sinceMs) : null,
+        next.departedPrevious ? next.nextIndex - 1 : null
       ]
     );
 

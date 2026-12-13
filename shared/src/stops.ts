@@ -18,6 +18,8 @@ export const DEFAULT_GEOFENCE: GeofenceConfig = {
 export interface ProgressState {
   /** Index of the next stop not yet reached. Equals stops.length when the route is complete. */
   nextIndex: number;
+  /** Cleared on arrival. A later visit to the same place needs evidence of leaving. */
+  departedPrevious?: boolean;
   /** Stop currently being confirmed (inside its radius) and when it was first entered. */
   candidate: { index: number; sinceMs: number } | null;
 }
@@ -60,7 +62,13 @@ export function advanceProgress(
   // For overlapping fences, staying at the last boarding point cannot also
   // serve the next stop. Require a clear shift towards the next marker.
   const previousDistance = previous ? haversineMeters(fix, previous) : Infinity;
-  const ambiguous = previousDistance <= cfg.radiusM && previousDistance <= distance + Math.min(10, fix.accuracyM);
+  // A fix whose entire accuracy circle clears the fence proves departure.
+  // Persist that evidence even when no new stop is in range.
+  if (previous && !state.departedPrevious && previousDistance > cfg.radiusM + fix.accuracyM) {
+    state = { ...state, departedPrevious: true };
+  }
+  const ambiguous = !state.departedPrevious && previousDistance <= cfg.radiusM &&
+    previousDistance <= distance + Math.min(10, fix.accuracyM);
   if (distance > cfg.radiusM || ambiguous) {
     return state.candidate ? { ...state, candidate: null } : state;
   }
@@ -78,10 +86,11 @@ export function advanceProgress(
     for (const prior of dwellFixes) {
       if (prior.recordedAtMs < candidate.sinceMs || prior.recordedAtMs >= fix.recordedAtMs) continue;
       const seconds = (fix.recordedAtMs - prior.recordedAtMs) / 1000;
-      const noise = Math.max(5, prior.accuracyM + fix.accuracyM);
+      // Poor precision cannot relax the dwell test to an entire fence.
+      const noise = Math.min(10, Math.max(5, prior.accuracyM + fix.accuracyM));
       const moved = haversineMeters(prior, fix);
-      if (prior.recordedAtMs === candidate.sinceMs && moved <= Math.min(10, noise)) stationaryEvidence = true;
-      if (moved > (reportsMotion ? Math.min(10, noise) : noise + seconds * 2)) {
+      if (prior.recordedAtMs === candidate.sinceMs && moved <= noise) stationaryEvidence = true;
+      if (moved > (reportsMotion ? noise : noise + Math.min(10, seconds * 2))) {
         // This may be the first stopped fix after braking. Start timing here.
         return { ...state, candidate: { index: state.nextIndex, sinceMs: fix.recordedAtMs } };
       }

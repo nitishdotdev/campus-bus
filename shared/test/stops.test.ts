@@ -136,3 +136,25 @@ describe('dwell evidence from persisted telemetry', () => {
     expect(advanceProgress(nearby, arrival, at(nearby[1]!, 25000)).nextIndex).toBe(2);
   });
 });
+
+describe('return visits to the same boarding point', () => {
+  it('requires leaving the previous fence before confirming an identical stop', () => {
+    const origin = stops[0]!;
+    const loop = [origin, origin];
+    const reached = { nextIndex: 1, candidate: null };
+    const uncertain = advanceProgress(loop, reached, at(offset(origin, 60), 1000, 20));
+    expect(advanceProgress(loop, uncertain, at(origin, 5000)).candidate).toBeNull();
+    const departed = advanceProgress(loop, uncertain, at(offset(origin, 100), 10000));
+    expect(departed.departedPrevious).toBe(true);
+    const back = at(origin, 30000);
+    const returning = advanceProgress(loop, departed, back);
+    expect(advanceProgress(loop, returning, at(origin, 35000), undefined, [back])).toEqual({ nextIndex: 2, candidate: null });
+  });
+
+  it('does not treat a forty metre crossing as dwell when accuracy is poor', () => {
+    const entry = at(offset(stops[0]!, -20), 0, 20);
+    const exit = at(offset(stops[0]!, 20), 5000, 20);
+    const started = advanceProgress(stops, initialProgress(), entry);
+    expect(advanceProgress(stops, started, exit, undefined, [entry]).nextIndex).toBe(0);
+  });
+});
