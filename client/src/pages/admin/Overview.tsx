@@ -182,7 +182,7 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
     setSearch(nextSearch);
     setSelectedId(null);
   }
-  const liveLabel = live.connected ? 'Connected' : live.loaded ? 'Disconnected' : 'Connecting…';
+  const liveLabel = live.connected ? 'Connected' : live.transportConnected ? 'Waiting for snapshot' : live.loaded ? 'Disconnected' : 'Connecting…';
   const running = live.buses.filter(bus => bus.tripActive);
   const exceptions = visible.filter(bus => bus.tripActive).filter(bus => live.statusOf(bus) !== 'LIVE');
   const campus = useApiData<{ campus: { name: string } }>('/api/campus');
@@ -195,7 +195,7 @@ function LiveFleetPanel({ routes }: { routes: FleetRouteStops[] }) {
         </div>
         <div className="admin-live-controls">
           <span className={`stat admin-live-pill ${live.connected ? 'is-live' : 'is-paused'}`} role="status">
-            <span className="sr-only">Live link</span>{liveLabel}
+            <span className="sr-only">Live link: </span>{liveLabel}
           </span>
           <button type="button" className="admin-btn" onClick={() => setFitToken((t) => t + 1)}>
             <AdminIcon name="locate" size={18} /> Fit fleet

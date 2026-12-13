@@ -218,8 +218,8 @@ const platformConnection = new LiveConnection('/api/super-admin/socket-ticket');
  * 4. Polls until this scope has an acknowledged live snapshot; platform fallback stays periodic.
  * Freshness is computed on the server's clock (offset learned from serverTime).
  */
-type ScopedFleet = { key: string; buses: Record<number, BusLive>; connected: boolean; loaded: boolean; error: string | null };
-const emptyFleet = { buses: {}, connected: false, loaded: false, error: null };
+type ScopedFleet = { key: string; buses: Record<number, BusLive>; connected: boolean; transportConnected: boolean; loaded: boolean; error: string | null };
+const emptyFleet = { buses: {}, connected: false, transportConnected: false, loaded: false, error: null };
 
 export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: FreshnessThresholds) {
   const configured = useThresholds();
@@ -230,7 +230,7 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
   const scopeKey = scope?.kind === 'route' ? `route:${scope.routeId}` : scope?.kind;
   // A changed route must not render the previous route's buses or connected/error state
   // while React is still waiting to clean up the previous subscription.
-  const { buses, connected, loaded, error } = fleet && fleet.key === scopeKey ? fleet : emptyFleet;
+  const { buses, connected, transportConnected, loaded, error } = fleet && fleet.key === scopeKey ? fleet : emptyFleet;
 
   useEffect(() => {
     if (scopeKey === undefined) return;
@@ -307,16 +307,20 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
         show(view.remove(busId, version));
       },
       onConnection: (isConnected) => {
-        if (!active || isConnected) return;
+        if (!active) return;
+        if (isConnected) {
+          update({ transportConnected: true });
+          return;
+        }
         subscriptionGeneration += 1;
         subscriptionPending = false;
         subscriptionReady = false;
-        update({ connected: false });
+        update({ connected: false, transportConnected: false });
       },
       onAuthError: (message) => {
         if (!active) return;
         authFailed = true;
-        update({ buses: {}, connected: false, error: message });
+        update({ buses: {}, connected: false, transportConnected: false, error: message });
       }
     };
 
@@ -365,7 +369,7 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
     });
 
   const visible = Object.values(buses).filter((b) => !(scope?.kind === 'route' && scope.hideDisabled === true && b.busStatus === 'disabled'));
-  return { buses: visible.map(bus => currentForecast(bus, statusOf(bus), nowMs)).sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, loaded, error, statusOf, nowMs };
+  return { buses: visible.map(bus => currentForecast(bus, statusOf(bus), nowMs)).sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, transportConnected, loaded, error, statusOf, nowMs };
 }
 
 

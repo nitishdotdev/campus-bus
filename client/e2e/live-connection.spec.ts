@@ -242,12 +242,12 @@ test.describe('persistent live connection', () => {
       await page.goto('/admin');
       // A real server joined this authorized socket and sent a snapshot; only delivery of its ACK was lost.
       await expect.poll(() => dropped).toBe(true);
-      await expect(page.locator('.admin-live-pill.is-paused')).toHaveText('NOT LIVE');
+      await expect(page.locator('.admin-live-pill.is-paused')).toHaveText('Live link: Waiting for snapshot');
       await expect.poll(() => fallbackCompleted, { timeout: 20_000 }).toBe(true);
       await expect.poll(() => heldRetry !== undefined).toBe(true);
-      await expect(page.locator('.admin-live-pill.is-paused')).toHaveText('NOT LIVE');
+      await expect(page.locator('.admin-live-pill.is-paused')).toHaveText('Live link: Waiting for snapshot');
       heldRetry?.();
-      await expect(page.locator('.admin-live-pill.is-live')).toHaveText('LIVE');
+      await expect(page.locator('.admin-live-pill.is-live')).toHaveText('Live link: Connected');
       expect(counters.tickets).toBe(1);
     } finally {
       await context.close();

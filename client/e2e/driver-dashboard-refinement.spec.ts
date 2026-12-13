@@ -43,7 +43,7 @@ test('the desktop driver welcome banner keeps its shared styling without duplica
   await expect(banner.locator('svg, img')).toHaveCount(0);
   await expect(banner).toHaveCSS('grid-template-columns', /^\d+(?:\.\d+)?px$/);
   await expect(page.locator('.nb-profile-btn .nb-avatar')).toBeVisible();
-  await expect(page.locator('#nb-sidebar .nb-sidebar-portrait')).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Driver navigation' }).locator('.nb-sidebar-portrait')).toBeVisible();
   await expect(page.locator('.nb-ops-greeting')).toHaveCount(0);
   const studentBanner = await page.evaluate(() => {
     const probe = document.createElement('section');

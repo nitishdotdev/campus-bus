@@ -109,7 +109,11 @@ test('opt-in searches completed stop names on blur and only plots confirmed loca
   await expect(form.locator('.leaflet-container')).toHaveCount(0);
   await origin.getByRole('button', { name: /East Entrance/ }).click();
   await expect(origin.getByText(/^Selected: Main Gate, East Entrance/)).toBeVisible();
-  await expect(form.locator('.leaflet-overlay-pane svg path')).toHaveCount(1);
+  const startPin = form.locator('.route-pin-start');
+  await expect(startPin).toHaveCount(1);
+  await expect(startPin).toBeVisible();
+  await expect(startPin).toHaveAttribute('title', '1. Main Gate');
+  await expect(form.locator('.leaflet-overlay-pane svg path')).toHaveCount(0);
   await destination.fill('Depot');
   await field.focus();
   expect(await page.evaluate(() => navigator.onLine)).toBe(true);
@@ -118,7 +122,10 @@ test('opt-in searches completed stop names on blur and only plots confirmed loca
   await destination.focus();
   await field.focus();
   expect(requests).toEqual(['Main Gate', 'Depot']);
-  await expect(form.locator('.leaflet-overlay-pane svg path')).toHaveCount(1);
+  await expect(startPin).toHaveCount(1);
+  await expect(startPin).toBeVisible();
+  await expect(form.locator('.route-pin-end')).toHaveCount(0);
+  await expect(form.locator('.leaflet-overlay-pane svg path')).toHaveCount(0);
   await destination.fill('Withheld after opt-out');
   // Focus leaves the stop before the checkbox change event. This must not disclose the draft.
   await autoLookup.uncheck();
