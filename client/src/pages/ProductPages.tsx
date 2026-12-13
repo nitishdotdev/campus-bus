@@ -36,7 +36,7 @@ function roleSteps(role: 'student' | 'driver' | 'admin') {
 const featureCards = [
   { color: 'blue', title: 'Live bus map', text: 'See buses on your routes as accepted driver GPS updates arrive. Each bus shows a status label for how recent its position is.' },
   { color: 'pink', title: 'Routes and stops', text: 'Browse routes, open a route to see its stops, and check which buses are on it.' },
-  { color: 'green', title: 'Arrival estimates', text: 'Estimates use recent bus speed and the distance to the next stop. If recent speed data is missing, CampusBus shows no estimate.' },
+  { color: 'green', title: 'Arrival estimates', text: 'Arrival estimates use recent accepted movement and the distance to upcoming stops. CampusBus withholds estimates when data is not reliable.' },
   { color: 'blue', title: 'Announcements and alerts', text: 'Transport offices publish updates for students and drivers, including alerts for delays and service changes.' },
   { color: 'pink', title: 'Driver trip workflow', text: 'Drivers start their assigned trip, share location while it is active, and end the trip when service finishes.' },
   { color: 'green', title: 'Trip chat', text: 'Students who join an eligible trip can see that trip’s chat. Administrators can review reported messages.' },
@@ -157,7 +157,7 @@ export function LiveBusTracking() {
         <p>These thresholds can be configured by the operator of the deployment.</p>
       </Section>
       <Section title="Arrival estimates">
-        <p>CampusBus divides the remaining distance to the next stop by the bus’s recent speed. The speed is kept between 3 and 20 metres per second, and no estimate is shown when speed data is older than two minutes. Estimates include an uncertainty allowance and do not account for traffic or road conditions. Treat them as guidance, not a guarantee.</p>
+        <p>CampusBus estimates arrival from recent accepted movement and distance to upcoming stops in route order. Estimates can disappear if tracking data is stale or unreliable. They do not include live traffic and are guidance, not a guarantee.</p>
       </Section>
       <Section title="Limits">
         <p>Map positions depend on the driver’s device GPS, signal strength and connectivity. CampusBus does not replace the transport office’s schedules or emergency services.</p>

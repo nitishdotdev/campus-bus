@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
+import type { FreshnessThresholds } from '@campusbus/shared';
 import type { Db } from '../db.js';
 import { fail } from '../lib/http.js';
 import { issueSocketTicket } from '../lib/socketTickets.js';
 import { requirePlatform } from '../middleware/auth.js';
 import { platformFleetSnapshot } from '../services/live.js';
 
-export function platformFleetRouter(db: Db): Router {
+export function platformFleetRouter(db: Db, thresholds: FreshnessThresholds): Router {
   const router = Router();
   router.use(['/fleet', '/socket-ticket'], requirePlatform());
   const socketTickets = rateLimit({
@@ -27,7 +28,7 @@ export function platformFleetRouter(db: Db): Router {
   });
 
   router.get('/fleet', async (_req, res) => {
-    res.json(await platformFleetSnapshot(db));
+    res.json(await platformFleetSnapshot(db, thresholds));
   });
 
   router.get('/fleet/catalog', async (_req, res) => {

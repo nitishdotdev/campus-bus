@@ -50,8 +50,8 @@ Confirm that a driver's phone on a real road, in a real bus:
 
 ### D. Connectivity and freshness
 
-14. Enable airplane mode for 30 seconds, then turn it off.
-15. On the student's screen, record the status sequence: LIVE → Weak signal → Last known (after 60 s) → recovery to Live.
+14. While parked, pause mobile data long enough to exceed the configured stale threshold (about 75 s at the 60 s default), then restore it.
+15. On the student's screen, record the actual change from Live to stale or last known, then recovery to Live. Weak signal may occur when accuracy is poor; it is not a required step in a network interruption.
 16. Confirm the driver's screen shows a retry state, then recovers without a manual reload.
 17. Reload the driver's browser mid-trip. Confirm the trip and last sequence number resume and no duplicate samples are shown as accepted.
 
@@ -133,3 +133,14 @@ Run on the staging HTTPS origin with at least two phones: one Android, one iPhon
 7. Deny location in browser settings, then start a new trip. Confirm the blocked state is clear.
 8. End the trip. Confirm the bus shows as not on a trip and that further samples are refused.
 9. Note any step that did not behave as described and attach screenshots. Do not mark this checklist complete until every step has a result.
+
+
+## Measuring real ETA error on Android and iOS
+
+1. Use Android Chrome and iPhone Safari on approved isolated HTTPS test deployments. Record the exact candidate commit, frontend and backend revisions, OS/browser version, and configured update/freshness thresholds before starting. If the preview has no isolated API or matching release, mark this candidate test **blocked**; a production run on an older commit does not verify the candidate.
+2. Use a permitted route with at least two measured stops. With separate test sessions, observe Driver, Student, College Admin, and authorized Super Admin views. Use a second test college with a separate test user for isolation, never real passenger data. Only a passenger or stationary operator may handle the phone.
+3. Agree on what counts as arrival (for example, the first moment the vehicle stops at the designated marker). An observer logs that time independently, using clocks synchronized before the trip. At one pre-agreed checkpoint per stop (for example, 1–2 minutes out), record the time and displayed ETA/confidence or **unavailable**. Do not substitute zero for a missing forecast. Repeat in both OS/browser combinations and include stationary, weak-accuracy, interrupted-network, screen-lock, and permission-denied/recovery cases. Background tracking is not assumed.
+4. Compute signed error as `actual arrival time − (prediction time + predicted seconds)`; positive means the vehicle arrived later than predicted. Record absolute error and show coverage separately: number of displayed usable forecasts, unavailable/stale counts, and median absolute error among usable forecasts. A small pilot does not establish an accuracy SLA or actual traffic awareness.
+5. Confirm stale or low-quality fixes do not stay labelled Live, an expired forecast disappears, stop progression is ordered, a reconnect uses current trip state, the other college sees no route/GPS data, and trip end clears Live. Block release for incorrect isolation, a false Live state, unsafe stop advancement, or broken reconnect. Keep any route logs in a private fixture record; do not share precise locations, identifiers, or unredacted screenshots in chat.
+
+`candidate SHA | OS and browser | stop label | prediction time IST | ETA seconds/confidence | observed arrival time IST | signed/absolute seconds | live/stale/recovery | pass/fail/blocked`

@@ -1,4 +1,28 @@
 import { test, expect } from './support/test';
+import { signIn } from './support/trip';
+
+test('My Bus offers a touch-sized route selection link when no route is preferred', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, 'student', 'student@campusbus.test');
+  const myBus = page.getByRole('region', { name: 'My Bus' });
+  const browse = myBus.getByRole('link', { name: /available buses/i });
+  await expect(browse).toHaveAttribute('href', '/student/buses');
+
+  for (const width of [320, 360, 390, 430, 768, 1024, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: width < 768 ? 844 : 900 });
+    const box = await browse.boundingBox();
+    expect(box?.height, `touch target height at ${width}px`).toBeGreaterThanOrEqual(44);
+    expect(box?.width, `touch target width at ${width}px`).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await browse.focus();
+  await expect(browse).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/student\/buses$/);
+  await expect(page.getByRole('heading', { name: 'Available Buses', exact: true })).toBeVisible();
+});
 test('capture student dashboard and fleet across responsive sizes', async ({ page }) => {
   await page.context().route('https://**.tile.openstreetmap.org/**', (route) => route.abort());
   await page.goto('/signin?role=student');

@@ -1,4 +1,4 @@
-import { faqs, PRODUCTION_ORIGIN, productDescription, publicPages, type PublicPath } from './publicSite';
+import { faqs, PRODUCTION_ORIGIN, productDescription, publicPages, supportEmail, type PublicPath } from './publicSite';
 
 export const pageHeadMarker = '<!-- campusbus-page-head -->';
 const socialImage = `${PRODUCTION_ORIGIN}/brand/social-preview.png`;
@@ -145,10 +145,10 @@ export function pageHead(path?: PublicPath) {
 /** Private application paths. Access control is enforced by the server; this only keeps well-behaved crawlers out of non-public endpoints. */
 const nonPublicPaths = ['/api/', '/socket.io/'];
 
-// Crawler groups. Tokens are taken from the brief and have not been re-checked against each vendor's documentation in this pass.
+// Provider policy and documentation links: docs/SEO_AEO_GEO_HANDOFF.md.
 const searchCrawlers = ['Googlebot', 'Bingbot', 'DuckDuckBot', 'OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot'];
 const userRetrievalCrawlers = ['ChatGPT-User', 'Claude-User', 'Perplexity-User'];
-const trainingCrawlers = ['GPTBot', 'ClaudeBot', 'Google-Extended', 'CCBot', 'Applebot-Extended'];
+const trainingCrawlers = ['__usage_ai-training', 'GPTBot', 'ClaudeBot', 'Google-Extended', 'CCBot', 'Applebot-Extended'];
 
 function group(agents: string[], rules: string[]) {
   return [...agents.map((agent) => `User-agent: ${agent}`), ...rules.map((rule) => `Disallow: ${rule}`), ''].join('\n');
@@ -165,7 +165,7 @@ export function robotsTxt(origin: string) {
     group(['*'], nonPublicPaths),
     group(searchCrawlers, nonPublicPaths),
     group(userRetrievalCrawlers, nonPublicPaths),
-    '# Model-training crawlers are not authorised by the owner.',
+    '# Dedicated training and model-use agents are disallowed; Google-Extended also affects some Gemini grounding.',
     group(trainingCrawlers, ['/']),
     `Sitemap: ${origin}/sitemap.xml`,
     '',
@@ -198,7 +198,7 @@ export function llmsTxt() {
     `- [Terms of Service](${PRODUCTION_ORIGIN}/terms)`,
     '',
     '## Contact',
-    '- Support and privacy inquiries: nikusi099@gmail.com (also listed on the Contact page)',
+    `- Support and privacy inquiries: ${supportEmail} (also listed on the Contact page)`,
     '',
   ].join('\n');
 }

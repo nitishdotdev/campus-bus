@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.js';
-import { createRouteRequest, previewRequest, placeQuery, RouteBuilderProvider } from '../src/services/routeBuilder.js';
+import { createRouteRequest, previewRequest, placeQuery, reverseQuery, RouteBuilderProvider } from '../src/services/routeBuilder.js';
 
 const origins = { geocoderOrigin: 'https://geo.example.test', routerOrigin: 'https://roads.example.test' };
 const stops = [{ position: 0, name: 'Test A', lat: 10, lng: 20 }, { position: 1, name: 'Test B', lat: 11, lng: 21 }];
@@ -97,5 +97,54 @@ describe('route builder validation and provider privacy', () => {
     await first;
     fetcher.mockResolvedValueOnce(json([]));
     await expect(provider.geocode('Retry')).resolves.toEqual({ matches: [] });
+  });
+});
+
+describe('authorized map provider modes', () => {
+  const photonOrigin = 'https://places.example.test';
+  const point = { lat: 28.61, lng: 77.23 };
+  const feature = { geometry: { type: 'Point', coordinates: [point.lng, point.lat] },
+    properties: { name: 'Test gate', city: 'Test city', country: 'India', private: 'omit' } };
+
+  it('keeps autocomplete opt-in and rejects public demos and malformed coordinates', () => {
+    expect(new RouteBuilderProvider(origins).capabilities()).toEqual({
+      geocode: true, autocomplete: false, routing: true, reverse: true
+    });
+    expect(new RouteBuilderProvider(undefined).capabilities()).toEqual({
+      geocode: false, autocomplete: false, routing: false, reverse: false
+    });
+    expect(() => loadConfig({ ...env, ROUTE_BUILDER_PHOTON_ORIGIN: 'https://photon.komoot.io' }))
+      .toThrow(/ROUTE_BUILDER_PHOTON_ORIGIN/);
+    for (const bad of [{ ...point, lat: 91 }, { ...point, collegeId: 99 }, { lat: 0, lng: 0 }]) {
+      expect(reverseQuery.safeParse(bad).success).toBe(false);
+      expect(placeQuery.safeParse({ query: 'gate', near: bad }).success).toBe(false);
+    }
+  });
+
+  it('uses optional near hints and caches successful responses only within one college', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => json({ features: [feature] }));
+    const provider = new RouteBuilderProvider(loadConfig({ ...env, ROUTE_BUILDER_PHOTON_ORIGIN: photonOrigin }).routeBuilder, fetcher);
+    expect(provider.capabilities().autocomplete).toBe(true);
+    const result = { matches: [{ label: 'Test gate, Test city, India', ...point }] };
+    await expect(provider.geocode('gate', point, 1)).resolves.toEqual(result);
+    await expect(provider.geocode('gate', point, 1)).resolves.toEqual(result);
+    await expect(provider.geocode('gate', point, 2)).resolves.toEqual(result);
+    await expect(provider.reverse(point, 1)).resolves.toEqual(result);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    const urls = fetcher.mock.calls.map(([url]) => new URL(String(url)));
+    expect(urls[0]!.pathname).toBe('/api/');
+    expect(Object.fromEntries(urls[0]!.searchParams)).toEqual({ q: 'gate', lat: '28.61', lon: '77.23', limit: '5' });
+    expect(urls[2]!.pathname).toBe('/reverse');
+    expect(urls[2]!.searchParams.has('q')).toBe(false);
+  });
+
+  it('handles Nominatim reverse and retries malformed Photon geometry without caching it', async () => {
+    await expect(withResponse(json({ display_name: 'Park', lat: '10', lon: '20' })).reverse(point, 7))
+      .resolves.toEqual({ matches: [{ label: 'Park', lat: 10, lng: 20 }] });
+    const fetcher = vi.fn<typeof fetch>(async () => json({ features: [] }));
+    fetcher.mockResolvedValueOnce(json({ features: [{ ...feature, geometry: { type: 'Point', coordinates: [0, 99] } }] }));
+    const provider = new RouteBuilderProvider({ photonOrigin }, fetcher);
+    await expect(provider.reverse(point, 7)).rejects.toMatchObject({ status: 502 });
+    await expect(provider.reverse(point, 7)).resolves.toEqual({ matches: [] });
   });
 });

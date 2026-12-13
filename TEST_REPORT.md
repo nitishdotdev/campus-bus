@@ -1,5 +1,13 @@
 # Test report
 
+## Route builder stop lookup
+
+Local checks against the increment based on `073db18`: lint, full typecheck (including E2E), and production build passed. All 17 route-builder provider tests and all 6 route-builder Chromium E2E tests passed with Node 22.23.5, PostgreSQL 16.16 and Chromium 156.0.8078.4. The browser tests use signed-in disposable data and controlled map provider responses. They verify provider errors preserve manual entry, selecting an ambiguous match—not merely searching—places the pin, toggling off automatic search does not send the unconfirmed draft, and a failed online request does not falsely report the browser as offline. A separate signed-in visual check found no page overflow at 320 or 1280 px; before/after captures were inspected.
+
+Saved-route editor follow-up on `0cfadc0`: all 7 route-builder Chromium E2E cases passed. The added browser regression verifies that reordering a stop cancels its stale lookup, selection changes the draft pin count without saving, candidate buttons are disabled during the write, and saved stop IDs survive. Run shared-package builds before starting Vite E2E: the initial parallel run produced a same-URL reload mid-form at the time `shared/dist` was rebuilt; the sequential run passed without weakening the test.
+
+Not verified: live provider credentials, licensing or regional accuracy, and the full hosted browser matrix. No provider was called and no production configuration was changed.
+
 ## Student sign-up simplification (branch `feat/simplify-student-signup`)
 
 - Synced with `main` at `d6bafc4` (PR #44 and PR #47 merged). Local gates on the synced head: lint, typecheck, build, `npm audit --audit-level=high` (0 vulnerabilities), shared 47 of 47, server 458 of 458, full Chromium suite 170 of 170 (exit 0). Preview-specific checks against the Vercel preview are not yet run; see the release brief status.
@@ -1003,3 +1011,13 @@ The full Chromium suite passed 126 tests on a stable checkout. GitHub Actions pa
 The exact requested baseline passed the full GitHub verify job and 126 browser tests in each of Chromium, Firefox and WebKit. An independent Chromium workflow exercised real HTTP, WebSockets and PostgreSQL 16, with a stub only for mail transport and synthetic campus records. All 12 platform sections were inspected at eight viewport widths and scanned at 390 px. [Baseline Actions](https://github.com/nitishdotdev/campus-bus/actions/runs/48772846676) · [Audit and screenshot index](docs/SUPER_ADMIN_RELEASE_AUDIT.md)
 
 The follow-up local suite passed 47 shared, 392 server, and 5 release-helper tests. The isolated backup and restore drill passed. Production and full dependency audits reported zero vulnerabilities. The PR checks track CI for the published follow-up head.
+
+## Four-dashboard tracking checkpoint
+
+Base `1357d0a`. All tests used synthetic local accounts, loopback PostgreSQL and browser geolocation fixtures. No migration. Revert the feature commits and rebuild client and server together to roll back.
+
+- Local lint, typecheck (including E2E) and production build passed. `npm test` passed 48 shared, 468 server and 24 Node checks.
+- Local recovery matched all 33 tables twice. Production and full npm audits reported zero vulnerabilities.
+- Chromium exercised real MFA-backed test college creation, admin setup, GPS, socket interruption, stop advancement, trip termination, suspension, reactivation and audit history. Local Firefox could not open its profile and WebKit lacked native libraries. Hosted CI is required.
+- Estimates follow ordered stop chords using recent accepted speeds or displacement, with 20 seconds per intermediate stop. Uncertainty is heuristic. No road geometry, measured historical error or external traffic data is implied. Receding, stationary and stale traces suppress estimates. Missed stops require confirmation and are never skipped automatically.
+- Field GPS, background OS behavior, budget handset performance, external delivery and production were not tested. No public or authentication screen changes.

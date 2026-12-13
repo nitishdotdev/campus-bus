@@ -1,0 +1,36 @@
+.admin-app .route-pin-panel {
+  min-width: 0;
+  padding: var(--space-3);
+  background: var(--a-surface);
+  color: var(--a-text);
+  border: var(--a-border);
+  border-radius: var(--a-radius);
+  box-shadow: var(--a-shadow-btn);
+  scroll-margin-block-start: calc(var(--a-header-h) + var(--space-4));
+}
+.admin-app .route-pin-panel .route-builder-preview { margin-top: var(--space-3); }
+.admin-app .route-pin-panel .live-map { min-height: 300px; }
+.admin-app .route-pin {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--a-yellow);
+  color: #000;
+  border: 3px solid currentColor;
+  box-sizing: border-box;
+  box-shadow: 2px 2px 0 currentColor;
+  font: 900 14px/1 var(--a-display);
+  cursor: grab;
+}
+.admin-app .route-pin-start { background: var(--a-green); border-radius: var(--a-radius); }
+.admin-app .route-pin-end { background: var(--a-coral); border-radius: var(--a-radius); }
+.admin-app .route-pin:active { cursor: grabbing; }
+.admin-app .route-builder-stop > p { overflow-wrap: anywhere; margin-block: 0; }
+.admin-app .route-builder-form .route-builder-matches .admin-btn {
+  max-width: 100%;
+  padding-block: var(--space-3);
+  flex-wrap: wrap;
+  height: auto;
+}
+
+[data-theme='dark'] .admin-app :is(.route-pin-start, .route-pin-end) { color: var(--a-text); }

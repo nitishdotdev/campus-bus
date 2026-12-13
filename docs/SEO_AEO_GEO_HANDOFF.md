@@ -128,3 +128,41 @@ None for milestone 2. Milestone 1 made no code changes.
 1. Owner: run `npm run build && npm run seo:audit`, then the full lint, typecheck and test suite, and fix anything they report.
 2. Owner: verify the `X-Robots-Tag` behaviour on the production public pages (see limitations).
 3. Next engineering pass: prerender public page bodies, add the audit to CI, record baselines.
+
+## Launch integration (PR #59)
+
+This section supersedes the earlier implementation-only checkpoint and owner-action list. The original SEO commits remain in the branch, synchronized with the deployed multi-college release. The client now renders the same public React route tree into HTML at build time, then hydrates it in the browser. Authenticated dashboards still use the non-prerendered, non-indexable shell. There is no crawler-specific version of a page and no account data in generated HTML. The landing page retains the seven introductory FAQs; the dedicated FAQ expands that list and shares its exact question and answer strings with the FAQPage graph.
+
+Preview builds add a persistent noindex/nofollow meta directive, disallow crawlers and omit the public sitemap, answer-engine summary and proof files. Vercel separately applies a noindex header on noncanonical hosts and to direct HTML aliases and private pages. Do not use robots.txt to enforce access: authentication and tenant authorization remain the boundary. See [Vercel response headers](https://vercel.com/docs/headers/response-headers#x-robots-tag).
+
+### Actual query sample and page ownership
+
+Qualitative December 2026 search-result review, not search-volume, ranking or competition estimates. Indian college apps such as [Buszo](https://play.google.com/store/apps/details?id=com.yourcollege.bustracking) and [YourBusMate](https://play.google.com/store/apps/details?id=com.ycce.busmate) show student demand for “track my college bus” phrasing; [CampusAlly's transport page](https://databus.co/campusally/features/transport/) shows transport teams searching for route, driver and fleet administration. These are market vocabulary examples, not affiliates. The pages link to each other using intent-specific anchor text. Avoid duplicating broad claims across every page.
+
+| Page | Primary intent and sample conversational query |
+|---|---|
+| Home | Product identification: “what is CampusBus?” / “college bus tracking app” |
+| /for-students | Student tasks: “how can I track my college bus live?” / “can I see the ETA for my college bus stop?” |
+| /live-bus-tracking | GPS/ETA explanation: “why isn’t my bus showing live?” / “how does college bus GPS tracking work?” |
+| /for-drivers | Driver workflow: “how can a college bus driver share GPS during a trip?” |
+| /for-colleges | Institutional operations: “how do colleges manage buses, routes, stops and drivers?” / “can one platform serve multiple colleges?” |
+| /how-it-works | End-to-end explanation: “how does a campus bus tracking system work?” |
+| /faq | Specific questions about eligibility, unavailable ETA, location visibility, limits and onboarding |
+| /contact | “how do I get CampusBus for my college?” or security and product support |
+
+### Crawler policy and expectations
+
+- [OpenAI](https://developers.openai.com/api/docs/bots) distinguishes answer search (OAI-SearchBot), training (GPTBot) and user-initiated fetches (ChatGPT-User). [Anthropic](https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler) likewise distinguishes Claude-SearchBot, ClaudeBot and Claude-User. [Perplexity](https://docs.perplexity.ai/guides/bots) documents PerplexityBot for search and Perplexity-User for requested retrieval. User-requested fetchers may not follow robots rules; no private data is protected by those rules.
+- [Google](https://developers.google.com/crawling/docs/crawlers-fetchers/google-common-crawlers): Googlebot can read public pages. Google-Extended is blocked because training is not authorized; the same control also affects some Gemini grounding, but not Google Search inclusion. [Applebot-Extended](https://support.apple.com/en-us/119829) is distinct from Apple search crawling. [Common Crawl](https://commoncrawl.org/ccbot) documents CCBot; opt out of its dataset collection independently.
+- [Microsoft Bing](https://blogs.bing.com/search/2026/10/your-content-your-choice-clearer-preferences-for-training-and-grounding/): keep Bing search and grounding eligible and publish its documented AI-training opt-out separately (`__usage_ai-training`). Microsoft says it will begin honoring the preference on recrawl from February 1, 2027; it is not a current enforcement claim.
+- The visible FAQ schema is for semantic parity, not a [Google FAQ rich-result claim](https://developers.google.com/search/updates). The optional llms.txt has no guaranteed ranking effect. Do not manufacture structured offers, ratings, company details or account verification tokens.
+
+### IndexNow and security contact
+
+The generated IndexNow key is a publicly hosted ownership proof, **not** an account credential or an Analytics, Search Console or Bing token. See [IndexNow protocol](https://www.indexnow.org/documentation). From the repository root, `npm run seo:indexnow -- /faq /features` is an offline dry run. To intentionally notify IndexNow for changed URLs after verifying production, run `npm run seo:indexnow -- --submit --revision=<full-live-sha> /faq /features`. This reads and checks the live homepage revision, live sitemap and root key file before the POST. HTTP 200 is receipt, HTTP 202 is pending key validation; neither proves indexing. No submission runs in CI or on preview.
+
+The [approved security contact](../SECURITY.md) is used by `/.well-known/security.txt` per [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116.html). Review the reporting channel and refresh its expiry before June 13, 2027. No personal contact was newly inferred, and no bug bounty is implied.
+
+### Verification and publication
+
+Run `npm run build:web`, `npm run seo:audit` and the normal CI workflow. Check the preview HTTP robots response plus persistent HTML directives. After release check canonical public routes for HTTP 200, rendered content without JS, no noindex directive, HTML/OG canonical alignment, the social image HTTP response, robots and sitemap, key and contact file; verify that login and dashboards are still nonindexable. Search Console, Bing Webmaster Tools, and any account-specific tokens remain owner-managed. This verification establishes indexability, not actual indexing.

@@ -2,6 +2,18 @@
 
 This file is the short version for any coding agent (Claude, Codex, or other) working in this repository. `CLAUDE.md` has the full architecture, invariants and conventions. Read both before a non-trivial change.
 
+## Engineering constitution
+
+- Improve user experience (UX), developer experience (DX), and agent experience (AX) together without regressing existing behavior.
+- Cut taglines, redundant helper text, and secondary labels. Fix the layout if it needs explanation. Preserve accessible names, essential guidance, validation, and safety-critical information.
+- Treat avoidable slowness as a defect. Measure the bottleneck, fix its cause before repeating expensive work, and record reusable findings.
+- Prefer deleting proven-unused code over simplifying, simplifying over optimizing, and optimizing over automating.
+- Prefer working implementations to placeholders, root-cause fixes to workarounds, and explicit contracts to hidden assumptions.
+- Never weaken tests to make CI pass. Never invent functionality, GPS observations, test outcomes, or production verification.
+- Keep code understandable to humans and agents. Preserve the existing neubrutalist identity and verify improvements with measurements where possible.
+- Avoid unnecessary dependencies, abstractions, infrastructure, and recurring costs.
+- Define an appropriate verification strategy for every meaningful change. Separate simulated, hosted, physical-device, and production evidence.
+
 ## Dynamic Model Strategy
 
 When the active model is confirmed to be GPT-6.3 Astra (`gpt-6.3-astra`):

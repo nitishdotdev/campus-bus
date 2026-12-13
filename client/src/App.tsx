@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useMatch, useSearchParams } from 'react-router-dom';
+import { createBrowserRouter, createMemoryRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useMatch, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './lib/auth';
 import { PlatformAuthProvider } from './lib/platformAuth';
 import { SessionTimeoutDialog } from './components/platform/SessionTimeoutDialog';
@@ -57,7 +57,7 @@ function PlatformAuthRoutes() {
   return <PlatformAuthProvider><Outlet /></PlatformAuthProvider>;
 }
 
-const router = createBrowserRouter(createRoutesFromElements(
+const routes = createRoutesFromElements(
   <Route element={<>
     <PublicMetadata />
     <Suspense fallback={<BrandedLoading />}>
@@ -130,8 +130,14 @@ const router = createBrowserRouter(createRoutesFromElements(
     </Route>
     <Route path="*" element={<main id="main" className="page"><CampusBusLogo size={64} alt="CampusBus" /><h1>Page not found</h1><p><a href="/">Go to the start page</a></p></main>} />
   </Route>
-));
+);
 
-export function App() {
+export function createAppRouter(initialPublicPath?: string) {
+  return initialPublicPath === undefined
+    ? createBrowserRouter(routes)
+    : createMemoryRouter(routes, { initialEntries: [initialPublicPath] });
+}
+
+export function App({ router }: { router: ReturnType<typeof createAppRouter> }) {
   return <AuthProvider><RouterProvider router={router} /></AuthProvider>;
 }

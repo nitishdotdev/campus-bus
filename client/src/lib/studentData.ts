@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { arrivalLabel, currentForecast } from './currentForecast';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { computeTrackingStatus, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { api } from './api';
 import { listenForFleetInvalidation, useOperationUpdates } from './live';
@@ -71,7 +72,7 @@ export function nextDeparture(routes: RouteDto[], nowMs = Date.now(), excluded?:
     const options = routes.flatMap((route) => route.schedules
       .filter((schedule) => schedule.days.includes(weekday)
         && (offset > 0 || schedule.departureTime >= time) && !excluded?.(schedule.id, serviceDate))
-      .map((schedule) => ({ route, schedule, offset, weekday })));
+      .map((schedule) => ({ route, schedule, offset, weekday, serviceDate })));
     const [first] = options.sort((a, b) => a.schedule.departureTime.localeCompare(b.schedule.departureTime));
     if (first) return first;
   }
@@ -96,14 +97,7 @@ export function etaLabel(
 ): string {
   if (!bus.tripActive) return 'Available when a trip starts';
   if (status !== 'LIVE' && status !== 'DEGRADED') return 'Not available: location is not current';
-  return formatEtaMinutes(bus.etaToNextStopS, bus.etaUncertaintyS);
-}
-
-export function formatEtaMinutes(etaS: number | null, uncertaintyS: number | null): string {
-  if (etaS === null) return 'Unavailable';
-  const minutes = Math.max(1, Math.round(etaS / 60));
-  const spread = Math.max(1, Math.round((uncertaintyS ?? 0) / 60));
-  return `About ${minutes} min (±${spread} min)`;
+  return arrivalLabel(bus.etaToNextStopS, bus.etaUncertaintyS);
 }
 
 /** Refresh the signed-in student’s route catalog alongside live bus data. */
@@ -195,10 +189,11 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
     loaded: false,
     error: null
   });
+  const serverOffset = useRef(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    const tick = setInterval(() => setNowMs(Date.now() + serverOffset.current), 1000);
     return () => clearInterval(tick);
   }, []);
 
@@ -211,10 +206,15 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
       // Fleet invalidations and the regular poll can overlap. A late earlier success must
       // never turn a newer failure into a "live" fleet (or resurrect a removed bus).
       const current = () => !controller.signal.aborted && id >= applied;
-      return api<{ buses: BusLive[] }>('GET', '/api/buses', undefined, controller.signal)
+      return api<{ buses: BusLive[]; serverTime: string }>('GET', '/api/buses', undefined, controller.signal)
         .then((result) => {
           if (!current()) return;
           applied = id;
+          const serverTime = Date.parse(result.serverTime);
+          if (Number.isFinite(serverTime)) {
+            serverOffset.current = serverTime - Date.now();
+            setNowMs(serverTime);
+          }
           setSnapshot({ buses: result.buses, ok: true, loaded: true, error: null });
         })
         .catch((e: Error) => {
@@ -244,11 +244,13 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
           tripActive: b.tripActive,
           viewerConnected: snapshot.ok,
           lastAcceptedAtMs: b.position ? Date.parse(b.position.receivedAt) : null,
+          lastCapturedAtMs: b.position ? Date.parse(b.position.recordedAt) : undefined,
           accuracyM: b.position?.accuracyM ?? null,
           nowMs,
           thresholds
         })
       }))
+      .map(bus => currentForecast(bus, bus.status, nowMs))
       .sort((a, b) => a.busCode.localeCompare(b.busCode));
   }, [snapshot, routes, nowMs, thresholds]);
 

@@ -41,7 +41,7 @@ export function HowItWorks() {
           <li className="lp-pink"><Icon name="route" /><strong>CampusBus updates the trip</strong><p>Accepted updates refresh the bus position and help track progress along the route.</p></li>
           <li className="lp-green"><Icon name="student" /><strong>Authorized accounts see the bus</strong><p>Students see buses on available routes. Administrators can monitor the fleet.</p></li>
         </ol>
-        <p>Location and ETA availability depend on device permissions, connectivity, signal strength and recent GPS data. If a position goes stale, the map may show its last known location.</p>
+        <p>Location and ETA availability depend on device permissions, connectivity, signal strength and recent GPS data. If a position goes stale, the map may show its last known location. <Link className="lp-text-link" to="/live-bus-tracking">See how live tracking handles weak signals and ETAs</Link>.</p>
       </section>
       <section className="lp-info-section" aria-labelledby="role-workflows">
         <h2 id="role-workflows">What you can do</h2>
@@ -127,6 +127,10 @@ export function Contact() {
           ))}
         </ul>
       </section>
+      <section id="security-reporting" className="lp-info-section">
+        <h2>Security reports</h2>
+        <p><a className="lp-text-link" href={`mailto:${supportEmail}?subject=CampusBus%20security%20report`}>Report a security concern privately</a>. Include the affected feature and potential impact. Do not include passwords, real student records or exact bus locations.</p>
+      </section>
       <section className="lp-info-section"><h2>Developer profiles</h2><SocialLinks /></section>
     </div>
   );
@@ -143,7 +147,7 @@ export function FrequentlyAskedQuestions() {
       <section className="lp-faq lp-faq-page" aria-label="CampusBus questions and answers">
         <div className="lp-faq-list">
           <FaqAnswers />
-          <p>Need more help? <Link className="lp-text-link" to="/contact">Contact CampusBus</Link>.</p>
+          <p>More about <Link className="lp-text-link" to="/live-bus-tracking">live tracking</Link>, <Link className="lp-text-link" to="/for-colleges">college onboarding</Link> and <Link className="lp-text-link" to="/privacy">privacy</Link>. Need help? <Link className="lp-text-link" to="/contact">Contact CampusBus</Link>.</p>
         </div>
       </section>
     </div>

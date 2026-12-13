@@ -21,7 +21,16 @@ export function useServiceNotices() {
 }
 
 export function ServiceNotices({ routeId }: { routeId?: number }) {
-  const { data, error } = useServiceNotices();
+  const service = useServiceNotices();
+  return <ServiceNoticeList service={service} routeId={routeId} />;
+}
+
+/** Pass an existing subscription when the screen also uses notices for timetable calculations. */
+export function ServiceNoticeList({ service, routeId }: {
+  service: ReturnType<typeof useServiceNotices>;
+  routeId?: number | undefined;
+}) {
+  const { data, error } = service;
   const notices = data?.notices.filter((notice) => routeId === undefined || notice.routeId === routeId);
   if (error && !notices?.length) return <p role="status">Service notices are temporarily unavailable.</p>;
   if (!notices?.length) return null;

@@ -77,6 +77,11 @@ export function DriverLiveLocationPage() {
               </dl>
               </div>
               {d.trip && t.notice && <p className="nb-alert nb-alert-warn" role="status">{t.notice}</p>}
+              {d.trip && <p className="nb-fineprint">
+                GPS accuracy describes this device. Last successful update confirms server delivery.
+                Set up sharing before departure. Background tabs and screen locks can pause sharing. Park safely before checking this screen.
+                {ownBus?.forecast && ' ETA is a low-confidence estimate based on ordered stops.'}
+              </p>}
               <h3 className="nb-section-label">If sharing stops</h3>
               <ul className="nb-plain-list">
                 <li>Allow location for this site in your browser settings, then end and restart the trip.</li>

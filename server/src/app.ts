@@ -245,7 +245,7 @@ export function createApp(opts: AppOptions): express.Express {
   app.use('/api/super-admin', superAdminRouter({ db, config, hub, limits }));
   // Mounted after superAdminRouter: its middleware (no-store headers, idle-clock refresh on writes) runs first.
   app.use('/api/super-admin', platformUsersRouter({ db, hub, config }));
-  app.use('/api/super-admin', platformFleetRouter(db));
+  app.use('/api/super-admin', platformFleetRouter(db, config.thresholds));
   app.use('/api/super-admin', platformOperationsRouter(db, hub, config));
   app.use('/api/driver', driverRouter({ db, config, hub, limits }));
   app.use('/api/admin', adminRouter({ db, config, hub }));

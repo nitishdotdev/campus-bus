@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import './overview.css';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../lib/api';
 import { platformApi, type Overview } from '../../lib/platform';
 import { usePlatformAuth } from '../../lib/platformAuth';
 import { Wordmark } from '../../components/landing/Wordmark';
 import { BrandedLoading, CampusBusLogo } from '../../components/brand/CampusBusLogo';
 import { CollegesSection } from './PlatformColleges';
-import { FleetSection } from './PlatformFleet';
-import { OperationsSection, type OperationsView } from './PlatformOperations';
+import type { OperationsView } from './PlatformOperations';
 import { PlatformSettingsSection, SystemHealthSection } from './PlatformSystem';
 import { AccountsSection } from './PlatformAccounts';
+
+const FleetSection = lazy(() => import('./PlatformFleet').then((m) => ({ default: m.FleetSection })));
+const OperationsSection = lazy(() => import('./PlatformOperations').then((m) => ({ default: m.OperationsSection })));
 
 type View = 'overview' | 'colleges' | 'accounts' | 'fleet' | 'system-health' | 'settings' | OperationsView;
 const VIEWS: { id: View; label: string }[] = [
@@ -32,6 +35,7 @@ export function PlatformDashboard() {
   const [params, setParams] = useSearchParams();
   const requested = params.get('view');
   const view: View = VIEWS.find(({ id }) => id === requested)?.id ?? 'overview';
+  const selectView = (id: string) => setParams(id === 'overview' ? {} : { view: id });
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
 
@@ -72,21 +76,38 @@ export function PlatformDashboard() {
       {switchError && <p className="alert alert-error" role="alert">{switchError}</p>}
 
       <nav className="sa-nav" aria-label="Super Admin sections">
-        {VIEWS.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            className={`btn sa-tab${view === v.id ? ' sa-tab-active' : ''}`}
-            aria-current={view === v.id ? 'page' : undefined}
-            onClick={() => setParams(v.id === 'overview' ? {} : { view: v.id })}
-          >
-            {v.label}
-          </button>
-        ))}
+        <div className="sa-nav-buttons">
+          {VIEWS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              className={`btn sa-tab${view === id ? ' sa-tab-active' : ''}`}
+              aria-current={view === id ? 'page' : undefined}
+              onClick={() => selectView(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <form className="sa-nav-picker" onSubmit={(event) => {
+          event.preventDefault();
+          const nextView = new FormData(event.currentTarget).get('section');
+          if (typeof nextView === 'string' && nextView !== view) selectView(nextView);
+        }}>
+          <label>
+            Section
+            <select key={view} name="section" defaultValue={view}>
+              {VIEWS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <button className="btn" type="submit">Go</button>
+        </form>
       </nav>
 
       <main className="sa-main" id="main">
-        <DashboardSection view={view} />
+        <Suspense key={view} fallback={<p className="page-loading" role="status">Loading section…</p>}>
+          <DashboardSection view={view} />
+        </Suspense>
       </main>
     </div>
   );
@@ -105,6 +126,9 @@ function DashboardSection({ view }: { view: View }) {
 }
 
 function OverviewSection() {
+  const [revision, refresh] = useState(0);
+  const [received, setReceived] = useState('');
+  const [pending, setPending] = useState(true);
   const { reportError } = usePlatformAuth();
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -113,15 +137,18 @@ function OverviewSection() {
     let active = true;
     platformApi
       .overview()
-      .then((r) => { if (active) setData(r); })
+      .then((r) => { if (active) {
+          setData(r);
+          setReceived(new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }));
+        } })
       .catch((err: unknown) => {
         if (!active || reportError(err)) return;
         setError(err instanceof ApiError ? err.message : 'The overview could not be loaded.');
-      });
+      }).finally(() => { if (active) setPending(false); });
     return () => { active = false; };
-  }, [reportError]);
+  }, [reportError, revision]);
 
-  if (error) return <p className="alert alert-error" role="alert">{error}</p>;
+  if (error) return <div role="alert" className="alert alert-error">{error} <button type="button" className="btn" onClick={() => { setError(null); setPending(true); refresh(n => n + 1); }}>Retry overview</button></div>;
   if (!data) return <p className="page-loading" role="status">Loading the overview…</p>;
 
   const c = data.counts;
@@ -138,6 +165,20 @@ function OverviewSection() {
 
   return (
     <div className="sa-overview">
+      <section className="sa-brief" aria-label="Operations snapshot">
+        <header>
+          <h2>Network operations</h2>
+          <button className="btn" type="button" disabled={pending} onClick={() => { setError(null); setPending(true); refresh(n => n + 1); }}>
+            {pending ? 'Refreshing…' : 'Refresh totals'}
+          </button>
+        </header>
+        <p role="status">Last checked {received} IST · Open Fleet for live tracking</p>
+        <div className="sa-brief-links">
+          <Link to="?view=incidents"><strong>{c.incidents_open}</strong> Review open incidents →</Link>
+          <Link to="?view=fleet"><strong>{c.trips_live}</strong> Monitor active trips →</Link>
+          <Link to="?view=colleges">Manage colleges and enrollment →</Link>
+        </div>
+      </section>
       <section aria-labelledby="sa-stats-title">
         <h2 id="sa-stats-title">Platform totals</h2>
         <ul className="sa-tiles">

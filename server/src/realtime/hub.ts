@@ -2,7 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
 import { isChatMember } from '../services/chat.js';
-import type { BusLive } from '@campusbus/shared';
+import type { BusLive, FreshnessThresholds } from '@campusbus/shared';
 import pg from 'pg';
 import { collegeDb, type Db } from '../db.js';
 import { REVOCATION_CHANNEL, type SessionScope } from '../lib/sessions.js';
@@ -61,6 +61,7 @@ export function attachRealtime(
   deps: {
     db: Db & Pick<pg.Pool, 'connect'>;
     allowedOrigins: string[];
+    thresholds?: FreshnessThresholds;
     /** Opens the dedicated LISTEN connection. Defaults to a pooled connection. */
     listener?: () => Promise<ListenerHandle>;
   }
@@ -116,7 +117,7 @@ export function attachRealtime(
         try {
           if (!(await authorizedPlatform([socket])).length) return;
           await socket.join(PLATFORM_FLEET);
-          const snapshot = await platformFleetSnapshot(deps.db);
+          const snapshot = await platformFleetSnapshot(deps.db, deps.thresholds);
           if ((await authorizedPlatform([socket])).length) ack({ ok: true, ...snapshot });
         } catch {
           void socket.leave(PLATFORM_FLEET);
@@ -148,7 +149,7 @@ export function attachRealtime(
           // Join before reading the snapshot: an update published while the snapshot is
           // being read is then delivered too, and the client keeps the newer version.
           await socket.join(driverRoom(me.userId, routeId));
-          const buses = await driverRouteSnapshot(db, routeId, me.userId);
+          const buses = await driverRouteSnapshot(db, routeId, me.userId, deps.thresholds);
           if (!buses) {
             void socket.leave(driverRoom(me.userId, routeId));
             return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
@@ -163,8 +164,8 @@ export function attachRealtime(
         await socket.join(`college:${me.collegeId}:route:${routeId}`);
         // A student gets the same availability rule as GET /api/buses and GET /api/routes/:id/live.
         const buses = me.role === 'admin'
-          ? await routeSnapshot(db, routeId)
-          : await studentRouteSnapshot(db, routeId);
+          ? await routeSnapshot(db, routeId, deps.thresholds)
+          : await studentRouteSnapshot(db, routeId, deps.thresholds);
         ack?.({ ok: true, buses, serverTime: new Date().toISOString() });
       } catch {
         ack?.({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'Invalid route.' } });
@@ -201,7 +202,7 @@ export function attachRealtime(
         await socket.join(`college:${me.collegeId}:fleet`);
         const rows = await fleetRows(db);
         const now = Date.now();
-        ack?.({ ok: true, buses: rows.map((r) => toBusLive(r, now)), serverTime: new Date(now).toISOString() });
+        ack?.({ ok: true, buses: rows.map((r) => toBusLive(r, now, deps.thresholds)), serverTime: new Date(now).toISOString() });
       } catch {
         void socket.leave(`college:${me.collegeId}:fleet`);
         ack?.({ ok: false, error: { code: 'LIVE_UNAVAILABLE', message: 'Live fleet is temporarily unavailable.' } });

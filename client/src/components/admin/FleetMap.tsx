@@ -85,12 +85,13 @@ function restyleMarker(marker: L.Marker, code: string, status: TrackingStatus, s
 
 function popupHtml(bus: BusLive, status: TrackingStatus, nowMs: number): string {
   const p = bus.position;
-  const eta = bus.tripActive && !bus.completed ? etaText(bus.etaToNextStopS, bus.etaUncertaintyS) : 'No active trip';
+  const eta = bus.completed ? 'Route complete' : bus.tripActive ? etaText(bus.etaToNextStopS, bus.etaUncertaintyS) : 'No active trip';
   const speed = p?.speedMps !== null && p?.speedMps !== undefined ? `${Math.round(p.speedMps * 3.6)} km/h` : 'Not reported';
   const age = p ? `${Math.max(0, Math.round((nowMs - Date.parse(p.receivedAt)) / 1000))} s ago` : 'No accepted fix';
   const rows: [string, string][] = [
     ['Bus', bus.busCode],
-    ['Registration', 'Not recorded in CampusBus'],
+    ['Registration', bus.registrationNumber ?? 'Not recorded in CampusBus'],
+    ['Driver', bus.driverName ?? 'Unassigned'],
     ['Route', bus.routeCode ?? 'None assigned'],
     ['Trip', bus.tripActive ? 'Running' : 'No active trip'],
     ['Next stop', bus.nextStopName ?? (bus.completed ? 'Route complete' : 'Unavailable')],
@@ -98,7 +99,7 @@ function popupHtml(bus: BusLive, status: TrackingStatus, nowMs: number): string 
     ['Tracking', status],
     ['Last accepted fix', p ? `${formatKolkataDateTime(p.receivedAt)} (${age})` : 'No accepted fix yet'],
     ['GPS accuracy', p ? `±${Math.round(p.accuracyM)} m, device-reported` : 'Unavailable'],
-    ['Speed', speed]
+    ['Speed', status === 'LIVE' ? speed : 'Unavailable']
   ];
   const list = rows.map(([k, v]) => `<div class="fleet-pop-row"><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('');
   return `<div class="fleet-pop">
