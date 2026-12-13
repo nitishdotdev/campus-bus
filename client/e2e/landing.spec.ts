@@ -10,6 +10,9 @@ for (const width of widths) {
     await page.evaluate(() => document.fonts.ready);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Never miss your campus bus again.');
     await expect(page.getByRole('link', { name: 'Track My Bus' })).toBeVisible();
+    const highlights = page.getByRole('list', { name: 'CampusBus highlights' });
+    await expect(highlights).toBeVisible();
+    await expect(highlights.getByRole('listitem')).toHaveText(['Live GPS', 'Real-time', '3 roles']);
     await expect(page.getByRole('heading', { name: 'Built for 3 roles' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
