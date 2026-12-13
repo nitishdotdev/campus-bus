@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,15 +13,17 @@ import { recoveryBaseUrl } from './recovery-config.js';
 /**
  * Recovery drill, run against a local PostgreSQL. It builds a source database from the
  * migrations and demo seed, backs it up with the real scripts, restores into an empty
- * second database, and compares every table's row count. It exits non-zero on any mismatch.
+ * second database, and compares row counts and content fingerprints. It exits non-zero on any mismatch.
  * It never touches DATABASE_URL, and it drops only the two databases it creates.
  */
 const exec = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const scripts = path.resolve(here, '../../../scripts');
 
-const SRC = 'campusbus_recovery_src';
-const DST = 'campusbus_recovery_dst';
+const runId = randomBytes(8).toString('hex');
+const SRC = `campusbus_recovery_src_${runId}`;
+const DST = `campusbus_recovery_dst_${runId}`;
+const created: string[] = [];
 const DEMO = 'recovery-demo-1';
 
 function dbUrl(name: string): string {
@@ -40,27 +43,53 @@ async function admin(sql: string): Promise<void> {
   }
 }
 
-async function resetDb(name: string): Promise<void> {
-  await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
-  await admin(`CREATE DATABASE ${name}`);
+async function createDb(name: string): Promise<void> {
+  await admin(`CREATE DATABASE ${pg.escapeIdentifier(name)}`);
+  created.push(name);
 }
 
-async function tableCounts(url: string): Promise<Record<string, number>> {
+type Snapshot = Map<string, { n: number; digest: string }>;
+
+async function snapshot(url: string, probe = false): Promise<Snapshot> {
   const c = new pg.Client({ connectionString: url });
   await c.connect();
   try {
+    await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+    await c.query("SET LOCAL TIME ZONE 'UTC'");
+    if (probe) {
+      // Negative control on the isolated restored seed only; never commit this change.
+      const changed = await c.query('UPDATE public.buses SET capacity = capacity + 1 WHERE id = (SELECT min(id) FROM public.buses)');
+      if (changed.rowCount !== 1) throw new Error('Recovery probe needs a seeded bus.');
+    }
     const { rows } = await c.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name"
     );
-    const counts: Record<string, number> = {};
+    const result: Snapshot = new Map();
     for (const { table_name } of rows) {
-      const r = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM "${table_name}"`);
-      counts[table_name] = r.rows[0]!.n;
+      // Small seeded fixtures only. Sort fixed-width row hashes, retaining duplicates
+      // regardless of physical row order. Neither rows nor digests go to the log.
+      const r = await c.query<{ n: number; digest: string }>(`
+        SELECT count(*)::int AS n,
+               encode(sha256(coalesce(string_agg(h, ''::bytea ORDER BY h), ''::bytea)), 'hex') AS digest
+        FROM (
+          SELECT sha256(convert_to(row_to_json(t)::text, 'UTF8')) AS h
+          FROM public.${pg.escapeIdentifier(table_name)} AS t
+        ) AS hashed`);
+      result.set(table_name, r.rows[0]!);
     }
-    return counts;
+    await c.query('ROLLBACK');
+    return result;
   } finally {
     await c.end();
   }
+}
+
+function differences(source: Snapshot, restored: Snapshot): string[] {
+  return [...new Set([...source.keys(), ...restored.keys()])].filter(name => {
+    const a = source.get(name);
+    const b = restored.get(name);
+    return !a || !b || a.n !== b.n || a.digest !== b.digest;
+  });
 }
 
 function log(step: string): void {
@@ -68,18 +97,23 @@ function log(step: string): void {
 }
 
 async function main(): Promise<void> {
+  // Validate before allocating or touching any resources.
+  const sourceUrl = dbUrl(SRC);
   const workDir = await mkdtemp(path.join(tmpdir(), 'cb-recovery-'));
   const dumpFile = path.join(workDir, 'campusbus.dump');
-  const env = { ...process.env, DATABASE_URL: dbUrl(SRC), DATABASE_SSL: 'disable' };
+  const env = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('PG'))),
+    DATABASE_URL: sourceUrl, DATABASE_SSL: 'disable'
+  };
   const node = process.execPath;
+  let cleanupFailed = false;
   try {
     log('Create source database, migrate, seed demo data');
-    await resetDb(SRC);
-    await resetDb(DST);
+    await createDb(SRC);
+    await createDb(DST);
     await migrate(dbUrl(SRC), false, (l) => console.log(l));
     await seedDemo({ ...env, DEMO_PASSWORD: DEMO, NODE_ENV: 'development' } as NodeJS.ProcessEnv);
-    const source = await tableCounts(dbUrl(SRC));
-    console.log(JSON.stringify(source));
+    const source = await snapshot(dbUrl(SRC));
 
     log('Back up with scripts/db-backup.mjs');
     await exec(node, [path.join(scripts, 'db-backup.mjs'), dumpFile], { env });
@@ -110,13 +144,16 @@ async function main(): Promise<void> {
 
     log('Restore into an empty database with scripts/db-restore.mjs');
     await exec(node, [path.join(scripts, 'db-restore.mjs'), dumpFile, '--yes'], { env: { ...env, DATABASE_URL: dbUrl(DST) } });
-    const restored = await tableCounts(dbUrl(DST));
-    console.log(JSON.stringify(restored));
+    const restored = await snapshot(dbUrl(DST));
+    const mismatches = differences(source, restored);
+    if (mismatches.length) throw new Error(`Row count or content mismatch: ${mismatches.join(', ')}`);
+    console.log(`All ${source.size} tables match in row count and content.`);
 
-    log('Compare row counts');
-    const mismatches = Object.keys({ ...source, ...restored }).filter((t) => source[t] !== restored[t]);
-    if (mismatches.length > 0) throw new Error(`Row counts differ after restore: ${mismatches.join(', ')}`);
-    console.log(`All ${Object.keys(source).length} tables match.`);
+    const probe = await snapshot(dbUrl(DST), true);
+    if (probe.get('buses')?.n !== source.get('buses')?.n || !differences(source, probe).includes('buses')) {
+      throw new Error('Recovery comparison missed a same-count bus change.');
+    }
+    console.log('Same-count content change detected and rolled back: OK');
 
     log('Restored database is migration-current (second migrate applies nothing)');
     const applied = await migrate(dbUrl(DST), false, () => undefined);
@@ -125,16 +162,20 @@ async function main(): Promise<void> {
 
     log('Restore is repeatable (second restore onto a populated database)');
     await exec(node, [path.join(scripts, 'db-restore.mjs'), dumpFile, '--yes'], { env: { ...env, DATABASE_URL: dbUrl(DST) } });
-    const again = await tableCounts(dbUrl(DST));
-    if (JSON.stringify(again) !== JSON.stringify(source)) throw new Error('Second restore changed row counts.');
+    const again = await snapshot(dbUrl(DST));
+    if (differences(source, again).length) throw new Error('Second restore changed row counts or content.');
     console.log('Second restore matches: OK');
 
-    console.log('\nRECOVERY CHECK PASSED');
   } finally {
-    await admin(`DROP DATABASE IF EXISTS ${SRC} WITH (FORCE)`);
-    await admin(`DROP DATABASE IF EXISTS ${DST} WITH (FORCE)`);
-    await rm(workDir, { recursive: true, force: true });
+    const cleanup = await Promise.allSettled([
+      ...created.map(name => admin(`DROP DATABASE IF EXISTS ${pg.escapeIdentifier(name)}`)),
+      rm(workDir, { recursive: true, force: true })
+    ]);
+    cleanupFailed = cleanup.some(item => item.status === 'rejected');
+    if (cleanupFailed) console.error('Could not remove all disposable recovery resources.');
   }
+  if (cleanupFailed) throw new Error('Recovery verification completed, but cleanup failed.');
+  console.log('\nRECOVERY CHECK PASSED');
 }
 
 main().catch((err: unknown) => {

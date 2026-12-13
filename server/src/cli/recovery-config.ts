@@ -19,5 +19,8 @@ export function recoveryBaseUrl(env: NodeJS.ProcessEnv): string {
   if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
     throw new Error('RECOVERY_BASE_URL must use the postgres:// scheme.');
   }
+  if (!['127.0.0.1', '[::1]'].includes(url.hostname) || url.search || url.hash) {
+    throw new Error('Recovery verification only accepts a disposable PostgreSQL on a loopback IP, with no URL options.');
+  }
   return value;
 }
