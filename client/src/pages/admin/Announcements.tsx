@@ -1,8 +1,8 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, errText, useFocusTarget, whenText } from '../../components/admin/adminShared';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, failureText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
-import { ApiError, api } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useOperationUpdates } from '../../lib/live';
 import { useApiData } from '../../lib/useApiData';
 
@@ -14,23 +14,6 @@ interface AnnouncementRow {
   published: boolean;
   platformIssued: boolean;
   createdAt: string;
-}
-
-interface Msg {
-  tone: 'success' | 'error';
-  text: string;
-}
-
-/** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
-function failureText(err: unknown): string {
-  if (!(err instanceof ApiError)) return errText(err);
-  const reasons: string[] = [];
-  if (Array.isArray(err.details)) {
-    for (const d of err.details as { path?: unknown; message?: unknown }[]) {
-      if (d && typeof d.message === 'string') reasons.push(typeof d.path === 'string' && d.path ? `${d.path}: ${d.message}` : d.message);
-    }
-  }
-  return reasons.length > 0 ? reasons.join(' ') : err.message;
 }
 
 /** Post announcements and show or hide them. Students and drivers see every published announcement. */
@@ -45,7 +28,7 @@ export function AnnouncementsPage() {
   const cancelArchive = useCallback(() => setPendingArchive(null), []);
   const list = useApiData<{ items: AnnouncementRow[]; total: number }>(`/api/admin/announcements?limit=${PAGE_SIZE}&offset=${offset}&archived=${showArchived ? 1 : 0}`);
   useOperationUpdates('announcements', list.invalidate);
-  const [msg, setMsg] = useState<Msg | null>(null);
+  const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [severity, setSeverity] = useState<'info' | 'alert'>('info');
