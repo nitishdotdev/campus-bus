@@ -31,3 +31,9 @@ In a disposable copy of main, all nine prior forecast tests passed independently
 - **P2 coverage strengthened:** for both fixture colleges, validate seeded own-college fleet, trip, incident and announcement results. The expected records must be present and the matching records from the other fixture absent. This is positive contract coverage, not proof of a production boundary failure.
 - **P2 coverage strengthened:** the saved-route journey asserts the actual seeded route and verifies persistence through a fresh read after deletion and a reload, not just an optimistic UI state.
 - Scope remains defensive: review access-control invariants and existing isolation tests. No authorization bypass variants or offensive probing. No deploy, fault injection or writes to production.
+
+## Follow-up after synchronizing with demo-release main
+
+The branch also verifies unique issued and stored MFA recovery codes as counts only, confirms an activity request returns the exact stored idle and absolute deadlines without extending the absolute deadline, and checks that an Admin announcement remains published/archived in fresh Student and Driver reads after UI synchronization. These database and browser assertions still need exact-head hosted execution.
+
+The geocoder's old 20 tests passed when the cumulative decoded-response limit was removed. A new fixture checks a chunked response exactly at the limit and one byte larger, including retry/cache behavior. It caught the isolated size-limit mutation; all **21/21** passed after restoration. No real provider was contacted. The separate [release coordination PR](https://github.com/nitishdotdev/campus-bus/pull/67) owns the production readiness script. The old test set accepted removal of the HTTP-status guard; the strengthened local HTTP/Git fixture rejects that fault and also exposed false approvals for not-ready JSON, HTML fallback and main moving during a probe.

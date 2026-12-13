@@ -1724,6 +1724,7 @@ describe('platform administration (Option A)', () => {
     expect(ok.status).toBe(200);
     expect(ok.body.scope).toBe('platform');
     expect(ok.body.recoveryCodes).toHaveLength(10);
+    expect(new Set(ok.body.recoveryCodes).size).toBe(10);
     for (const c of ok.body.recoveryCodes) expect(c).toMatch(/^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/);
     expect(ok.cookie).toBeTruthy();
 
@@ -1734,6 +1735,7 @@ describe('platform administration (Option A)', () => {
     expect(factor[0]!.secret_sealed).not.toContain(base32Encode(ownerSecret));
     const hashes = await sql<{ code_hash: string }>('SELECT code_hash FROM platform_recovery_codes WHERE user_id = $1', [ownerId]);
     expect(hashes).toHaveLength(10);
+    expect(new Set(hashes.map(row => row.code_hash)).size).toBe(10);
     for (const row of hashes) expect(row.code_hash).toMatch(/^[a-f0-9]{64}$/);
     expect(hashes.map((h) => h.code_hash)).not.toContain(ok.body.recoveryCodes[0]);
 
@@ -2170,12 +2172,22 @@ describe('platform administration (Option A)', () => {
       const { cookie, csrf } = await platformSession(OWNER);
       const hash = tokenHashOf(cookie);
       await ageSession(hash, "UPDATE sessions SET last_active_at = now() - interval '10 minutes' WHERE token_hash = $1");
+      const [before] = await sql<{ absolute_expires_at: Date }>(
+        'SELECT absolute_expires_at FROM sessions WHERE token_hash = $1', [hash]
+      );
       const res = await call('POST', '/api/super-admin/activity', { cookie, csrf });
       expect(res.status).toBe(200);
       const body = res.body as { idleExpiresAt: string; absoluteExpiresAt: string; idleTimeoutMs: number };
       expect(body.idleTimeoutMs).toBe(PLATFORM_IDLE_MS);
       expect(new Date(body.idleExpiresAt).getTime() - Date.now()).toBeGreaterThan(PLATFORM_IDLE_MS - 60_000);
-      expect(Date.now() - (await lastActive(hash)).getTime()).toBeLessThan(60_000);
+      const activeAt = await lastActive(hash);
+      expect(Date.now() - activeAt.getTime()).toBeLessThan(60_000);
+      expect(new Date(body.idleExpiresAt).getTime()).toBe(activeAt.getTime() + PLATFORM_IDLE_MS);
+      const [after] = await sql<{ absolute_expires_at: Date }>(
+        'SELECT absolute_expires_at FROM sessions WHERE token_hash = $1', [hash]
+      );
+      expect(body.absoluteExpiresAt).toBe(before!.absolute_expires_at.toISOString());
+      expect(after!.absolute_expires_at).toEqual(before!.absolute_expires_at);
     });
 
     it('the absolute lifetime cannot be extended by activity', async () => {
