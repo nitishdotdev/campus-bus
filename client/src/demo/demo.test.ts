@@ -3,7 +3,7 @@ import { currentForecast } from '../lib/currentForecast';
 import { api, ApiError, isDemoTransportActive, setDemoTransport } from '../lib/api';
 import { handleDemoRequest } from './adapter';
 import { DEMO_ROUTES } from './fixtures';
-import { pointAlongRoute, demoBusStates } from './simulator';
+import { pointAlongRoute, demoBusStates, demoFixForTrip } from './simulator';
 import { DEMO_SESSION_MS, currentWorkspace, endDemoWorkspace, ensureDemoWorkspace, isDemoExpired, startDemoWorkspace } from './store';
 
 describe('demo transport isolation', () => {
@@ -189,6 +189,41 @@ describe('simulated GPS', () => {
       expect(point.lng).toBeGreaterThanOrEqual(Math.min(...lngs) - 1e-9);
       expect(point.lng).toBeLessThanOrEqual(Math.max(...lngs) + 1e-9);
     }
+  });
+
+  it('ties forecast, stop dwell, departure and driver sender to one road timeline', () => {
+    const now = 1_800_000_000_000;
+    const ws = startDemoWorkspace(now);
+    const busAt = (ms: number) => demoBusStates(ws, ms).find(bus => bus.busId === 1)!;
+    const initial = busAt(now);
+    const firstArrival = Date.parse(initial.forecast!.stops[0]!.arrivalAt);
+    const later = busAt(now + 15_000);
+    expect(later.position!.speedMps).toBeGreaterThan(0);
+    expect(later.forecast!.stops[0]!.arrivalAt).toBe(initial.forecast!.stops[0]!.arrivalAt);
+    expect(later.etaToNextStopS).toBe(initial.etaToNextStopS! - 15);
+    expect(demoFixForTrip(ws, initial.tripId!, now + 15_000)).toEqual({
+      lat: later.position!.lat, lng: later.position!.lng, speedMps: later.position!.speedMps
+    });
+    const stopped = busAt(firstArrival + 1_000);
+    const stop = DEMO_ROUTES[0]!.stops[1]!;
+    expect(stopped.position).toMatchObject({ lat: stop.lat, lng: stop.lng, speedMps: 0 });
+    expect(stopped.etaToNextStopS).toBe(0);
+    expect(stopped.nextStopIndex).toBe(1);
+    const departed = busAt(firstArrival + 13_000);
+    expect(departed.position!.speedMps).toBeGreaterThan(0);
+    expect(departed.nextStopIndex).toBe(2);
+    expect(departed.forecast!.stops[0]!.arrivalAt).toBe(initial.forecast!.stops[1]!.arrivalAt);
+  });
+
+  it('does not use a former road after stops are replaced or invent GPS for an unmapped trip', () => {
+    const ws = startDemoWorkspace(0);
+    expect(demoBusStates(ws, 5000, 1)[0]?.position).not.toBeNull();
+    const route = ws.admin.routes.find(item => item.id === 1)!;
+    route.stops = route.stops.map((stop, index) => index ? stop : { ...stop, lat: stop.lat + 0.001 });
+    expect(demoBusStates(ws, 5100, 1)[0]).toMatchObject({
+      source: 'simulated', tripActive: true, position: null, forecast: null, etaToNextStopS: null
+    });
+    expect(demoFixForTrip(ws, 101, 5100)).toBeNull();
   });
 
   it('never invents a position for a bus without a trip', () => {
