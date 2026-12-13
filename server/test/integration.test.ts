@@ -536,10 +536,24 @@ describe('trips, telemetry and concurrency', () => {
   });
 
   it('ending the trip removes live status and rejects further telemetry', async () => {
-    const ended = await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(d1), body: {} });
+    const live = () => sql<{ version: number; trip_active: boolean }>(
+      'SELECT version, trip_active FROM bus_live WHERE trip_id = $1', [tripId]
+    );
+    const before = await live();
+    expect(before).toEqual([{ version: expect.any(Number), trip_active: true }]);
+    const end = () => call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(d1), body: {} });
+    const [ended, duplicate] = await Promise.all([end(), end()]);
     expect(ended.status).toBe(200);
-    const again = await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(d1), body: {} });
+    expect(ended.body.trip).toMatchObject({ id: tripId, status: 'ended', endedAt: expect.any(String) });
+    expect(duplicate.status).toBe(200);
+    expect(duplicate.body.trip).toEqual(ended.body.trip);
+    const again = await end();
     expect(again.status).toBe(200);
+    expect(again.body.trip).toEqual(ended.body.trip);
+    expect(await live()).toEqual([{ version: before[0]!.version + 1, trip_active: false }]);
+    expect(await sql('SELECT status, end_reason, ended_at FROM trips WHERE id = $1', [tripId])).toEqual([
+      { status: 'ended', end_reason: 'completed', ended_at: new Date(ended.body.trip.endedAt) }
+    ]);
     const late = await call('POST', `/api/driver/trips/${tripId}/telemetry`, { ...writeAs(d1), body: sample(9, 28.6692, Date.now() - 1000) });
     expect(late.status).toBe(409);
     const student = await login('authz@test.dev');
