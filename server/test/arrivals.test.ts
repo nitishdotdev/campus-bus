@@ -77,3 +77,28 @@ it('resumes after confirmed departure without carrying the dwell into the speed 
   }));
   expect(predictArrivals({ ...fix, speedMps: 10 }, { upcoming, recent: samples }, now)?.stops[0]?.etaS).toBe(111);
 });
+
+it('discounts upload delay without shifting the projected arrival or extending freshness', () => {
+  const inputs = { upcoming, recent };
+  const baseline = predictArrivals(fix, inputs, now)!;
+  const received = now + 8000;
+  const late = predictArrivals({ ...fix, receivedAt: new Date(received).toISOString() }, inputs, received)!;
+  expect(late.expiresAt).toBe(baseline.expiresAt);
+  expect(late.stops[0]!.etaS).toBe(baseline.stops[0]!.etaS - 8);
+  expect(late.stops[0]!.arrivalAt).toBe(baseline.stops[0]!.arrivalAt);
+  expect(late.stops[0]!.uncertaintyS).toBeGreaterThan(baseline.stops[0]!.uncertaintyS);
+});
+
+it('uses observed movement when a speed sensor sticks high during congestion', () => {
+  const slow = [0, 5, 10, 15].map(seconds => ({
+    lat: fix.lat - seconds * 3 / 111195, lng: fix.lng, accuracy: 3, speed: 18, time: now - seconds * 1000
+  }));
+  const forecast = predictArrivals({ ...fix, speedMps: 18 }, { upcoming, recent: slow }, now)!;
+  expect(forecast.stops[0]!.etaS).toBe(371);
+});
+
+it('drops an impossible first velocity and withholds a conflicting pair without displacement', () => {
+  expect(predictArrivals({ ...fix, speedMps: 55 }, { upcoming, recent: [recent[0]!] }, now)).toBeNull();
+  const pair = [{ ...recent[0]!, speed: 6 }, { ...recent[1]!, speed: 25 }];
+  expect(predictArrivals(fix, { upcoming, recent: pair }, now)).toBeNull();
+});

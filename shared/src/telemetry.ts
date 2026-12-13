@@ -42,6 +42,17 @@ export type RejectReason =
 
 export type Verdict = { ok: true } | { ok: false; reason: RejectReason };
 
+// Date.parse accepts local dates and silently normalizes impossible days.
+// Require a zoned ISO instant while preserving fractional-second retries.
+const FIX_TIME = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+function captureTime(value: string): number {
+  if (!FIX_TIME.test(value)) return NaN;
+  const date = value.slice(0, 10);
+  const midnight = Date.parse(date + 'T00:00:00Z');
+  if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== date) return NaN;
+  return Date.parse(value);
+}
+
 /**
  * Decides whether a sample may be accepted after the previous accepted sample
  * of the same trip. Duplicates (same seq) are reported separately so that the
@@ -58,7 +69,7 @@ export function validateSample(
   if (!Number.isFinite(s.accuracyM) || s.accuracyM < 0 || s.accuracyM > limits.maxAccuracyM) {
     return { ok: false, reason: 'LOW_ACCURACY' };
   }
-  const recordedMs = Date.parse(s.recordedAt);
+  const recordedMs = captureTime(s.recordedAt);
   if (!Number.isFinite(recordedMs)) return { ok: false, reason: 'INVALID_TIMESTAMP' };
   if (recordedMs > nowMs + limits.maxFutureSkewS * 1000) {
     return { ok: false, reason: 'FUTURE_TIMESTAMP' };

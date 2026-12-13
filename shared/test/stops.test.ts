@@ -105,3 +105,34 @@ describe('estimateEta', () => {
     expect(estimateEta(600, 500, 5)?.etaS).toBe(30); // clamped to 20 m/s
   });
 });
+
+describe('dwell evidence from persisted telemetry', () => {
+  it('rejects a drive-through without a velocity sensor and starts timing at the braking point', () => {
+    const entry = at(offset(stops[0]!, -30), 0);
+    const braking = at(offset(stops[0]!, 15), 6000);
+    const first = advanceProgress(stops, initialProgress(), entry);
+    const second = advanceProgress(stops, first, braking, undefined, [entry]);
+    expect(second).toEqual({ nextIndex: 0, candidate: { index: 0, sinceMs: 6000 } });
+    const stopped = at(offset(stops[0]!, 14), 11000);
+    expect(advanceProgress(stops, second, stopped, undefined, [braking, entry]).nextIndex).toBe(1);
+  });
+
+  it('requires stationary evidence to override a stuck velocity reading', () => {
+    const entry = { ...at(stops[0]!, 0), speedMps: 6 };
+    const first = advanceProgress(stops, initialProgress(), entry);
+    const next = { ...entry, recordedAtMs: 5000 };
+    expect(advanceProgress(stops, first, next).nextIndex).toBe(0);
+    expect(advanceProgress(stops, first, next, undefined, [entry]).nextIndex).toBe(1);
+    const moving = { ...next, ...offset(stops[0]!, 15) };
+    expect(advanceProgress(stops, first, moving, undefined, [entry]).nextIndex).toBe(0);
+  });
+
+  it('does not double-count one dwell at two nearby stops', () => {
+    const nearby = [stops[0]!, offset(stops[0]!, 30)];
+    const trace = [0, 5000, 10000, 15000].map(t => at(nearby[0]!, t));
+    const state = trace.reduce((cursor, fix) => advanceProgress(nearby, cursor, fix), initialProgress());
+    expect(state).toEqual({ nextIndex: 1, candidate: null });
+    const arrival = advanceProgress(nearby, state, at(nearby[1]!, 20000));
+    expect(advanceProgress(nearby, arrival, at(nearby[1]!, 25000)).nextIndex).toBe(2);
+  });
+});

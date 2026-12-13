@@ -217,6 +217,12 @@ export async function recordTelemetry(
       throw fail(422, verdict.reason, `Telemetry rejected: ${verdict.reason}.`);
     }
 
+    // Device clocks may lag slightly at departure. A cached fix from an
+    // earlier journey must not seed a new trip or its first stop candidate.
+    if (recordedAt.getTime() < t.started_at.getTime() - 60_000) {
+      throw fail(422, 'STALE_TIMESTAMP', 'This location predates the trip. Wait for a new GPS fix.');
+    }
+
     const { rows: [receipt] } = await c.query<{ received_at: Date }>(
       `INSERT INTO telemetry_samples (trip_id, seq, lat, lng, accuracy_m, heading_deg, speed_mps, recorded_at, source)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING received_at`,
@@ -227,6 +233,16 @@ export async function recordTelemetry(
       'SELECT lat, lng FROM stops WHERE route_id = $1 ORDER BY position',
       [t.route_id]
     );
+    // Only inspect history when a candidate could actually advance. The
+    // trip/sequence index bounds this read even for a very long journey.
+    const confirming = t.candidate_since &&
+      recordedAt.getTime() - t.candidate_since.getTime() >= deps.config.geofence.dwellMs;
+    const dwellFixes = confirming ? (await c.query<PreviousSample>(
+      `SELECT seq, lat, lng, accuracy_m AS "accuracyM",
+              (extract(epoch FROM recorded_at) * 1000)::float8 AS "recordedAtMs"
+         FROM telemetry_samples WHERE trip_id = $1 AND seq < $2 ORDER BY seq DESC LIMIT 32`,
+      [t.id, s.seq]
+    )).rows : [];
     const next = advanceProgress(
       stopRows.rows,
       {
@@ -236,8 +252,9 @@ export async function recordTelemetry(
             ? { index: t.candidate_index, sinceMs: t.candidate_since.getTime() }
             : null
       },
-      { lat: s.lat, lng: s.lng, accuracyM: s.accuracyM, recordedAtMs: recordedAt.getTime() },
-      deps.config.geofence
+      { lat: s.lat, lng: s.lng, accuracyM: s.accuracyM, speedMps: s.speedMps, recordedAtMs: recordedAt.getTime() },
+      deps.config.geofence,
+      dwellFixes
     );
 
     await c.query(

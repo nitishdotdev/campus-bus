@@ -5,7 +5,7 @@ export interface GeofenceConfig {
   radiusM: number;
   /** Minimum time inside the radius before the stop is marked reached (ms). */
   dwellMs: number;
-  /** Fixes less accurate than this (metres) neither confirm nor cancel arrival. */
+  /** Fixes less accurate than this (metres) reset the current dwell. */
   maxAccuracyM: number;
 }
 
@@ -25,6 +25,7 @@ export interface ProgressState {
 export interface FixSample extends LatLng {
   accuracyM: number;
   recordedAtMs: number;
+  speedMps?: number | null;
 }
 
 export function initialProgress(): ProgressState {
@@ -41,16 +42,26 @@ export function advanceProgress(
   stops: readonly LatLng[],
   state: ProgressState,
   fix: FixSample,
-  cfg: GeofenceConfig = DEFAULT_GEOFENCE
+  cfg: GeofenceConfig = DEFAULT_GEOFENCE,
+  // Supplied by the trip service from the persisted candidate window. Keep the
+  // cursor serializable so a server restart never resets an in-progress dwell.
+  dwellFixes: readonly FixSample[] = []
 ): ProgressState {
   if (state.nextIndex >= stops.length) return state;
+  // A drive-through can span the whole dwell period inside a wide fence.
+  // GPS speed is optional, so also check displacement before confirmation.
   if (!(fix.accuracyM <= cfg.maxAccuracyM)) {
     return state.candidate ? { ...state, candidate: null } : state;
   }
   const stop = stops[state.nextIndex];
   if (!stop) return state;
-  const inside = haversineMeters(fix, stop) <= cfg.radiusM;
-  if (!inside) {
+  const distance = haversineMeters(fix, stop);
+  const previous = stops[state.nextIndex - 1];
+  // For overlapping fences, staying at the last boarding point cannot also
+  // serve the next stop. Require a clear shift towards the next marker.
+  const previousDistance = previous ? haversineMeters(fix, previous) : Infinity;
+  const ambiguous = previousDistance <= cfg.radiusM && previousDistance <= distance + Math.min(10, fix.accuracyM);
+  if (distance > cfg.radiusM || ambiguous) {
     return state.candidate ? { ...state, candidate: null } : state;
   }
   const candidate =
@@ -60,6 +71,22 @@ export function advanceProgress(
       ? state.candidate
       : { index: state.nextIndex, sinceMs: fix.recordedAtMs };
   if (fix.recordedAtMs - candidate.sinceMs >= cfg.dwellMs) {
+    // A stale device speed can persist at a standstill. Overrule it only
+    // when accurate positions corroborate a full dwell within GPS noise.
+    const reportsMotion = (fix.speedMps ?? 0) > 2;
+    let stationaryEvidence = false;
+    for (const prior of dwellFixes) {
+      if (prior.recordedAtMs < candidate.sinceMs || prior.recordedAtMs >= fix.recordedAtMs) continue;
+      const seconds = (fix.recordedAtMs - prior.recordedAtMs) / 1000;
+      const noise = Math.max(5, prior.accuracyM + fix.accuracyM);
+      const moved = haversineMeters(prior, fix);
+      if (prior.recordedAtMs === candidate.sinceMs && moved <= Math.min(10, noise)) stationaryEvidence = true;
+      if (moved > (reportsMotion ? Math.min(10, noise) : noise + seconds * 2)) {
+        // This may be the first stopped fix after braking. Start timing here.
+        return { ...state, candidate: { index: state.nextIndex, sinceMs: fix.recordedAtMs } };
+      }
+    }
+    if (reportsMotion && !stationaryEvidence) return { ...state, candidate: null };
     return { nextIndex: state.nextIndex + 1, candidate: null };
   }
   return { ...state, candidate };
