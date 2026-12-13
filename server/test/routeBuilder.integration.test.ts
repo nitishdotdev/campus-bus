@@ -147,11 +147,19 @@ describe('college admin route builder', () => {
     expect((await request('GET',`/api/admin/routes/${r.id}`,undefined,admin)).body.route).toEqual(reordered.body.route);
   });
 
+  it('coalesces sequential duplicate geocodes without hiding response data', async () => {
+    const before = searches.length;
+    const search = () => request('POST','/api/admin/route-builder/geocode',{query:'Shared campus stop'},admin);
+    expect((await search()).status).toBe(200);
+    expect((await search()).status).toBe(200);
+    expect(searches).toHaveLength(before + 1);
+  });
+
   it('shares the provider budget across endpoints, independently for each signed-in admin', async () => {
     const before = searches.length;
     for (let i=0;i<20;i++) {
       const useGeo = i%2===0;
-      expect((await request('POST','/api/admin/route-builder/'+(useGeo ? 'geocode':'preview'),useGeo ? {query:'Synthetic'}:{stops},otherAdmin)).status).toBe(200);
+      expect((await request('POST','/api/admin/route-builder/'+(useGeo ? 'geocode':'preview'),useGeo ? {query:'Synthetic '+i}:{stops},otherAdmin)).status).toBe(200);
     }
     expect((await request('POST','/api/admin/route-builder/geocode',{query:'Over limit'},otherAdmin)).status).toBe(429);
     expect(searches).toHaveLength(before+20);

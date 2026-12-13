@@ -298,7 +298,7 @@ test('a newly enabled college runs one complete four-role transport service', as
         capture(A, 'admin', '/admin', '#live-fleet-title'),
         capture(S, 'student', '/student', '.nb-tracked'),
         capture(D, 'driver', '/driver', '#driver-welcome-heading'),
-        capture(P, 'platform', '/super-admin/dashboard', '.sa-brief')
+        capture(P, 'platform', '/super-admin/dashboard', '.sa-overview')
       ]);
       await capture(A, 'route-builder', '/admin/routes', 'form[aria-label="Create route"], #route-name');
       const visitor = await newSession(browser);
