@@ -129,7 +129,7 @@ function popupHtml(bus: BusLive, status: TrackingStatus, nowMs: number, demo: bo
  * Admin fleet map. Markers are created once per bus and moved with setLatLng, so the view never
  * resets on a GPS update. Selecting a marker opens its details or a picker for overlapping buses.
  * The same buses can be chosen from the table beside the map. The view is fitted only on first load and
- * when fitToken changes.
+ * when fitToken changes. The demo overview also tracks container and route changes until manually moved.
  */
 export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpenDetails, describeBus, fitToken, label }: FleetMapProps) {
   const demo = useIsDemo();
@@ -139,6 +139,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
   const markersRef = useRef<Map<number, { marker: L.Marker; signature: string; map: L.Map }>>(new Map());
   const popupRef = useRef<L.Popup | null>(null);
   const fittedRef = useRef(false);
+  const overviewRef = useRef(true);
   const handlersRef = useRef({ onSelect, onOpenDetails, describeBus });
   handlersRef.current = { onSelect, onOpenDetails, describeBus };
   const [tileState, setTileState] = useState<'ok' | 'failed'>('ok');
@@ -177,10 +178,20 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     else osmTileLayer(setTileState).addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', () => handlersRef.current.onSelect(null));
+    // Each Leaflet instance needs its own initial fit, including a StrictMode remount.
+    fittedRef.current = false;
+    overviewRef.current = true;
+    if (demo) map.on('movestart', () => { overviewRef.current = false; });
     mapRef.current = map;
     setMapReady(true);
     // Hidden, resized or re-laid-out containers (tabs, drawers, fullscreen) need Leaflet to re-measure.
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => map.invalidateSize());
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      map.invalidateSize();
+      if (demo && overviewRef.current && container.clientWidth && container.clientHeight) {
+        fittedRef.current = fitAll(map, busesRef.current, routesRef.current);
+        overviewRef.current = true;
+      }
+    });
     observer?.observe(container);
     return () => {
       observer?.disconnect();
@@ -220,6 +231,12 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       });
     }
   }, [routesKey, mapReady, demo]);
+
+  // Route geometry may arrive after the first fleet snapshot. Do not follow GPS changes or
+  // interrupt someone zooming into a stop. A fresh Fit fleet request restores overview mode.
+  useEffect(() => {
+    if (demo && overviewRef.current) fittedRef.current = false;
+  }, [demo, routesKey]);
 
   // Bus markers: create, move, restyle in place or remove. Existing marker elements are kept so pointer targets survive updates.
   useEffect(() => {
@@ -278,7 +295,10 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         markersRef.current.delete(id);
       }
     }
-    if (!fittedRef.current) fittedRef.current = fitAll(map, buses, routes);
+    if (!fittedRef.current) {
+      fittedRef.current = fitAll(map, buses, routes);
+      overviewRef.current = true;
+    }
   }, [buses, statusOf, selectedId, routes, mapReady, demo]);
 
   // Popup for the selected bus. Its content is refreshed as new data arrives while it is open.
@@ -315,7 +335,10 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
   useEffect(() => {
     if (fitToken === firstToken.current) return;
     const map = mapRef.current;
-    if (map) fitAll(map, buses, routes);
+    if (map) {
+      fittedRef.current = fitAll(map, buses, routes);
+      overviewRef.current = true;
+    }
     // Only the token should trigger a fit, not every bus update.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitToken]);

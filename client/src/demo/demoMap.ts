@@ -1,8 +1,9 @@
 import L from 'leaflet';
+import { geoapifyTiles } from '../lib/mapGeometry';
 import { demoLandmarks } from './geography';
 import './demoMap.css';
 
-/** Draw a bounded local basemap. Never send a viewport, device location or request to a tile provider. */
+/** Unconfigured demos stay entirely local. Configured demos request only raster images. */
 export function installDemoMap(map: L.Map, onError: () => void): void {
   const container = map.getContainer();
   container.classList.add('demo-corridor');
@@ -13,6 +14,23 @@ export function installDemoMap(map: L.Map, onError: () => void): void {
     disposed = true;
     container.classList.remove('demo-corridor');
   });
+  const tiles = geoapifyTiles();
+  if (!tiles) {
+    drawCorridor(map, onError);
+    return;
+  }
+  // Quota, network and key errors all return to the same offline map, not another provider.
+  tiles.once('tileerror', () => {
+    if (disposed) return;
+    tiles.remove();
+    drawCorridor(map, onError);
+  });
+  tiles.addTo(map);
+}
+
+function drawCorridor(map: L.Map, onError: () => void): void {
+  let disposed = false;
+  map.once('unload', () => { disposed = true; });
   void import('./demoStreets').then(({ default: lines }) => {
     if (disposed) return;
     const renderer = L.canvas({ pane: 'tilePane', padding: 0.2 });
