@@ -2,11 +2,13 @@ import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
+import { useIsDemo } from '../../lib/rolePath';
 import { applyTheme, currentTheme } from '../../components/student/StudentLayout';
 import { useState } from 'react';
 
 export function StudentSettingsPage() {
   const { user } = useAuth();
+  const isDemo = useIsDemo();
   const college = useApiData<{ campus: { name: string; transportEmail: string | null } }>('/api/campus');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => currentTheme());
 
@@ -41,7 +43,7 @@ export function StudentSettingsPage() {
           </div>
         </dl>
         {college.error && <p className="nb-alert nb-alert-warn" role="alert">{college.error}</p>}
-        <p><Link className="nb-btn" to="/account/password">Change password</Link></p>
+        {!isDemo && <p><Link className="nb-btn" to="/account/password">Change password</Link></p>}
       </section>
 
       <NotificationSettings />
