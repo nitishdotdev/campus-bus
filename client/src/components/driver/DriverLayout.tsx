@@ -308,7 +308,7 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
           <span className="nb-wordmark"><Wordmark /></span>
         </Link>
         <span className="nb-divider" aria-hidden="true" />
-        <span className="nb-header-label">Driver Dashboard</span>
+        <span className="nb-header-label">Driver</span>
         <div className="nb-header-end">
           <Link to="/driver#driver-notifications" className="nb-bell" aria-label={`Assignment notifications, ${notifications.unreadCount} unread`}>
             <Icon name="route" />
@@ -371,7 +371,7 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
           <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <DriverPortrait className="nb-sidebar-portrait" />
-            <span className="nb-driver-tag">DRIVER</span>
+            <strong className="nb-driver-tag">{displayName}</strong>
           </div>
           <nav aria-label="Primary">
             <ul className="nb-nav">
@@ -396,7 +396,7 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
             <span>{signingOut ? 'Signing out…' : 'Logout'}</span>
           </button>
           {signOutError && <p className="nb-alert nb-alert-error" role="alert">{signOutError}</p>}
-          <div className="nb-foliage" aria-hidden="true" />
+
           </div>
         </aside>
 

@@ -40,7 +40,7 @@ export function DutyPass({ status, cursor, nextStop, eta }: {
             <span>{a.routeCode}</span>
             <TripBadge live={Boolean(trip)} label={trip ? 'TRIP IN PROGRESS' : 'NO ACTIVE TRIP'} />
           </div>
-          <h2 id="assignment-heading"><Link aria-label={`Open My Bus · ${a.busCode}`} to="/driver/bus">{a.busCode} ↗</Link></h2>
+          <h2 id="assignment-heading"><Link aria-label={`Open My Bus · ${a.busCode}`} to="/driver/bus">{a.busCode}</Link></h2>
           <strong>{a.routeName}</strong>
         </div>
         <Coach />
@@ -48,8 +48,8 @@ export function DutyPass({ status, cursor, nextStop, eta }: {
       <dl className="nb-ops-facts">
         <div>
           <dt>{trip ? 'Next stop' : 'Next planned departure'}</dt>
-          <dd>{trip ? nextStop : planned ? <Link to="/driver/trips">{planned.schedule.departureTime} <small>{day} · IST ↗</small></Link>
-            : <Link to="/driver/trips">View timetable ↗</Link>}</dd>
+          <dd>{trip ? nextStop : planned ? <Link to="/driver/trips">{planned.schedule.departureTime} <small>{day} · IST</small></Link>
+            : <Link to="/driver/trips">View timetable</Link>}</dd>
         </div>
         {trip ? <div><dt>ETA</dt><dd>{eta}</dd></div>
           : <div><dt>Today&apos;s Trips</dt><dd>{route?.schedules.filter(s => s.days.includes(today)).length ?? '—'}</dd></div>}
@@ -60,7 +60,7 @@ export function DutyPass({ status, cursor, nextStop, eta }: {
             {trip.source === 'simulated' ? ' · SIMULATED GPS (development)' : ''}</p>
           <StatusBadge status={status} />
         </> : <>
-          <Link to="/driver/bus">{a.acknowledgedAt ? 'Assignment confirmed' : 'Review assignment ↗'}</Link>
+          <Link to="/driver/bus">{a.acknowledgedAt ? 'Assignment confirmed' : 'Review assignment'}</Link>
           <span>{data.bus ? `${data.bus.capacity} seats` : 'Capacity unknown'}</span>
         </>}
       </div>

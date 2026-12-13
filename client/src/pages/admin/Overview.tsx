@@ -122,21 +122,17 @@ function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
   const { enabledBuses, enabledBusesWithoutAssignment, studentVisibleBuses } = setup;
   if (enabledBuses > 0 && enabledBusesWithoutAssignment === 0 && studentVisibleBuses === enabledBuses) return null;
 
-  const headline = studentVisibleBuses === 0 ? 'Students cannot see any bus yet.'
-    : enabledBusesWithoutAssignment > 0 ? 'Some enabled buses have no active driver assignment.'
-    : 'Some enabled buses still are not visible to students. Check the assigned drivers and routes.';
-
   return (
     <section className="admin-panel admin-setup-guide" aria-labelledby="fleet-setup-title">
       <h2 id="fleet-setup-title" className="admin-panel-title">Fleet setup</h2>
       <p role="status">
-        {headline} {enabledBuses} enabled bus{enabledBuses === 1 ? '' : 'es'},{' '}
+        {enabledBuses} enabled bus{enabledBuses === 1 ? '' : 'es'},{' '}
         {enabledBusesWithoutAssignment} without an active assignment, {studentVisibleBuses} visible to students.
       </p>
       <nav aria-label="Setup shortcuts">
-        <Link to="/admin/buses">Manage buses</Link>
-        <Link to="/admin/routes">Manage routes and stops</Link>
-        <Link to="/admin/drivers">Manage drivers</Link>
+        {enabledBuses === 0 && <Link to="/admin/buses">Manage buses</Link>}
+        {studentVisibleBuses === 0 && <Link to="/admin/routes">Manage routes and stops</Link>}
+        {studentVisibleBuses === 0 && <Link to="/admin/drivers">Manage drivers</Link>}
         <Link to="/admin/assignments#assign">Assign a driver</Link>
       </nav>
     </section>

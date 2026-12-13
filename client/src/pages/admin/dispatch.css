@@ -29,7 +29,18 @@
 .admin-overview .admin-operations-summary > div:first-child { background: var(--a-green); }
 .admin-overview .admin-operations-summary dd { font: 900 26px/1.1 var(--a-display); }
 .admin-overview .admin-operations-summary a { display: inline-block; text-underline-offset: 3px; }
-.admin-overview .admin-setup-guide { background: var(--a-light-yellow); gap: 6px; }
+.admin-overview .admin-setup-guide {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  background: var(--a-light-yellow);
+  gap: 4px 16px;
+  padding: 8px 14px;
+  font-size: 14px;
+  box-shadow: 3px 3px 0 var(--a-ink);
+}
+.admin-overview .admin-setup-guide p { flex: 1 1 320px; margin: 0; }
+.admin-overview .admin-setup-guide .admin-panel-title { font-weight: 900; font-size: 16px; }
 .admin-overview .admin-setup-guide nav { display: flex; gap: 4px 14px; flex-wrap: wrap; }
 .admin-overview .admin-setup-guide a { color: inherit; font-weight: 800; padding-block: 6px; }
 .admin-overview .admin-notice-warn { color: var(--a-text); }

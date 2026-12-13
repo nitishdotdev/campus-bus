@@ -314,9 +314,9 @@ function LiveRoutePanel({
               {buses.map(b => <option key={b.busId} value={b.busId}>{b.busCode}</option>)}
             </select>
           </label>}
-          <a className="nb-journey-jump" href="#tracked-heading">
-            {selected ? `Details for ${selected.busCode}` : 'Choose bus'} ↓
-          </a>
+          {selected && <a className="nb-journey-jump" href="#tracked-heading">
+            Details for {selected.busCode} ↓
+          </a>}
         </div>
         {everConnected && !live.connected && <p className="nb-alert nb-alert-warn" role="status">Live updates paused. Positions shown are the last known.</p>}
         {live.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}

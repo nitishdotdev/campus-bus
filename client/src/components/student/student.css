@@ -17,8 +17,8 @@
   --nb-card-shadow: 6px 6px 0 var(--nb-ink);
   --nb-button-shadow: 4px 4px 0 var(--nb-ink);
   --nb-radius: 8px;
-  --nb-display: 'Archivo Black', 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
-  --nb-heading: 'Space Grotesk', 'Inter Variable', system-ui, sans-serif;
+  --nb-display: var(--font);
+  --nb-heading: var(--font);
 
   min-height: 100vh;
   background: var(--nb-paper);
@@ -281,7 +281,7 @@
   display: flex; align-items: center; gap: 10px; padding: 12px 16px; min-height: 56px;
   border-bottom: var(--nb-border); background: #fff; color: #000;
 }
-.nb-panel-head h2 { margin: 0; font-size: 18px; font-family: var(--nb-display); font-weight: 400; }
+.nb-panel-head h2 { margin: 0; letter-spacing: -.035em; font-size: 18px; font-family: var(--nb-display); font-weight: 850; }
 .nb-panel-head .nb-viewall { margin-left: auto; font-weight: 800; color: #0a2fd1; }
 .nb-yellow { background: var(--nb-yellow); }
 .nb-sky { background: var(--nb-sky); }
@@ -328,7 +328,7 @@
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 240px; align-items: center; gap: 16px;
   padding: 22px 26px; background: var(--nb-sky); color: #000; border: var(--nb-border); border-radius: var(--nb-radius); box-shadow: var(--nb-card-shadow); overflow: hidden;
 }
-.nb-welcome h2 { margin: 0 0 6px; font-family: var(--nb-display); font-weight: 400; font-size: 30px; line-height: 1.15; }
+.nb-welcome h2 { margin: 0 0 6px; font-family: var(--nb-display); font-weight: 850; font-size: 30px; line-height: 1.15; }
 .nb-welcome p { margin: 0; font-size: 16px; font-weight: 600; }
 .nb-banner-art { width: 240px; height: auto; }
 .nb-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
@@ -563,7 +563,7 @@
 }
 .nb-journey-head h2 {
   margin: 0;
-  font: 400 clamp(21px, 2.4vw, 32px)/1.2 var(--nb-display);
+  font: 850 clamp(21px, 2.4vw, 32px)/1.2 var(--nb-display);
   overflow-wrap: anywhere;
 }
 .nb-journey-ticket {
@@ -593,7 +593,7 @@
   margin: 0;
 }
 .nb-journey-route p { margin: 0; font-weight: 700; }
-.nb-journey-ticket strong { font: 400 clamp(20px, 2vw, 28px)/1.15 var(--nb-display); }
+.nb-journey-ticket strong { font: 850 clamp(20px, 2vw, 28px)/1.15 var(--nb-display); }
 .nb-journey-links { justify-content: flex-start; }
 /* Keep the target above 44 CSS px after fractional layout in Firefox. */
 .nb-journey-route .nb-btn { min-block-size: 45px; }
@@ -681,7 +681,7 @@
 }
 .nb-journey { gap: 18px; }
 .nb-journey-head { gap: 6px 12px; }
-.nb-journey-head h2 { letter-spacing: -.045em; }
+.nb-journey-head h2 { letter-spacing: -.055em; font-weight: 900; }
 .nb-journey-jump { gap: 8px; }
 .nb-journey-ticket {
   position: relative;
@@ -730,7 +730,7 @@
 .nb-journey .nb-tracked-body { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .nb-journey .nb-tracked-body > p { margin: 0; font-size: .875rem; }
 .nb-journey .nb-tracked-head { order: -2; }
-.nb-journey .nb-tracked-head p { margin: 0; font: 400 1.7rem/1.1 var(--nb-display); letter-spacing: -.045em; }
+.nb-journey .nb-tracked-head p { margin: 0; font: 850 1.7rem/1.1 var(--nb-display); letter-spacing: -.045em; }
 .nb-journey .nb-boarding-summary { order: -1; display: grid; gap: 4px; border-width: 2px; border-color: #111; background: var(--ride-mint); }
 .nb-journey .nb-facts { border-width: 2px; }
 .nb-journey .nb-facts > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); align-items: center; }
@@ -807,7 +807,7 @@
 .nb.student-shell .nb-bus-facts > div { background: transparent; border: none; border-left: 3px solid var(--nb-ink); border-radius: 0; }
 .nb.student-shell .nb-bus-card .nb-card-actions { border-top: 2px dashed var(--nb-ink); padding-top: 14px; }
 .nb.student-shell .nb-schedule-card .nb-schedule-time { order: -1; background: var(--ride-lemon); display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; font-weight: 650; }
-.nb.student-shell .nb-schedule-time strong { font: 400 1.35rem var(--nb-display); }
+.nb.student-shell .nb-schedule-time strong { font: 850 1.35rem var(--nb-display); }
 .nb.student-shell .nb-chat { margin-block: 12px; }
 .nb.student-shell .nb-chat-messages { padding: 10px; background: var(--nb-paper); border-radius: 8px; }
 .nb.student-shell .nb-chat-messages li { padding: 10px 16px; border: 2px solid var(--nb-ink); background: var(--nb-cream); color: var(--nb-ink); }
@@ -829,7 +829,7 @@
 .nb.student-shell .nb-main :is(.nb-room-list, .nb-route-actions, .nb-ride-updates) [aria-pressed="true"] { background: var(--ride-mint); color: #111; }
 .nb-ride-updates ul { list-style: none; margin: 0; padding: 0; }
 .nb-ride-updates li { border-top: 2px dashed var(--nb-ink); padding: 8px 0; }
-.nb-ride-updates h2, .nb-chat #trip-chat-title { margin: 0; font: 400 1.25rem/1.3 var(--nb-display); scroll-margin-top: 100px; }
+.nb-ride-updates h2, .nb-chat #trip-chat-title { margin: 0; font: 850 1.25rem/1.3 var(--nb-display); scroll-margin-top: 100px; }
 .nb-ride-updates .nb-btn { align-self: start; }
 .nb-ride-settings form { padding: 0 16px 16px; }
 .nb-ride-settings form .nb-fieldset { margin: 14px 0; }
