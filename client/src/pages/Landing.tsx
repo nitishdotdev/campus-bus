@@ -44,7 +44,6 @@ export function Landing() {
         </div>
         <TrackingPreview />
       </div>
-      <TryDemo landing />
       <section className="lp-section" id="features" tabIndex={-1} aria-labelledby="features-title">
         <SectionTitle id="features-title" title="Features" />
         <ul className="lp-feature-grid">
@@ -56,7 +55,6 @@ export function Landing() {
             </li>
           ))}
         </ul>
-        <Link className="lp-text-link" to="/features">Explore all CampusBus features</Link>
       </section>
       <section className="lp-section" id="roles" tabIndex={-1} aria-labelledby="roles-title">
         <SectionTitle id="roles-title" title="Built for 3 roles" />
@@ -72,7 +70,6 @@ export function Landing() {
             </li>
           ))}
         </ul>
-        <Link className="lp-text-link" to="/for-colleges">How CampusBus works for colleges</Link>
       </section>
       <section className="lp-final" aria-labelledby="final-title">
         <div className="lp-final-bus"><StreetBus /></div>
@@ -82,6 +79,7 @@ export function Landing() {
         <div className="lp-final-campus"><CampusBuilding /></div>
         <AccountLink className="lp-button lp-final-button" signup />
       </section>
+      <TryDemo landing />
       <section className="lp-section lp-faq" id="faq" tabIndex={-1} aria-labelledby="faq-title">
         <h2 id="faq-title" className="lp-sticker lp-primary">FAQ</h2>
         <div className="lp-faq-list">
