@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import { mapTileKey } from './mapTileKey';
 
-export const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+export const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 /** Whole-region overview used before any valid coordinate exists. It is deliberately not a campus location. */
 export const WORLD_VIEW: [number, number] = [20, 0];

@@ -11,7 +11,7 @@ export * from '@playwright/test';
  * timing. The map, its markers and its controls are still rendered and still scanned. Tests that need tile
  * failure (operations.spec) abort tiles on their own page, and page routes take precedence over context routes.
  */
-const TILE_URL = 'https://*.tile.openstreetmap.org/**';
+const TILE_URL = 'https://tile.openstreetmap.org/**';
 // A valid 1 x 1 transparent PNG. Leaflet draws tiles at 256 CSS pixels, so the size of the source image is irrelevant.
 const TILE_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 
