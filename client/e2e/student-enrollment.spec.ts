@@ -166,3 +166,21 @@ test('a malformed directory response cannot be mistaken for displayed colleges',
   await page.getByRole('button', {name: 'Retry college search'}).click();
   await expect(page.getByLabel('Your college').locator('option[value="existing-campus"]')).toHaveCount(1);
 });
+
+test('college selection works in browsers without AbortSignal.any or timeout', async ({page}) => {
+  await page.addInitScript(() => {
+    for (const method of ['any', 'timeout']) {
+      Object.defineProperty(AbortSignal, method, { configurable: true, value: undefined });
+    }
+  });
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/signup');
+  const select = page.getByLabel('Your college');
+  await expect(select.locator('option[value="existing-campus"]')).toHaveCount(1);
+  await select.selectOption('existing-campus');
+  await expect(select).toHaveValue('existing-campus');
+  await expect(page.getByRole('button', {name:'Create account'})).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByLabel('Search colleges').fill('Existing');
+  await expect(select.locator('option[value="existing-campus"]')).toHaveCount(1);
+});
