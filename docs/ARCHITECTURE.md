@@ -2,13 +2,25 @@
 
 Short, dated records of the choices that shape the code, followed by the limitations that remain. Update this file when a decision changes. Do not delete old decisions; mark them superseded.
 
+For transition guards and source ownership, see [State and ownership map](STATE_MACHINES.md).
+
+## Trace a live bus from a fix to a dashboard
+
+1. `client/src/lib/driverTelemetry.ts` collects device fixes. Only an accepted response counts as a new server delivery. Distinguish permission, GPS acquisition, request state and server receipt.
+2. `server/src/services/trips.ts` validates the assignment, trip source and ordered samples under lock. `shared/src/stops.ts` advances the persisted cursor after dwell. Do not infer arrivals from ETA or skip a missed stop.
+3. `server/src/services/live.ts` reads the current trip, ordered stops and nine newest samples. `arrivals.ts` owns live ETA. `shared/src/domain.ts` defines the additive BusLive forecast. The older single-speed estimateEta helper is not the live predictor.
+4. `server/src/realtime/hub.ts` publishes authorized updates. Keep college queries scoped and platform tickets separate. `shared/src/liveView.ts` reconciles versioned snapshots and removals. `client/src/lib/currentForecast.ts` projects countdowns on the server clock and hides non-live or expired estimates. Never mutate the socket store from a timer.
+5. From the repository root after building shared, run `npm test -w server -- test/arrivals.test.ts` for deterministic traces. For real PostgreSQL and sockets use `cd client && npx playwright test zzzz-four-role-operations --project=chromium --trace off` with local disposable campusbus_e2e only. The harness resets its database. Never use a production URL.
+
+Stop chords and a 20-second intermediate dwell are low-confidence heuristics. For calibration, first obtain verified direction-specific polylines, version them with ordered stops, and compare predicted versus confirmed arrivals by segment on held-out trips. Measure availability, absolute error and bias before changing confidence. Keep identifiers and raw GPS out of aggregate reports.
+
 ## System overview
 
 ```
 ┌────────────── client (React 19, Vite 7, Leaflet) ──────────────┐
 │ pages: Student · Driver · Admin · SignIn/SignUp                 │
 │ lib/live.ts: REST snapshot → socket subscribe → merge by version│
-│              10 s REST poll while socket is down                │
+│              10 s REST poll until scoped feed is acknowledged                │
 └──────────┬───────────────────────────────┬──────────────────────┘
            │ JSON /api (cookie + CSRF)      │ Socket.IO (WebSocket only)
 ┌──────────▼───────────────────────────────▼──────────────────────┐
@@ -79,7 +91,7 @@ Clock skew is handled by treating a `receivedAt` in the future as age zero.
 - The cursor only moves forward, one stop per confirmation.
 - Jitter around a stop is covered by property tests: no sequence of jittered fixes without a dwell advances the cursor.
 
-### ADR-011 ETA is conservative
+### ADR-011 ETA is conservative (superseded by the live forecast contract below)
 ETA uses remaining distance and recent reliable speed, with a speed floor and ceiling, and is shown with an uncertainty. It is `null` when speed is unknown or stale. The UI never shows a precise ETA from a guessed speed.
 
 ### ADR-012 Leaflet directly, not `react-leaflet`
@@ -121,8 +133,8 @@ Vercel serves the SPA and forwards same-origin HTTP requests to Render using a b
 
 WebSockets go directly to Render. A CSRF-protected HTTP endpoint issues an origin-bound ticket linked to the session. PostgreSQL stores only the hash, caps validity at 60 seconds and atomically consumes it after checking the active session and user. Every reconnect requests a fresh ticket. Logout and credential changes disconnect associated sockets and an ongoing check covers revocations from another process. Render verifies Neon TLS certificates and names through the managed client trust store.
 
-### ADR-022 Administrator-managed password recovery, no email
-The product has no mail provider, so a forgotten password is handled by an administrator. The administrator issues a 16-character temporary password (rejection-sampled, unambiguous alphabet). The stored hash is replaced, the account is flagged `must_change_password`, all sessions are revoked, and sockets disconnect. While flagged, the request gate (`passwordChangeGate`) refuses every API path except `/auth/me`, `/auth/logout` and `/auth/change-password`, and the socket handshake refuses the account. The password is returned once and never logged or audited. Administrator accounts cannot be reset this way, and an administrator cannot reset themselves, so no path raises privilege. Self-service change revokes every session and issues one new session to the caller.
+### ADR-022 Administrator-managed temporary passwords (original decision, superseded for student/driver self-service)
+Before email recovery was introduced, a forgotten password was handled by an administrator. The administrator issues a 16-character temporary password (rejection-sampled, unambiguous alphabet). The stored hash is replaced, the account is flagged `must_change_password`, all sessions are revoked, and sockets disconnect. While flagged, the request gate (`passwordChangeGate`) refuses every API path except `/auth/me`, `/auth/logout` and `/auth/change-password`, and the socket handshake refuses the account. The password is returned once and never logged or audited. Administrator accounts cannot be reset this way, and an administrator cannot reset themselves, so no path raises privilege. Self-service change revokes every session and issues one new session to the caller.
 
 ### ADR-023 Production configuration fails closed
 `assertProductionSettings` runs at startup and reports every violation at once: insecure cookies, a demo password, simulated GPS, a remote database without TLS, or a non-https origin. Earlier behaviour silently forced simulation off; now the process refuses to start, so a mis-set variable is visible at deploy time. Loopback addresses stay allowed so one machine can smoke-test a production build.
@@ -145,7 +157,7 @@ Cross-platform Node scripts wrap the standard tools with no shell, refuse to ove
 ## Known limitations
 
 ### Product scope
-- **Password recovery is administrator-managed.** No email is sent. A user who forgets a password asks an administrator, who issues a temporary password (ADR-022). Administrator accounts are recovered through the shell procedure in `docs/DEPLOYMENT.md`.
+- **Password recovery is role-specific.** Students and drivers can use email verification where mail is configured. Administrator accounts do not use that API. See the [state map](STATE_MACHINES.md#identity-and-enrollment) and [deployment guide](DEPLOYMENT.md).
 - **No physical-device GPS verification in this release.** The procedure is in `docs/GPS_REAL_DEVICE_TEST.md`. Browser tests use a mocked `navigator.geolocation`; they show the app's handling, not the phone's behaviour.
 - **Placeholder routes.** The seeded routes `R-1` and `R-2` and their stops and schedules are invented and labelled UNVERIFIED. Real routes are entered through the admin pages with surveyed coordinates.
 - **Schematic geometry.** Routes are drawn as straight legs between stops.

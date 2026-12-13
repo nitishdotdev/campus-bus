@@ -101,6 +101,11 @@ export default async function proxy(req, res) {
 
   try {
     const backend = new URL(process.env.CAMPUSBUS_BACKEND_ORIGIN ?? '');
+    // A preview must never inherit production's API or forward its cookies there.
+    if (process.env.VERCEL_ENV === 'preview' &&
+        backend.origin !== 'https://campus-bus-isolated-release-preview.onrender.com') {
+      return sendError(res, 503, 'BACKEND_UNAVAILABLE', 'The isolated preview backend is not configured.');
+    }
     const secret = process.env.API_PROXY_SECRET;
     const localTest = process.env.NODE_ENV === 'test' && backend.hostname === '127.0.0.1';
     if (!secret || secret.length < 32 || (!localTest && backend.protocol !== 'https:') ||
@@ -109,6 +114,8 @@ export default async function proxy(req, res) {
     }
     backend.pathname = '/api/' + path;
     routes.delete('__campusbus_path');
+    // Vercel shared links can carry this credential. It is never application data.
+    routes.delete('_vercel_share');
     backend.search = routes.toString();
 
     const headers = new Headers();

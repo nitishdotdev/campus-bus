@@ -1,3 +1,4 @@
+import { arrivalLabel } from '../../lib/currentForecast';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { formatKolkataDateTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { api, ApiError } from '../../lib/api';
@@ -80,14 +81,15 @@ export function FleetSection() {
   const pageOffset = Math.min(offset, Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1) * PAGE_SIZE);
   const mapped = filtered.filter(hasPosition);
   const details = buses.find((bus) => bus.busId === detailsId);
+  const trips = filtered.filter(bus => bus.tripActive);
+  const counts = { LIVE: 0, DEGRADED: 0, STALE: 0, UNKNOWN: 0, OFFLINE: 0, SCHEDULED: 0 };
+  for (const bus of trips) counts[tracking(bus)]++;
   const totals = [
-    ['Registered', buses.length], ['Active', buses.filter(inService).length],
-    ['Inactive', buses.filter((bus) => !inService(bus)).length],
-    ['Trips running', buses.filter((bus) => bus.tripActive).length],
-    ['Live', buses.filter((bus) => tracking(bus) === 'LIVE').length],
-    ['Degraded', buses.filter((bus) => tracking(bus) === 'DEGRADED').length],
-    ['Stale', buses.filter((bus) => tracking(bus) === 'STALE').length],
-    ['Offline', buses.filter((bus) => tracking(bus) === 'OFFLINE').length]
+    ['Registered', filtered.length], ['Active', filtered.filter(inService).length],
+    ['Inactive', filtered.filter(bus => !inService(bus)).length],
+    ['Trips running', trips.length], ['Live ETAs', trips.filter(bus => bus.forecast).length],
+    ['Live', counts.LIVE], ['Degraded', counts.DEGRADED], ['Stale', counts.STALE],
+    ['No fix', counts.UNKNOWN], ['Offline', counts.OFFLINE]
   ] as const;
 
   return (
@@ -98,6 +100,12 @@ export function FleetSection() {
       {(!loaded || !catalog) && <p role="status">Loading fleet…</p>}
       {loaded && catalog && <>
         <p role="status">{connected ? 'Live connection' : 'Live connection offline. Refreshing from the server.'}</p>
+        {(collegeId || routeId || status || search) && <p>
+          Showing {filtered.length} of {buses.length} buses · Totals reflect filters{' '}
+          <button className="btn" type="button" onClick={() => {
+            setCollegeId(''); setRouteId(''); setStatus(''); setSearch(''); setOffset(0);
+          }}>Clear filters</button>
+        </p>}
         <ul className="sa-tiles" aria-label="Fleet totals">
           {totals.map(([name, value]) => <li key={name} className="card sa-tile">
             <span className="sa-tile-value">{value}</span><span className="sa-tile-label">{name}</span>
@@ -151,13 +159,14 @@ export function FleetSection() {
         </section>
       </>}
       {details && <Modal title={`Bus ${details.busCode}`} onClose={() => setDetailsId(null)}>
-        <dl className="sa-counts">
+        <dl className="sa-counts sa-bus-facts">
           <div><dt>College</dt><dd>{collegeOf(details)?.name ?? 'College loading'} ({collegeOf(details)?.status ?? 'unknown'})</dd></div>
           <div><dt>Bus status</dt><dd>{inService(details) ? 'Active' : 'Inactive'}</dd></div>
           <div><dt>Registration</dt><dd>{details.registrationNumber ?? 'Unrecorded'}</dd></div>
           <div><dt>Capacity</dt><dd>{details.capacity}</dd></div>
           <div><dt>Assigned driver</dt><dd>{details.driverName ?? 'Unassigned'}</dd></div>
           <div><dt>Current route</dt><dd>{details.routeCode ?? 'Unassigned'}</dd></div>
+          <div><dt>ETA</dt><dd>{arrivalLabel(details.etaToNextStopS, details.etaUncertaintyS)}</dd></div>
           <div><dt>Next stop</dt><dd>{details.nextStopName ?? (details.completed ? 'Route complete' : 'Unavailable')}</dd></div>
           <div><dt>Trip</dt><dd>{details.tripActive ? 'Running' : 'No active trip'}</dd></div>
           <div><dt>Last reported speed</dt><dd>{hasPosition(details) && details.position?.speedMps != null

@@ -10,18 +10,21 @@ Set these **server-side** variables only in an independently authorized environm
 
 | Variable | Expected provider |
 | --- | --- |
-| `ROUTE_BUILDER_GEOCODER_ORIGIN` | Dedicated or licensed Nominatim-compatible HTTPS origin; provides explicit place searches at `/search`. |
+| `ROUTE_BUILDER_PHOTON_ORIGIN` | Dedicated or licensed Photon-compatible HTTPS origin; if set, it handles place searches at `/api/` and reverse lookups at `/reverse`. |
+| `ROUTE_BUILDER_GEOCODER_ORIGIN` | Dedicated or licensed Nominatim-compatible HTTPS origin, used when Photon is not configured; place search at `/search`, reverse lookup at `/reverse`. |
 | `ROUTE_BUILDER_ROUTER_ORIGIN` | Dedicated or licensed OSRM-compatible HTTPS origin; provides driving geometry at `/route/v1/driving/`. |
 
-Use bare origins without credentials, URL paths, queries, or fragments. Loopback HTTP is only for development and testing. Do not use the public Nominatim website or an OSRM demo service as production infrastructure. No provider should receive private rider information. Place searches send the typed query, and previews send ordered stop coordinates, only when the corresponding administrator action is requested.
+Use bare origins without credentials, URL paths, queries, or fragments. Loopback HTTP is only for development and testing. Do not use the public Nominatim website or an OSRM demo service as production infrastructure. No provider should receive private rider information. In both new and saved routes, Find places sends the entered query when clicked. Selecting a match in a saved route only changes the draft; use Save stops to apply it. An administrator can opt into automatic searches for a new route: leaving an unresolved stop entry sends the completed name, not individual keystrokes. When Photon is configured, enabling this option can include a known college stop as a location hint. A match still needs explicit confirmation; existing or manually entered coordinates are not automatically overwritten. Local college stop suggestions do not require a provider request. Choosing or dragging a map pin keeps its actual coordinates; when reverse lookup is configured, it sends the pin location for an address suggestion. Road previews send ordered coordinates only when explicitly requested.
 
-Without those variables, route creation with manually confirmed coordinates and the schematic preview still work; provider features return an explicit unavailable state. The two provider endpoints share a 20-request/minute per-administrator limit in each API process, with bounded provider time, concurrency and response sizes. Using a live provider and its licensing, regional coverage, access controls, and service limits must be verified in a separately approved environment. This draft does not configure a provider or change production.
+Without those variables, route creation with manually confirmed coordinates and the schematic preview still work; provider features return an explicit unavailable state. The three provider endpoints share a 20-request/minute per-administrator limit in each API process, with bounded provider time, concurrency and response sizes. Using a live provider and its licensing, regional coverage, access controls, and service limits must be verified in a separately approved environment. This draft does not configure a provider or change production.
 
 ## API
 
 Authenticated college administrator actions under the existing CSRF/session guards:
 
-- `POST /api/admin/route-builder/geocode`: `{ query }` returns bounded candidate `matches` containing `label`, `lat`, and `lng`. Selecting a candidate is explicit.
+- `GET /api/admin/route-builder/capabilities`: returns configured feature flags (not an upstream health check).
+- `POST /api/admin/route-builder/geocode`: `{ query, near? }` returns bounded candidate `matches` containing `label`, `lat`, and `lng`. A location hint, when supplied, may be used by Photon. Selecting a candidate is explicit.
+- `POST /api/admin/route-builder/reverse`: `{ lat, lng }` returns an address suggestion when available. It never moves the selected pin.
 - `POST /api/admin/route-builder/preview`: `{ stops: [{ position, name, lat, lng }] }` returns `geometry`, `distanceM`, and `durationS` on success. Wrong input, no road route, and an unavailable provider are distinguishable.
 - `POST /api/admin/routes`: `{ name, stops }` creates the route atomically. Existing clients still use `{ code, name }`; saved route management and trip/assignment guards continue through the existing endpoints.
 

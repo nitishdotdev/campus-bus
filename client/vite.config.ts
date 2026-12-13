@@ -8,6 +8,10 @@ const apiTarget = process.env.CAMPUSBUS_API ?? 'http://127.0.0.1:4000';
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd());
   const socketUrl = env.VITE_SOCKET_URL;
+  if (process.env.VERCEL_ENV === 'preview' && socketUrl &&
+      socketUrl !== 'https://campus-bus-isolated-release-preview.onrender.com') {
+    throw new Error('Preview sockets require the isolated CampusBus preview service.');
+  }
   const releaseRevision = env.VITE_RELEASE_REVISION || (process.env.VERCEL_ENV === 'preview' ? process.env.VERCEL_GIT_COMMIT_SHA : undefined);
   const apiBase = env.VITE_API_BASE_URL;
   if (releaseRevision && !/^[a-f0-9]{40}$/.test(releaseRevision)) {

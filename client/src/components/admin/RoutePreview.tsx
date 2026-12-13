@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { LiveMap, type MapStop } from '../LiveMap';
+import { LiveMap, type MapStop, type StopPinEditor } from '../LiveMap';
 import { api } from '../../lib/api';
 import { checkStops, parseCoord, type StopDraft } from '../../lib/routeStops';
 import { isValidPoint, type GeoPoint } from '../../lib/mapGeometry';
@@ -18,7 +18,7 @@ function isRoad(road: Road | null): road is Road {
 }
 
 /** Source of truth is always the selected stops. Provider geometry and estimates are optional, transient previews. */
-export function RoutePreview({ drafts, label, disabled }: { drafts: StopDraft[]; label: string; disabled: boolean }) {
+export function RoutePreview({ drafts, label, disabled, pinEditor }: { pinEditor?: StopPinEditor; drafts: StopDraft[]; label: string; disabled: boolean }) {
   const checked = useMemo(() => checkStops(drafts, true), [drafts]);
   const stops = useMemo(() => drafts.flatMap((s, index): MapStop[] => {
     const lat = parseCoord(s.lat, -90, 90), lng = parseCoord(s.lng, -180, 180);
@@ -61,7 +61,7 @@ export function RoutePreview({ drafts, label, disabled }: { drafts: StopDraft[];
         road ? `Road preview: ${(road.distanceM / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 })} km · about ${road.durationS < 60 ? 'less than 1 min' : `${Math.round(road.durationS / 60)} min`}. This is a routing estimate, not a timetable.` :
         'Schematic only. Preview the road route to see an estimated distance and travel time.'}
     </p>
-    {stops.length > 0 && <LiveMap stops={stops} buses={NO_BUSES} label={label} roadGeometry={road?.geometry}
+    {(stops.length > 0 || (pinEditor && pinEditor.target >= 0)) && <LiveMap pinEditor={disabled ? undefined : pinEditor} stops={stops} buses={NO_BUSES} label={label} roadGeometry={road?.geometry}
       hideSchematic={stops.length !== drafts.length} fitStopEdits />}
   </div>;
 }

@@ -87,7 +87,18 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Browser end-to-end and accessibility tests (Chromium)
+        env:
+          CAMPUSBUS_CAPTURE: '1'
         run: npm run test:e2e -w @campusbus/client
+
+      - name: Store synthetic dashboard screenshots
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-evidence
+          path: client/dashboard-evidence/*.jpg
+          retention-days: 7
+          if-no-files-found: warn
 
       # The sign-in regression was intermittent in CI, so one green run is not evidence. Each pass below is a
       # separate Playwright process, with its own database reset and server start. No retries are used.
@@ -113,6 +124,49 @@ jobs:
             client/playwright-report
             client/test-results
           if-no-files-found: ignore
+
+  # Reference captures for PR 50 only. This isolated job never runs on a production push.
+  compare-dashboard:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 50
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cp client/e2e/zzzz-four-role-operations.spec.ts "$RUNNER_TEMP/capture.ts"
+      - uses: actions/checkout@v4
+        with:
+          ref: 8e2fefbc71985b3fb0c7efd4f126e08d9ba221ef
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w shared
+      - name: Exercise the same journey against the pre-redesign revision
+        working-directory: client
+        env:
+          CAMPUSBUS_CAPTURE: '1'
+        run: |
+          cp "$RUNNER_TEMP/capture.ts" e2e/zzzz-four-role-operations.spec.ts
+          npx playwright install --with-deps chromium
+          npx playwright test zzzz-four-role-operations --trace off --project chromium
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-before
+          path: client/dashboard-evidence/*.jpg
+          retention-days: 7
+          if-no-files-found: error
 
   # Firefox and WebKit run the same browser suite as Chromium, each in its own job with the official
   # Playwright binaries for the pinned Playwright version. A failure in either blocks the release.

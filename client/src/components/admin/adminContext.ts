@@ -8,8 +8,10 @@ import type { BusLive, TrackingStatus } from '@campusbus/shared';
 export interface AdminLive {
   /** Every bus the administrator may see, sorted by bus code. */
   buses: BusLive[];
-  /** The Socket.IO link is up. Never true merely because the page has loaded. */
+  /** The live fleet subscription has received its authoritative snapshot. */
   connected: boolean;
+  /** The transport is open; the fleet subscription may still be waiting on its snapshot. */
+  transportConnected: boolean;
   /** The first snapshot has arrived. */
   loaded: boolean;
   /** Last live-link error message, or null. */

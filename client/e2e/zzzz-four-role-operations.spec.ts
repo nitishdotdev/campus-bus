@@ -3,7 +3,7 @@ import { accessibilityScan } from './support/accessibility';
 import { operationalCollege } from './support/operational-college';
 import { apiCall, busMarker, confirmEndTrip, geo, markerTransform, newSession, PASSWORD, ROUTE_A, signIn } from './support/trip';
 
-type Bus = { busId: number; busCode: string; routeId: number; tripActive: boolean; tripId: number | null;
+type Bus = { forecast: { stops: { position: number; arrivalAt: string }[] } | null; busId: number; busCode: string; routeId: number; tripActive: boolean; tripId: number | null;
   position: null | {lat: number; lng: number} };
 async function checked<T>(page: Page, method: Parameters<typeof apiCall>[1], path: string, status: number, body?: unknown) {
   const res = await apiCall(page, method, path, body);
@@ -20,6 +20,8 @@ test('a newly enabled college runs one complete four-role transport service', as
     newSession(browser), newSession(browser), newSession(browser, {geo: true, start: ROUTE_A[0]}), newSession(browser)
   ]);
   const A = admin.page, S = student.page, D = driver.page;
+  const operator = await newSession(browser);
+  const P = operator.page;
   const sockets: WebSocketRoute[] = [];
   // Forward the real traffic without inventing any packets; later disconnect only this student's socket.
   await S.routeWebSocket(/socket\.io/, ws => { sockets.push(ws); ws.connectToServer(); });
@@ -94,6 +96,10 @@ test('a newly enabled college runs one complete four-role transport service', as
       expect(assignment.id).toBe(assignmentId);
       expect(Date.parse(assignment.acknowledgedAt)).toBeGreaterThan(0);
       expect(activeTrip).toBeNull();
+      await S.goto('/student/routes/' + route.id);
+      await S.getByLabel('Preferred boarding stop').selectOption({ label: 'Test library' });
+      await S.getByRole('button', { name: 'Set as preferred route' }).click();
+      await expect(S.getByText('Boarding preference saved.')).toBeVisible();
       await S.goto('/student');
       await S.getByRole('button', {name:'Track ' + busCode}).click();
       await expect(S.getByText('Live location is unavailable for this bus')).toBeVisible();
@@ -114,6 +120,16 @@ test('a newly enabled college runs one complete four-role transport service', as
     });
 
     const tripId = await test.step('geolocation fixture sends an accepted fix; authorized maps agree', async () => {
+      const [name, ...parts] = college.platformCookie.split('=');
+      await operator.context.addCookies([{ name: name!, value: parts.join('='), url: 'http://127.0.0.1:5173' }]);
+      await P.goto('/super-admin/dashboard?view=fleet');
+      await P.getByLabel('Search fleet').fill(busCode);
+      await P.getByRole('button', { name: busCode + ' details' }).click();
+      await expect(P.getByRole('dialog')).toContainText('No active trip');
+      // Playwright supplies coordinates but no velocity. Supply only that sensor field.
+      await D.addInitScript(() => {
+        Object.defineProperty(GeolocationCoordinates.prototype, 'speed', { get: () => 6 });
+      });
       await D.goto('/driver');
       const accepted = D.waitForResponse(async r => /\/api\/driver\/trips\/\d+\/telemetry$/.test(r.url()) &&
         r.status() === 200 && (await r.json()).accepted === true);
@@ -127,10 +143,68 @@ test('a newly enabled college runs one complete four-role transport service', as
       expect((await fleet(S,'/api/buses'))[0]).toMatchObject({busId:bus.id,tripActive:true,tripId:live[0]!.tripId,position:stop});
       await expect(busMarker(A,busCode)).toBeVisible();
       await expect(busMarker(S,busCode)).toBeVisible();
+      expect(live[0]!.forecast?.stops.map(s => s.position)).toEqual([0, 1]);
+      const studentBus = (await fleet(S, '/api/buses'))[0]!;
+      expect(studentBus.forecast?.stops.map(s => s.position)).toEqual([0, 1]);
+      await expect(S.locator('.nb-trip-route')).toContainText('min');
+      await expect(S.locator('.nb-boarding-summary')).toContainText('Boarding at Test library');
+      await expect(S.locator('.nb-boarding-summary')).toContainText('Low confidence');
+      await expect(D.getByText(/Low confidence/).first()).toBeVisible();
+      await expect(P.getByRole('dialog')).toContainText('Low confidence');
+      await expect(P.locator(".sa-tile").filter({hasText: "Live ETAs"}).locator(".sa-tile-value")).toHaveText("1");
+      await expect(P.getByRole('dialog')).toContainText('Running');
+      expect(await P.locator('.sa-bus-facts dd').evaluateAll(nodes => nodes.filter(n => n.scrollWidth > n.clientWidth).length)).toBe(0);
       const blocked = await checked<{error:{code:string}}>(A,'DELETE','/api/admin/buses/' + bus.id,409);
       expect(blocked.error.code).toBe('TRIP_ACTIVE');
       expect(live[0]!.tripId).not.toBeNull();
       return live[0]!.tripId!;
+    });
+
+    await test.step('Overview opens bus details even when that bus is not on the first management page', async () => {
+      const fillers: number[] = [];
+      try {
+        for (let n = 0; n < 20; n++) {
+          const filler = await checked<{bus: {id:number}}>(A, 'POST', '/api/admin/buses', 201,
+            {code: 'A-LINK-' + String(n).padStart(2, '0'), capacity: 20});
+          fillers.push(filler.bus.id);
+        }
+        const pageOne = await checked<{items: {id:number}[]; total:number}>(A, 'GET', '/api/admin/buses?limit=20', 200);
+        expect(pageOne.total).toBe(21);
+        expect(pageOne.items.map(b => b.id)).not.toContain(bus.id);
+
+        await A.goto('/admin');
+        await A.getByRole('button', {name: 'Select bus ' + busCode}).click();
+        await A.getByRole('button', {name:'View bus details'}).click();
+        expect(new URL(A.url()).searchParams.get('bus')).toBe(String(bus.id));
+        await expect(A.getByRole('heading', {name:'Bus details', exact:true})).toBeVisible();
+        const linkedBus = A.getByRole('row', {name:new RegExp(busCode)});
+        await expect(linkedBus).toContainText('32');
+        await expect(linkedBus.getByRole('button', {name:'Edit bus ' + busCode})).toBeVisible();
+        await expect(A.getByRole('rowheader', {name:/^A-LINK-/})).toHaveCount(0);
+
+        await A.getByRole('link', {name:'Show all buses'}).click();
+        await expect(A.getByRole('heading', {name:'Buses', exact:true})).toBeVisible();
+        await expect(A.getByRole('rowheader', {name:/^A-LINK-/})).toHaveCount(20);
+        await expect(A.getByRole('rowheader', {name:busCode})).toHaveCount(0);
+
+        await A.goto('/admin/buses?bus=' + Number.MAX_SAFE_INTEGER);
+        await expect(A.getByText('This bus is not available in your college. It may have been deleted.')).toBeVisible();
+        await A.goto('/admin/buses?bus=invalid');
+        await expect(A.getByRole('alert')).toHaveText('This bus link is invalid.');
+        await checked(A, 'GET', '/api/admin/buses?id=invalid', 400);
+
+        const outsideAdmin = await newSession(browser);
+        try {
+          await signIn(outsideAdmin.page, 'admin', 'admin@campusbus.test');
+          const external = await checked<{items:unknown[];total:number}>(outsideAdmin.page, 'GET',
+            '/api/admin/buses?id=' + bus.id, 200);
+          expect(external).toMatchObject({items: [], total: 0});
+        } finally {
+          await outsideAdmin.context.close();
+        }
+      } finally {
+        for (const id of fillers) await checked(A, 'DELETE', '/api/admin/buses/' + id, 200);
+      }
     });
 
     await test.step('a disconnected student resubscribes to the same trip and catches up', async () => {
@@ -142,6 +216,7 @@ test('a newly enabled college runs one complete four-role transport service', as
       await student.context.setOffline(true);
       for (const ws of sockets) ws.close();
       await expect(connection).toHaveText(/Reconnecting/);
+      await expect(S.locator('.nb-boarding-summary')).toContainText('No reliable ETA');
       const moved = {lat:stop.lat + 0.00012, lng:stop.lng};
       await driver.context.setGeolocation(geo(moved));
       await expect.poll(async () => (await fleet(A,'/api/admin/fleet'))[0]?.position?.lat).toBeCloseTo(moved.lat,6);
@@ -154,9 +229,21 @@ test('a newly enabled college runs one complete four-role transport service', as
     });
 
     await test.step('trip history persists; published and archived notices reach students and drivers', async () => {
+      // Confirm dwell after reconnect, without depending on an arbitrary sleep.
+      await expect.poll(async () => {
+        await driver.context.setGeolocation(geo({ lat: stop.lat + 0.00015, lng: stop.lng }));
+        const active = (await fleet(A, '/api/admin/fleet'))[0]!;
+        return active.forecast?.stops.map(s => s.position);
+      }).toEqual([1]);
+      await expect(S.locator('.nb-trip-route li').first()).toContainText('Passed');
+      await expect(S.locator('.nb-trip-route li').first()).not.toContainText('min');
+      await expect(P.getByRole('dialog')).toContainText('Test library');
       await confirmEndTrip(D);
+      await expect(P.getByRole('dialog')).toContainText('No active trip');
       await expect(D.getByText(/Trip ended/)).toBeVisible();
       await expect(S.locator('.nb-tracked-head .badge')).toHaveText('Scheduled');
+      expect((await fleet(A, '/api/admin/fleet'))[0]!.forecast).toBeNull();
+      expect((await fleet(S, '/api/buses'))[0]!.forecast).toBeNull();
       const history = await checked<{items:unknown[]}>(D,'GET','/api/driver/trips?status=ended',200);
       expect(history.items).toContainEqual(expect.objectContaining({id:tripId, status:'ended', busCode, routeName, endedAt:expect.any(String)}));
       await Promise.all([S.goto('/student/announcements'), D.goto('/driver/announcements')]);
@@ -183,8 +270,57 @@ test('a newly enabled college runs one complete four-role transport service', as
       const denied = await checked<{error:{code:string}}>(A,'GET','/api/super-admin/overview',403);
       expect(denied.error.code).toBe('FORBIDDEN_SCOPE');
     });
+    if (process.env.CAMPUSBUS_CAPTURE === '1' && browser.browserType().name() === 'chromium') {
+      // Disposable loopback accounts only. Never capture credentials, MFA or session storage.
+      const capture = async (page: Page, role: string, url: string, ready: string) => {
+        await page.goto(url);
+        await expect(page.locator(ready).first()).toBeVisible();
+        for (const width of [1280, 390, 320, 480, 768, 1024, 1440, 1920]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+            window.scrollTo(0, 0);
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          });
+          const measured = await page.evaluate(() => ({
+            width: document.documentElement.scrollWidth,
+            viewport: innerWidth,
+            api: performance.getEntriesByType('resource').filter(r => r.name.includes('/api/')).length
+          }));
+          console.log('Layout', role, width, JSON.stringify(measured));
+          expect(measured.width, role + ' at ' + width).toBeLessThanOrEqual(measured.viewport + 1);
+          if (width === 390 || width === 1280) {
+            await page.screenshot({ path: 'dashboard-evidence/' + role + '-' + width + '.jpg', quality: 80, animations: 'disabled' });
+          }
+        }
+      };
+      await Promise.all([
+        capture(A, 'admin', '/admin', '#live-fleet-title'),
+        capture(S, 'student', '/student', '.nb-tracked'),
+        capture(D, 'driver', '/driver', '#driver-welcome-heading'),
+        capture(P, 'platform', '/super-admin/dashboard', '.sa-overview')
+      ]);
+      await capture(A, 'route-builder', '/admin/routes', 'form[aria-label="Create route"], #route-name');
+      const visitor = await newSession(browser);
+      try { await capture(visitor.page, 'signup', '/signup', '#college-search'); }
+      finally { await visitor.context.close(); }
+    }
+    await test.step('suspension revokes sessions and reactivation records both transitions', async () => {
+      const closed = await college.lifecycle('suspend');
+      expect(closed.effects.revokedSessions).toBeGreaterThanOrEqual(3);
+      const denied = await A.request.get('/api/admin/fleet');
+      expect(denied.status()).toBe(401);
+      const reopened = await college.lifecycle('reactivate');
+      expect(reopened.history).toEqual(expect.arrayContaining([
+        expect.objectContaining({ action: 'college.suspended', actorId: expect.any(Number) }),
+        expect.objectContaining({ action: 'college.reactivated', actorId: expect.any(Number) })
+      ]));
+      expect((await A.request.get('/api/admin/fleet')).status()).toBe(401);
+      await signIn(A, 'admin', college.email('admin'));
+      expect((await fleet(A, '/api/admin/fleet'))[0]?.busId).toBe(bus.id);
+    });
   } finally {
-    await Promise.all([admin,student,driver,other].map(s => s.context.close()));
+    await Promise.all([admin,student,driver,other,operator].map(s => s.context.close()));
     await college.close();
   }
 });

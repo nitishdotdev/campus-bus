@@ -1,0 +1,79 @@
+import { DEFAULT_THRESHOLDS } from '@campusbus/shared';
+import { expect, it } from 'vitest';
+import { predictArrivals } from '../src/services/arrivals.js';
+import { toBusLive, type LiveRow } from '../src/services/live.js';
+
+const now = Date.UTC(2026, 0, 1);
+const time = new Date(now).toISOString();
+const fix = { lat: 20, lng: 77, accuracyM: 5, speedMps: 6, headingDeg: null, receivedAt: time, recordedAt: time };
+const upcoming = [{ lat: 20.01, lng: 77, position: 2 }, { lat: 20, lng: 77, position: 3 }];
+const recent = [55, 6, 5].map((speed, i) => ({ lat: 20 - i * 0.0002, lng: 77, speed, accuracy: 5, time: now - 3000*i }));
+
+it('keeps loop order, ignores a speed spike and allows time for dwell', () => {
+  const result = predictArrivals({ ...fix, speedMps: 55 }, { upcoming, recent }, now)!;
+  expect(result.stops.map(s => s.position)).toEqual([2,3]);
+  expect(result.stops.map(s => s.etaS)).toEqual([185,391]);
+  expect(result.stops[1]!.remainingM).toBeCloseTo(2224, 0);
+  expect(predictArrivals({ ...fix, speedMps: 55 }, { upcoming, recent }, now + 5000)).toEqual(result);
+});
+
+it('uses deployment freshness for fleet projection without changing the motion evidence window', () => {
+  const row = {
+    trip_active: true, stop_count: 2, next_stop_index: 0,
+    lat: fix.lat, lng: fix.lng, accuracy_m: fix.accuracyM, speed_mps: fix.speedMps,
+    received_at: new Date(now), recorded_at: new Date(now), upcoming, recent
+  } as LiveRow;
+  const short = { ...DEFAULT_THRESHOLDS, liveMaxAgeS: 8 };
+  const long = { ...DEFAULT_THRESHOLDS, liveMaxAgeS: 25 };
+  expect(toBusLive(row, now + 7000, short).forecast?.expiresAt).toBe(new Date(now + 8000).toISOString());
+  expect(toBusLive(row, now + 9000, short).forecast).toBeNull();
+  expect(toBusLive(row, now + 20000, long).forecast?.expiresAt).toBe(new Date(now + 25000).toISOString());
+
+  const stationary = [{ ...recent[0]!, lat: fix.lat, time: now - 12000 }];
+  expect(predictArrivals(fix, { upcoming, recent: stationary }, now, short)).toBeNull();
+});
+
+it('derives movement from accurate observations without a device velocity', () => {
+  const samples = recent.map(s => ({ ...s, speed: null }));
+  expect(predictArrivals({ ...fix, speedMps: null }, { upcoming, recent: samples }, now)?.stops[0]?.etaS).toBe(150);
+});
+
+it('withholds predictions on stale, inaccurate, stationary and completed traces', () => {
+  expect(predictArrivals(fix, { upcoming }, now + 16000)).toBeNull();
+  expect(predictArrivals({ ...fix, recordedAt: new Date(now - 30000).toISOString() }, { upcoming }, now)).toBeNull();
+  expect(predictArrivals({ ...fix, speedMps: 0 }, { upcoming }, now)).toBeNull();
+  expect(predictArrivals({ ...fix, accuracyM: 90 }, { upcoming }, now)).toBeNull();
+  expect(predictArrivals(fix, { upcoming: [] }, now)).toBeNull();
+  expect(predictArrivals(fix, { upcoming, recent: [{ ...recent[0]!, lat: 20, time: now - 12000 }] }, now)).toBeNull();
+});
+
+it('withholds an ETA when moving away from a missed stop without advancing to a nearby loop stop', () => {
+  const receding = recent.map(s => ({ ...s, lat: 40 - s.lat }));
+  expect(predictArrivals({ ...fix, lat: 19.999 }, { upcoming, recent: receding }, now)).toBeNull();
+});
+
+it('detects a stop after motion even with a stale nonzero sensor speed and GPS jitter', () => {
+  const samples = [0, 2, -1, 3, -60, -120].map((metres, i) => ({
+    lat: fix.lat + metres / 111_195, lng: fix.lng, time: now - 4000 * i, accuracy: 5, speed: 6
+  }));
+  expect(predictArrivals(fix, { upcoming, recent: samples }, now)).toBeNull();
+});
+
+it('detects gradual divergence when no individual five-second step exceeds the threshold', () => {
+  const samples = [0, 20, 40, 60].map((metres, i) => ({
+    lat: fix.lat + metres / 111_195, lng: fix.lng, time: now - 5000 * i, accuracy: 5, speed: 4
+  }));
+  expect(predictArrivals({ ...fix, speedMps: 4 }, { upcoming, recent: samples }, now)).toBeNull();
+});
+
+it('does not reuse a prior speed across a gap in live fixes', () => {
+  const prior = { ...recent[1]!, time: now - 30000 };
+  expect(predictArrivals({ ...fix, speedMps: null }, { upcoming, recent: [prior] }, now)).toBeNull();
+});
+
+it('resumes after confirmed departure without carrying the dwell into the speed median', () => {
+  const samples = [0, -30, -60, -60, -60].map((metres, i) => ({
+    lat: fix.lat + metres / 111_195, lng: fix.lng, time: now - 3000 * i, accuracy: 5, speed: i < 2 ? 10 : 0
+  }));
+  expect(predictArrivals({ ...fix, speedMps: 10 }, { upcoming, recent: samples }, now)?.stops[0]?.etaS).toBe(111);
+});

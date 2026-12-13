@@ -1,3 +1,4 @@
+import { currentForecast } from './currentForecast';
 import { useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { computeTrackingStatus, LiveBusView, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
@@ -18,6 +19,7 @@ interface Snapshot {
 type AckPayload = { ok: boolean; buses?: BusLive[]; serverTime?: string; error?: { message: string } };
 
 const POLL_MS = 10_000;
+const LIVE_ACK_TIMEOUT_MS = 5_000;
 const RETRY_MIN_MS = 800;
 const RETRY_MAX_MS = 20_000;
 // A release waits this long before closing the socket, so a component that unmounts and mounts again
@@ -82,6 +84,16 @@ class LiveConnection {
 
   emit(event: string, payload: unknown, ack: (response: AckPayload) => void): void {
     if (this.socket && this.connected) this.socket.emit(event, payload, ack);
+  }
+
+  emitLiveSubscription(event: string, payload: unknown, ack: (response?: AckPayload) => void): void {
+    if (!this.socket || !this.connected) {
+      ack();
+      return;
+    }
+    this.socket.timeout(LIVE_ACK_TIMEOUT_MS).emit(event, payload, (error: Error | null, response?: AckPayload) => {
+      ack(error ? undefined : response);
+    });
   }
 
   private open(): void {
@@ -203,34 +215,47 @@ const platformConnection = new LiveConnection('/api/super-admin/socket-ticket');
  * 1. Loads a REST snapshot for the first paint.
  * 2. Joins the shared Socket.IO connection, and the subscribe acknowledgement carries a fresh snapshot.
  * 3. Merges updates by per-bus version, so a late or replayed message never overwrites newer state.
- * 4. Falls back to polling the snapshot while the socket is down.
+ * 4. Polls until this scope has an acknowledged live snapshot; platform fallback stays periodic.
  * Freshness is computed on the server's clock (offset learned from serverTime).
  */
-export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThresholds) {
+type ScopedFleet = { key: string; buses: Record<number, BusLive>; connected: boolean; transportConnected: boolean; loaded: boolean; error: string | null };
+const emptyFleet = { buses: {}, connected: false, transportConnected: false, loaded: false, error: null };
+
+export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: FreshnessThresholds) {
   const configured = useThresholds();
   const thresholds = thresholdsOverride ?? configured;
-  const [buses, setBuses] = useState<Record<number, BusLive>>({});
-  const [connected, setConnected] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [fleet, setFleet] = useState<ScopedFleet>();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const offsetRef = useRef(0);
-  const scopeKey = scope.kind === 'route' ? `route:${scope.routeId}` : scope.kind;
+  const scopeKey = scope?.kind === 'route' ? `route:${scope.routeId}` : scope?.kind;
+  // A changed route must not render the previous route's buses or connected/error state
+  // while React is still waiting to clean up the previous subscription.
+  const { buses, connected, transportConnected, loaded, error } = fleet && fleet.key === scopeKey ? fleet : emptyFleet;
 
   useEffect(() => {
+    if (scopeKey === undefined) return;
     const tick = setInterval(() => setNowMs(Date.now() + offsetRef.current), 1000);
     return () => clearInterval(tick);
-  }, []);
+  }, [scopeKey]);
 
   useEffect(() => {
+    if (!scope || !scopeKey) return;
     let active = true;
     let nextSnapshot = 0;
     let appliedSnapshot = 0;
+    let subscriptionGeneration = 0;
+    let subscriptionPending = false;
+    let subscriptionReady = false;
+    let authFailed = false;
     // The ordering rules (removals, tombstones, snapshot checkpoints) live in LiveBusView, which is tested directly.
     const view = new LiveBusView((b) => scope.kind !== 'route' || b.routeId === scope.routeId);
     const connection = scope.kind === 'platformFleet' ? platformConnection : liveConnection;
+    const update = (patch: Partial<Omit<ScopedFleet, 'key'>>) => {
+      if (!active) return;
+      setFleet(previous => ({ ...(previous?.key === scopeKey ? previous : emptyFleet), ...patch, key: scopeKey }));
+    };
     const show = (changed: boolean) => {
-      if (active && changed) setBuses(view.state());
+      if (!authFailed && changed) update({ buses: view.state() });
     };
 
     const fetchSnapshot = async (): Promise<Snapshot> => {
@@ -243,28 +268,31 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
     };
 
     const applySnapshot = (incoming: BusLive[], serverTime: string, checkpoint: number, requestId: number) => {
-      if (!active || requestId < appliedSnapshot) return;
+      if (!active || authFailed || requestId < appliedSnapshot) return;
       appliedSnapshot = requestId;
       const parsed = Date.parse(serverTime);
       if (Number.isFinite(parsed)) offsetRef.current = parsed - Date.now();
       show(view.snapshot(incoming, checkpoint));
-      setLoaded(true);
-      setError(null);
+      update({ loaded: true, error: null });
     };
 
     const subscriber: Subscriber = {
       subscribe: () => {
+        if (authFailed || subscriptionPending || subscriptionReady || !connection.isConnected()) return;
+        subscriptionPending = true;
+        const generation = subscriptionGeneration;
         const event = scope.kind === 'route' ? 'route:subscribe' : scope.kind === 'platformFleet' ? 'platform:fleet:subscribe' : 'fleet:subscribe';
         const payload = scope.kind === 'route' ? { routeId: scope.routeId } : {};
         const checkpoint = view.checkpoint();
         const requestId = ++nextSnapshot;
-        connection.emit(event, payload, (ack) => {
-          if (!active) return;
-          if (ack.ok && ack.buses && ack.serverTime) {
-            if (scope.kind === 'platformFleet') setConnected(connection.isConnected());
+        connection.emitLiveSubscription(event, payload, (ack) => {
+          if (!active || authFailed || generation !== subscriptionGeneration) return;
+          subscriptionPending = false;
+          if (ack?.ok && ack.buses && ack.serverTime && connection.isConnected()) {
+            subscriptionReady = true;
+            update({ connected: true });
             applySnapshot(ack.buses, ack.serverTime, checkpoint, requestId);
-          }
-          else if (ack.error && requestId >= appliedSnapshot) setError(ack.error.message);
+          } else if (ack?.error && requestId >= appliedSnapshot) update({ error: ack.error.message });
         });
       },
       onUpdate: (b) => show(view.update(b)),
@@ -279,28 +307,37 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
         show(view.remove(busId, version));
       },
       onConnection: (isConnected) => {
-        if (active && (scope.kind !== 'platformFleet' || !isConnected)) setConnected(isConnected);
+        if (!active) return;
+        if (isConnected) {
+          update({ transportConnected: true });
+          return;
+        }
+        subscriptionGeneration += 1;
+        subscriptionPending = false;
+        subscriptionReady = false;
+        update({ connected: false, transportConnected: false });
       },
       onAuthError: (message) => {
         if (!active) return;
-        setBuses({});
-        setConnected(false);
-        setError(message);
+        authFailed = true;
+        update({ buses: {}, connected: false, transportConnected: false, error: message });
       }
     };
 
     const load = () => {
+      if (authFailed) return;
       const checkpoint = view.checkpoint();
       const requestId = ++nextSnapshot;
       fetchSnapshot()
         .then((s) => applySnapshot(s.buses, s.serverTime, checkpoint, requestId))
-        .catch((e: Error) => active && requestId >= appliedSnapshot && setError(e.message));
+        .catch((e: Error) => active && !authFailed && requestId >= appliedSnapshot && update({ error: e.message }));
     };
     load();
     connection.add(subscriber);
 
     const poll = setInterval(() => {
-      if (scope.kind !== 'platformFleet' && connection.isConnected()) return;
+      if (authFailed || (scope.kind !== 'platformFleet' && subscriptionReady)) return;
+      if (!subscriptionReady) subscriber.subscribe();
       const checkpoint = view.checkpoint();
       const requestId = ++nextSnapshot;
       fetchSnapshot()
@@ -313,9 +350,8 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       clearInterval(poll);
       if (scope.kind === 'route') connection.emit('route:unsubscribe', { routeId: scope.routeId }, () => undefined);
       connection.remove(subscriber);
-      setConnected(false);
-      setBuses({});
-      setLoaded(false);
+      offsetRef.current = 0;
+      setFleet(previous => previous?.key === scopeKey ? undefined : previous);
     };
     // scopeKey captures the scope identity. The scope object is read once per key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -326,13 +362,14 @@ export function useLiveBuses(scope: LiveScope, thresholdsOverride?: FreshnessThr
       tripActive: b.tripActive,
       viewerConnected: connected,
       lastAcceptedAtMs: b.position ? Date.parse(b.position.receivedAt) : null,
+      lastCapturedAtMs: b.position ? Date.parse(b.position.recordedAt) : undefined,
       accuracyM: b.position?.accuracyM ?? null,
       nowMs,
       thresholds
     });
 
-  const visible = Object.values(buses).filter((b) => !(scope.kind === 'route' && scope.hideDisabled === true && b.busStatus === 'disabled'));
-  return { buses: visible.sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, loaded, error, statusOf, nowMs };
+  const visible = Object.values(buses).filter((b) => !(scope?.kind === 'route' && scope.hideDisabled === true && b.busStatus === 'disabled'));
+  return { buses: visible.map(bus => currentForecast(bus, statusOf(bus), nowMs)).sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, transportConnected, loaded, error, statusOf, nowMs };
 }
 
 

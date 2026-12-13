@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useBeforeUnload, useBlocker, useLocation, useSearchParams } from 'react-router-dom';
 import { NewRouteBuilder } from '../../components/admin/NewRouteBuilder';
+import { ExistingStopPlaceLookup } from '../../components/admin/StopPlaceLookup';
 import { RoutePreview } from '../../components/admin/RoutePreview';
 import { checkStops, type StopDraft, type PositionedStop } from '../../lib/routeStops';
 import { AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, useFocusTarget, type AdminNoticeMessage } from '../../components/admin/adminShared';
@@ -231,7 +232,9 @@ export function RoutesPage() {
 
       <section className="admin-card" aria-labelledby="create-route-heading">
         <h2 id="create-route-heading">Create a route</h2>
-        <NewRouteBuilder busy={saving !== null} creating={saving === 'create'} editorDirty={editorDirty}
+        <NewRouteBuilder knownStops={list.data?.routes.flatMap(r => r.stops.map(s => ({
+          name: s.name, lat: s.lat, lng: s.lng, route: r.name
+        }))) ?? []} busy={saving !== null} creating={saving === 'create'} editorDirty={editorDirty}
           onDirtyChange={setNewRouteDirty} onCreate={create} />
       </section>
 
@@ -313,6 +316,15 @@ export function RoutesPage() {
                         <label htmlFor={`stop-name-${i}`}>Stop {i + 1} name</label>
                         <input id={`stop-name-${i}`} maxLength={120} required value={s.name} onChange={(e) => updateStop(i, 'name', e.target.value)} />
                       </div>
+                      <ExistingStopPlaceLookup key={JSON.stringify([route.id, i, s])} query={s.name}
+                        disabled={saving !== null} label={`Stop ${i + 1}`} onSelect={(match) => {
+                          // Do not change a saving form or announce a selection for a stale draft.
+                          if (saving !== null || drafts[i] !== s) return;
+                          setDrafts((previous) => previous.map((row, j) => j === i && row === s
+                            ? { ...row, lat: String(match.lat), lng: String(match.lng) } : row));
+                          setEditorMsg({ tone: 'success', text: `Place selected: ${match.label}. Save stops to apply.` });
+                          document.getElementById(`stop-name-${i}`)?.focus();
+                        }} />
                       <div className="admin-field">
                         <label htmlFor={`stop-lat-${i}`}>Latitude</label>
                         <input id={`stop-lat-${i}`} inputMode="decimal" required value={s.lat} onChange={(e) => updateStop(i, 'lat', e.target.value)} />

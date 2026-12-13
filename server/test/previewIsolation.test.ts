@@ -1,0 +1,48 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import proxy from '../../client/api/proxy.js';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+it('fails before forwarding credentials when a preview inherits the production origin', async () => {
+  vi.stubEnv('VERCEL_ENV', 'preview');
+  vi.stubEnv('CAMPUSBUS_BACKEND_ORIGIN', 'https://campus-bus-klef.onrender.com');
+  vi.stubEnv('API_PROXY_SECRET', 'x'.repeat(40));
+  const upstream = vi.fn();
+  vi.stubGlobal('fetch', upstream);
+  const res = { statusCode: 0, setHeader: vi.fn(), end: vi.fn() };
+  await proxy({ url: '/?__campusbus_path=auth/signup', method: 'POST', headers: {} }, res);
+  expect(res.statusCode).toBe(503);
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+it('allows the isolated socket only on the exact integration preview alias', async () => {
+  const { readFile } = await import('node:fs/promises');
+  type HostMatch = { type: string; value: string };
+  type RoutePolicy = {
+    has?: HostMatch[];
+    missing?: HostMatch[];
+    headers?: Record<string, string>;
+  };
+  const { routes } = JSON.parse(await readFile(new URL('../../client/vercel.json', import.meta.url), 'utf8')) as { routes: RoutePolicy[] };
+  const cspFor = (host: string) => {
+    const matches = ({ value }: HostMatch) => new RegExp(`^(?:${value})$`).test(host);
+    return routes.filter((route) => route.headers?.['Content-Security-Policy']
+      && (route.has ?? []).every(matches)
+      && (route.missing ?? []).every((condition) => !matches(condition)))
+      .map((route) => route.headers?.['Content-Security-Policy'] ?? '');
+  };
+  const preview = 'campus-bus-yjtp-git-integration-re-abab9c-nitishsolves-projects.vercel.app';
+  const isolated = 'wss://campus-bus-isolated-release-preview.onrender.com';
+  const production = 'wss://campus-bus-klef.onrender.com';
+  expect(cspFor(preview)).toHaveLength(1);
+  expect(cspFor(preview)[0]).toContain(isolated);
+  expect(cspFor(preview)[0]).not.toContain(production);
+  for (const host of ['mycampusbus.vercel.app', 'unrelated.vercel.app', `${preview}.invalid`]) {
+    expect(cspFor(host)).toHaveLength(1);
+    expect(cspFor(host)[0]).toContain(production);
+    expect(cspFor(host)[0]).not.toContain(isolated);
+  }
+});

@@ -214,6 +214,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
     res.json({
       accepted: result.accepted,
       ...(result.reason ? { reason: result.reason } : {}),
+      ...(result.acceptedAt ? { acceptedAt: result.acceptedAt } : {}),
       nextStopIndex: result.nextStopIndex,
       completed: result.completed,
       serverTime: new Date().toISOString()
@@ -242,7 +243,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
       await client.query('UPDATE bus_live SET version = version + 1, updated_at = now() WHERE bus_id = $1 AND trip_id = $2', [bus.id, id]);
       return bus.id;
     });
-    const bus = await getBusLive(db, busId);
+    const bus = await getBusLive(db, busId, config.thresholds);
     if (bus) hub.publishBus(bus, me.collegeId, me.id);
     res.json({ passengers });
   });
