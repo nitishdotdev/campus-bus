@@ -2,7 +2,7 @@ import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
 import { createBrowserRouter, createMemoryRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider, useLocation, useMatch, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './lib/auth';
 import { isDemoPath, pauseProductionLiveForDemo } from './lib/api';
-import { endDemoWorkspace } from './demo/store';
+import { endLoadedDemoWorkspace } from './lib/demoLifecycle';
 import { PlatformAuthProvider } from './lib/platformAuth';
 import { SessionTimeoutDialog } from './components/platform/SessionTimeoutDialog';
 import { RequireRole } from './components/RequireRole';
@@ -19,10 +19,10 @@ import { SignUp } from './pages/SignUp';
 import { AccountEmailLink, VerifyRecoveryEmail } from './pages/AccountEmailLink';
 import { ChangePassword } from './pages/ChangePassword';
 import { DemoLanding } from './pages/demo/DemoLanding';
-import { DemoSession } from './demo/DemoSession';
 import { usePath } from './lib/rolePath';
 
 const PlatformLogin = lazy(() => import('./pages/platform/PlatformLogin').then((m) => ({ default: m.PlatformLogin })));
+const DemoSession = lazy(() => import('./demo/DemoSession').then((m) => ({ default: m.DemoSession })));
 const PlatformDashboard = lazy(() => import('./pages/platform/PlatformDashboard').then((m) => ({ default: m.PlatformDashboard })));
 const BusChat = lazy(() => import('./pages/student/BusChat').then((m) => ({ default: m.BusChat })));
 const ChatReports = lazy(() => import('./pages/admin/ChatReports').then((m) => ({ default: m.ChatReports })));
@@ -88,7 +88,7 @@ function DemoNavigationBoundary() {
   const previous = useRef(false);
   useLayoutEffect(() => {
     if (demo) pauseProductionLiveForDemo();
-    else if (previous.current) endDemoWorkspace();
+    else if (previous.current) endLoadedDemoWorkspace();
     previous.current = demo;
   }, [demo]);
   return null;

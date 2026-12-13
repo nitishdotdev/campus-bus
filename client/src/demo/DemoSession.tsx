@@ -2,10 +2,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, setDemoTransport } from '../lib/api';
 import { AuthContext, type AuthState, type SessionUser } from '../lib/auth';
+import { registerDemoCleanup } from '../lib/demoLifecycle';
 import { PathBaseContext } from '../lib/rolePath';
 import { handleDemoRequest } from './adapter';
 import { endDemoWorkspace, ensureDemoWorkspace, isDemoExpired, startDemoWorkspace } from './store';
 import './demo.css';
+
+registerDemoCleanup(endDemoWorkspace);
 
 // The visitor's demo session for one dashboard role. It supplies a synthetic signed-in user to the real
 // dashboard, routes API calls to the in-memory demo transport, and shows the Demo Mode bar. The real
