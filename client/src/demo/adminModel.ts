@@ -1,5 +1,5 @@
 import {
-  DEMO_ANNOUNCEMENTS, DEMO_BUSES, DEMO_CAMPUS, DEMO_ROUTES, DEMO_SERVICE_NOTICES,
+  DEMO_ANNOUNCEMENTS, DEMO_BUSES, DEMO_CAMPUS, DEMO_ROUTES, DEMO_SERVICE_NOTICES, DEMO_VISITOR_DRIVER_NAME,
   type DemoStopFixture
 } from './fixtures';
 
@@ -48,6 +48,7 @@ export interface AdminDriver {
 }
 
 export interface AdminAssignment {
+  acknowledgedAt?: string;
   id: number;
   driverId: number;
   busId: number;
@@ -164,7 +165,7 @@ export function seedAdminState(startedAt: number): DemoAdminState {
     status: 'active',
     archived: false
   }));
-  drivers.push({ id: VISITOR_DRIVER_ID, name: 'Demo Driver', email: 'driver@demo.example', status: 'active', archived: false });
+  drivers.push({ id: VISITOR_DRIVER_ID, name: DEMO_VISITOR_DRIVER_NAME, email: 'driver@demo.example', status: 'active', archived: false });
 
   const visitorBus = DEMO_BUSES.find((bus) => bus.id === VISITOR_BUS_ID);
   const assignments: AdminAssignment[] = [

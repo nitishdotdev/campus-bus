@@ -83,7 +83,7 @@ function assignmentPayload(ctx: Pick<Context, 'workspace' | 'nowMs'>) {
     assignment: bus && route && assignmentId !== null
       ? {
           id: assignmentId,
-          acknowledgedAt: workspace.driver.acknowledgedAt,
+          acknowledgedAt: workspace.admin.assignments.find(item => item.id === assignmentId)?.acknowledgedAt ?? null,
           busId: bus.id,
           busCode: bus.code,
           routeId: route.id,
@@ -362,8 +362,9 @@ const ROUTES: Route[] = [
     handler: ({ params, nowMs, workspace }) => {
       const assignmentId = visitorAssignmentId(workspace.admin);
       if (assignmentId === null || positiveInt(Number(params[0]), 'Assignment') !== assignmentId) fail(404, 'NOT_FOUND', 'That assignment is not yours.');
-      workspace.driver.acknowledgedAt ??= new Date(nowMs).toISOString();
-      return { acknowledgedAt: workspace.driver.acknowledgedAt };
+      const assignment = workspace.admin.assignments.find(item => item.id === assignmentId)!;
+      assignment.acknowledgedAt ??= new Date(nowMs).toISOString();
+      return { acknowledgedAt: assignment.acknowledgedAt };
     }
   },
   {
@@ -378,7 +379,9 @@ const ROUTES: Route[] = [
       const busId = driverBusId(workspace);
       const bus = demoBusStates(workspace, nowMs).find((candidate) => candidate.busId === busId);
       if (!bus || bus.busStatus !== 'active' || bus.routeId === null) fail(409, 'BUS_DISABLED', 'Your bus is not available for trips.');
-      if (findRoute(workspace, bus.routeId)?.status !== 'active') fail(409, 'ROUTE_DISABLED', 'Your route is disabled.');
+      const route = findRoute(workspace, bus.routeId);
+      if (route?.status !== 'active') fail(409, 'ROUTE_DISABLED', 'Your route is disabled.');
+      if (route.stops.length < 2) fail(409, 'ROUTE_INCOMPLETE', 'Add at least two stops before starting a trip.');
       if (bus.tripId) fail(409, 'TRIP_ACTIVE', 'A trip is already running for your bus.');
       // Demo trips always use simulated GPS: the visitor's device location is never read in the demo.
       const tripId = beginTrip(workspace, busId, nowMs);
@@ -387,7 +390,7 @@ const ROUTES: Route[] = [
           id: tripId,
           source: 'simulated',
           lastSeq: 0,
-          nextStopIndex: 0,
+          nextStopIndex: demoBusStates(workspace, nowMs, route.id).find(item => item.tripId === tripId)!.nextStopIndex,
           startedAt: new Date(nowMs).toISOString()
         }
       };
@@ -496,10 +499,10 @@ const ROUTES: Route[] = [
       const driverBus = visitorBusId(workspace.admin);
       const live = demoBusStates(workspace, nowMs).find((bus) => bus.busId === driverBus);
       const all = workspace.tripLog
-        .filter((trip) => status === 'all' || trip.status === status)
+        .filter((trip) => trip.driverId === workspace.admin.visitorDriverId && (status === 'all' || trip.status === status))
         .map((trip) => {
           const bus = findBus(workspace, trip.busId);
-          const route = bus ? findRoute(workspace, bus.routeId) : undefined;
+          const route = workspace.admin.routes.find(item => item.id === trip.routeId);
           return {
             id: trip.id,
             status: trip.status,

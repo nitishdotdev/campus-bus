@@ -10,6 +10,7 @@ import { AdminIcon, type AdminIconName } from './AdminIcons';
 import { AdminPortrait, SidebarFoliage } from './AdminArt';
 import { AdminLiveContext, type AdminLive } from './adminContext';
 import '../../styles/admin.css';
+import '../../demo/adminDesk.css';
 
 interface NavEntry {
   to: string;
@@ -278,6 +279,14 @@ export function AdminLayout() {
                     </NavLink>
                   </li>
                 ))}
+                {demo && (
+                  <li>
+                    <NavLink to={path('/admin/alerts')} className={({ isActive }) => `admin-nav-link${isActive ? ' is-active' : ''}`}>
+                      <AdminIcon name="alert" />
+                      <span>Incidents{openCount > 0 ? ` (${openCount})` : ''}</span>
+                    </NavLink>
+                  </li>
+                )}
               </ul>
             </nav>
             <button className="admin-logout" type="button" onClick={onSignOut} disabled={signingOut}>

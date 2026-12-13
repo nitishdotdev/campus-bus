@@ -5,13 +5,15 @@ import { etaLabel, nextDeparture, useAccessibleFleet } from '../../lib/studentDa
 import { useStudent } from '../../components/student/StudentLayout';
 import { Icon } from '../../components/student/Icons';
 import { StatusBadge } from '../../components/StatusBadge';
-import { usePath } from '../../lib/rolePath';
+import { useIsDemo, usePath } from '../../lib/rolePath';
+import { demoBusName } from '../../demo/fixtures';
 
 type TripFilter = 'all' | 'live' | 'active' | 'scheduled' | 'inactive';
 type FleetBus = ReturnType<typeof useAccessibleFleet>['buses'][number];
 type StopLike = { name: string; position: number };
 
 export function AvailableBusesPage() {
+  const isDemo = useIsDemo();
   const { routes, routesError, savedRoutes, savedRoutesError, savingRoute, toggleSavedRoute } = useStudent();
   const fleet = useAccessibleFleet(routes);
   const [query, setQuery] = useState('');
@@ -39,7 +41,7 @@ export function AvailableBusesPage() {
       if (boarding && !route?.stops.some((stop) => stop.name === boarding)) return false;
       if (destination && route?.stops.at(-1)?.name !== destination) return false;
       if (!q) return true;
-      return [b.busCode, b.registrationNumber ?? '', b.routeName, route?.code ?? '', ...(route?.stops.map((stop) => stop.name) ?? [])]
+      return [b.busCode, (isDemo && demoBusName(b.busId, b.busCode)) || '', b.registrationNumber ?? '', b.routeName, route?.code ?? '', ...(route?.stops.map((stop) => stop.name) ?? [])]
         .some((value) => value.toLowerCase().includes(q));
     });
     if (sort === 'live') chosen.sort((a, b) => Number(b.status === 'LIVE') - Number(a.status === 'LIVE'));
@@ -53,7 +55,7 @@ export function AvailableBusesPage() {
       chosen.sort((a, b) => (order.get(a.routeId ?? -1) ?? '9').localeCompare(order.get(b.routeId ?? -1) ?? '9'));
     }
     return chosen;
-  }, [fleet.buses, routes, query, trip, savedRoutes, savedOnly, boarding, destination, sort]);
+  }, [fleet.buses, routes, query, trip, savedRoutes, savedOnly, boarding, destination, sort, isDemo]);
 
   const loading = routes === null && !routesError || (routes !== null && !fleet.loaded);
   const filtersActive = Boolean(query || trip !== 'all' || savedOnly || boarding || destination || sort !== 'bus');
@@ -144,6 +146,8 @@ function BusCard({ bus: b, stops, isSaved, savesReady, saving, onToggleSaved }: 
   onToggleSaved: () => void;
 }) {
   const p = usePath();
+  const isDemo = useIsDemo();
+  const friendlyName = isDemo ? demoBusName(b.busId, b.busCode) : undefined;
   // Only an active, unfinished trip has a next stop. Only that one stop is highlighted.
   const nextName = b.tripActive && !b.completed ? b.nextStopName ?? null : null;
   const nextIndex = b.tripActive && !b.completed ? b.nextStopIndex : -1;
@@ -156,7 +160,8 @@ function BusCard({ bus: b, stops, isSaved, savesReady, saving, onToggleSaved }: 
     <li className="nb-card nb-bus-card">
       <div className="nb-bus-card-head">
         <div>
-          <h2 className="nb-card-title">{b.busCode}</h2>
+          <h2 className="nb-card-title">{friendlyName ?? b.busCode}</h2>
+          {friendlyName && <small className="nb-muted">Bus {b.busCode}</small>}
           <p className="nb-bus-card-route">{b.routeName}</p>
         </div>
         <StatusBadge status={b.status} />

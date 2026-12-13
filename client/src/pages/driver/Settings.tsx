@@ -39,7 +39,7 @@ export function DriverSettingsPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="settings-title" className="nb-page-title">Settings</h1>
-          <p className="nb-muted">Account, appearance and sign-in for this device.</p>
+          {!isDemo && <p className="nb-muted">Account, appearance and sign-in for this device.</p>}
         </div>
       </div>
 
@@ -52,11 +52,11 @@ export function DriverSettingsPage() {
             <div><dt>Role</dt><dd>Driver</dd></div>
             <div><dt>Assigned bus</dt><dd>{d.data?.assignment?.busCode ?? 'None assigned'}</dd></div>
           </dl>
-          <p className="nb-fineprint">Driver accounts are created by the transport office. Name and email changes go through the office.</p>
+          {!isDemo && <p className="nb-fineprint">Driver accounts are created by the transport office. Name and email changes go through the office.</p>}
         </div>
       </section>
 
-      <section className="nb-panel" aria-labelledby="theme-heading">
+      {!isDemo && <section className="nb-panel" aria-labelledby="theme-heading">
         <PanelHead tone="sky" icon="sun" title="Appearance" id="theme-heading" />
         <div className="nb-panel-body">
           <fieldset className="nb-filter">
@@ -71,17 +71,20 @@ export function DriverSettingsPage() {
             </label>
           </fieldset>
         </div>
-      </section>
+      </section>}
 
       <section className="nb-panel" aria-labelledby="gps-settings-heading">
         <PanelHead tone="green" icon="pin" title="Location and tracking" id="gps-settings-heading" />
         <div className="nb-panel-body">
+          {isDemo ? <p>Simulated in this tab. No device GPS or location permission is needed.</p> : <>
           <p>Location permission: <strong>{permissionText(d.telemetry)}</strong></p>
           <p className="nb-muted">Location is shared only during an active trip, using your browser's GPS. Change the permission in your browser's site settings.</p>
+          </>}
           <Link className="nb-btn" to={p('/driver/live-location')}>Open Live Location</Link>
         </div>
       </section>
 
+      {!isDemo && <>
       <FeatureUnavailable
         title="Notification preferences"
         reason="CampusBus does not store notification preferences yet, so they cannot be changed here."
@@ -90,9 +93,9 @@ export function DriverSettingsPage() {
       <section className="nb-panel" aria-labelledby="security-heading">
         <PanelHead tone="pink" icon="lock" title="Account security" id="security-heading" />
         <div className="nb-panel-body">
-          {!isDemo && <p>To change your password, use the password page. It also ends your other sessions.</p>}
+          <p>To change your password, use the password page. It also ends your other sessions.</p>
           <div className="nb-inline-actions">
-            {!isDemo && <Link className="nb-btn" to="/account/password">Change password</Link>}
+            <Link className="nb-btn" to="/account/password">Change password</Link>
             <button type="button" className="nb-btn nb-btn-danger" onClick={doSignOut} disabled={signingOut}>
               {signingOut ? 'Signing out…' : 'Sign out on this device'}
             </button>
@@ -100,6 +103,7 @@ export function DriverSettingsPage() {
           {error && <p className="nb-alert nb-alert-error" role="alert">{error}</p>}
         </div>
       </section>
+      </>}
     </section>
   );
 }

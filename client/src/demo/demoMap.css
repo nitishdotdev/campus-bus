@@ -1,0 +1,41 @@
+.leaflet-container.demo-corridor {
+  background: #eae9df;
+  --demo-pin-ink: #161616;
+  --demo-pin-paper: #fffdf8;
+  --demo-pin-highlight: #ffe047;
+}
+.demo-corridor .demo-place {
+  color: #38372f;
+  text-align: center;
+  pointer-events: none;
+  font: 700 12px/20px var(--font, system-ui);
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+}
+.demo-corridor .demo-bus-hit {
+  background: transparent;
+  border: 0;
+  display: grid;
+  justify-items: center;
+  align-items: start;
+}
+.demo-corridor .demo-bus-pin {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  background: var(--demo-pin-highlight);
+  color: var(--demo-pin-ink);
+  border: 2px solid var(--demo-pin-ink);
+  border-radius: 50% 50% 50% 3px;
+  transform: rotate(-45deg);
+  box-shadow: -1px 1px 0 var(--demo-pin-ink);
+}
+.demo-corridor .demo-bus-pin svg { transform: rotate(45deg); }
+.demo-corridor .demo-chosen .demo-bus-pin {
+  color: var(--demo-pin-highlight);
+  background: var(--demo-pin-ink);
+  outline: 2px solid var(--demo-pin-paper);
+  box-shadow: 0 0 0 4px var(--demo-pin-ink);
+}
+.demo-corridor .demo-bus-hit:focus-visible { outline: 3px solid #0047ff; outline-offset: 2px; }
