@@ -105,6 +105,54 @@ describe('shared College Admin demo workspace', () => {
   beforeEach(() => { startDemoWorkspace(); });
   afterEach(endDemoWorkspace);
 
+  it('shows the same seeded trips in the fleet, trip log and reports without leaking them into driver history', async () => {
+    const { buses } = await handleDemoRequest('GET', '/api/buses') as { buses: { tripId: number | null }[] };
+    const activeIds = buses.flatMap(bus => bus.tripId === null ? [] : [bus.tripId]);
+    const { items } = await handleDemoRequest('GET', '/api/admin/trips?status=active') as { items: { id: number }[] };
+    expect(items.map(trip => trip.id).sort()).toEqual(activeIds.sort());
+    await expect(handleDemoRequest('GET', '/api/admin/reports')).resolves.toMatchObject({
+      trips: { active: activeIds.length }, fleet: { busesOnTripNow: activeIds.length }
+    });
+    await expect(handleDemoRequest('GET', '/api/driver/trips?status=active')).resolves.toMatchObject({ total: 0 });
+  });
+
+  it('carries assignment acknowledgments into Admin and clears them on reassignment', async () => {
+    const { acknowledgedAt } = await handleDemoRequest('POST', '/api/driver/assignments/1/acknowledge') as { acknowledgedAt: string };
+    expect(acknowledgedAt).toBeTruthy();
+    await expect(handleDemoRequest('GET', '/api/admin/assignments')).resolves.toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({ id: 1, acknowledgedAt })])
+    });
+    const ws = currentWorkspace()!;
+    const { assignmentId } = await handleDemoRequest('POST', '/api/admin/assignments', {
+      replacesAssignmentId: 1, driverId: ws.admin.visitorDriverId, busId: 5, routeId: DEMO_ROUTES[1]!.id
+    }) as { assignmentId: number };
+    await expect(handleDemoRequest('GET', '/api/driver/assignment')).resolves.toMatchObject({
+      assignment: { id: assignmentId, acknowledgedAt: null, routeName: DEMO_ROUTES[1]!.name }
+    });
+    await expect(handleDemoRequest('GET', '/api/driver/notifications')).resolves.toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({ assignmentId, kind: 'assigned', assignmentActive: true }),
+        expect.objectContaining({ assignmentId: 1, kind: 'revoked', assignmentActive: false })])
+    });
+    const trips = await handleDemoRequest('GET', '/api/driver/trips?status=ended') as { items: { routeName: string }[] };
+    expect(trips.items.map(item => item.routeName)).toEqual([DEMO_ROUTES[0]!.name, DEMO_ROUTES[0]!.name]);
+  });
+
+  it('propagates driver start and admin revocation to all readers, then resets the full workspace', async () => {
+    const { trip } = await handleDemoRequest('POST', '/api/driver/trips', { source: 'simulated' }) as { trip: { id: number; nextStopIndex: number } };
+    const fleet = await handleDemoRequest('GET', '/api/buses') as { buses: { busId: number; nextStopIndex: number }[] };
+    expect(fleet.buses.find(bus => bus.busId === 5)).toMatchObject({ tripId: trip.id, nextStopIndex: trip.nextStopIndex, tripActive: true });
+    await expect(handleDemoRequest('GET', '/api/admin/trips?status=active')).resolves.toMatchObject({ total: 5 });
+    await handleDemoRequest('PATCH', '/api/admin/assignments/1', { active: false });
+    await expect(handleDemoRequest('GET', '/api/driver/assignment')).resolves.toMatchObject({ assignment: null, activeTrip: null });
+    await expect(handleDemoRequest('GET', '/api/buses')).resolves.toMatchObject({
+      buses: expect.arrayContaining([expect.objectContaining({ busId: 5, tripActive: false, position: null, forecast: null })])
+    });
+    await expect(handleDemoRequest('GET', '/api/admin/trips?status=active')).resolves.toMatchObject({ total: 4 });
+    startDemoWorkspace();
+    await expect(handleDemoRequest('GET', '/api/driver/assignment')).resolves.toMatchObject({ assignment: { id: 1 }, activeTrip: null });
+    await expect(handleDemoRequest('GET', '/api/driver/trips?status=ended')).resolves.toMatchObject({ total: 2 });
+  });
+
   it('publishes and archives a demo announcement for Dashboard readers', async () => {
     const created = await handleDemoRequest('POST', '/api/admin/announcements', {
       title: 'Library stop notice', body: 'A simulated service notice.'

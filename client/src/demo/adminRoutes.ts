@@ -126,7 +126,7 @@ function assignmentDto(admin: Admin, assignment: AdminAssignment) {
     active: assignment.active,
     createdAt: iso(assignment.createdAtMs),
     endedAt: assignment.endedAtMs === null ? null : iso(assignment.endedAtMs),
-    acknowledgedAt: null,
+    acknowledgedAt: assignment.acknowledgedAt ?? null,
     driverId: assignment.driverId,
     driverName: driver?.name ?? null,
     busId: assignment.busId,
@@ -145,7 +145,7 @@ function driverUserDto(admin: Admin, driverId: number) {
 
 function tripDto(ws: DemoWorkspace, trip: TripLogEntry, nowMs: number) {
   const bus = ws.admin.buses.find((candidate) => candidate.id === trip.busId);
-  const route = ws.admin.routes.find((candidate) => candidate.id === bus?.routeId);
+  const route = ws.admin.routes.find((candidate) => candidate.id === trip.routeId);
   const runtime = ws.runtimes.get(trip.busId);
   const running = trip.status === 'active' && runtime?.tripId === trip.id;
   const live = running ? demoBusStates(ws, nowMs, route?.id).find((candidate) => candidate.tripId === trip.id) : undefined;
@@ -159,7 +159,7 @@ function tripDto(ws: DemoWorkspace, trip: TripLogEntry, nowMs: number) {
     lastSeq: running ? (runtime?.lastSeq ?? 0) : 0,
     busCode: bus?.code ?? null,
     routeCode: route?.code ?? null,
-    driverName: bus ? assignedDriverName(ws.admin, bus.id) : null
+    driverName: ws.admin.drivers.find(driver => driver.id === trip.driverId)?.name ?? null
   };
 }
 
@@ -207,10 +207,28 @@ function findDriverRecord(admin: Admin, id: number) {
   return driver;
 }
 
+function notifyAssignment(ws: DemoWorkspace, assignment: AdminAssignment, nowMs: number): void {
+  if (assignment.driverId !== ws.admin.visitorDriverId) return;
+  const route = ws.admin.routes.find(item => item.id === assignment.routeId);
+  const bus = ws.admin.buses.find(item => item.id === assignment.busId);
+  if (!bus || !route) return;
+  const notices = ws.driver.notifications;
+  for (const notice of notices) {
+    if (notice.assignmentId === assignment.id) notice.assignmentActive = assignment.active;
+  }
+  notices.unshift({
+    id: (notices[0]?.id ?? 0) + 1, kind: assignment.active ? 'assigned' : 'revoked',
+    busCode: bus.code, routeName: route.name, firstStop: route.stops[0]?.name ?? null,
+    lastStop: route.stops.at(-1)?.name ?? null, createdAt: iso(nowMs), readAt: null,
+    assignmentId: assignment.id, assignmentActive: assignment.active
+  });
+}
+
 function endAssignment(ws: DemoWorkspace, assignment: AdminAssignment, nowMs: number): void {
   if (activeTripOnBus(ws, assignment.busId, nowMs)) fail(409, 'TRIP_ACTIVE', 'End the running trip before changing this assignment.');
   assignment.active = false;
   assignment.endedAtMs = nowMs;
+  notifyAssignment(ws, assignment, nowMs);
 }
 
 function codeTaken(admin: Admin, code: string, exceptRouteId?: number): boolean {
@@ -298,7 +316,7 @@ function reportsFor(ws: DemoWorkspace, nowMs: number, days: number) {
     },
     routes: admin.routes.filter((route) => !route.archived).map((route) => {
       const busIds = new Set(admin.buses.filter((bus) => bus.routeId === route.id).map((bus) => bus.id));
-      const routeTrips = trips.filter((item) => busIds.has(item.trip.busId));
+      const routeTrips = trips.filter((item) => item.trip.routeId === route.id);
       return {
         routeId: route.id,
         routeCode: route.code,
@@ -311,7 +329,7 @@ function reportsFor(ws: DemoWorkspace, nowMs: number, days: number) {
     }),
     drivers: admin.drivers.filter((driver) => !driver.archived).map((driver) => {
       const busId = admin.assignments.find((item) => item.active && item.driverId === driver.id)?.busId;
-      const driverTrips = trips.filter((item) => busId !== undefined && item.trip.busId === busId);
+      const driverTrips = trips.filter((item) => item.trip.driverId === driver.id);
       const last = driverTrips.reduce<number | null>((latest, item) => (latest === null || item.startedMs > latest ? item.startedMs : latest), null);
       return {
         driverId: driver.id,
@@ -469,8 +487,7 @@ export const ADMIN_ROUTES: Route[] = [
         for (const assignment of workspace.admin.assignments) {
           if (!assignment.active || assignment.driverId !== id) continue;
           if (typeof workspace.runtimes.get(assignment.busId)?.tripId === 'number') finishTrip(workspace, assignment.busId, nowMs);
-          assignment.active = false;
-          assignment.endedAtMs = nowMs;
+          endAssignment(workspace, assignment, nowMs);
         }
       }
       recordAudit(workspace.admin, input.status === 'disabled' ? 'driver.disabled' : 'driver.enabled', 'user', id, nowMs);
@@ -808,6 +825,7 @@ export const ADMIN_ROUTES: Route[] = [
       bus.routeId = routeId;
       const assignment: AdminAssignment = { id: admin.nextAssignmentId++, driverId, busId, routeId, active: true, createdAtMs: nowMs, endedAtMs: null };
       admin.assignments.push(assignment);
+      notifyAssignment(workspace, assignment, nowMs);
       recordAudit(admin, 'assignment.created', 'assignment', assignment.id, nowMs);
       if (replaced) recordAudit(admin, 'assignment.ended', 'assignment', replaced.id, nowMs);
       return { assignmentId: assignment.id };

@@ -48,6 +48,7 @@ export interface AdminDriver {
 }
 
 export interface AdminAssignment {
+  acknowledgedAt?: string;
   id: number;
   driverId: number;
   busId: number;
