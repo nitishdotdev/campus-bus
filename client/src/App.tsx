@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useMatch, useSearchParams } from 'react-router-dom';
+import { createBrowserRouter, createMemoryRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useMatch, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './lib/auth';
 import { PlatformAuthProvider } from './lib/platformAuth';
 import { SessionTimeoutDialog } from './components/platform/SessionTimeoutDialog';
@@ -9,6 +9,7 @@ import { Landing } from './pages/Landing';
 import { PublicLayout } from './components/public/PublicLayout';
 import { PublicMetadata } from './components/public/PublicMetadata';
 import { About, CodeOfConduct, Contact, FrequentlyAskedQuestions, HowItWorks, Privacy, Terms } from './pages/PublicPages';
+import { Features, ForColleges, ForDrivers, ForStudents, LiveBusTracking } from './pages/ProductPages';
 import { ChooseRole } from './pages/ChooseRole';
 import { PublicAuth } from './components/auth/AuthLayout';
 import { SignIn } from './pages/SignIn';
@@ -56,7 +57,7 @@ function PlatformAuthRoutes() {
   return <PlatformAuthProvider><Outlet /></PlatformAuthProvider>;
 }
 
-const router = createBrowserRouter(createRoutesFromElements(
+const routes = createRoutesFromElements(
   <Route element={<>
     <PublicMetadata />
     <Suspense fallback={<BrandedLoading />}>
@@ -72,6 +73,11 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="/contact" element={<Contact />} />
       <Route path="/faq" element={<FrequentlyAskedQuestions />} />
       <Route path="/code-of-conduct" element={<CodeOfConduct />} />
+      <Route path="/features" element={<Features />} />
+      <Route path="/live-bus-tracking" element={<LiveBusTracking />} />
+      <Route path="/for-students" element={<ForStudents />} />
+      <Route path="/for-drivers" element={<ForDrivers />} />
+      <Route path="/for-colleges" element={<ForColleges />} />
     </Route>
     <Route path="/choose-role" element={<PublicAuth><ChooseRole /></PublicAuth>} />
     <Route path="/signup" element={<PublicAuth><SignUp /></PublicAuth>} />
@@ -124,8 +130,14 @@ const router = createBrowserRouter(createRoutesFromElements(
     </Route>
     <Route path="*" element={<main id="main" className="page"><CampusBusLogo size={64} alt="CampusBus" /><h1>Page not found</h1><p><a href="/">Go to the start page</a></p></main>} />
   </Route>
-));
+);
 
-export function App() {
+export function createAppRouter(initialPublicPath?: string) {
+  return initialPublicPath === undefined
+    ? createBrowserRouter(routes)
+    : createMemoryRouter(routes, { initialEntries: [initialPublicPath] });
+}
+
+export function App({ router }: { router: ReturnType<typeof createAppRouter> }) {
   return <AuthProvider><RouterProvider router={router} /></AuthProvider>;
 }

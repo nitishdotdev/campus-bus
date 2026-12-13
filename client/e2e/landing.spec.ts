@@ -10,6 +10,9 @@ for (const width of widths) {
     await page.evaluate(() => document.fonts.ready);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Never miss your campus bus again.');
     await expect(page.getByRole('link', { name: 'Track My Bus' })).toBeVisible();
+    const highlights = page.getByRole('list', { name: 'CampusBus highlights' });
+    await expect(highlights).toBeVisible();
+    await expect(highlights.getByRole('listitem')).toHaveText(['Live GPS', 'Real-time', '3 roles']);
     await expect(page.getByRole('heading', { name: 'Built for 3 roles' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
@@ -104,12 +107,12 @@ test('mobile menu, keyboard navigation, FAQ and reduced motion', async ({ page }
   await page.keyboard.press('Enter');
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Features' })).toBeFocused();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Features', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await menu.click();
-  await page.getByRole('link', { name: 'Features' }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Features', exact: true }).click();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeHidden();
   await expect(page.locator('#faq details[open]')).toHaveCount(0);

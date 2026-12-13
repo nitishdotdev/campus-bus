@@ -35,6 +35,11 @@ export function Landing() {
             <AccountLink className="lp-button lp-primary" tracking />
             <Link className="lp-button" to="/about">About CampusBus</Link>
           </div>
+          <ul className="lp-hero-stickers" aria-label="CampusBus highlights">
+            <li className="lp-sticker lp-green">Live GPS</li>
+            <li className="lp-sticker lp-blue">Real-time</li>
+            <li className="lp-sticker lp-pink">3 roles</li>
+          </ul>
         </div>
         <TrackingPreview />
       </div>
@@ -49,6 +54,7 @@ export function Landing() {
             </li>
           ))}
         </ul>
+        <Link className="lp-text-link" to="/features">Explore all CampusBus features</Link>
       </section>
       <section className="lp-section" id="roles" tabIndex={-1} aria-labelledby="roles-title">
         <SectionTitle id="roles-title" title="Built for 3 roles" />
@@ -64,6 +70,7 @@ export function Landing() {
             </li>
           ))}
         </ul>
+        <Link className="lp-text-link" to="/for-colleges">How CampusBus works for colleges</Link>
       </section>
       <section className="lp-final" aria-labelledby="final-title">
         <div className="lp-final-bus"><StreetBus /></div>
@@ -76,7 +83,7 @@ export function Landing() {
       <section className="lp-section lp-faq" id="faq" tabIndex={-1} aria-labelledby="faq-title">
         <h2 id="faq-title" className="lp-sticker lp-primary">FAQ</h2>
         <div className="lp-faq-list">
-          <FaqAnswers />
+          <FaqAnswers summary />
         </div>
       </section>
     </>
