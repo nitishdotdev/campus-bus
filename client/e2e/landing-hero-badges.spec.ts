@@ -6,6 +6,18 @@ const phoneMax = 767;
 const widths = [320, 360, 375, 390, 414, 425, 430, 480, 481, 767, 768, 820, 821, 950, 951, 1024, 1280, 1440, 1920];
 
 test('landing highlights disappear only on phones and clear the hero actions elsewhere', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!PerformanceObserver.supportedEntryTypes.includes('layout-shift')) return;
+    let score = 0;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const shift = entry as PerformanceEntry & { value: number; hadRecentInput: boolean };
+        if (!shift.hadRecentInput) score += shift.value;
+      }
+      document.documentElement.dataset.heroLayoutShift = String(score);
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.evaluate(() => document.fonts.ready);
   const highlights = page.locator('.lp-hero-stickers');
@@ -13,10 +25,12 @@ test('landing highlights disappear only on phones and clear the hero actions els
   const actions = page.locator('.lp-hero-actions');
   const badges = highlights.locator('li');
   await expect(badges).toHaveText(['Live GPS', 'Real-time', '3 roles']);
+  const initialShift = await page.locator('html').getAttribute('data-hero-layout-shift');
+  if (initialShift !== null) expect(Number(initialShift)).toBeLessThan(0.1);
 
   for (const width of widths) {
     await test.step(`${width}px`, async () => {
-      await page.setViewportSize({ width, height: 900 });
+      await page.setViewportSize({ width, height: 844 });
       await expect(actions.getByRole('link', { name: /About CampusBus/i })).toBeVisible();
       await expect(tracking).toBeVisible();
 
@@ -58,6 +72,9 @@ test('landing highlights disappear only on phones and clear the hero actions els
         expect(result.badgesWithinViewport).toBe(true);
         expect(result.badgesOverlap).toBe(false);
         expect(result.previewOverlap).toBe(false);
+      }
+      if (process.env.CAMPUSBUS_CAPTURE === '1' && (width === 390 || width === 1440)) {
+        await page.screenshot({ path: `dashboard-evidence/landing-hero-after-${width}.jpg`, quality: 86, animations: 'disabled' });
       }
     });
   }
