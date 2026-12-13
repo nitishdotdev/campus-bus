@@ -35,9 +35,9 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const staticPage = await browser.newPage({ javaScriptEnabled: false });
   await staticPage.goto(base + '/faq');
-  assert.ok(await staticPage.getByRole('heading', { name: 'Frequently Asked Questions' }).isVisible());
+  await staticPage.getByRole('heading', { name: 'Frequently Asked Questions' }).waitFor({ state: 'visible' });
   await staticPage.getByText('Can CampusBus support multiple colleges?', { exact: true }).click();
-  assert.ok(await staticPage.getByText(/Each college has its own buses, routes/).isVisible());
+  await staticPage.getByText(/Each college has its own buses, routes/).waitFor({ state: 'visible' });
   await staticPage.close();
 
   const page = await browser.newPage();
@@ -52,10 +52,10 @@ try {
   await page.getByText('Main Gate', { exact: false }).filter({ visible: true }).first().waitFor();
   await page.getByRole('link', { name: 'How CampusBus works for colleges' }).click();
   await page.waitForURL(base + '/for-colleges');
-  assert.ok(await page.getByRole('heading', { name: 'Run campus transport from one dashboard' }).isVisible());
+  await page.getByRole('heading', { name: 'Run campus transport from one dashboard' }).waitFor({ state: 'visible' });
   await page.goto(base + '/faq');
   await page.getByText('How do I track my campus bus?', { exact: true }).press('Enter');
-  assert.ok(await page.getByText(/select your bus or route/).isVisible());
+  await page.getByText(/select your bus or route/).waitFor({ state: 'visible' });
   await page.waitForFunction(() => globalThis.document.title === 'Frequently Asked Questions | CampusBus');
   assert.deepEqual(failures, []);
   console.log('Built SEO smoke passed: no-JS FAQ, hydration, demo interaction, navigation.');
