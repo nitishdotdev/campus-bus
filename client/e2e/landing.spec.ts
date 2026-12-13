@@ -1,7 +1,7 @@
 import { expect, test } from './support/test';
 import { accessibilityScan } from './support/accessibility';
 
-const widths = [320, 375, 390, 425, 430, 768, 1024, 1280, 1440, 1920];
+const widths = [320, 360, 375, 390, 425, 430, 768, 1024, 1280, 1440, 1920];
 
 for (const width of widths) {
   test(`landing fits ${width}px without horizontal overflow`, async ({ page }) => {
@@ -29,6 +29,10 @@ for (const width of widths) {
     ] as const) {
       await expect(demos.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', `/demo/${role}`);
     }
+    if (process.env.CAMPUSBUS_CAPTURE === '1' && [390, 768, 1440].includes(width)) {
+      await demos.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `dashboard-evidence/landing-demos-${width}.jpg`, quality: 86, animations: 'disabled' });
+    }
     const rects = await cards.evaluateAll(links => links.map(link => {
       const { top, right, bottom, left, height } = link.getBoundingClientRect();
       return { top, right, bottom, left, height };
@@ -45,6 +49,44 @@ for (const width of widths) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
+
+test('demo cards give pointer and keyboard feedback without moving surrounding content', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  const cards = page.getByRole('region', { name: 'Just exploring? Try a demo.' }).getByRole('link');
+  const student = cards.first();
+  await student.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.fonts.ready);
+  const layout = () => cards.evaluateAll(links => links.map(link => {
+    const card = link as HTMLElement;
+    return [card.offsetTop, card.offsetLeft, card.offsetHeight, card.offsetWidth];
+  }));
+  const before = await layout();
+  if (await page.evaluate(() => matchMedia('(hover: hover) and (pointer: fine)').matches)) {
+    const offset = () => student.evaluate(el => {
+      const transform = getComputedStyle(el).transform;
+      return transform === 'none' ? 0 : new DOMMatrix(transform).m42;
+    });
+    await student.hover();
+    await expect.poll(offset).toBeLessThan(0);
+    await page.mouse.down();
+    await expect.poll(offset).toBeGreaterThan(0);
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+    expect(await layout()).toEqual(before);
+  }
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await student.hover();
+  await expect(student).toHaveCSS('transform', 'none');
+  await expect(student.locator('svg').last()).toHaveCSS('transform', 'none');
+  await student.focus();
+  await page.keyboard.press('Tab');
+  await expect(cards.nth(1)).toBeFocused();
+  await expect(cards.nth(1)).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/demo\/driver(?:\/|$)/);
+});
 
 test('the tracking demo starts in the top half of a typical phone viewport', async ({ page }) => {
   const height = 844;
