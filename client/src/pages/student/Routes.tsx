@@ -57,6 +57,15 @@ export function StudentRouteDetailPage() {
   const route = routes?.find((r) => r.id === routeId) ?? null;
 
   if (routes === null && !routesError) return <p className="nb-loading-line" role="status">Loading route…</p>;
+  if (!route && routesError) {
+    return (
+      <section className="nb-page">
+        <h1 className="nb-page-title">Route unavailable</h1>
+        <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>
+        <Link to={p('/student/routes')}>Back to Saved Routes</Link>
+      </section>
+    );
+  }
   if (!route) {
     return (
       <section className="nb-page">

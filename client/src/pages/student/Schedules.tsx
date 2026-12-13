@@ -43,6 +43,7 @@ export function SchedulesPage() {
   const dateWeekday = dateFilter ? kolkataIsoWeekday(Date.parse(`${dateFilter}T12:00:00+05:30`)) : null;
   const dateFormat = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }), []);
   const todayDate = dateFormat.format(now);
+  const selectedDay = dayFilter ? Number(dayFilter) : null;
   const routeList = useMemo(() => routes ?? [], [routes]);
 
   const rows = useMemo(() => {
@@ -57,11 +58,14 @@ export function SchedulesPage() {
         .some((name) => name.toLowerCase().includes(search))) return [];
       return route.schedules.flatMap((schedule) => {
         if (dateWeekday !== null && !schedule.days.includes(dateWeekday)) return [];
-        if (dayFilter && !schedule.days.includes(Number(dayFilter))) return [];
+        if (selectedDay !== null && (!schedule.days.includes(selectedDay) || (dateWeekday !== null && dateWeekday !== selectedDay))) return [];
+        if (period === 'today' && ((dateFilter && dateFilter !== todayDate) || (selectedDay !== null && selectedDay !== today))) return [];
         if (period === 'today' && !schedule.days.includes(today)) return [];
         const offset = Array.from({ length: 8 }, (_, day) => day).find((day) => {
           const weekday = (today - 1 + day) % 7 + 1;
+          if (selectedDay !== null && weekday !== selectedDay) return false;
           const serviceDay = dateFormat.format(now + day * 86_400_000);
+          if (dateFilter && dateFilter !== serviceDay) return false;
           return schedule.days.includes(weekday) && (day > 0 || schedule.departureTime >= clock)
             && !notices.data?.notices.some((notice) => notice.status === 'cancelled' && notice.scheduleId === schedule.id && notice.serviceDate === serviceDay);
         }) ?? 8;
@@ -70,7 +74,7 @@ export function SchedulesPage() {
     }).sort((a, b) => (period === 'upcoming' ? a.offset - b.offset : 0)
       || a.schedule.departureTime.localeCompare(b.schedule.departureTime)
       || a.route.name.localeCompare(b.route.name));
-  }, [routeList, query, routeFilter, busFilter, dayFilter, stopFilter, savedOnly, savedRoutes, fleet.buses, period, today, clock, now, dateWeekday, dateFormat, notices.data]);
+  }, [routeList, query, routeFilter, busFilter, selectedDay, dateFilter, todayDate, stopFilter, savedOnly, savedRoutes, fleet.buses, period, today, clock, now, dateWeekday, dateFormat, notices.data]);
   const next = rows.filter((row) => row.offset < 8).filter((row) => period !== 'today' || row.offset === 0).reduce<typeof rows[number] | undefined>(
     (best, row) => !best || row.offset < best.offset ||
       (row.offset === best.offset && row.schedule.departureTime < best.schedule.departureTime) ? row : best, undefined
