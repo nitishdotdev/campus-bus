@@ -1,5 +1,6 @@
+import { arrivalLabel } from '../../lib/currentForecast';
 import { type ReactNode } from 'react';
-import { formatKolkataTime, type TrackingStatus } from '@campusbus/shared';
+import { type TrackingStatus } from '@campusbus/shared';
 import { Icon, type IconName } from '../student/Icons';
 import type { TelemetryState } from '../../lib/driverTelemetry';
 
@@ -40,7 +41,7 @@ export function TripBadge({ live, label }: { live: boolean; label: string }) {
 export function trackingSentence(status: TrackingStatus): string {
   switch (status) {
     case 'LIVE':
-      return 'Position received within the last 15 seconds.';
+      return 'A recent position was received.';
     case 'DEGRADED':
       return 'Position is older or less precise than usual.';
     case 'STALE':
@@ -73,9 +74,10 @@ export function permissionText(t: TelemetryState): string {
 
 export function connectionText(t: TelemetryState): string {
   if (!t.online) return 'Offline. Location will resume when the connection returns.';
-  if (t.connection === 'offline') return 'Offline';
+  if (t.connection === 'offline') return 'Server unreachable';
   if (t.connection === 'retrying') return 'Retrying…';
-  return 'Connected';
+  if (t.connection === 'sending') return 'Sending…';
+  return t.lastSuccessAgeS === null ? 'Awaiting receipt' : 'Connected · see last delivery';
 }
 
 /** Compact GPS summary for panels where space is tight. */
@@ -87,8 +89,7 @@ export function gpsSummary(t: TelemetryState): string {
 }
 
 export function shortEta(etaS: number | null | undefined): string {
-  if (etaS === null || etaS === undefined) return 'Unavailable';
-  return `${Math.max(1, Math.round(etaS / 60))} min`;
+  return arrivalLabel(etaS);
 }
 
 export function formatDuration(startIso: string, endIso: string | null, nowMs: number): string {
@@ -96,8 +97,4 @@ export function formatDuration(startIso: string, endIso: string | null, nowMs: n
   const mins = Math.max(0, Math.round((end - Date.parse(startIso)) / 60000));
   if (mins < 60) return `${mins} min`;
   return `${Math.floor(mins / 60)} h ${mins % 60} min`;
-}
-
-export function timeOf(iso: string): string {
-  return formatKolkataTime(iso);
 }

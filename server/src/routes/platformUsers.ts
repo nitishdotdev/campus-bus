@@ -79,7 +79,7 @@ export function platformUsersRouter(deps: { db: Db; hub: LiveHub; config: Config
       actorId: req.user!.id,
       reason: body.reason,
       endActiveTrips: body.endActiveTrips
-    });
+    }, config.thresholds);
     res.json({ ...(await accountDetail(db, id)), effects });
   });
 

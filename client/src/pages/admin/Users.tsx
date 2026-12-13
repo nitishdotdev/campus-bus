@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, errText, whenText } from '../../components/admin/adminShared';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { TemporaryPasswordPanel } from '../../components/TemporaryPassword';
-import { ApiError, api } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 
 type Role = 'student' | 'driver' | 'admin';
@@ -18,24 +18,7 @@ interface UserRow {
   createdAt: string;
 }
 
-interface Msg {
-  tone: 'success' | 'error';
-  text: string;
-}
-
 const ROLE_LABEL: Record<Role, string> = { student: 'Student', driver: 'Driver', admin: 'Administrator' };
-
-/** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
-function failureText(err: unknown): string {
-  if (!(err instanceof ApiError)) return errText(err);
-  const reasons: string[] = [];
-  if (Array.isArray(err.details)) {
-    for (const d of err.details as { path?: unknown; message?: unknown }[]) {
-      if (d && typeof d.message === 'string') reasons.push(typeof d.path === 'string' && d.path ? `${d.path}: ${d.message}` : d.message);
-    }
-  }
-  return reasons.length > 0 ? reasons.join(' ') : err.message;
-}
 
 /**
  * All accounts with search and filters. Students and drivers can be enabled, disabled or given a
@@ -47,7 +30,7 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
   const [offset, setOffset] = useState(0);
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
-  const [msg, setMsg] = useState<Msg | null>(null);
+  const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
   const [pendingDisable, setPendingDisable] = useState<UserRow | null>(null);
   const [pendingPassword, setPendingPassword] = useState<UserRow | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');

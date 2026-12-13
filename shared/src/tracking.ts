@@ -28,6 +28,8 @@ export interface TrackingInput {
   viewerConnected: boolean;
   /** Server receipt time of the last accepted fix (epoch ms), or null if none. */
   lastAcceptedAtMs: number | null;
+  /** Device capture time of that fix (epoch ms), when available. */
+  lastCapturedAtMs?: number;
   /** Accuracy of the last accepted fix in metres, or null. */
   accuracyM: number | null;
   /** Current time on the server's clock (epoch ms). */
@@ -46,7 +48,10 @@ export function computeTrackingStatus(input: TrackingInput): TrackingStatus {
   if (!input.tripActive) return 'SCHEDULED';
   if (!input.viewerConnected) return 'OFFLINE';
   if (input.lastAcceptedAtMs === null) return 'UNKNOWN';
-  const ageS = Math.max(0, (input.nowMs - input.lastAcceptedAtMs) / 1000);
+  const capturedAt = input.lastCapturedAtMs ?? input.lastAcceptedAtMs;
+  if (![input.lastAcceptedAtMs, capturedAt, input.nowMs].every(Number.isFinite)) return 'UNKNOWN';
+  // A recently delivered but old device fix cannot become Live again on receipt.
+  const ageS = Math.max(0, (input.nowMs - Math.min(input.lastAcceptedAtMs, capturedAt)) / 1000);
   if (ageS > t.staleAfterS) return 'STALE';
   const poor = input.accuracyM !== null && input.accuracyM > t.poorAccuracyM;
   if (ageS > t.liveMaxAgeS || poor) return 'DEGRADED';

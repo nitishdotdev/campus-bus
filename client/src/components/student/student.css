@@ -349,6 +349,13 @@
 .nb-dash-grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr); gap: 20px; align-items: start; }
 .nb-dash-grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
 .nb-dash-grid .nb-map-panel { grid-column: 1; }
+.nb-boarding-summary {
+  display: grid;
+  gap: var(--space-2);
+  border-inline-start: 5px solid var(--nb-yellow);
+  padding-inline: var(--space-3);
+  overflow-wrap: anywhere;
+}
 .nb-tracked-body { padding: 16px; display: grid; gap: 12px; }
 .nb-tracked-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .nb-bus-code { margin: 0; font-family: var(--nb-display); font-size: 30px; line-height: 1; }
@@ -542,4 +549,118 @@
   display: block;
   object-fit: contain;
   border-radius: 6px;
+}
+
+/* Student home. A single route and timetable ticket leads into the live map. */
+.nb-journey { grid-template-columns: minmax(0, 1fr); }
+.nb-journey-head, .nb-journey-links, .nb-journey .nb-map-toolbar,
+.nb-journey .nb-bus-choices li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.nb-journey-head h2 {
+  margin: 0;
+  font: 400 clamp(21px, 2.4vw, 32px)/1.2 var(--nb-display);
+  overflow-wrap: anywhere;
+}
+.nb-journey-ticket {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  border: var(--nb-border);
+  border-radius: var(--nb-radius);
+  box-shadow: var(--nb-card-shadow);
+  background: var(--nb-sky);
+  color: #000;
+  overflow-wrap: anywhere;
+}
+.nb-journey-route, .nb-journey-schedule {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  padding: clamp(14px, 2vw, 24px);
+  gap: 8px;
+}
+.nb-journey-route h2, .nb-journey-schedule span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 800 13px/1.4 var(--nb-heading);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  margin: 0;
+}
+.nb-journey-route p { margin: 0; font-weight: 700; }
+.nb-journey-ticket strong { font: 400 clamp(20px, 2vw, 28px)/1.15 var(--nb-display); }
+.nb-journey-links { justify-content: flex-start; }
+.nb-journey-route a:not(.nb-btn), .nb-journey-jump {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.nb-journey-ticket .nb-journey-schedule {
+  background: var(--nb-light-yellow);
+  color: #000;
+  border-inline-start: 3px dashed currentColor;
+  border-radius: 0 5px 5px 0;
+  text-decoration: none;
+}
+.nb-journey-schedule:hover strong, .nb-journey-schedule:focus-visible strong { text-decoration: underline; }
+.nb-journey .nb-map-toolbar .nb-select-label { flex: 1 1 190px; min-width: 0; }
+.nb-journey .nb-map-toolbar select { flex: 1; min-width: 0; max-width: 100%; }
+.nb-journey #tracked-heading { scroll-margin-top: 115px; }
+.nb-journey .nb-bus-choices { list-style: none; padding: 0; margin: 16px 0; }
+.nb-journey .nb-bus-choices li { border-top: 2px solid var(--nb-ink); padding: 10px 0; }
+.nb-journey .nb-boarding-summary {
+  background: var(--nb-light-yellow);
+  color: #000;
+  border: var(--nb-border);
+  border-radius: 6px;
+  padding: 12px;
+}
+.nb-journey .nb-trip-route { gap: 0; }
+.nb-journey .nb-trip-route li {
+  position: relative;
+  margin-inline-start: 6px;
+  color: var(--nb-ink);
+  padding-block: 12px;
+}
+.nb-journey .nb-trip-route li::before {
+  content: '';
+  position: absolute;
+  left: -9px;
+  top: 16px;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  background: var(--nb-paper);
+  border: var(--nb-border);
+  border-radius: 50%;
+}
+.nb-journey .nb-trip-route li.nb-passed { color: var(--nb-muted); font-weight: 600; }
+.nb-journey .nb-trip-route li[aria-current]::before { background: var(--nb-yellow); }
+.nb-journey .nb-trip-route li[aria-current] span {
+  padding: 3px 6px;
+  border-radius: 4px;
+  color: #000;
+  background: var(--nb-light-yellow);
+}
+.nb-journey .nb-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 700px) {
+  .nb-journey-ticket, .nb-journey .nb-stats { grid-template-columns: minmax(0, 1fr); }
+  .nb-journey-ticket .nb-journey-schedule {
+    border-inline-start: none;
+    border-block-start: 3px dashed currentColor;
+    border-radius: 0 0 5px 5px;
+  }
+  .nb-journey .nb-stat { flex-direction: row; align-items: center; min-height: 68px; }
+  .nb-journey .nb-stat-text { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .nb-journey .nb-stat-hint { display: none; }
 }

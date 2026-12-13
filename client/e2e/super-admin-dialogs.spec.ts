@@ -100,6 +100,42 @@ async function mockPlatform(page: Page, options: MockOptions = {}): Promise<Mock
   return mock;
 }
 
+test('small-screen section picker keeps the same destinations and browser history as desktop navigation', async ({ page }) => {
+  await mockPlatform(page);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/super-admin/dashboard?view=colleges');
+  const nav = page.getByRole('navigation', { name: 'Super Admin sections' });
+  const picker = nav.getByRole('combobox', { name: 'Section' });
+  await expect(picker).toHaveValue('colleges');
+  const go = nav.getByRole('button', { name: 'Go', exact: true });
+  await expect(nav.getByRole('button')).toHaveCount(1);
+  await expect(picker.locator('option')).toHaveCount(12);
+  await expect(page.getByRole('button', { name: 'Manage Demo College' })).toBeVisible();
+  expect((await picker.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect((await go.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  await picker.focus();
+  await picker.selectOption('overview');
+  await expect(picker).toBeFocused();
+  await expect(page).toHaveURL(/view=colleges$/);
+  await expect(page.getByRole('button', { name: 'Manage Demo College' })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(go).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(go).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Platform totals' })).toBeVisible();
+  await expect(page).toHaveURL(/\/super-admin\/dashboard$/);
+  await page.goBack();
+  await expect(picker).toHaveValue('colleges');
+  await expect(page.getByRole('button', { name: 'Manage Demo College' })).toBeVisible();
+
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(picker).toBeHidden();
+  await expect(nav.getByRole('button')).toHaveCount(12);
+  await expect(nav.getByRole('button', { name: 'Colleges', exact: true })).toHaveAttribute('aria-current', 'page');
+});
+
 test('platform operator must explicitly confirm public enrollment and can close it without altering existing accounts', async ({page}) => {
   await mockPlatform(page);
   const changes:boolean[] = [];
@@ -155,6 +191,7 @@ test.describe('Super Admin dialogs', () => {
 
     await page.keyboard.press('Escape');
     await expect(college).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Manage Demo College' })).toBeFocused();
   });
 
   test('keyboard focus stays inside the active re-authentication dialog', async ({ page }) => {

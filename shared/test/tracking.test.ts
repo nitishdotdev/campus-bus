@@ -21,6 +21,14 @@ describe('computeTrackingStatus', () => {
     expect(computeTrackingStatus({ ...base, nowMs: 1_060_000 })).toBe('DEGRADED');
     expect(computeTrackingStatus({ ...base, nowMs: 1_060_001 })).toBe('STALE');
   });
+  it('does not make a delayed fix Live merely by receiving it', () => {
+    expect(computeTrackingStatus({ ...base, lastCapturedAtMs: 980_000 })).toBe('DEGRADED');
+    expect(computeTrackingStatus({ ...base, lastCapturedAtMs: 935_000 })).toBe('STALE');
+    expect(computeTrackingStatus({ ...base, lastAcceptedAtMs: 935_000, lastCapturedAtMs: 1_000_000 })).toBe('STALE');
+  });
+  it('does not classify an invalid timestamp as Live', () => {
+    expect(computeTrackingStatus({ ...base, lastCapturedAtMs: Number.NaN })).toBe('UNKNOWN');
+  });
   it('is DEGRADED for poor accuracy even when fresh', () => {
     expect(computeTrackingStatus({ ...base, accuracyM: 80 })).toBe('DEGRADED');
   });

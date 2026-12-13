@@ -17,6 +17,10 @@ function run(fixes: FixSample[]): ProgressState {
 }
 
 describe('advanceProgress (geofence)', () => {
+  it('requires fresh dwell after a suspended GPS watch', () => {
+    expect(run([at(stops[0]!, 0), at(stops[0]!, 60_000)]).nextIndex).toBe(0);
+    expect(run([at(stops[0]!, 0), at(stops[0]!, 60_000), at(stops[0]!, 65_000)]).nextIndex).toBe(1);
+  });
   it('advances after a dwell inside the radius', () => {
     const st = run([at(stops[0]!, 0), at(stops[0]!, 5_000)]);
     expect(st.nextIndex).toBe(1);

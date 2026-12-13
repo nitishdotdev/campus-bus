@@ -50,6 +50,13 @@ export interface BusLive {
   /** Stop names are shown for the next stop only; the full list comes from the route. */
   nextStopName: string | null;
   completed: boolean;
+  forecast?: {
+    generatedAt: string;
+    expiresAt: string;
+    method: 'ordered-stops';
+    confidence: 'low';
+    stops: { position: number; remainingM: number; etaS: number; arrivalAt: string; uncertaintyS: number }[];
+  } | null;
   etaToNextStopS: number | null;
   etaUncertaintyS: number | null;
   position: BusPosition | null;

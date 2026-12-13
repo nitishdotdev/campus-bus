@@ -87,7 +87,18 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Browser end-to-end and accessibility tests (Chromium)
+        env:
+          CAMPUSBUS_CAPTURE: '1'
         run: npm run test:e2e -w @campusbus/client
+
+      - name: Store synthetic dashboard screenshots
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-evidence
+          path: client/dashboard-evidence/*.jpg
+          retention-days: 7
+          if-no-files-found: warn
 
       # The sign-in regression was intermittent in CI, so one green run is not evidence. Each pass below is a
       # separate Playwright process, with its own database reset and server start. No retries are used.

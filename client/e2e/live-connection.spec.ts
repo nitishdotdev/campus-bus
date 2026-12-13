@@ -207,6 +207,53 @@ test.describe('persistent live connection', () => {
     await context.close();
   });
 
+  test('a transport connection waits for its fleet snapshot and polls after a lost acknowledgement', async ({ browser }) => {
+    const { context, page } = await openAdmin(browser);
+    const counters = watch(page);
+    const subscribeIds = new Set<string>();
+    let heldRetry: (() => void) | undefined;
+    let dropped = false;
+    const fallbackReads = new WeakSet<import('@playwright/test').Request>();
+    let fallbackCompleted = false;
+    page.on('request', (request) => {
+      if (dropped && new URL(request.url()).pathname === '/api/admin/fleet') fallbackReads.add(request);
+    });
+    page.on('response', (response) => {
+      if (fallbackReads.has(response.request()) && response.ok()) fallbackCompleted = true;
+    });
+    await page.routeWebSocket(/socket\.io/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => {
+        const subscribeId = typeof message === 'string' ? /^42(\d+)\["fleet:subscribe"/.exec(message)?.[1] : undefined;
+        if (subscribeId) subscribeIds.add(subscribeId);
+        server.send(message);
+      });
+      server.onMessage((message) => {
+        const ackId = typeof message === 'string' ? /^43(\d+)\[/.exec(message)?.[1] : undefined;
+        if (ackId && subscribeIds.has(ackId)) {
+          if (!dropped) dropped = true;
+          else heldRetry = () => ws.send(message);
+          return;
+        }
+        ws.send(message);
+      });
+    });
+    try {
+      await page.goto('/admin');
+      // A real server joined this authorized socket and sent a snapshot; only delivery of its ACK was lost.
+      await expect.poll(() => dropped).toBe(true);
+      await expect(page.locator('.admin-live-pill.is-paused')).toHaveText('NOT LIVE');
+      await expect.poll(() => fallbackCompleted, { timeout: 20_000 }).toBe(true);
+      await expect.poll(() => heldRetry !== undefined).toBe(true);
+      await expect(page.locator('.admin-live-pill.is-paused')).toHaveText('NOT LIVE');
+      heldRetry?.();
+      await expect(page.locator('.admin-live-pill.is-live')).toHaveText('LIVE');
+      expect(counters.tickets).toBe(1);
+    } finally {
+      await context.close();
+    }
+  });
+
   test('a dropped connection retries with backoff and recovers when the network returns', async ({ browser }) => {
     test.setTimeout(120_000);
     const { context, page } = await openAdmin(browser);

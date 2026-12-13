@@ -1,3 +1,4 @@
+import { arrivalLabel } from '../../lib/currentForecast';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { formatKolkataDateTime } from '@campusbus/shared';
 import { ApiError } from '../../lib/api';
@@ -6,6 +7,23 @@ import { pushDialog } from '../../lib/dialogStack';
 /** Human-readable text for a failed request. Never shows raw server internals. */
 export function errText(err: unknown): string {
   return err instanceof ApiError ? err.message : 'Something went wrong. Try again.';
+}
+
+/** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
+export function failureText(err: unknown): string {
+  if (!(err instanceof ApiError)) return errText(err);
+  const reasons: string[] = [];
+  if (Array.isArray(err.details)) {
+    for (const d of err.details as { path?: unknown; message?: unknown }[]) {
+      if (d && typeof d.message === 'string') reasons.push(typeof d.path === 'string' && d.path ? `${d.path}: ${d.message}` : d.message);
+    }
+  }
+  return reasons.length > 0 ? reasons.join(' ') : err.message;
+}
+
+export interface AdminNoticeMessage {
+  tone: 'success' | 'error';
+  text: string;
 }
 
 /** Kolkata wall-clock date and time, or an em dash when there is no value. */
@@ -24,9 +42,7 @@ export function relativeText(iso: string, nowMs: number = Date.now()): string {
 
 /** Estimated time to the next stop, or "Unavailable" when the server could not estimate it. */
 export function etaText(seconds: number | null, uncertainty: number | null): string {
-  if (seconds === null) return 'Unavailable';
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  return uncertainty !== null && uncertainty > 0 ? `~${minutes} min ±${Math.ceil(uncertainty / 60)}` : `~${minutes} min`;
+  return arrivalLabel(seconds, uncertainty);
 }
 
 /** Inline status line. Use role="alert" for failures and role="status" for confirmations. */

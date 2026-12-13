@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import type { TelemetrySource } from '@campusbus/shared';
 import { useAuth } from '../../lib/auth';
@@ -89,9 +89,9 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean; badge?: b
 ];
 
 /** Loads the route's live bus state only when a bus is assigned. */
-function LiveRouteProvider({ routeId, children }: { routeId: number; children: ReactNode }) {
-  const live = useLiveBuses({ kind: 'route', routeId });
-  return <LiveContext.Provider value={live}>{children}</LiveContext.Provider>;
+function LiveRouteProvider({ routeId, children }: { routeId: number | null; children: ReactNode }) {
+  const live = useLiveBuses(routeId === null ? null : { kind: 'route', routeId });
+  return <LiveContext.Provider value={routeId === null ? null : live}>{children}</LiveContext.Provider>;
 }
 
 /**
@@ -218,11 +218,11 @@ export function DriverRoot() {
   };
 
   const busRoute = aData?.assignment?.routeId ?? null;
-  const shell = <DriverShell unreadCount={unreadCount} />;
 
   return (
     <DriverContext.Provider value={value}>
-      {busRoute !== null ? <LiveRouteProvider routeId={busRoute}>{shell}</LiveRouteProvider> : <LiveContext.Provider value={null}>{shell}</LiveContext.Provider>}
+      {/* Keep the shell mounted as the driver's optional route subscription changes. */}
+      <LiveRouteProvider routeId={busRoute}><DriverShell unreadCount={unreadCount} /></LiveRouteProvider>
       {dialog && <DriverDialogs kind={dialog} onClose={() => setDialog(null)} />}
     </DriverContext.Provider>
   );
@@ -237,6 +237,14 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const profileRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+
+  function dismissMenuOnEscape(event: ReactKeyboardEvent<HTMLElement>) {
+    if (!menuOpen || event.key !== 'Escape') return;
+    event.stopPropagation();
+    setMenuOpen(false);
+    menuButtonRef.current?.focus();
+  }
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -288,6 +296,18 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
             {unreadCount > 0 && <span className="nb-count" aria-hidden="true">{unreadCount}</span>}
           </Link>
           <ThemeToggle />
+          <button
+            ref={menuButtonRef}
+            type="button"
+            className="nb-menu-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="nb-driver-sidebar"
+            onClick={() => setMenuOpen((open) => !open)}
+            onKeyDown={dismissMenuOnEscape}
+          >
+            <Icon name={menuOpen ? 'close' : 'menu'} size={20} />
+            <span>{menuOpen ? 'Close menu' : 'Menu'}</span>
+          </button>
           <div className="nb-profile" ref={profileRef}>
             <button
               type="button"
@@ -321,12 +341,7 @@ function DriverShell({ unreadCount }: { unreadCount: number }) {
       </header>
 
       <div className="nb-body">
-        <button type="button" className="nb-menu-toggle" aria-expanded={menuOpen} aria-controls="nb-sidebar" onClick={() => setMenuOpen((o) => !o)}>
-          <Icon name={menuOpen ? 'close' : 'menu'} size={20} />
-          <span>{menuOpen ? 'Close menu' : 'Menu'}</span>
-        </button>
-
-        <aside id="nb-sidebar" className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Driver navigation">
+        <aside id="nb-driver-sidebar" className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Driver navigation" onKeyDown={dismissMenuOnEscape}>
           <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <DriverPortrait className="nb-sidebar-portrait" />

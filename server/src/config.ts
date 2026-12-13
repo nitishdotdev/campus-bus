@@ -19,6 +19,7 @@ const schema = z.object({
     (value) => value === '' ? undefined : value,
     z.string().regex(/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, 'PUBLIC_SITE_ORIGIN must be a public HTTPS origin without a trailing slash').optional()
   ),
+  ROUTE_BUILDER_PHOTON_ORIGIN: z.string().optional(),
   ROUTE_BUILDER_GEOCODER_ORIGIN: z.string().optional(),
   ROUTE_BUILDER_ROUTER_ORIGIN: z.string().optional(),
   SERVE_CLIENT: bool('false'),
@@ -71,7 +72,7 @@ export interface Config {
   demoPassword: string | undefined;
   /** 32-byte key for platform MFA. Undefined means platform sign-in is refused with a configuration error. */
   platformMfaKey: Buffer | undefined;
-  routeBuilder?: { geocoderOrigin?: string; routerOrigin?: string };
+  routeBuilder?: { photonOrigin?: string; geocoderOrigin?: string; routerOrigin?: string };
   accountMail?: { apiKey: string; from: string; origin: string };
 }
 
@@ -84,7 +85,7 @@ function routeProviderOrigin(value: string | undefined, key: string, production:
   try {
     const url = new URL(value);
     const host = url.hostname.toLowerCase().replace(/\.$/, '');
-    const publicDemos = ['nominatim.openstreetmap.org', 'router.project-osrm.org'];
+    const publicDemos = ['nominatim.openstreetmap.org', 'router.project-osrm.org', 'photon.komoot.io', 'photon.komoot.de'];
     if ((url.protocol === 'https:' || (!production && url.protocol === 'http:' && LOOPBACK.has(host))) &&
         /^https?:\/\/(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::[0-9]+)?\/?$/i.test(value) &&
         !publicDemos.some((demo) => host === demo || host.endsWith(`.${demo}`))) return url.origin;
@@ -189,6 +190,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     demoPassword: e.DEMO_PASSWORD,
     platformMfaKey: parseMfaKey(e.PLATFORM_MFA_KEY),
     routeBuilder: {
+      photonOrigin: routeProviderOrigin(e.ROUTE_BUILDER_PHOTON_ORIGIN, 'ROUTE_BUILDER_PHOTON_ORIGIN', production),
       geocoderOrigin: routeProviderOrigin(e.ROUTE_BUILDER_GEOCODER_ORIGIN, 'ROUTE_BUILDER_GEOCODER_ORIGIN', production),
       routerOrigin: routeProviderOrigin(e.ROUTE_BUILDER_ROUTER_ORIGIN, 'ROUTE_BUILDER_ROUTER_ORIGIN', production)
     },

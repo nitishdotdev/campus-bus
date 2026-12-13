@@ -15,6 +15,16 @@ for (const width of widths) {
   });
 }
 
+test('the tracking demo starts in the top half of a typical phone viewport', async ({ page }) => {
+  const height = 844;
+  await page.setViewportSize({ width: 390, height });
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  const demo = page.getByRole('region', { name: /Live Bus Tracking Demo/ });
+  await expect(demo).toBeVisible();
+  expect((await demo.boundingBox())?.y).toBeLessThan(height / 2);
+});
+
 test('desktop links reach the expected content and real account flows', async ({ page }) => {
   await page.goto('/');
   await expect(page).toHaveTitle('CampusBus — Real-Time Campus Bus Tracking');

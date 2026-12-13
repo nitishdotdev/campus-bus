@@ -1,10 +1,10 @@
 import { Fragment, useCallback, useState, type FormEvent } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, errText, useFocusTarget, whenText } from '../../components/admin/adminShared';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { StatusBadge } from '../../components/StatusBadge';
-import { ApiError, api } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useOperationUpdates } from '../../lib/live';
 import { useApiData } from '../../lib/useApiData';
 
@@ -18,38 +18,32 @@ interface BusRow {
   routeCode: string | null;
 }
 
-interface Msg {
-  tone: 'success' | 'error';
-  text: string;
-}
-
-/** Field-level validation reasons from the server replace the generic message, so the user sees what to fix. */
-function failureText(err: unknown): string {
-  if (!(err instanceof ApiError)) return errText(err);
-  const reasons: string[] = [];
-  if (Array.isArray(err.details)) {
-    for (const d of err.details as { path?: unknown; message?: unknown }[]) {
-      if (d && typeof d.message === 'string') reasons.push(typeof d.path === 'string' && d.path ? `${d.path}: ${d.message}` : d.message);
-    }
-  }
-  return reasons.length > 0 ? reasons.join(' ') : err.message;
-}
-
 /** Fleet management: add, rename, change capacity, and disable or enable buses. */
 export function BusesPage() {
-  const live = useAdminLive();
   const [searchParams] = useSearchParams();
   const location = useLocation();
-  useFocusTarget('new-bus', searchParams.get('new') === '1' || location.hash === '#new-bus');
+  const bus = searchParams.get('bus');
+  // Reset page, filters and drafts when navigating between a linked bus and the full list.
+  return <BusManagement key={bus === null ? 'all' : 'bus:' + bus} bus={bus} focusNew={searchParams.get('new') === '1' || location.hash === '#new-bus'} />;
+}
+
+function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolean }) {
+  const live = useAdminLive();
+  const linked = bus !== null;
+  const busId = bus && /^[1-9]\d*$/.test(bus) && Number.isSafeInteger(Number(bus)) ? Number(bus) : null;
+  useFocusTarget('new-bus', !linked && focusNew);
 
   const [offset, setOffset] = useState(0);
   // Deleted buses are hidden from operational lists. This view lists them so an administrator can restore one.
   const [showArchived, setShowArchived] = useState(false);
   const [pendingArchive, setPendingArchive] = useState<BusRow | null>(null);
   const cancelArchive = useCallback(() => setPendingArchive(null), []);
-  const list = useApiData<{ items: BusRow[]; total: number }>(`/api/admin/buses?limit=${PAGE_SIZE}&offset=${offset}&archived=${showArchived ? 1 : 0}`);
+  const listPath = linked
+    ? (busId === null ? null : `/api/admin/buses?id=${busId}&limit=1`)
+    : `/api/admin/buses?limit=${PAGE_SIZE}&offset=${offset}&archived=${showArchived ? 1 : 0}`;
+  const list = useApiData<{ items: BusRow[]; total: number }>(listPath);
   useOperationUpdates('transport', list.invalidate);
-  const [msg, setMsg] = useState<Msg | null>(null);
+  const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
 
   const [code, setCode] = useState('');
   const [registration, setRegistration] = useState('');
@@ -154,54 +148,63 @@ export function BusesPage() {
   return (
     <div className="admin-page">
       <PageHeader
-        title="Buses"
-        lead="Add buses, correct their code or capacity, and take a bus out of service. Positions come only from accepted GPS fixes."
+        title={linked ? 'Bus details' : 'Buses'}
+        lead={linked
+          ? 'Manage the selected bus. Positions come only from accepted GPS fixes.'
+          : 'Add buses, correct their code or capacity, and take a bus out of service. Positions come only from accepted GPS fixes.'}
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
-      <section className="admin-card" aria-labelledby="add-bus-heading">
-        <h2 id="add-bus-heading">Add a bus</h2>
-        <form id="new-bus" className="admin-form admin-toolbar" aria-label="Add bus" onSubmit={create}>
-          <div className="admin-field">
-            <label htmlFor="bus-code">Bus code</label>
-            <input id="bus-code" required maxLength={30} value={code} onChange={(e) => setCode(e.target.value)} />
-          </div>
-          <div className="admin-field">
-            <label htmlFor="bus-capacity">Capacity (1 to 200 seats)</label>
-            <input id="bus-capacity" type="number" min={1} max={200} required value={capacity} onChange={(e) => setCapacity(e.target.value)} />
-          </div>
-          <div className="admin-field">
-            <label htmlFor="bus-registration">Registration number</label>
-            <input id="bus-registration" maxLength={32} value={registration} onChange={(e) => setRegistration(e.target.value)} />
-          </div>
-          <button className="admin-btn admin-btn-primary" type="submit">Add bus</button>
-        </form>
-      </section>
+      {linked ? <Link className="admin-btn" to="/admin/buses">Show all buses</Link> : <>
+        <section className="admin-card" aria-labelledby="add-bus-heading">
+          <h2 id="add-bus-heading">Add a bus</h2>
+          <form id="new-bus" className="admin-form admin-toolbar" aria-label="Add bus" onSubmit={create}>
+            <div className="admin-field">
+              <label htmlFor="bus-code">Bus code</label>
+              <input id="bus-code" required maxLength={30} value={code} onChange={(e) => setCode(e.target.value)} />
+            </div>
+            <div className="admin-field">
+              <label htmlFor="bus-capacity">Capacity (1 to 200 seats)</label>
+              <input id="bus-capacity" type="number" min={1} max={200} required value={capacity} onChange={(e) => setCapacity(e.target.value)} />
+            </div>
+            <div className="admin-field">
+              <label htmlFor="bus-registration">Registration number</label>
+              <input id="bus-registration" maxLength={32} value={registration} onChange={(e) => setRegistration(e.target.value)} />
+            </div>
+            <button className="admin-btn admin-btn-primary" type="submit">Add bus</button>
+          </form>
+        </section>
 
-      <div className="admin-toolbar">
-        <div className="admin-field">
-          <label htmlFor="bus-search">Search buses</label>
-          <input id="bus-search" type="search" value={query} placeholder="Bus code" onChange={(e) => setQuery(e.target.value)} />
+        <div className="admin-toolbar">
+          <div className="admin-field">
+            <label htmlFor="bus-search">Search buses</label>
+            <input id="bus-search" type="search" value={query} placeholder="Bus code" onChange={(e) => setQuery(e.target.value)} />
+          </div>
+          <div className="admin-field">
+            <label htmlFor="bus-status-filter">Status</label>
+            <select id="bus-status-filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'disabled')}>
+              <option value="all">All</option>
+              <option value="active">Active</option>
+              <option value="disabled">Disabled</option>
+            </select>
+          </div>
         </div>
-        <div className="admin-field">
-          <label htmlFor="bus-status-filter">Status</label>
-          <select id="bus-status-filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'disabled')}>
-            <option value="all">All</option>
-            <option value="active">Active</option>
-            <option value="disabled">Disabled</option>
-          </select>
-        </div>
-      </div>
-      <p className="admin-muted">Search and status filters apply to the buses on this page.</p>
+        <p className="admin-muted">Search and status filters apply to the buses on this page.</p>
+      </>}
+      {linked && busId === null && <Notice tone="error">This bus link is invalid.</Notice>}
       {!live.connected && <p className="admin-muted">The live link is paused, so GPS status may be out of date.</p>}
 
-      <AsyncStatus
-        loading={list.loading || (list.data === null && list.error === null)}
-        error={list.error}
-        empty={list.data !== null && rows.length === 0}
-      >
-        {list.data && list.data.total === 0 ? 'No buses yet. Add the first bus above.' : 'No buses match these filters.'}
-      </AsyncStatus>
+      {listPath && (
+        <AsyncStatus
+          loading={list.loading || (list.data === null && list.error === null)}
+          error={list.error}
+          empty={list.data !== null && rows.length === 0}
+        >
+          {linked
+            ? 'This bus is not available in your college. It may have been deleted.'
+            : list.data?.total === 0 ? 'No buses yet. Add the first bus above.' : 'No buses match these filters.'}
+        </AsyncStatus>
+      )}
 
       {list.data && rows.length > 0 && (
         <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Buses, scroll sideways for more columns">
@@ -295,12 +298,14 @@ export function BusesPage() {
           </table>
         </div>
       )}
-      {list.data && <Pager label="buses" total={list.data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} />}
+      {!linked && list.data && <Pager label="buses" total={list.data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} />}
 
       <p className="admin-muted">Delete hides a bus from every operational list. Its trips, GPS history and audit records stay. Disabling a bus is still the way to pause it.</p>
-      <button className="admin-btn" type="button" aria-pressed={showArchived} onClick={() => { setShowArchived((v) => !v); setOffset(0); }}>
-        {showArchived ? 'Show active buses' : 'Show deleted buses'}
-      </button>
+      {!linked && (
+        <button className="admin-btn" type="button" aria-pressed={showArchived} onClick={() => { setShowArchived((v) => !v); setOffset(0); }}>
+          {showArchived ? 'Show active buses' : 'Show deleted buses'}
+        </button>
+      )}
 
       {pendingArchive && (
         <ConfirmDialog

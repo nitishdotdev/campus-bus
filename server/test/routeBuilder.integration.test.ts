@@ -88,6 +88,9 @@ describe('college admin route builder', () => {
     expect(searches).toHaveLength(before);
     const search = await request('POST','/api/admin/route-builder/geocode',{ query:'Synthetic address' },admin);
     expect(search).toMatchObject({ status:200, body:{ matches:[{ label:'Fixture A', lat:10, lng:20 }] } });
+    const cached = await request('POST','/api/admin/route-builder/geocode',{ query:'Synthetic address' },admin);
+    expect(cached).toMatchObject({ status:200, body:search.body });
+    expect(searches).toHaveLength(before + 1);
     const road = await request('POST','/api/admin/route-builder/preview',{ stops:stops.slice(0,2).reverse() },admin);
     expect(road).toMatchObject({ status:200, body:{ geometry:[{ lat:10,lng:20 },{ lat:11,lng:21 },{ lat:12,lng:24 }], distanceM:1000,durationS:45 } });
     expect(searches).toHaveLength(before + 2);
@@ -151,7 +154,10 @@ describe('college admin route builder', () => {
     const before = searches.length;
     for (let i=0;i<20;i++) {
       const useGeo = i%2===0;
-      expect((await request('POST','/api/admin/route-builder/'+(useGeo ? 'geocode':'preview'),useGeo ? {query:'Synthetic'}:{stops},otherAdmin)).status).toBe(200);
+      // Start with the first college's already-cached query: the second college
+      // must make its own request. Subsequent searches exercise uncached traffic.
+      const query = i === 0 ? 'Synthetic address' : `Synthetic address ${i}`;
+      expect((await request('POST','/api/admin/route-builder/'+(useGeo ? 'geocode':'preview'),useGeo ? {query}:{stops},otherAdmin)).status).toBe(200);
     }
     expect((await request('POST','/api/admin/route-builder/geocode',{query:'Over limit'},otherAdmin)).status).toBe(429);
     expect(searches).toHaveLength(before+20);

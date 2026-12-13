@@ -50,7 +50,7 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
     const id = idParam(req.params.id);
     const user = req.user!;
     if (user.role === 'driver') {
-      const buses = await driverRouteSnapshot(db, id, user.id);
+      const buses = await driverRouteSnapshot(db, id, user.id, config.thresholds);
       if (!buses) throw fail(404, 'NOT_FOUND', 'Route not found.');
       res.json({ buses, serverTime: new Date().toISOString() });
       return;
@@ -60,17 +60,17 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
     if (!route) throw fail(404, 'NOT_FOUND', 'Route not found.');
     // Students get the same availability rule as the fleet list: a bus without a current assignment is not shown.
     if (!isAdmin) {
-      res.json({ buses: await studentRouteSnapshot(db, id), serverTime: new Date().toISOString() });
+      res.json({ buses: await studentRouteSnapshot(db, id, config.thresholds), serverTime: new Date().toISOString() });
       return;
     }
-    res.json({ buses: await routeSnapshot(db, id), serverTime: new Date().toISOString() });
+    res.json({ buses: await routeSnapshot(db, id, config.thresholds), serverTime: new Date().toISOString() });
   });
 
   router.get('/buses', requireAuth('student'), async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const rows = await studentFleetRows(db);
     const now = Date.now();
-    res.json({ buses: rows.map((row) => toBusLive(row, now)), serverTime: new Date(now).toISOString() });
+    res.json({ buses: rows.map((row) => toBusLive(row, now, config.thresholds)), serverTime: new Date(now).toISOString() });
   });
 
   router.get('/scheduled-trips', requireAuth('student'), async (req, res) => {

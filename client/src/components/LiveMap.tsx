@@ -53,7 +53,15 @@ function restyleBusMarker(marker: L.Marker, label: string, status: TrackingStatu
   if (marker.options.keyboard && root.getAttribute('aria-label') !== title) root.setAttribute('aria-label', title);
 }
 
+export interface StopPinEditor {
+  target: number;
+  count: number;
+  initial?: GeoPoint;
+  place: (index: number, point: GeoPoint) => void;
+}
+
 export interface LiveMapOptions {
+  pinEditor?: StopPinEditor;
   /** Optional provider-computed route; never draw an incomplete provider response as road geometry. */
   roadGeometry?: readonly GeoPoint[];
   /** A draft with missing stops may display individual markers, but must not draw a line across that gap. */
@@ -74,7 +82,7 @@ export interface LiveMapOptions {
  * setLatLng, so zoom and pan are never reset and markers never duplicate.
  * The view is fitted to the route only once, on first load.
  */
-export function LiveMap({ stops, buses, label, selectedId = null, onSelect, recenterControl = false, trackingControls = false, roadGeometry, hideSchematic = false, fitStopEdits = false }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
+export function LiveMap({ stops, buses, label, selectedId = null, onSelect, recenterControl = false, trackingControls = false, roadGeometry, hideSchematic = false, fitStopEdits = false, pinEditor }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState(false);
@@ -84,6 +92,9 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
   const stopLayerRef = useRef<L.LayerGroup | null>(null);
   const markersRef = useRef<Map<number, { marker: L.Marker; signature: string }>>(new Map());
   const fittedRef = useRef(false);
+  const editor = useRef(pinEditor);
+  editor.current = pinEditor;
+  const pinCount = pinEditor?.count;
   const onSelectRef = useRef(onSelect);
   const busesRef = useRef(buses);
   const stopsRef = useRef(stops);
@@ -115,12 +126,18 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     // Until a valid coordinate arrives, show a neutral regional overview rather than any campus position.
     const start = firstValidPoint([...stopsRef.current, ...busesRef.current]);
     const map = L.map(container, { scrollWheelZoom: true, zoomControl: true });
-    if (start) map.setView([start.lat, start.lng], 15);
+    const initial = editor.current?.initial;
+    if (!start && initial && isValidPoint(initial.lat, initial.lng)) map.setView([initial.lat, initial.lng], 12);
+    else if (start) map.setView([start.lat, start.lng], 15);
     else map.setView(WORLD_VIEW, WORLD_ZOOM);
     // Tile failures never hide the bus positions or stops; they only add a notice.
     osmTileLayer(setTileState).addTo(map);
     stopLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
+    map.on('click', ({ latlng }: L.LeafletMouseEvent) => {
+      const active = editor.current;
+      if (active && active.target >= 0) active.place(active.target, latlng.wrap());
+    });
     // Hidden, resized or re-laid-out containers (tabs, drawers, fullscreen) need Leaflet to re-measure.
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => map.invalidateSize());
     observer?.observe(container);
@@ -150,6 +167,19 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     }
     valid.forEach((s, i) => {
       if (!isValidPoint(s.lat, s.lng)) return;
+      if (pinCount !== undefined) {
+        const index = s.position ?? i;
+        const kind = index === 0 ? 'start' : index === pinCount - 1 ? 'end' : 'via';
+        const title = `${index + 1}. ${s.name}`;
+        const icon = L.divIcon({
+          className: 'route-pin route-pin-' + kind,
+          html: String(index + 1), iconSize: [34, 34], iconAnchor: [17, 17]
+        });
+        const pin = L.marker([s.lat, s.lng], { icon, title, draggable: true, keyboard: false })
+          .bindTooltip(escapeHtml(title), { direction: 'top' }).addTo(layer);
+        pin.on('dragend', () => editor.current?.place(index, pin.getLatLng().wrap()));
+        return;
+      }
       L.circleMarker([s.lat, s.lng], { radius: 7, color: '#111', weight: 3, fillColor: '#fffdf8', fillOpacity: 1 })
         .bindTooltip(`${(s.position ?? i) + 1}. ${escapeHtml(s.name)}`, { direction: 'top' })
         .addTo(layer);
@@ -160,7 +190,7 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
       lastDraftExtent.current = extent;
     }
     // Keyed on content: a new array with the same stops must not rebuild the layer or move the view.
-  }, [stopsKey, road, hideSchematic, fitStopEdits]);
+  }, [stopsKey, road, hideSchematic, fitStopEdits, pinCount]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -230,17 +260,26 @@ export function LiveMap({ stops, buses, label, selectedId = null, onSelect, rece
     return () => document.removeEventListener('fullscreenchange', syncFullscreen);
   }, [trackingControls]);
 
-  const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+  const [offline, setOffline] = useState(() => navigator.onLine === false);
+  useEffect(() => {
+    const refresh = () => setOffline(navigator.onLine === false);
+    window.addEventListener('offline', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      window.removeEventListener('offline', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, []);
   return (
     <>
       {(tileState === 'failed' || offline) && (
         <p className="alert alert-warn map-notice" role="status">
           {offline
-            ? 'You are offline. Street map tiles need a connection. Bus positions below still update when you are back online.'
-            : 'Map tiles could not load. Bus positions and stops are still shown, but the street background is missing.'}
+            ? 'You are offline. Street map tiles need a connection.'
+            : 'Map tiles could not load. Check the street background before relying on the map.'}
         </p>
       )}
-      {!hasMapData && (
+      {!hasMapData && !pinEditor && (
         <p className="map-notice map-empty" role="status">
           No stops or accepted bus positions to show yet.
         </p>

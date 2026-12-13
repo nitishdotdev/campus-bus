@@ -54,7 +54,9 @@ export function advanceProgress(
     return state.candidate ? { ...state, candidate: null } : state;
   }
   const candidate =
-    state.candidate?.index === state.nextIndex
+    // A suspended tab cannot prove continuous dwell across a long gap.
+    state.candidate?.index === state.nextIndex &&
+    fix.recordedAtMs - state.candidate.sinceMs <= cfg.dwellMs + 15000
       ? state.candidate
       : { index: state.nextIndex, sinceMs: fix.recordedAtMs };
   if (fix.recordedAtMs - candidate.sinceMs >= cfg.dwellMs) {

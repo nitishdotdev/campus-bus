@@ -200,8 +200,8 @@ Outcomes:
 
 | Outcome | Status and body |
 |---|---|
-| Accepted and stored; `bus_live` updated; `bus:update` emitted | `200 { "accepted": true, nextStopIndex, completed, serverTime }` |
-| Same `seq` already stored (idempotent retry) | `200 { "accepted": false, "reason": "DUPLICATE", … }`. Nothing changes. |
+| Accepted and stored; `bus_live` updated; `bus:update` emitted | `200 { "accepted": true, acceptedAt, nextStopIndex, completed, serverTime }` |
+| Same `seq` already stored (idempotent retry) | `200 { "accepted": false, "reason": "DUPLICATE", … }`. Nothing changes. An exact payload retry includes the original `acceptedAt`; a sequence collision with a different payload omits it. |
 | Domain rejection: `INVALID_COORDINATES`, `LOW_ACCURACY`, `INVALID_TIMESTAMP`, `FUTURE_TIMESTAMP`, `STALE_TIMESTAMP`, `OUT_OF_ORDER`, `IMPLAUSIBLE_SPEED` | `422 { "error": { "code": <reason> } }`. Nothing is stored. |
 | Trip has ended | `409 TRIP_NOT_ACTIVE` |
 | Trip belongs to another driver | `404 NOT_FOUND` (the trip is not visible to them) |
