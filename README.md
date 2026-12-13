@@ -88,7 +88,7 @@ Requirements: Node.js 22 LTS and PostgreSQL 16. The repository uses npm workspac
 
 | If you need to… | Read |
 |---|---|
-| Understand the product | [Product requirements](PRD.md) |
+| Understand the product | [Product requirements](docs/PRD.md) |
 | Run, test or troubleshoot locally | [Local development](docs/DEVELOPMENT.md) |
 | Understand the architecture | [Architecture decisions](docs/ARCHITECTURE.md), [API reference](docs/API.md) |
 | Deploy or roll back | [Deployment](docs/DEPLOYMENT.md), [Operations runbook](docs/OPERATIONS_RUNBOOK.md) |

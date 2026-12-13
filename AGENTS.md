@@ -1,6 +1,6 @@
 # AGENTS.md — the authoritative guide for coding agents
 
-This is the single source of repository rules for every coding agent (Claude, Codex, Cursor or other). Tool-specific files such as `CLAUDE.md` and `.cursor/rules/` only point here. Read this file before a non-trivial change. Product requirements are in [PRD.md](PRD.md), architecture decisions in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and verification evidence in [TEST_REPORT.md](TEST_REPORT.md).
+This is the single source of repository rules for every coding agent (Claude, Codex, Cursor or other). Tool-specific files such as `CLAUDE.md` and `.cursor/rules/` only point here. Read this file before a non-trivial change. Product requirements are in [PRD.md](docs/PRD.md), architecture decisions in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and verification evidence in [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Engineering constitution
 
