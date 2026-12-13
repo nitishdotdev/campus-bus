@@ -169,7 +169,7 @@ These require any signed-in role.
 - `position` is `null` when no accepted fix exists. Never treat a missing position as coordinates.
 - `etaToNextStopS` and `etaUncertaintyS` are `null` when there is not enough reliable speed data.
 - `receivedAt` is the server time of acceptance. Freshness uses the earlier of receipt and device capture so a delayed fix cannot look fresh.
-- The client computes the tracking status (LIVE, DEGRADED, STALE, OFFLINE, SCHEDULED, UNKNOWN) from `receivedAt`, `accuracyM` and the thresholds above.
+- The client computes the tracking status (LIVE, DEGRADED, STALE, OFFLINE, SCHEDULED, UNKNOWN) from `receivedAt`, `recordedAt`, `accuracyM` and the thresholds above.
 
 ## Driver (role: `driver`)
 
@@ -177,10 +177,12 @@ These require any signed-in role.
 |---|---|---|---|
 | GET | `/api/driver/assignment` | – | `{ assignment, bus, route, activeTrip, telemetryIntervalMs }`; `assignment.acknowledgedAt` is an ISO timestamp or null. |
 | POST | `/api/driver/assignments/:id/acknowledge` | `{}` | Returns `200 { acknowledgedAt }` for the driver's exact active assignment. Retries return the first receipt; an ended or unavailable assignment returns 404. |
-| POST | `/api/driver/trips` | `{ "source": "production" \| "simulated" }` (default `production`) | `201 { trip }` |
+| POST | `/api/driver/trips` | `{ "source": "production" \| "simulated", "scheduleId"?: number, "assignmentId"?: number }` (default `production`) | `201 { trip }` |
 | POST | `/api/driver/trips/:id/telemetry` | see below | `200 { accepted, reason?, nextStopIndex, completed, serverTime }` |
 | POST | `/api/driver/trips/:id/end` | – | `200 { trip }` (idempotent) |
 | POST | `/api/driver/incidents` | `{ "type": "BREAKDOWN" \| "MEDICAL" \| "ACCIDENT" \| "DELAY" \| "OTHER", "note"?: string (≤500) }` | `201 { incident }` |
+
+Send the `assignmentId` shown to the driver on trip start. If it differs from the locked active assignment the server returns `409 ASSIGNMENT_CHANGED`. Refresh and require another driver confirmation. The server always resolves ownership from the session.
 
 ### Telemetry body (strict)
 

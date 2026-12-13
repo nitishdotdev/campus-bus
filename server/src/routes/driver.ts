@@ -196,8 +196,12 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
 
   router.post('/trips', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
-    const body = parseBody(z.strictObject({ source: sourceSchema.default('production'), scheduleId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional() }), req.body ?? {});
-    const trip = await startTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, body.source, body.scheduleId);
+    const body = parseBody(z.strictObject({
+      source: sourceSchema.default('production'),
+      scheduleId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+      assignmentId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
+    }), req.body ?? {});
+    const trip = await startTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, body.source, body.scheduleId, body.assignmentId);
     hub.publishOperation(req.user!.collegeId, 'transport');
     res.status(201).json({ trip });
   });
@@ -264,22 +268,17 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
   router.post('/incidents', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const body = parseBody(incidentSchema, req.body);
-    const { rows } = await db.query<{ bus_id: number }>(
-      'SELECT bus_id FROM assignments WHERE driver_id = $1 AND active',
-      [req.user!.id]
-    );
-    const asg = rows[0];
-    if (!asg) throw fail(409, 'NO_ASSIGNMENT', 'You do not have an active bus assignment.');
-    const trip = await db.query<{ id: number }>(
-      "SELECT id FROM trips WHERE driver_id = $1 AND status = 'active' LIMIT 1",
-      [req.user!.id]
-    );
+    // Resolve both links in one snapshot. A concurrent replacement must not
+    // attach the new assignment's trip to the previous bus.
     const inserted = await db.query(
       `INSERT INTO incidents (type, bus_id, trip_id, reported_by, note)
-       VALUES ($1, $2, $3, $4, $5)
+       SELECT $1, a.bus_id, t.id, a.driver_id, $3
+         FROM assignments a LEFT JOIN trips t ON t.assignment_id = a.id AND t.status = 'active'
+        WHERE a.driver_id = $2 AND a.active
        RETURNING id, type, status, note, created_at AS "createdAt"`,
-      [body.type, asg.bus_id, trip.rows[0]?.id ?? null, req.user!.id, body.note || null]
+      [body.type, req.user!.id, body.note || null]
     );
+    if (!inserted.rowCount) throw fail(409, 'NO_ASSIGNMENT', 'You do not have an active bus assignment.');
     hub.publishOperation(req.user!.collegeId, 'incidents');
     res.status(201).json({ incident: inserted.rows[0] });
   });

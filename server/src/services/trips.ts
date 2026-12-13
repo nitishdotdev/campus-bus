@@ -72,7 +72,13 @@ export interface TripServiceDeps {
  * so concurrent start requests run one after another: exactly one succeeds and the
  * rest find the active trip and receive 409.
  */
-export async function startTrip(deps: TripServiceDeps, driverId: number, source: TelemetrySource, scheduleId?: number): Promise<TripSummary> {
+export async function startTrip(
+  deps: TripServiceDeps,
+  driverId: number,
+  source: TelemetrySource,
+  scheduleId?: number,
+  assignmentId?: number
+): Promise<TripSummary> {
   const trip = await withTransaction(deps.db, async (c) => {
     await assertUserCollegeActive(c, driverId);
     // Match assignment creation: lock the driver, then the bus, before taking assignment/route locks.
@@ -96,6 +102,11 @@ export async function startTrip(deps: TripServiceDeps, driverId: number, source:
       [driverId, bus.id]
     );
     if (!asg) throw fail(409, 'NO_ASSIGNMENT', 'You do not have an active bus assignment.');
+    // Compare against the locked assignment, never select an assignment
+    // supplied by the client. Older clients may omit this precondition.
+    if (assignmentId !== undefined && asg.id !== assignmentId) {
+      throw fail(409, 'ASSIGNMENT_CHANGED', 'Your assignment changed. Review the new bus and route before starting.');
+    }
     if (asg.route_status !== 'active') throw fail(409, 'ROUTE_DISABLED', 'Your route is disabled. Contact the transport office.');
     if (source === 'simulated' && !deps.config.simulatedGpsAllowed) {
       throw fail(403, 'SIMULATION_DISABLED', 'Simulated GPS is not available in this environment.');

@@ -876,15 +876,22 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const db = collegeDb(pool, req.user!.collegeId);
     const id = idParam(req.params.id);
     parseBody(schemas.incidentPatch, req.body);
-    const { rows } = await db.query(
-      `UPDATE incidents SET status = 'resolved', resolved_at = COALESCE(resolved_at, now()), resolved_by = CASE WHEN status = 'open' THEN $2 ELSE resolved_by END
-        WHERE id = $1 RETURNING id, status, resolved_at AS "resolvedAt"`,
-      [id, actor(req)]
-    );
-    if (!rows[0]) throw fail(404, 'NOT_FOUND', 'Incident not found.');
-    await audit(db, actor(req), 'incident.resolved', 'incident', id, {});
-    hub.publishOperation(req.user!.collegeId, 'incidents');
-    res.json({ incident: rows[0] });
+    const { incident, changed } = await withTransaction(db, async (c) => {
+      const { rows } = await c.query(
+        `UPDATE incidents SET status = 'resolved', resolved_at = now(), resolved_by = $2
+          WHERE id = $1 AND status = 'open' RETURNING id, status, resolved_at AS "resolvedAt"`,
+        [id, actor(req)]
+      );
+      if (rows[0]) {
+        await audit(c, actor(req), 'incident.resolved', 'incident', id, {});
+        return { incident: rows[0], changed: true };
+      }
+      const existing = await c.query('SELECT id, status, resolved_at AS "resolvedAt" FROM incidents WHERE id = $1', [id]);
+      if (!existing.rows[0]) throw fail(404, 'NOT_FOUND', 'Incident not found.');
+      return { incident: existing.rows[0], changed: false };
+    });
+    if (changed) hub.publishOperation(req.user!.collegeId, 'incidents');
+    res.json({ incident });
   });
 
   // ---- Announcements ----------------------------------------------------

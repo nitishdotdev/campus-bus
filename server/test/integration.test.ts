@@ -421,6 +421,18 @@ describe('trips, telemetry and concurrency', () => {
     expect((await call('PUT', '/api/admin/routes/1/service-notice', { ...writeAs(adminSession), body: { ...body, status: 'clear' } })).status).toBe(204);
   });
 
+  it('refuses a stale assignment precondition without starting the replacement trip', async () => {
+    const before = await call('GET', '/api/driver/assignment', { cookie: d1.cookie });
+    const rejected = await call('POST', '/api/driver/trips', {
+      ...writeAs(d1), body: { assignmentId: before.body.assignment.id + 1 }
+    });
+    expect(rejected.status).toBe(409);
+    expect(rejected.body.error.code).toBe('ASSIGNMENT_CHANGED');
+    const after = await call('GET', '/api/driver/assignment', { cookie: d1.cookie });
+    expect(after.body.activeTrip).toBeNull();
+    expect(after.body.assignment.id).toBe(before.body.assignment.id);
+  });
+
   it('concurrent trip start requests yield exactly one success', async () => {
     const results = await Promise.all(
       Array.from({ length: 6 }, () => call('POST', '/api/driver/trips', { ...writeAs(d1), body: {} }))
