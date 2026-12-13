@@ -1,5 +1,4 @@
 import { useThresholds } from '../../lib/config';
-import { DriverPortrait } from '../../components/driver/DriverPortrait';
 import { ServiceNotices } from '../../components/ServiceNotices';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -57,7 +56,6 @@ export function DriverDashboard() {
           <h2 id="driver-welcome-heading">Welcome back, {firstName}!</h2>
           <p>Your trip, your bus, your location.</p>
         </div>
-        <DriverPortrait className="nb-banner-art" />
       </section>
 
       {d.loadError && (

@@ -186,8 +186,7 @@ button.nb-tile { font: inherit; color: inherit; cursor: pointer; }
 .nb .nb-notif-item p { margin: 4px 0; }
 .nb .nb-notif-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
 
-/* Driver welcome banner: the student banner styles, with the driver illustration sized to match. */
-.nb .nb-welcome-driver .nb-banner-art { width: 150px; height: 150px; }
-@media (max-width: 1024px) {
-  .nb .nb-welcome-driver .nb-banner-art { display: none; }
+/* The driver greeting is text-only; don't reserve the shared banner's artwork column. */
+@media (min-width: 1025px) {
+  .nb .nb-welcome-driver { grid-template-columns: minmax(0, 1fr); }
 }

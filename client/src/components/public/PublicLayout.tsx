@@ -56,13 +56,17 @@ function PublicNavbar() {
   );
 }
 
-function PublicFooter() {
+function PublicFooter({ home }: { home: boolean }) {
   return (
-    <footer className="lp-footer">
+    <footer className={home ? 'lp-footer lp-footer-home' : 'lp-footer'}>
       <div className="lp-footer-main">
         <Link to="/" className="lp-brand" aria-label="CampusBus"><CampusBusLogo /><Wordmark /></Link>
         <nav aria-label="Footer navigation">
-          <ul>{footerNavigation.map(({ to, label }) => <li key={to}><Link to={to}>{label}</Link></li>)}</ul>
+          <ul>{footerNavigation.map(({ to, label }) => (
+            <li key={to} className={to === '/code-of-conduct' ? 'lp-footer-conduct' : undefined}>
+              <Link to={to}>{label}</Link>
+            </li>
+          ))}</ul>
         </nav>
       </div>
       <p className="lp-attribution">Made with ❤️ by <a href={socialLinks.instagram.href} target="_blank" rel={externalRel}>nitishdotdev</a></p>
@@ -103,7 +107,7 @@ export function PublicLayout() {
       <div className="lp-container">
         <PublicNavbar key={pathname} />
         <main id="main" tabIndex={-1}><Outlet /></main>
-        <PublicFooter />
+        <PublicFooter home={pathname === '/'} />
       </div>
     </div>
   );
