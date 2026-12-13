@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import pg from 'pg';
@@ -8,7 +8,9 @@ import { loadConfig } from '../src/config.js';
 import { createPool } from '../src/db.js';
 import { createPlatformSession, createSession, SESSION_COOKIE } from '../src/lib/sessions.js';
 import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
-import { analyticsRange } from '../src/services/platformAnalytics.js';
+import { analyticsRange, platformAnalytics } from '../src/services/platformAnalytics.js';
+import { observeMeaningfulActivity } from '../src/services/meaningfulActivity.js';
+import { purgeExpired } from '../src/services/retention.js';
 
 const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_test';
 const ORIGIN = 'http://localhost:5173';
@@ -23,6 +25,9 @@ let owner: number;
 let tenantAdmin: number;
 let excluded: number;
 let platformCookie: string;
+let mainStudent: number;
+let mainDriver: number;
+let mainRoute: number;
 
 const cookie = (token: string) => `${SESSION_COOKIE}=${token}`;
 
@@ -101,9 +106,9 @@ describe('platform analytics on migrated PostgreSQL', () => {
     }
     owner = await user('hidden-owner@analytics.test', 'admin', mainCollege, '2020-02-29T14:00:00Z');
     tenantAdmin = await user('hidden-tenant@analytics.test', 'admin', otherCollege, '2020-01-01T14:00:00Z');
-    const driver = await user('hidden-driver@analytics.test', 'driver', mainCollege, '2020-01-01T14:00:00Z');
+    mainDriver = await user('hidden-driver@analytics.test', 'driver', mainCollege, '2020-01-01T14:00:00Z');
     excluded = await user('hidden-smoke@analytics.test', 'driver', otherCollege, '2020-02-29T14:00:00Z');
-    await user('hidden-student@analytics.test', 'student', mainCollege, '2020-02-28T18:30:00Z');
+    mainStudent = await user('hidden-student@analytics.test', 'student', mainCollege, '2020-02-28T18:30:00Z');
     await user('hidden-disabled@analytics.test', 'student', otherCollege, '2020-03-01T18:30:00Z', 'disabled');
     await db.query('INSERT INTO platform_admins (user_id) VALUES ($1)', [owner]);
 
@@ -128,7 +133,8 @@ describe('platform analytics on migrated PostgreSQL', () => {
         [...fields, source, end ? 'ended' : 'active', start, end ?? null, reason ?? null]
       );
     }
-    const mainFleet = await assign(mainCollege, driver);
+    const mainFleet = await assign(mainCollege, mainDriver);
+    mainRoute = mainFleet[4]!;
     const otherFleet = await assign(otherCollege, excluded);
     await trip(mainFleet, 'production', '2020-02-29T18:20:00Z', '2020-02-29T18:35:00Z', 'completed');
     await trip(mainFleet, 'production', '2020-03-01T06:00:00Z', '2020-03-01T07:00:00Z', 'administrative');
@@ -139,7 +145,7 @@ describe('platform analytics on migrated PostgreSQL', () => {
     server = createServer();
     hub = attachRealtime(server, { db, allowedOrigins: fixtureConfig.appOrigins });
     server.on('request', createApp({
-      config: { ...fixtureConfig, analyticsExcludedAccountIds: [excluded] }, db, hub
+      config: { ...fixtureConfig, analyticsExcludedAccountIds: [excluded], analyticsActivityEnabled: true }, db, hub
     }));
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -176,7 +182,12 @@ describe('platform analytics on migrated PostgreSQL', () => {
         { date: '2020-02-29', registrations: 1, tripsStarted: 1, tripsCompleted: 0 },
         { date: '2020-03-01', registrations: 0, tripsStarted: 2, tripsCompleted: 1 }
       ],
-      coverage: { accountExclusionsConfigured: true, engagement: 'not_collected' }
+      engagement: {
+        firstRecordedOn: null, retainedSince: expect.any(String), windowEnd: '2020-03-01',
+        dailyActiveUsers: null, weeklyActiveUsers: null, monthlyActiveUsers: null,
+        weeklyActiveStudents: null, firstObservedAccounts: null
+      },
+      coverage: { accountExclusionsConfigured: true, engagement: 'limited_actions' }
     });
     expect(JSON.stringify(body)).not.toMatch(/hidden-|analytics\.test|Route One/);
     const duplicate = await call(RANGE, platformCookie);
@@ -193,8 +204,67 @@ describe('platform analytics on migrated PostgreSQL', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       daily: [{ date: '2020-01-02', registrations: 0, tripsStarted: 0, tripsCompleted: 0 }],
-      coverage: { engagement: 'not_collected' }
+      coverage: { engagement: 'limited_actions' }
     });
+  });
+
+  it('records only committed Student route saves, once per IST day', async () => {
+    const session = await createSession(db, mainStudent, 60_000, 'college');
+    const save = (routeId: number) => fetch(base + '/api/saved-routes/' + routeId, {
+      method: 'PUT',
+      headers: { origin: ORIGIN, cookie: cookie(session.token), 'x-csrf-token': session.csrfToken }
+    });
+    const count = async () => (await db.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM meaningful_activity_days WHERE user_id = $1', [mainStudent]
+    )).rows[0]!.n;
+    expect((await save(99_999)).status).toBe(404);
+    expect(await count()).toBe(0);
+    expect((await save(mainRoute)).status).toBe(204);
+    await vi.waitFor(async () => expect(await count()).toBe(1));
+    expect((await save(mainRoute)).status).toBe(204);
+    expect(await count()).toBe(1);
+  });
+
+  it('refuses opt-out and fixture writes, and returns no incomplete-window totals', async () => {
+    observeMeaningfulActivity(db, { analyticsActivityEnabled: false, analyticsExcludedAccountIds: [excluded] }, {
+      id: mainDriver, role: 'driver'
+    });
+    observeMeaningfulActivity(db, { analyticsActivityEnabled: true, analyticsExcludedAccountIds: [excluded] }, {
+      id: excluded, role: 'driver'
+    });
+    const rows = await db.query<{ id: number }>('SELECT user_id AS id FROM meaningful_activity_days');
+    expect(rows.rows).toEqual([{ id: mainStudent }]);
+    const range = analyticsRange({});
+    const body = await platformAnalytics(db, range, [excluded], true);
+    expect(body).toMatchObject({
+      engagement: {
+        dailyActiveUsers: 1, weeklyActiveUsers: null, monthlyActiveUsers: null, firstObservedAccounts: null
+      }
+    });
+    expect(await platformAnalytics(db, range, [excluded])).not.toHaveProperty('engagement');
+  });
+
+  it('calculates rolling unique counts, excludes fixture rows even if preexisting, and purges expired rows', async () => {
+    await db.query(
+      `INSERT INTO meaningful_activity_days (user_id, active_on, role) VALUES
+        ($1, (now() AT TIME ZONE 'Asia/Kolkata')::date - 29, 'student'),
+        ($1, (now() AT TIME ZONE 'Asia/Kolkata')::date - 2, 'student'),
+        ($2, (now() AT TIME ZONE 'Asia/Kolkata')::date - 1, 'driver'),
+        ($3, (now() AT TIME ZONE 'Asia/Kolkata')::date, 'driver'),
+        ($2, (now() AT TIME ZONE 'Asia/Kolkata')::date - 91, 'driver')`,
+      [mainStudent, mainDriver, excluded]
+    );
+    const metrics = await platformAnalytics(db, analyticsRange({}), [excluded], true);
+    expect(metrics).toMatchObject({
+      engagement: {
+        dailyActiveUsers: 1, weeklyActiveUsers: 2, monthlyActiveUsers: 2,
+        weeklyActiveStudents: 1, firstObservedAccounts: 1
+      }
+    });
+    await purgeExpired(db, 7);
+    expect((await db.query(
+      "SELECT 1 FROM meaningful_activity_days WHERE active_on < (now() AT TIME ZONE 'Asia/Kolkata')::date - 90"
+    )).rowCount).toBe(0);
   });
 
   it('re-checks the platform grant before returning cached aggregates', async () => {

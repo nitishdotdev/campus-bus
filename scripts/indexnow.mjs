@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 
 export const origin = 'https://mycampusbus.vercel.app';
 const endpoint = 'https://api.indexnow.org/indexnow';
-const privatePaths = new Set(['student', 'driver', 'admin', 'super-admin', 'account', 'api', 'signin', 'signup', 'choose-role', 'app', '404']);
+const privatePaths = new Set(['student', 'driver', 'admin', 'super-admin', 'account', 'api', 'demo', 'signin', 'signup', 'choose-role', 'app', '404']);
 const options = () => ({ redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { 'cache-control': 'no-cache' } });
 
 async function textDocument(fetcher, url, type) {

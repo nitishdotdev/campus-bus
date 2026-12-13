@@ -83,13 +83,13 @@ export function PlatformAnalytics() {
         </label>
         {preset === 'custom' && <>
           <label className="field">Start date
-            <input type="date" required value={custom.start} max={todayInKolkata()} onChange={(event) => {
+            <input type="date" min="2000-01-01" required value={custom.start} max={todayInKolkata()} onChange={(event) => {
               setCustom({ ...custom, start: event.currentTarget.value });
               setInvalid(null);
             }} />
           </label>
           <label className="field">End date
-            <input type="date" required value={custom.end} max={todayInKolkata()} onChange={(event) => {
+            <input type="date" min="2000-01-01" required value={custom.end} max={todayInKolkata()} onChange={(event) => {
               setCustom({ ...custom, end: event.currentTarget.value });
               setInvalid(null);
             }} />
@@ -116,7 +116,7 @@ export function PlatformAnalytics() {
 }
 
 function NativeMetrics({ data }: { data: FounderAnalytics }) {
-  const { range, users, colleges, buses, trips, daily, coverage } = data;
+  const { range, users, colleges, buses, trips, daily, coverage, engagement } = data;
   const windowTiles: [string, number, string][] = [
     ['Accounts created', users.registrations, 'Includes staff provisioning; not just self-service signup.'],
     ['Colleges with trip activity', colleges.operationallyActive, 'Enabled colleges with a qualifying production trip started in this range.'],
@@ -160,8 +160,28 @@ function NativeMetrics({ data }: { data: FounderAnalytics }) {
     <section className="card" aria-labelledby="sa-analytics-coverage">
       <h2 id="sa-analytics-coverage" className="card-title">User roles and coverage</h2>
       <p>{number.format(users.byRole.student)} students · {number.format(users.byRole.driver)} drivers · {number.format(users.byRole.admin)} college admins</p>
-      <p>Meaningful activity and retention are not collected here. These counts cannot be used as DAU, WAU, MAU, conversions, or a return rate.</p>
+      {!engagement && <p>Meaningful activity and retention are not collected here. These counts cannot be used as DAU, WAU, MAU, conversions, or a return rate.</p>}
+      {engagement && <EngagementSummary data={engagement} />}
     </section>
+  </>;
+}
+
+function EngagementSummary({ data }: { data: NonNullable<FounderAnalytics['engagement']> }) {
+  const values: [string, number | null][] = [
+    ['Active accounts · 1 day', data.dailyActiveUsers],
+    ['Active accounts · 7 days', data.weeklyActiveUsers],
+    ['Active accounts · 30 days', data.monthlyActiveUsers],
+    ['Students saving a route · 7 days', data.weeklyActiveStudents],
+    ['First observed in selected period', data.firstObservedAccounts]
+  ];
+  return <>
+    <p>Only new student route saves and production trip starts by drivers are measured. Windows end on {data.windowEnd} IST. Data can be incomplete during interruptions. First observed is not lifetime activation.</p>
+    {data.firstRecordedOn && <p>First retained record: {data.firstRecordedOn}.</p>}
+    <dl className="sa-analytics-metrics">
+      {values.map(([label, value]) => <div key={label}>
+        <dt>{label}</dt><dd><strong>{value === null ? 'Insufficient history' : number.format(value)}</strong></dd>
+      </div>)}
+    </dl>
   </>;
 }
 

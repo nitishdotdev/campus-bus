@@ -1,8 +1,8 @@
 # Growth measurement privacy gate
 
 This draft sends no analytics events to a third party. Native analytics uses
-existing database records, returns aggregates only to an MFA-verified Super
-Admin, and does not store new events. Treat committed server outcomes separately
+existing database records and returns aggregates only to an MFA-verified
+Super Admin. Optional first-party activity observations are disabled by default. Treat committed server outcomes separately
 from browser intent. Do not add browsing or personal data to auth requests.
 
 The source for rollout review is the [DPDP Act and Rules hub](https://www.meity.gov.in/data-protection-framework)
@@ -31,3 +31,31 @@ Third-party go-live checklist:
   data store, and no effect on signup or tracking.
 - Review billing/spend and owner configuration. Keep provider keys with
   privileged access server-side, never in a browser bundle, docs, or chat.
+
+## Product feedback
+
+Authenticated college users may send bug reports, feature requests, or
+general feedback through Settings. The message is shown as plain text,
+unenriched, and visible in the MFA-protected platform inbox only. The form
+warns against contact details, precise locations or secrets. It is not for
+transport emergencies. The recorded submitter link is not returned by the
+inbox; it exists to enforce the daily quota and limit withdrawal to one's
+own feedback. No free-form content is copied to the analytics pipeline.
+
+Feedback expires after 90 days. A signed-in user can remove their submitted
+message text and ratings sooner. A quota record remains until 24 hours after
+submission, with hourly batch cleanup. Account hard deletion, where permitted
+by existing audit constraints, cascades to corresponding feedback. These
+are live store controls; backup and recovery retention follows the existing
+database policy.
+
+## First-party activity enablement remains blocked
+
+Do not enable `ANALYTICS_ACTIVITY_ENABLED` in production merely because the
+fixture exclusions are set. This first-party, account-linked feature requires
+a separate privacy decision and a verified, fail-closed eligibility and
+withdrawal mechanism appropriate for users whose ages are not established.
+A durable consent or opt-out record, where needed, requires its own
+authorization, testing, and handling for account disable and privacy requests.
+No third-party tracker is approved as a workaround. Keep the flag unset or
+false in production and preview until these gates pass.

@@ -5,6 +5,7 @@ import type { Db } from '../db.js';
 import { fail } from '../lib/http.js';
 import { requirePlatform } from '../middleware/auth.js';
 import { analyticsRange, platformAnalytics } from '../services/platformAnalytics.js';
+import { activityEnabled } from '../services/meaningfulActivity.js';
 
 const CACHE_TTL_MS = 30_000;
 const MAX_CACHE_RANGES = 32;
@@ -44,7 +45,7 @@ export function platformAnalyticsRouter(db: Db, config: Config): Router {
         res.set('Retry-After', '3');
         throw fail(503, 'ANALYTICS_BUSY', 'Analytics is busy. Try again shortly.');
       }
-      work = platformAnalytics(db, range, config.analyticsExcludedAccountIds)
+      work = platformAnalytics(db, range, config.analyticsExcludedAccountIds, activityEnabled(config))
         .then((snapshot) => {
           if (cache.size >= MAX_CACHE_RANGES) cache.delete(cache.keys().next().value!);
           cache.set(key, { snapshot, expires: Date.now() + CACHE_TTL_MS });

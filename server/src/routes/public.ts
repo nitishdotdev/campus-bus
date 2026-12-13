@@ -5,6 +5,7 @@ import { collegeDb, withTransaction, type Db } from '../db.js';
 import { fail, idParam, parseBody } from '../lib/http.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getRoute, listRoutes } from '../services/catalog.js';
+import { observeMeaningfulActivity } from '../services/meaningfulActivity.js';
 import { driverRouteSnapshot, routeSnapshot, studentFleetRows, studentRouteSnapshot, toBusLive } from '../services/live.js';
 
 export function publicRouter(deps: { db: Db; config: Config }): Router {
@@ -103,6 +104,7 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
         [req.user!.id, id]
       );
       if (!result.rowCount) throw fail(404, 'NOT_FOUND', 'Route not found.');
+      observeMeaningfulActivity(pool, config, req.user!);
     } catch (error) {
       if ((error as { code?: string }).code !== '23505') throw error;
     }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { withTransaction, type Db } from '../db.js';
 import { fail, parseBody } from '../lib/http.js';
+import { ACTIVITY_SUMMARY_SQL, type ActivitySummary } from './meaningfulActivity.js';
 
 const DAY_MS = 86_400_000;
 const IST_OFFSET_MS = 330 * 60_000;
@@ -134,21 +135,28 @@ SELECT jsonb_build_object(
 ) AS snapshot;
 `;
 
-export async function platformAnalytics(db: Db, range: AnalyticsRange, excludedAccountIds?: readonly number[]) {
+export async function platformAnalytics(
+  db: Db, range: AnalyticsRange, excludedAccountIds?: readonly number[], includeEngagement = false
+) {
   const snapshot = await withTransaction(db, async (client) => {
     await client.query('SET TRANSACTION READ ONLY');
     await client.query("SET LOCAL statement_timeout = '2000ms'");
     const result = await client.query<{ snapshot: AnalyticsCounts }>(
       COUNTS_SQL, [range.start, range.end, excludedAccountIds ?? []]
     );
-    return result.rows[0]!.snapshot;
+    const snapshot = result.rows[0]!.snapshot;
+    if (!includeEngagement) return snapshot;
+    const activity = await client.query<{ engagement: ActivitySummary }>(
+      ACTIVITY_SUMMARY_SQL, [range.start, range.end, excludedAccountIds ?? []]
+    );
+    return { ...snapshot, engagement: activity.rows[0]!.engagement };
   });
   return {
     ...snapshot,
     range,
     coverage: {
       accountExclusionsConfigured: !!excludedAccountIds?.length,
-      engagement: 'not_collected' as const
+      engagement: includeEngagement ? 'limited_actions' as const : 'not_collected' as const
     }
   };
 }

@@ -71,7 +71,7 @@ describe('migrations', () => {
         INSERT INTO trips (assignment_id, driver_id, bus_id, route_id, source, status, next_stop_index)
         SELECT id, driver_id, bus_id, route_id, 'production', 'active', 1 FROM assignment RETURNING id, college_id
       `);
-      expect(await migrate(MIGRATE_URL, false, () => undefined)).toEqual(['030_trip_stop_departure.sql']);
+      expect(await migrate(MIGRATE_URL, false, () => undefined)).toEqual(['030_trip_stop_departure.sql', '031_feedback.sql', '032_meaningful_activity.sql']);
       const trip = fixture.rows[0]!;
       await client.query("SELECT set_config('campusbus.college_id', $1, false)", [trip.college_id]);
       const scoped = 'SELECT status, next_stop_index, departed_stop_index FROM campus_tenant.trips WHERE id = $1';
@@ -110,12 +110,12 @@ describe('migrations', () => {
       migrate(MIGRATE_URL, false, () => undefined),
       migrate(MIGRATE_URL, false, () => undefined)
     ]);
-    expect([...a, ...b].sort()).toEqual(['001_init.sql', '002_password_recovery.sql', '003_socket_tickets.sql', '004_college_ownership.sql', '005_college_query_boundary.sql', '006_trip_occupancy.sql', '007_saved_routes.sql', '008_boarding_preferences.sql', '009_trip_chat.sql', '010_announcement_reads.sql', '011_fleet_and_scheduled_trips.sql', '012_service_notices.sql', '013_notification_preferences.sql', '014_college_transport_settings.sql', '015_socket_ticket_college.sql', '016_driver_notifications.sql', '017_platform_admins.sql', '018_platform_mfa.sql', '019_platform_enrollment_authorizations.sql', '020_college_lifecycle.sql', '021_trip_end_reason.sql', '022_platform_session_timeouts.sql', '023_audit_entity_history.sql', '024_platform_operation_attribution.sql', '025_account_password_links.sql', '026_admin_archival.sql', '027_public_student_enrollment.sql', '028_driver_assignment_acknowledgement.sql', '029_password_recovery.sql', '030_trip_stop_departure.sql']);
+    expect([...a, ...b].sort()).toEqual(['001_init.sql', '002_password_recovery.sql', '003_socket_tickets.sql', '004_college_ownership.sql', '005_college_query_boundary.sql', '006_trip_occupancy.sql', '007_saved_routes.sql', '008_boarding_preferences.sql', '009_trip_chat.sql', '010_announcement_reads.sql', '011_fleet_and_scheduled_trips.sql', '012_service_notices.sql', '013_notification_preferences.sql', '014_college_transport_settings.sql', '015_socket_ticket_college.sql', '016_driver_notifications.sql', '017_platform_admins.sql', '018_platform_mfa.sql', '019_platform_enrollment_authorizations.sql', '020_college_lifecycle.sql', '021_trip_end_reason.sql', '022_platform_session_timeouts.sql', '023_audit_entity_history.sql', '024_platform_operation_attribution.sql', '025_account_password_links.sql', '026_admin_archival.sql', '027_public_student_enrollment.sql', '028_driver_assignment_acknowledgement.sql', '029_password_recovery.sql', '030_trip_stop_departure.sql', '031_feedback.sql', '032_meaningful_activity.sql']);
     const c = new pg.Client({ connectionString: MIGRATE_URL });
     await c.connect();
     const { rows } = await c.query<{ n: number }>('SELECT count(*)::int AS n FROM schema_migrations');
     await c.end();
-    expect(rows[0]!.n).toBe(30);
+    expect(rows[0]!.n).toBe(32);
   });
 
   it('rolls back a failing migration completely and applies nothing after it', async () => {

@@ -32,3 +32,21 @@ not a product-adoption proxy. No schema migration or analytics write is used.
 No North Star, retention, signup funnels, sessions, or paid-provider metrics
 are claimed by this endpoint. Collecting enough eligible events and verifying
 those definitions is separate work. See [Founder reporting](FOUNDER_REPORTING.md).
+
+## Optional first-party activity observations
+
+Disabled by default. After review, a valid fixture exclusion list and
+`ANALYTICS_ACTIVITY_ENABLED=true` are required. No raw telemetry is sent
+or stored in this table. New student route saves and production driver
+trip starts are the only event sources. One observation per user, role
+and IST day is retained for up to 91 calendar days including today.
+Collection is best-effort: it never blocks or rolls back core actions, so
+observations can undercount if storage is unavailable or workload limits
+are reached. They do not measure driver completion or admin activation.
+
+Daily active, weekly active and monthly active count distinct observed
+accounts through the selected end date across 1, 7 and 30 IST days,
+respectively. The student-only weekly measure is new route savers, not
+all transportation activity. Data younger than a window is reported as
+insufficient history. First observed in retained data is **not** lifetime
+activation. An old first record does not prove uninterrupted collection.

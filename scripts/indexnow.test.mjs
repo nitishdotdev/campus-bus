@@ -28,7 +28,7 @@ test('dry run is offline and deduplicates paths', async () => {
 test('requires changed paths and refuses private URLs', async () => {
   await assert.rejects(runIndexNow(['--submit', '/']), /release SHA/);
   await assert.rejects(runIndexNow(['--submit', '--revision=' + revision]), /at least one/);
-  for (const path of ['/student', '/admin/fleet', '/signup', '/api', '//outside.test', '/faq/', '/faq?draft=1', '/faq#anchor', 'https://example.test/faq']) {
+  for (const path of ['/student', '/admin/fleet', '/signup', '/api', '/demo', '/demo/admin', '//outside.test', '/faq/', '/faq?draft=1', '/faq#anchor', 'https://example.test/faq']) {
     await assert.rejects(runIndexNow([path]), /public paths only/);
   }
 });

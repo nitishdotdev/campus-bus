@@ -1,3 +1,4 @@
+import { ProductFeedback } from '../../components/ProductFeedback';
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
@@ -110,6 +111,7 @@ export function DriverSettingsPage() {
         </div>
       </section>
       </>}
+      <ProductFeedback />
     </section>
   );
 }

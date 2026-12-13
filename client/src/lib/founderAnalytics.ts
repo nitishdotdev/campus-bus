@@ -7,11 +7,21 @@ export type AnalyticsPreset = 'today' | '7' | '30' | '90' | 'custom';
 export interface FounderAnalytics {
   range: AnalyticsRange & { timezone: typeof DISPLAY_TIME_ZONE };
   asOf: string;
-  coverage: { accountExclusionsConfigured: boolean; engagement: 'not_collected' };
+  coverage: { accountExclusionsConfigured: boolean; engagement: 'not_collected' | 'limited_actions' };
   users: { total: number; activeAccounts: number; registrations: number; byRole: { student: number; driver: number; admin: number } };
   colleges: { total: number; activeStatus: number; operationallyActive: number };
   buses: { total: number; inService: number; running: number };
   trips: { active: number; started: number; completed: number };
+  engagement?: {
+    firstRecordedOn: string | null;
+    retainedSince: string;
+    windowEnd: string;
+    dailyActiveUsers: number | null;
+    weeklyActiveUsers: number | null;
+    monthlyActiveUsers: number | null;
+    weeklyActiveStudents: number | null;
+    firstObservedAccounts: number | null;
+  };
   daily: Array<{ date: string; registrations: number; tripsStarted: number; tripsCompleted: number }>;
 }
 
@@ -43,6 +53,7 @@ export function validateAnalyticsRange({ start, end }: AnalyticsRange, now = new
   const startMs = calendarDateMs(start);
   const endMs = calendarDateMs(end);
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return 'Enter valid start and end dates.';
+  if (start < '2000-01-01') return 'Choose a start date on or after January 1, 2000.';
   if (startMs > endMs) return 'The start date must come before or match the end date.';
   if (end > todayInKolkata(now)) return 'The end date cannot be in the future.';
   if (endMs - startMs >= 90 * dayMs) return 'Choose a date range of 90 days or less.';

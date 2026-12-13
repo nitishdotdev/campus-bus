@@ -58,3 +58,29 @@ eligibility, current billing configuration or automatic caps. No new
 vendor cost arises from this draft because it sends no vendor events.
 Recheck provider terms, inspect existing shared usage and confirm hard
 limits or deliberate disabling before switching anything on.
+
+## Overnight provider and monitoring checks
+
+- An isolated Chromium replay with a synthetic HttpOnly, Secure, SameSite
+  cookie at Path=/ showed that both stock Vercel scripts' same-origin
+  loader and collector requests carried the cookie. Removing URL queries
+  and setting `Referrer-Policy: no-referrer` does not change cookie
+  credentials behavior. Speed Insights additionally serializes browser
+  attribution outside its documented hook. No live collector received
+  data. Hold both SDK mounts until a supported transport can be verified
+  against these cases. Do not relax CSP or use the deprecated direct
+  `v1/vitals` intake to force activation.
+- [Vercel Analytics pricing](https://vercel.com/docs/analytics/limits-and-pricing)
+  and [Speed Insights pricing](https://vercel.com/docs/speed-insights/limits-and-pricing)
+  depend on team plan and limits; the basic Speed Insights cap documented
+  is 10,000 events per rolling 30 days shared across the team. Confirm
+  actual eligibility, usage and billing in the existing Vercel account.
+  Observability Plus is off; this is not proof of the two analytics toggles.
+- Render production still has Auto-Deploy off and the readiness route
+  configured. Current metric access showed CPU and memory samples, but
+  no HTTP count or latency series in the checked window. Do not treat
+  missing series as zero. Neon is on PostgreSQL 16 with a six-hour
+  configured history; that is not a tested production recovery point.
+- Continue using server and browser first-party diagnostics. Log-based
+  availability and the existing System health page are not proof of
+  end-to-end transport availability. No Sentry or Clarity enabled.
