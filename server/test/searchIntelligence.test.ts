@@ -121,3 +121,28 @@ test('Bing OAuth uses header-only credentials and labels provider-dated breakdow
     .toEqual({ clicks: 3, impressions: 6, ctr: 0.5, position: null });
 });
 
+
+test('discards a concurrent stale success after another range detects revoked access', async () => {
+  let release!: () => void;
+  let entered!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const firstStarted = new Promise<void>((resolve) => { entered = resolve; });
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input);
+    if (url === 'https://oauth2.googleapis.com/token') return json({ access_token: 'fixture-bearer' });
+    if (!url.endsWith('/searchAnalytics/query')) return json({});
+    const body = JSON.parse(String(init?.body));
+    if (body.startDate === '2026-12-09') return json({}, 403);
+    if (body.dimensions.length === 0) { entered(); await held; }
+    return json({ rows: [row('unused')] });
+  });
+  const read = createSearchIntelligence({ env, fetcher, now: () => fixed });
+  const oldAccess = read({ start: '2026-12-08', end: '2026-12-10' });
+  await firstStarted;
+  const revoked = await read({ start: '2026-12-09', end: '2026-12-10' });
+  expect(revoked.google).toEqual({ status: 'forbidden' });
+  release();
+  expect((await oldAccess).google).toEqual({ status: 'forbidden' });
+  expect((await read({ start: '2026-12-08', end: '2026-12-10' })).google.totals).toBeUndefined();
+});
+

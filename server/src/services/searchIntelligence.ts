@@ -179,7 +179,7 @@ export function createSearchIntelligence({
   };
   const cache = new Map<string, State>();
   const pending = new Map<string, Promise<Snapshot>>();
-  const quota = { google: { until: 0, count: 0, backoff: 0 }, bing: { until: 0, count: 0, backoff: 0 } };
+  const quota = { google: { until: 0, count: 0, backoff: 0, authorizationEpoch: 0 }, bing: { until: 0, count: 0, backoff: 0, authorizationEpoch: 0 } };
   const tokens = new Map<Provider, { value: string; until: number }>();
   const tokenPending = new Map<Provider, Promise<string>>();
 
@@ -308,17 +308,22 @@ export function createSearchIntelligence({
     if (q.until <= time) { q.until = time + 60 * 60_000; q.count = 0; }
     if (q.backoff > time || q.count >= MAX_REFRESHES || pending.size >= 2) return stale('rate_limited');
     q.count++;
+    const authorizationEpoch = q.authorizationEpoch;
     const work = (async () => {
       try {
         const headers = { Accept: 'application/json', Authorization: 'Bearer ' + await token(provider, c) };
         const data = await (provider === 'google' ? google(range, headers) : bing(range, headers));
+        if (authorizationEpoch !== q.authorizationEpoch) return { status: 'forbidden' } as const;
         const observed = now();
         const snapshot = { ...data, fetchedAt: new Date(observed).toISOString(), stale: false };
         cache.set(key, { snapshot, at: observed, retryAt: observed + FRESH_MS });
         return snapshot;
       } catch (error) {
+        if (authorizationEpoch !== q.authorizationEpoch) return { status: 'forbidden' } as const;
         const status = error instanceof ProviderError && error.status !== 'not_found' ? error.status : 'unavailable';
         if (status === 'forbidden') {
+          // Reject older responses that were still in flight when access failed.
+          q.authorizationEpoch++;
           tokens.delete(provider);
           for (const entry of cache.keys()) if (entry.startsWith(provider + '/')) cache.delete(entry);
           q.backoff = time + FRESH_MS;
@@ -342,4 +347,5 @@ export function createSearchIntelligence({
     return { property: PROPERTY, range, google: gsc, bing: bwt };
   };
 }
+
 
