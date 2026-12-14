@@ -139,6 +139,11 @@ function NativeMetrics({ data }: { data: FounderAnalytics }) {
       Test-account exclusions are not configured. Account and inventory figures may include operational test fixtures.
     </p>}
     <MetricGroup heading={`Selected period · ${range.start} to ${range.end}`} values={windowTiles} />
+    {users.studentEnrollmentPaths && <MetricGroup heading="Student registrations by enrollment path" values={[
+      ['Public college directory', users.studentEnrollmentPaths.publicDirectory, 'Completed student registrations that selected a listed college.'],
+      ['College invitation', users.studentEnrollmentPaths.invitation, 'Completed student registrations using an invitation.'],
+      ['Unknown path', users.studentEnrollmentPaths.unknown, 'No recorded enrollment path. These counts do not measure landing-page conversion.']
+    ]} />}
     {data.operations && <section className="card" aria-labelledby="sa-analytics-outcomes">
       <h2 id="sa-analytics-outcomes" className="card-title">Operational outcomes</h2>
       <dl className="sa-analytics-metrics">

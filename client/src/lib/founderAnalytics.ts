@@ -8,7 +8,7 @@ export interface FounderAnalytics {
   range: AnalyticsRange & { timezone: typeof DISPLAY_TIME_ZONE };
   asOf: string;
   coverage: { accountExclusionsConfigured: boolean; engagement: 'not_collected' | 'limited_actions' };
-  users: { total: number; activeAccounts: number; registrations: number; byRole: { student: number; driver: number; admin: number } };
+  users: { total: number; activeAccounts: number; registrations: number; studentEnrollmentPaths?: { publicDirectory: number; invitation: number; unknown: number }; byRole: { student: number; driver: number; admin: number } };
   colleges: { total: number; activeStatus: number; operationallyActive: number };
   buses: { total: number; inService: number; running: number };
   trips: { active: number; started: number; completed: number };

@@ -20,6 +20,7 @@ interface AnalyticsCounts {
     total: number;
     activeAccounts: number;
     registrations: number;
+    studentEnrollmentPaths: { publicDirectory: number; invitation: number; unknown: number };
     byRole: { student: number; driver: number; admin: number };
   };
   colleges: { total: number; activeStatus: number; operationallyActive: number };
@@ -63,7 +64,7 @@ WITH bounds AS (
          ($1::date::timestamp AT TIME ZONE 'Asia/Kolkata') AS starts_at,
          (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata') AS ends_at
 ), eligible_users AS MATERIALIZED (
-  SELECT u.role, u.status, u.created_at
+  SELECT u.role, u.status, u.created_at, u.student_enrollment_method
   FROM public.users u
   WHERE u.id <> ALL($3::bigint[])
     AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = u.id AND p.revoked_at IS NULL)
@@ -107,6 +108,12 @@ SELECT jsonb_build_object(
       'total', count(*),
       'activeAccounts', count(*) FILTER (WHERE status = 'active'),
       'registrations', COALESCE((SELECT sum(n) FROM users_daily), 0),
+      'studentEnrollmentPaths', (SELECT jsonb_build_object(
+        'publicDirectory', count(*) FILTER (WHERE student_enrollment_method = 'self_declared'),
+        'invitation', count(*) FILTER (WHERE student_enrollment_method = 'invitation'),
+        'unknown', count(*) FILTER (WHERE student_enrollment_method IS NULL OR student_enrollment_method NOT IN ('self_declared', 'invitation'))
+      ) FROM eligible_users CROSS JOIN bounds
+        WHERE role = 'student' AND created_at >= starts_at AND created_at < ends_at),
       'byRole', jsonb_build_object(
         'student', count(*) FILTER (WHERE role = 'student'),
         'driver', count(*) FILTER (WHERE role = 'driver'),

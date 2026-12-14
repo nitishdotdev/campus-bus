@@ -111,6 +111,7 @@ describe('platform analytics on migrated PostgreSQL', () => {
     mainDriver = await user('hidden-driver@analytics.test', 'driver', mainCollege, '2020-01-01T14:00:00Z');
     excluded = await user('hidden-smoke@analytics.test', 'driver', otherCollege, '2020-02-29T14:00:00Z');
     mainStudent = await user('hidden-student@analytics.test', 'student', mainCollege, '2020-02-28T18:30:00Z');
+    await db.query("UPDATE users SET student_enrollment_method = 'self_declared' WHERE id = $1", [mainStudent]);
     await user('hidden-disabled@analytics.test', 'student', otherCollege, '2020-03-01T18:30:00Z', 'disabled');
     await db.query('INSERT INTO platform_admins (user_id) VALUES ($1)', [owner]);
 
@@ -196,7 +197,7 @@ describe('platform analytics on migrated PostgreSQL', () => {
     expect(body).toEqual({
       asOf: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.{12}Z$/),
       range: { start: '2020-02-29', end: '2020-03-01', timezone: 'Asia/Kolkata' },
-      users: { total: 4, activeAccounts: 3, registrations: 1, byRole: { student: 2, driver: 1, admin: 1 } },
+      users: { total: 4, activeAccounts: 3, registrations: 1, studentEnrollmentPaths: { publicDirectory: 1, invitation: 0, unknown: 0 }, byRole: { student: 2, driver: 1, admin: 1 } },
       colleges: { total: 2, activeStatus: 2, operationallyActive: 1 },
       buses: { total: 2, inService: 2, running: 1 },
       trips: { active: 1, started: 3, completed: 1 },
