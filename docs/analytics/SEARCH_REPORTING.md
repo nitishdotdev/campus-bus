@@ -60,6 +60,38 @@ managed identity. Use Bing's own read-only OAuth flow with owner consent and
 direct protected secret entry; do not copy credentials from StudyKarle or a
 reporting connector. Do not substitute the account-wide API key.
 
+### Temporary owner-only authorization
+
+The optional bootstrap is disabled by default. To use it for a supervised run,
+set `SEARCH_OAUTH_BOOTSTRAP_UNTIL` to a UTC timestamp less than one hour in
+the future on the existing private Render service. Leave `SEARCH_SYNC_ENABLED`
+unchanged/off until the intended read-only provider checks succeed. Never
+enable the bootstrap in CI or on a preview that uses real secrets.
+
+For Bing, reuse its registered client and keep the exact HTTPS redirect
+`https://mycampusbus.vercel.app/super-admin/search-authorization`. Do not
+substitute a public token catcher. Authenticate through Super Admin with MFA,
+then open that exact page and request only `Webmaster.read`. The provider's
+initial callback necessarily uses the standard query string with a short-lived
+code and OAuth state; the standalone page immediately removes the query,
+loads no analytics, and does not send a referrer. It does not change the main
+session cookie's SameSite setting. The protected exchange requires a second
+password + authenticator confirmation in the same Super Admin session; the
+server consumes single-use state before calling Bing.
+
+A successful isolated property/refresh/report check allows the owner to copy
+the refresh token once, directly into the corresponding secret field on Render
+and nowhere else. Do not read back, log, screenshot or share the clipboard.
+A report with zero rows can confirm API access but is not evidence of traffic.
+The same temporary page can check an already-stored Google grant without
+revealing its values. Successful Google reads do not prove OAuth publishing
+mode or future token lifetime; check the consent state separately.
+
+Remove the temporary deadline after use. A restart without the flag disables
+all bootstrap APIs. It is also safe to remove the bridge in a follow-up release:
+steady-state reporting needs only the saved refresh credentials and does not
+use the callback.
+
 ## What the dashboard measures
 
 Only MFA-verified platform sessions can request reports. The property and

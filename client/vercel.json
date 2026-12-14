@@ -17,6 +17,8 @@
     { "src": "/", "dest": "/index.html", "headers": { "Link": "<https://mycampusbus.vercel.app/>; rel=\"canonical\"" } },
     { "src": "/(how-it-works|about|privacy|terms|contact|faq|code-of-conduct|features|live-bus-tracking|for-students|for-drivers|for-colleges)/?", "dest": "/$1.html" },
     { "src": "/(index|app|how-it-works|about|privacy|terms|contact|faq|code-of-conduct|features|live-bus-tracking|for-students|for-drivers|for-colleges)\\.html", "headers": { "X-Robots-Tag": "noindex" }, "continue": true },
+    { "src": "/(search-authorization\\.html|search-authorization\\.js|super-admin/search-authorization/?)", "headers": { "X-Robots-Tag": "noindex", "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" }, "continue": true },
+    { "src": "/super-admin/search-authorization/?", "dest": "/search-authorization.html" },
     { "handle": "filesystem" },
     { "src": "/assets/(.*)", "status": 404 },
     { "src": "/(choose-role|signin|signup|account/(password|email-link|recovery-email))/?", "dest": "/app.html", "headers": { "X-Robots-Tag": "noindex" } },
