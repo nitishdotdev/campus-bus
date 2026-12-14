@@ -54,6 +54,7 @@ async function seedGrowthFixtures(url: string, applied: readonly string[]): Prom
   const activity = applied.includes('032_meaningful_activity.sql');
   const consent = applied.includes('033_analytics_consent.sql');
   const schedule = applied.includes('034_founder_report_schedule.sql');
+  const features = applied.includes('035_analytics_feature_usage.sql');
   if (!feedback && !activity && !schedule) return;
 
   const c = new pg.Client({ connectionString: url });
@@ -80,7 +81,7 @@ async function seedGrowthFixtures(url: string, applied: readonly string[]): Prom
         FROM public.users WHERE email IN ('student@campusbus.test', 'driver1@campusbus.test')`);
       const grants = await c.query(`
         INSERT INTO public.analytics_consents (user_id, purpose_version)
-        SELECT user_id, 1 FROM public.analytics_eligibility`);
+        SELECT user_id, ${features ? 2 : 1} FROM public.analytics_eligibility`);
       if (eligibility.rowCount !== 2 || grants.rowCount !== 2) throw new Error('Expected two recovery analytics grants.');
       console.log('Seeded analytics consent fixtures: one student and one driver.');
     }
@@ -96,6 +97,13 @@ async function seedGrowthFixtures(url: string, applied: readonly string[]): Prom
       );
       if (observed.rowCount !== 2) throw new Error('Expected a student and a driver recovery activity fixture.');
       console.log('Seeded activity fixtures: one student and one driver.');
+    }
+    if (features) {
+      await c.query(`INSERT INTO public.analytics_feature_days (user_id, grant_id, active_on, feature)
+        SELECT a.user_id, a.grant_id, a.active_on,
+          CASE a.role WHEN 'student' THEN 'route_saved' ELSE 'production_trip_started' END
+        FROM public.meaningful_activity_days a WHERE a.grant_id IS NOT NULL`);
+      console.log('Seeded consent-linked feature observations.');
     }
     if (schedule) {
       await c.query(`INSERT INTO public.founder_report_schedule (singleton, through_date) VALUES (TRUE, DATE '2020-03-01')`);

@@ -1,3 +1,4 @@
+import { AnalyticsPrivacy } from '../../components/AnalyticsPrivacy';
 import { ProductFeedback } from '../../components/ProductFeedback';
 import { useIsDemo } from '../../lib/rolePath';
 import { useRef, useState, type FormEvent } from 'react';
@@ -47,6 +48,7 @@ export function SettingsPage() {
       </section>
 
       <CampusSettings />
+      <AnalyticsPrivacy />
       <ProductFeedback />
     </div>
   );

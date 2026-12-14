@@ -2,9 +2,11 @@ import type { Config } from '../config.js';
 import { withTransaction, type Db } from '../db.js';
 import { logger } from '../lib/logger.js';
 
-export const ACTIVITY_PURPOSE_VERSION = 1;
+export const ACTIVITY_PURPOSE_VERSION = 2;
 const MAX_WRITES_IN_FLIGHT = 2;
-const pending = new Set<number>();
+const pending = new Set<string>();
+const featureRoles = { route_saved: 'student', live_route_requested: 'student', production_trip_started: 'driver', assignment_created: 'admin' } as const;
+type Feature = keyof typeof featureRoles;
 type CollectConfig = Pick<Config, 'analyticsActivityEnabled' | 'analyticsExcludedAccountIds'>;
 
 export function activityEnabled(config: CollectConfig): boolean {
@@ -16,34 +18,42 @@ export function activityEnabled(config: CollectConfig): boolean {
  * write must never gate route saving, trip starts, or other core functionality.
  */
 export function observeMeaningfulActivity(
-  db: Db, config: CollectConfig, actor: { id: number; role: string }
+  db: Db, config: CollectConfig, actor: { id: number; role: string },
+  feature: Feature = actor.role === 'driver' ? 'production_trip_started' : 'route_saved'
 ): Promise<void> | undefined {
+  const key = `${actor.id}:${feature}`;
   if (!activityEnabled(config) || config.analyticsExcludedAccountIds?.includes(actor.id) ||
-      (actor.role !== 'student' && actor.role !== 'driver') ||
-      pending.has(actor.id) || pending.size >= MAX_WRITES_IN_FLIGHT) return;
+      featureRoles[feature] !== actor.role ||
+      pending.has(key) || pending.size >= MAX_WRITES_IN_FLIGHT) return;
   const observedAt = new Date();
-  pending.add(actor.id);
+  pending.add(key);
   return Promise.resolve().then(() => withTransaction(db, async (client) => {
     await client.query("SET LOCAL statement_timeout = '500ms'");
     await client.query('SELECT id FROM public.users WHERE id = $1 FOR UPDATE', [actor.id]);
     await client.query(
-      `INSERT INTO public.meaningful_activity_days (user_id, active_on, role, grant_id)
-       SELECT u.id, ($4::timestamptz AT TIME ZONE 'Asia/Kolkata')::date, u.role, consent.grant_id
-       FROM public.users u JOIN public.colleges c ON c.id = u.college_id AND c.status = 'active'
-       JOIN public.analytics_consents consent ON consent.user_id = u.id AND consent.purpose_version = $3
-       JOIN public.analytics_eligibility e ON e.user_id = u.id
-       AND consent.granted_at >= e.attested_at AND consent.granted_at <= $4::timestamptz
-       AND e.expires_at > GREATEST(statement_timestamp(), $4::timestamptz)
-       WHERE u.id = $1 AND u.status = 'active' AND u.role = $2
-         AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = u.id AND p.revoked_at IS NULL)
-       ON CONFLICT (user_id, active_on, role) DO UPDATE SET grant_id = EXCLUDED.grant_id
-       WHERE meaningful_activity_days.grant_id IS NULL`,
-      [actor.id, actor.role, ACTIVITY_PURPOSE_VERSION, observedAt]
+      `WITH permitted AS MATERIALIZED (
+         SELECT u.id, ($4::timestamptz AT TIME ZONE 'Asia/Kolkata')::date AS active_on, u.role, consent.grant_id
+         FROM public.users u JOIN public.colleges c ON c.id = u.college_id AND c.status = 'active'
+         JOIN public.analytics_consents consent ON consent.user_id = u.id AND consent.purpose_version = $3
+         JOIN public.analytics_eligibility e ON e.user_id = u.id
+         AND consent.granted_at >= e.attested_at AND consent.granted_at <= $4::timestamptz
+         AND e.expires_at > GREATEST(statement_timestamp(), $4::timestamptz)
+         WHERE u.id = $1 AND u.status = 'active' AND u.role = $2
+           AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = u.id AND p.revoked_at IS NULL)
+       ), daily AS (
+         INSERT INTO public.meaningful_activity_days (user_id, active_on, role, grant_id)
+         SELECT id, active_on, role, grant_id FROM permitted
+         ON CONFLICT (user_id, active_on, role) DO UPDATE SET grant_id = EXCLUDED.grant_id
+         WHERE meaningful_activity_days.grant_id IS NULL
+       )
+       INSERT INTO public.analytics_feature_days (user_id, active_on, grant_id, feature)
+       SELECT id, active_on, grant_id, $5 FROM permitted ON CONFLICT DO NOTHING`,
+      [actor.id, actor.role, ACTIVITY_PURPOSE_VERSION, observedAt, feature]
     );
   })).catch(() => {
     // Never log a user, the SQL error, request details, or credentials.
     logger.warn({ event: 'analytics_activity_write_failed' }, 'activity recording unavailable');
-  }).finally(() => pending.delete(actor.id));
+  }).finally(() => pending.delete(key));
 }
 
 export interface ActivitySummary {
@@ -55,6 +65,12 @@ export interface ActivitySummary {
   monthlyActiveUsers: number | null;
   weeklyActiveStudents: number | null;
   firstObservedAccounts: number | null;
+  features: { studentRouteSavers: number | null; studentLiveRouteViewers: number | null;
+    driverTripStarters: number | null; collegeAdminAssignmentCreators: number | null };
+  signupCohort: {
+    activationEligible: number; activatedWithinSevenDays: number;
+    returns: Array<{ day: 1 | 7 | 30; eligibleAccounts: number; returnedAccounts: number }>;
+  };
   retention: {
     snapshotThrough: string;
     firstEligibleCohortDay: string | null;
@@ -94,6 +110,42 @@ WITH settings AS (
   SELECT f.user_id, f.grant_id, f.day
   FROM first_seen f CROSS JOIN settings
   WHERE f.day BETWEEN starts AND closed_through
+), feature_counts AS (
+  SELECT count(DISTINCT e.user_id) FILTER (WHERE f.feature = 'route_saved') AS savers,
+         count(DISTINCT e.user_id) FILTER (WHERE f.feature = 'live_route_requested') AS viewers,
+         count(DISTINCT e.user_id) FILTER (WHERE f.feature = 'production_trip_started') AS starters,
+         count(DISTINCT e.user_id) FILTER (WHERE f.feature = 'assignment_created') AS assigners
+  FROM public.analytics_feature_days f
+  JOIN eligible e ON e.user_id = f.user_id AND e.grant_id = f.grant_id AND e.active_on = f.active_on
+  CROSS JOIN settings WHERE e.active_on BETWEEN starts AND ends
+), signup_cohort AS MATERIALIZED (
+  SELECT u.id AS user_id, c.grant_id, (u.created_at AT TIME ZONE 'Asia/Kolkata')::date AS day
+  FROM public.users u JOIN public.analytics_consents c ON c.user_id = u.id
+  JOIN public.analytics_eligibility e ON e.user_id = u.id
+  JOIN public.colleges college ON college.id = u.college_id AND college.status = 'active'
+  CROSS JOIN settings
+  WHERE u.role = 'student' AND u.status = 'active' AND u.student_enrollment_method IS NOT NULL
+    AND u.id <> ALL($3::bigint[]) AND c.purpose_version = ${ACTIVITY_PURPOSE_VERSION}
+    AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = u.id AND p.revoked_at IS NULL)
+    AND c.granted_at >= GREATEST(u.created_at, e.attested_at) AND e.expires_at > statement_timestamp()
+    AND (c.granted_at AT TIME ZONE 'Asia/Kolkata')::date = (u.created_at AT TIME ZONE 'Asia/Kolkata')::date
+    AND (u.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN GREATEST(starts, cutoff) AND closed_through
+), signup_returns AS (
+  SELECT horizon.offset_days, count(s.user_id) AS eligible_accounts,
+         count(s.user_id) FILTER (WHERE EXISTS (
+           SELECT 1 FROM eligible a WHERE a.user_id = s.user_id AND a.grant_id = s.grant_id
+             AND a.active_on = s.day + horizon.offset_days
+         )) AS returned_accounts
+  FROM (VALUES (1), (7), (30)) AS horizon(offset_days)
+  CROSS JOIN settings LEFT JOIN signup_cohort s ON s.day + horizon.offset_days <= closed_through
+  GROUP BY horizon.offset_days
+), signup_activation AS (
+  SELECT count(s.user_id) AS eligible_accounts,
+         count(s.user_id) FILTER (WHERE EXISTS (
+           SELECT 1 FROM eligible a WHERE a.user_id = s.user_id AND a.grant_id = s.grant_id
+             AND a.active_on BETWEEN s.day AND s.day + 7
+         )) AS activated_accounts
+  FROM signup_cohort s CROSS JOIN settings WHERE s.day + 7 <= closed_through
 ), return_counts AS (
   SELECT horizon.offset_days,
          count(c.user_id) AS eligible_accounts,
@@ -120,6 +172,18 @@ SELECT jsonb_build_object(
     THEN (SELECT count(DISTINCT user_id) FROM eligible WHERE role = 'student' AND active_on BETWEEN ends - 6 AND ends) END,
   'firstObservedAccounts', CASE WHEN first_recorded <= starts
     THEN (SELECT count(*) FROM first_seen WHERE day BETWEEN starts AND ends) END,
+  'features', (SELECT jsonb_build_object(
+    'studentRouteSavers', CASE WHEN first_recorded <= starts THEN savers END,
+    'studentLiveRouteViewers', CASE WHEN first_recorded <= starts THEN viewers END,
+    'driverTripStarters', CASE WHEN first_recorded <= starts THEN starters END,
+    'collegeAdminAssignmentCreators', CASE WHEN first_recorded <= starts THEN assigners END
+  ) FROM feature_counts),
+  'signupCohort', (SELECT jsonb_build_object(
+    'activationEligible', eligible_accounts, 'activatedWithinSevenDays', activated_accounts,
+    'returns', (SELECT jsonb_agg(jsonb_build_object(
+      'day', offset_days, 'eligibleAccounts', eligible_accounts, 'returnedAccounts', returned_accounts
+    ) ORDER BY offset_days) FROM signup_returns)
+  ) FROM signup_activation),
   'retention', jsonb_build_object(
     'snapshotThrough', to_char(closed_through, 'YYYY-MM-DD'),
     'firstEligibleCohortDay', (SELECT to_char(min(day), 'YYYY-MM-DD') FROM cohort),

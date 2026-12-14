@@ -10,7 +10,7 @@ import { activityEnabled, ACTIVITY_PURPOSE_VERSION } from '../services/meaningfu
 const body = z.strictObject({ purposeVersion: z.literal(ACTIVITY_PURPOSE_VERSION) });
 export function analyticsConsentRouter(db: Db, config: Config) {
  const router = Router();
- const auth = requireAuth('student', 'driver');
+ const auth = requireAuth('student', 'driver', 'admin');
  const budget = rateLimit({ windowMs: 60_000, limit: 15, standardHeaders: 'draft-7', legacyHeaders: false,
    keyGenerator: req => 'analytics-consent:' + req.user!.id });
  const offered = (id: number) => activityEnabled(config) && !config.analyticsExcludedAccountIds?.includes(id);

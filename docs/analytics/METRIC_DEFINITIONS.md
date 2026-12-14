@@ -31,16 +31,13 @@ invalid configuration fails just the analytics route. Inventory figures
 do not exclude every object provisioned by a test account; they are inventory,
 not a product-adoption proxy. No schema migration or analytics write is used.
 
-No North Star, signup retention, signup funnels, sessions, or paid-provider metrics
-are claimed by this endpoint. Collecting enough eligible events and verifying
-those definitions is separate work. See [Founder reporting](FOUNDER_REPORTING.md).
+This endpoint does not claim full-population signup retention, public landing conversion, anonymous sessions or paid-provider metrics. The consented signup cohort is a separate limited measure, defined below. See [Founder reporting](FOUNDER_REPORTING.md).
 
 ## Optional first-party activity observations
 
 Disabled by default. After review, a valid fixture exclusion list and
 `ANALYTICS_ACTIVITY_ENABLED=true` are required. No raw telemetry is sent
-or stored in this table. New student route saves and production driver
-trip starts are the only event sources. One observation per user, role
+or stored in this table. Sources are new student route saves, student requests for a live route with an active production trip, production driver trip starts, and committed College Admin assignment creation. One observation per user, role
 and IST day is retained for up to 91 calendar days including today.
 Collection is best-effort: it never blocks or rolls back core actions, so
 observations can undercount if storage is unavailable or workload limits
@@ -48,8 +45,7 @@ are reached. They do not measure driver completion or admin activation.
 
 Daily active, weekly active and monthly active count distinct observed
 accounts through the selected end date across 1, 7 and 30 IST days,
-respectively. The student-only weekly measure is new route savers, not
-all transportation activity. Data younger than a window is reported as
+respectively. The student-only weekly measure covers either measured student action, not all transportation activity. Data younger than a window is reported as
 insufficient history. First observed in retained data is **not** lifetime
 activation. An old first record does not prove uninterrupted collection.
 
@@ -71,3 +67,19 @@ date forward; unavailable days and missed actions can distort the ratio.
 Current platform grants and configured fixture accounts are excluded. The
 endpoint returns only aggregate counts and dates, with no per-account rows.
 It makes no new writes and stays behind the existing disabled-by-default flag.
+
+## Feature counts and signup-date cohorts
+
+Each instrumented feature is counted once per opted-in account per IST day.
+For the selected dates, the dashboard counts distinct eligible accounts per
+feature separately. A live route request is an API response with an active
+production trip, not verified map attention, unique riders, location
+collection, or viewing duration. Collection is best-effort and gated;
+unobserved history is not a zero.
+
+The separate signup cohort counts only self-service students who were
+eligible and opted in on their IST signup date and whose grant is still
+valid. Activation means any measured action from Day 0 through Day 7.
+Day 1, Day 7 and Day 30 each require an action on that exact IST day. Every
+denominator excludes immature cohorts, excluded test accounts, and
+withdrawn/expired grants. Never extrapolate these figures to all signups.

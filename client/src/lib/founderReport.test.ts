@@ -23,7 +23,7 @@ describe('private founder report', () => {
     expect(report).toContain('not a completion rate');
     expect(report).toContain('Active-user counts: not collected');
     expect(report).toContain('Observed retention: not reported');
-    expect(report).toContain('Not included: acquisition, conversion, signup retention');
+    expect(report).toContain('Not included: acquisition, public landing conversion, full-population signup retention');
     expect(report).not.toContain('Active accounts · 1 day: 5');
   });
 

@@ -193,6 +193,12 @@ describe('platform analytics on migrated PostgreSQL', () => {
         firstRecordedOn: null, retainedSince: expect.any(String), windowEnd: '2020-03-01',
         dailyActiveUsers: null, weeklyActiveUsers: null, monthlyActiveUsers: null,
         weeklyActiveStudents: null, firstObservedAccounts: null,
+        features: { studentRouteSavers: null, studentLiveRouteViewers: null, driverTripStarters: null, collegeAdminAssignmentCreators: null },
+        signupCohort: { activationEligible: 0, activatedWithinSevenDays: 0, returns: [
+          { day: 1, eligibleAccounts: 0, returnedAccounts: 0 },
+          { day: 7, eligibleAccounts: 0, returnedAccounts: 0 },
+          { day: 30, eligibleAccounts: 0, returnedAccounts: 0 }
+        ] },
         retention: {
           snapshotThrough: '2020-03-01', firstEligibleCohortDay: null, returns: [
             { day: 1, eligibleAccounts: 0, returnedAccounts: 0 },
@@ -242,10 +248,10 @@ describe('platform analytics on migrated PostgreSQL', () => {
       headers: { origin: ORIGIN, cookie: cookie(session.token), 'x-csrf-token': session.csrfToken, 'content-type': 'application/json' },
       ...(body ? { body: JSON.stringify(body) } : {})
     });
-    expect((await choice('PUT', { purposeVersion: 1 })).status).toBe(403);
+    expect((await choice('PUT', { purposeVersion: 2 })).status).toBe(403);
     await db.query("INSERT INTO analytics_eligibility (user_id, attested_at, expires_at) VALUES ($1, now() - interval '96 days', now() + interval '1 day')", [mainStudent]);
-    expect((await choice('PUT', { purposeVersion: 1 })).status).toBe(204);
-    expect((await choice('PUT', { purposeVersion: 1 })).status).toBe(204);
+    expect((await choice('PUT', { purposeVersion: 2 })).status).toBe(204);
+    expect((await choice('PUT', { purposeVersion: 2 })).status).toBe(204);
     expect((await save(mainRoute)).status).toBe(204);
     await vi.waitFor(async () => expect(await count()).toBe(1));
     expect((await save(mainRoute)).status).toBe(204);
@@ -276,7 +282,7 @@ describe('platform analytics on migrated PostgreSQL', () => {
       SELECT fixture, now() - interval '96 days', now() + interval '1 day' FROM unnest($1::bigint[]) AS fixture
       ON CONFLICT (user_id) DO NOTHING`, [[mainDriver, excluded]]);
     await db.query(`INSERT INTO analytics_consents (user_id, purpose_version, granted_at)
-      SELECT fixture, 1, now() - interval '95 days' FROM unnest($1::bigint[]) AS fixture`, [[mainDriver, excluded]]);
+      SELECT fixture, 2, now() - interval '95 days' FROM unnest($1::bigint[]) AS fixture`, [[mainDriver, excluded]]);
     await db.query("UPDATE analytics_consents SET granted_at = now() - interval '95 days' WHERE user_id = $1", [mainStudent]);
     await db.query(
       `INSERT INTO meaningful_activity_days (user_id, active_on, role, grant_id)
@@ -345,6 +351,25 @@ describe('platform analytics on migrated PostgreSQL', () => {
         { day: 30, eligibleAccounts: 0, returnedAccounts: 0 }
       ] } }
     });
+  });
+
+  it('measures signup cohorts only with same-day consent and a closed follow-up day', async () => {
+    const day = "(now() AT TIME ZONE 'Asia/Kolkata')::date - 31";
+    await db.query(`UPDATE users SET student_enrollment_method = 'self_declared',
+      created_at = ((${day})::timestamp AT TIME ZONE 'Asia/Kolkata') WHERE id = $1`, [mainStudent]);
+    await db.query("UPDATE analytics_consents SET granted_at = (SELECT created_at FROM users WHERE id = $1) + interval '1 hour' WHERE user_id = $1", [mainStudent]);
+    const dates = await db.query<{ start: string; end: string }>(`SELECT to_char(${day}, 'YYYY-MM-DD') AS start,
+      to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS end`);
+    const range = analyticsRange(dates.rows[0]);
+    const snapshot = () => platformAnalytics(db, range, [excluded], true);
+    expect(await snapshot()).toMatchObject({ engagement: { signupCohort: {
+      activationEligible: 1, activatedWithinSevenDays: 1,
+      returns: [{ day: 1, eligibleAccounts: 1, returnedAccounts: 1 },
+                { day: 7, eligibleAccounts: 1, returnedAccounts: 1 },
+                { day: 30, eligibleAccounts: 1, returnedAccounts: 1 }]
+    } } });
+    await db.query("UPDATE analytics_consents SET granted_at = granted_at + interval '1 day' WHERE user_id = $1", [mainStudent]);
+    expect(await snapshot()).toMatchObject({ engagement: { signupCohort: { activationEligible: 0 } } });
   });
 
   it('withdraws only the account’s grant and measurements, requiring CSRF', async () => {

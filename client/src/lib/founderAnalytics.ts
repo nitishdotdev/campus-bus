@@ -28,6 +28,10 @@ export interface FounderAnalytics {
     monthlyActiveUsers: number | null;
     weeklyActiveStudents: number | null;
     firstObservedAccounts: number | null;
+    features?: { studentRouteSavers: number | null; studentLiveRouteViewers: number | null;
+      driverTripStarters: number | null; collegeAdminAssignmentCreators: number | null };
+    signupCohort?: { activationEligible: number; activatedWithinSevenDays: number;
+      returns: Array<{ day: 1 | 7 | 30; eligibleAccounts: number; returnedAccounts: number }> };
     retention?: {
       snapshotThrough: string;
       firstEligibleCohortDay: string | null;

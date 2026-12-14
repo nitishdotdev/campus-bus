@@ -45,10 +45,19 @@ export function formatFounderReport(data: FounderAnalytics): string {
       `Active accounts · 1 day: ${count(engagement.dailyActiveUsers)}`,
       `Active accounts · 7 days: ${count(engagement.weeklyActiveUsers)}`,
       `Active accounts · 30 days: ${count(engagement.monthlyActiveUsers)}`,
-      'Only eligible new student route saves and driver trip starts are measured. Coverage can be incomplete.'
+      'Only eligible route saves, live route requests, production trip starts and assignment creation are measured. Coverage can be incomplete.'
     );
   } else {
     lines.push('', 'Active-user counts: not collected.');
+  }
+
+  if (engagement?.signupCohort) {
+    const cohort = engagement.signupCohort;
+    const share = (n: number, total: number) => total
+      ? `${percent.format(n / total)} (${number.format(n)} of ${number.format(total)})` : 'Insufficient eligible signups';
+    lines.push('', 'Student signups with same-day consent:',
+      `Activated by Day 7: ${share(cohort.activatedWithinSevenDays, cohort.activationEligible)}`);
+    for (const item of cohort.returns) lines.push(`Signup Day ${item.day}: ${share(item.returnedAccounts, item.eligibleAccounts)}`);
   }
 
   const retention = engagement?.retention;
@@ -66,7 +75,7 @@ export function formatFounderReport(data: FounderAnalytics): string {
 
   lines.push(
     '',
-    'Not included: acquisition, conversion, signup retention, search performance, platform reliability and feedback.',
+    'Not included: acquisition, public landing conversion, full-population signup retention, search performance, platform reliability and feedback.',
     'For current reliability and feedback, use the separate Super Admin views.'
   );
   return lines.join('\n');

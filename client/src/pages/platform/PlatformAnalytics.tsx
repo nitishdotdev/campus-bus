@@ -188,6 +188,10 @@ function NativeMetrics({ data }: { data: FounderAnalytics }) {
 
 const returnPercent = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 1 });
 
+function cohortShare(count: number, total: number) {
+  return total ? `${returnPercent.format(count / total)} (${number.format(count)} of ${number.format(total)})` : 'Insufficient eligible signups';
+}
+
 function EngagementSummary({ data }: { data: NonNullable<FounderAnalytics['engagement']> }) {
   const values: [string, number | null][] = [
     ['Active accounts · 1 day', data.dailyActiveUsers],
@@ -197,13 +201,36 @@ function EngagementSummary({ data }: { data: NonNullable<FounderAnalytics['engag
     ['First observed in selected period', data.firstObservedAccounts]
   ];
   return <>
-    <p>Only new student route saves and production trip starts by drivers are measured. Windows end on {data.windowEnd} IST. Data can be incomplete during interruptions. First observed is not lifetime activation.</p>
+    <p>Measured actions: student route saves and live route requests, driver trip starts, and College Admin assignment creation. Windows end on {data.windowEnd} IST. Data can be incomplete during interruptions. First observed is not lifetime activation.</p>
     {data.firstRecordedOn && <p>First retained record: {data.firstRecordedOn}.</p>}
     <dl className="sa-analytics-metrics">
       {values.map(([label, value]) => <div key={label}>
         <dt>{label}</dt><dd><strong>{value === null ? 'Insufficient history' : number.format(value)}</strong></dd>
       </div>)}
     </dl>
+    {data.features && <section aria-labelledby="sa-feature-adoption">
+      <h3 id="sa-feature-adoption">Feature adoption</h3>
+      <dl className="sa-analytics-metrics">
+        {([
+          ['Students saving routes', data.features.studentRouteSavers],
+          ['Students requesting live route views', data.features.studentLiveRouteViewers],
+          ['Drivers starting production trips', data.features.driverTripStarters],
+          ['College admins creating assignments', data.features.collegeAdminAssignmentCreators]
+        ] as const).map(([label, value]) => <div key={label}>
+          <dt>{label}</dt><dd><strong>{value === null ? 'Insufficient history' : number.format(value)}</strong></dd>
+        </div>)}
+      </dl>
+    </section>}
+    {data.signupCohort && <section aria-labelledby="sa-signup-cohort">
+      <h3 id="sa-signup-cohort">Consented signup cohorts</h3>
+      <p>Only self-service students who were eligible and opted in on signup day. Not representative of all signups.</p>
+      <dl className="sa-analytics-metrics">
+        <div><dt>Activated by Day 7</dt><dd><strong>{cohortShare(data.signupCohort.activatedWithinSevenDays, data.signupCohort.activationEligible)}</strong></dd></div>
+        {data.signupCohort.returns.map(({ day, returnedAccounts, eligibleAccounts }) => <div key={day}>
+          <dt>Signup Day {day} return</dt><dd><strong>{cohortShare(returnedAccounts, eligibleAccounts)}</strong></dd>
+        </div>)}
+      </dl>
+    </section>}
     {data.retention && <RetentionSummary data={data.retention} />}
   </>;
 }

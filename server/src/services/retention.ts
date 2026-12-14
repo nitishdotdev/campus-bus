@@ -24,6 +24,12 @@ export async function purgeExpired(db: Db, retentionDays: number): Promise<{ tel
     "DELETE FROM public.product_feedback WHERE id IN (SELECT id FROM public.product_feedback WHERE created_at <= now() - (CASE WHEN withdrawn_at IS NULL THEN 90 ELSE 1 END) * interval '1 day' ORDER BY created_at, id LIMIT 1000)"
   );
   await db.query(`
+    DELETE FROM public.analytics_feature_days WHERE (user_id, grant_id, active_on, feature) IN (
+      SELECT user_id, grant_id, active_on, feature FROM public.analytics_feature_days
+      WHERE active_on < (now() AT TIME ZONE 'Asia/Kolkata')::date - 90
+      ORDER BY active_on LIMIT 1000
+    )`);
+  await db.query(`
     DELETE FROM public.meaningful_activity_days WHERE (user_id, active_on, role) IN (
       SELECT user_id, active_on, role FROM public.meaningful_activity_days
       WHERE active_on < (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date - 90

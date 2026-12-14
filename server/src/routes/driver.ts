@@ -203,7 +203,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
       assignmentId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
     }), req.body ?? {});
     const trip = await startTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, body.source, body.scheduleId, body.assignmentId);
-    if (trip.source === 'production') observeMeaningfulActivity(pool, config, req.user!);
+    if (trip.source === 'production') void observeMeaningfulActivity(pool, config, req.user!, 'production_trip_started');
     hub.publishOperation(req.user!.collegeId, 'transport');
     res.status(201).json({ trip });
   });

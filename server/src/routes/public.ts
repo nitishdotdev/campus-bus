@@ -61,7 +61,11 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
     if (!route) throw fail(404, 'NOT_FOUND', 'Route not found.');
     // Students get the same availability rule as the fleet list: a bus without a current assignment is not shown.
     if (!isAdmin) {
-      res.json({ buses: await studentRouteSnapshot(db, id, config.thresholds), serverTime: new Date().toISOString() });
+      const buses = await studentRouteSnapshot(db, id, config.thresholds);
+      if (buses.some((bus) => bus.source === 'production' && bus.tripActive)) {
+        void observeMeaningfulActivity(pool, config, user, 'live_route_requested');
+      }
+      res.json({ buses, serverTime: new Date().toISOString() });
       return;
     }
     res.json({ buses: await routeSnapshot(db, id, config.thresholds), serverTime: new Date().toISOString() });
@@ -104,7 +108,7 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
         [req.user!.id, id]
       );
       if (!result.rowCount) throw fail(404, 'NOT_FOUND', 'Route not found.');
-      observeMeaningfulActivity(pool, config, req.user!);
+      void observeMeaningfulActivity(pool, config, req.user!, 'route_saved');
     } catch (error) {
       if ((error as { code?: string }).code !== '23505') throw error;
     }
