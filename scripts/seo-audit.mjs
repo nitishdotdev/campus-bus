@@ -9,10 +9,13 @@ import path from 'node:path';
 const preview = process.argv.includes('--preview');
 const dist = path.resolve(process.argv.slice(2).find(arg => arg !== '--preview') ?? 'client/dist');
 const key = JSON.parse(readFileSync(new URL('../client/indexnow.json', import.meta.url), 'utf8')).key;
+const googleVerificationName = /<meta\b[^>]*\bname=["']google-site-verification["'][^>]*>/gi;
+const googleVerification = '<meta name="google-site-verification" content="56XIlLfXD0IZ2FJd1B_2Cgu5cxth95HndgFNBCx83YY" />';
 if (preview) {
   const staticFallbacks = new Set(['404.html', 'offline.html']);
   for (const file of readdirSync(dist).filter(file => file.endsWith('.html'))) {
     const html = readFileSync(path.join(dist, file), 'utf8');
+    assert.doesNotMatch(html, googleVerificationName, file);
     if (staticFallbacks.has(file)) {
       assert.match(html, /name="robots" content="noindex"/, file);
       continue;
@@ -34,6 +37,16 @@ const read = (file) => readFileSync(path.join(dist, file), 'utf8');
 if (!existsSync(path.join(dist, 'sitemap.xml'))) {
   console.error(`No sitemap.xml in ${dist}. Run the client build first.`);
   process.exit(1);
+}
+
+// Verify the literal tag is shipped in the initial homepage head only.
+for (const file of readdirSync(dist).filter(file => file.endsWith('.html'))) {
+  const html = read(file);
+  const tags = html.match(googleVerificationName) ?? [];
+  if (file === 'index.html') {
+    if (tags.length !== 1 || tags[0] !== googleVerification ||
+        !/<head>[\s\S]*?<\/head>/i.exec(html)?.[0].includes(googleVerification)) fail('Homepage Google verification tag missing or changed');
+  } else if (tags.length) fail('Google verification tag is homepage-only: ' + file);
 }
 
 // Sitemap URLs must resolve to built pages whose canonical, title and description agree with them.
