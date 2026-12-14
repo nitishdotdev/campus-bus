@@ -169,6 +169,25 @@ describe('platform analytics on migrated PostgreSQL', () => {
     }
   });
 
+  it('protects search reports and refuses property overrides or tenant filters', async () => {
+    const search = (query = '', session?: string) => fetch(base + PATH + '/search' + query, {
+      headers: session ? { origin: ORIGIN, cookie: session } : { origin: ORIGIN },
+    });
+    expect((await search()).status).toBe(401);
+    const collegeCookie = cookie((await createSession(db, tenantAdmin, 60_000, 'college')).token);
+    expect((await search('', collegeCookie)).status).toBe(403);
+    const response = await search(RANGE, platformCookie);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    expect(await response.json()).toEqual({
+      property: 'https://mycampusbus.vercel.app/',
+      range: { start: '2020-02-29', end: '2020-03-01' },
+      google: { status: 'not_configured' }, bing: { status: 'not_configured' },
+    });
+    expect((await search(RANGE + '&siteUrl=https://example.org/', platformCookie)).status).toBe(400);
+    expect((await search(RANGE + '&collegeId=2', platformCookie)).status).toBe(400);
+  });
+
   it('returns accurate private aggregates without names, emails, identifiers or fixture activity', async () => {
     const response = await call(RANGE, platformCookie);
     expect(response.status).toBe(200);

@@ -6,6 +6,7 @@ import { fail } from '../lib/http.js';
 import { requirePlatform } from '../middleware/auth.js';
 import { analyticsRange, platformAnalytics } from '../services/platformAnalytics.js';
 import { readScheduledFounderReport } from '../services/founderReportSchedule.js';
+import { createSearchIntelligence } from '../services/searchIntelligence.js';
 import { activityEnabled } from '../services/meaningfulActivity.js';
 
 const CACHE_TTL_MS = 30_000;
@@ -13,7 +14,9 @@ const MAX_CACHE_RANGES = 32;
 const MAX_CONCURRENT_RANGES = 2;
 type Snapshot = Awaited<ReturnType<typeof platformAnalytics>>;
 
-export function platformAnalyticsRouter(db: Db, config: Config): Router {
+export function platformAnalyticsRouter(
+  db: Db, config: Config, readSearch = createSearchIntelligence({ env: {} }),
+): Router {
   const router = Router();
   // Shared only between verified platform sessions; no tenant or per-user data is cached.
   const cache = new Map<string, { snapshot: Snapshot; expires: number }>();
@@ -95,6 +98,10 @@ export function platformAnalyticsRouter(db: Db, config: Config): Router {
     } finally {
       privateReads--;
     }
+  });
+  router.get('/analytics/search', requirePlatform(), perUser, async (req, res) => {
+    res.set({ 'Cache-Control': 'no-store, private', Pragma: 'no-cache' });
+    res.json(await readSearch(req.query));
   });
   return router;
 }

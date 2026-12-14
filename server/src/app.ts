@@ -18,6 +18,7 @@ import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { superAdminRouter } from './routes/superAdmin.js';
 import { platformOperationsRouter } from './routes/platformOperations.js';
+import type { createSearchIntelligence } from './services/searchIntelligence.js';
 import { platformAnalyticsRouter } from './routes/platformAnalytics.js';
 import { feedbackRouter } from './routes/feedback.js';
 import { analyticsConsentRouter } from './routes/analyticsConsent.js';
@@ -75,6 +76,7 @@ export interface AppOptions {
   limits?: Partial<RateLimits>;
   /** Built client directory, served when SERVE_CLIENT=true. */
   clientDir?: string;
+  readSearch?: ReturnType<typeof createSearchIntelligence>;
 }
 
 const CONSTRAINT_ERRORS: Record<string, [string, string]> = {
@@ -250,7 +252,7 @@ export function createApp(opts: AppOptions): express.Express {
   app.use('/api/super-admin', platformUsersRouter({ db, hub, config }));
   app.use('/api/super-admin', platformFleetRouter(db, config.thresholds));
   app.use('/api/super-admin', platformOperationsRouter(db, hub, config));
-  app.use('/api/super-admin', platformAnalyticsRouter(db, config));
+  app.use('/api/super-admin', platformAnalyticsRouter(db, config, opts.readSearch));
   app.use('/api', feedbackRouter(db));
   app.use('/api', analyticsConsentRouter(db, config));
   app.use('/api/driver', driverRouter({ db, config, hub, limits }));
