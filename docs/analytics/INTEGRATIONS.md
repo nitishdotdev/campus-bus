@@ -8,7 +8,7 @@
 | PostHog | Deferred until collection, consent withdrawal, deletion and under-18 controls pass review | Do not load SDK, enroll a service, or send identified events prematurely |
 | Google Search Console | Canonical property not visible to the connected reporting account | Verify exact production URL-prefix property; reconnect only that property's reporting access |
 | Bing Webmaster Tools | Canonical property not visible to the connected reporting account | Import verified Search Console property or use Bing-issued verification |
-| IndexNow | Existing production proof and local guard tests verified; submission not attempted | Reuse the guarded script for meaningful public content changes only |
+| IndexNow | Production proof and five guards passed; HTTP 202 key validation pending | Reuse the guarded script for meaningful public content changes only |
 | Sentry / Clarity | Deferred | Prefer existing first-party diagnostics; no new session recording |
 
 ## Search ownership
@@ -33,8 +33,13 @@
 Release baseline `5a49bb9`: all 13 sitemap routes returned HTTP 200,
 self-canonical and without rendered noindex. Dashboard, auth and demo routes
 checked were noindex. The tagged homepage canonical omitted UTM parameters.
-The production IndexNow proof matched; guarded dry-run deduplication and
-5 existing IndexNow tests passed. No declaration about indexing or field CWV.
+The production IndexNow proof matched and all five guard tests passed. On
+2026-12-14, the guarded IndexNow submission for `/`, `/features`, and
+`/live-bus-tracking` on this exact production revision returned HTTP 202
+(key validation pending). This is neither key acceptance nor confirmation of
+indexing. Google and Bing sitemap submission and processing could not be
+confirmed: the exact URL-prefix property was absent from both reporting
+accounts, and the Bing browser was signed out. Do not resubmit with retries.
 
 The final section of `docs/SEO_AEO_GEO_HANDOFF.md` supersedes its earlier
 IndexNow implementation status. Reuse `npm run seo:indexnow -- /changed-page`
