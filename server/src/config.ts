@@ -77,6 +77,7 @@ export interface Config {
   /** undefined: not configured; null: invalid; neither state affects the core app. */
   analyticsExcludedAccountIds?: readonly number[] | null;
   analyticsActivityEnabled?: boolean;
+  founderReportScheduleEnabled?: boolean;
 }
 
 const CAMPUSBUS_PRODUCTION_ORIGIN = 'https://campus-bus-klef.onrender.com';
@@ -209,6 +210,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     analyticsExcludedAccountIds: analyticsExclusions(env.ANALYTICS_EXCLUDED_ACCOUNT_IDS),
     analyticsActivityEnabled: env.ANALYTICS_ACTIVITY_ENABLED === 'true',
+    founderReportScheduleEnabled: env.FOUNDER_REPORT_SCHEDULE_ENABLED === 'true',
     accountMail: e.ACCOUNT_MAIL_API_KEY && e.ACCOUNT_MAIL_FROM && e.ACCOUNT_MAIL_ORIGIN
       ? { apiKey: e.ACCOUNT_MAIL_API_KEY, from: e.ACCOUNT_MAIL_FROM, origin: e.ACCOUNT_MAIL_ORIGIN }
       : undefined

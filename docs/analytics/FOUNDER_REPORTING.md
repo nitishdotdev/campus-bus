@@ -58,3 +58,14 @@ or external data transfer. If enabled and observed cohort data is available,
 the report includes exact-day observed returns, not signup retention.
 Acquisition, funnels, search, reliability and feedback are not included. Scheduled
 delivery still requires a separately authorized aggregate-only reader.
+
+## Optional scheduled cutoff
+
+`FOUNDER_REPORT_SCHEDULE_ENABLED=true` and a valid, nonempty list of
+test-account exclusions enable a daily seven-closed-day IST cutoff at
+06:00 or the next running API tick. The existing Render process uses an
+idempotent hourly tick and catches up when it wakes. No snapshot, identity,
+delivery address, message or vendor payload is stored. Super Admin opens
+the latest cutoff manually and data is recalculated under current consent
+and exclusions. Inventory is current as of the read, not a historical
+snapshot. The flag defaults to off and is not external delivery approval.

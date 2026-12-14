@@ -5,6 +5,7 @@ import type { Db } from '../db.js';
 import { fail } from '../lib/http.js';
 import { requirePlatform } from '../middleware/auth.js';
 import { analyticsRange, platformAnalytics } from '../services/platformAnalytics.js';
+import { readScheduledFounderReport } from '../services/founderReportSchedule.js';
 import { activityEnabled } from '../services/meaningfulActivity.js';
 
 const CACHE_TTL_MS = 30_000;
@@ -73,5 +74,27 @@ export function platformAnalyticsRouter(db: Db, config: Config): Router {
     res.json(await work);
   });
 
+  router.get('/analytics/scheduled-report', requirePlatform(), perUser, async (_req, res) => {
+    res.set({ 'Cache-Control': 'no-store, private', Pragma: 'no-cache' });
+    if (!config.founderReportScheduleEnabled) {
+      res.json({ status: 'off' });
+      return;
+    }
+    const exclusions = config.analyticsExcludedAccountIds;
+    if (!exclusions?.length) {
+      res.json({ status: 'unavailable' });
+      return;
+    }
+    if (privateReads >= MAX_CONCURRENT_RANGES) {
+      res.set('Retry-After', '3');
+      throw fail(503, 'ANALYTICS_BUSY', 'Analytics is busy. Try again shortly.');
+    }
+    privateReads++;
+    try {
+      res.json(await readScheduledFounderReport(db, exclusions, activityEnabled(config)));
+    } finally {
+      privateReads--;
+    }
+  });
   return router;
 }

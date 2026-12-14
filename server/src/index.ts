@@ -8,6 +8,7 @@ import { createApp } from './app.js';
 import { openListenerClient } from './db.js';
 import { attachRealtime } from './realtime/hub.js';
 import { logger } from './lib/logger.js';
+import { advanceFounderReportSchedule } from './services/founderReportSchedule.js';
 import { purgeExpired } from './services/retention.js';
 import { isEntrypoint } from './lib/entry.js';
 
@@ -58,6 +59,21 @@ export async function start(): Promise<void> {
   retention.unref();
   purgeExpired(db, config.telemetryRetentionDays).catch(() => undefined);
 
+  let founderReportTimer: ReturnType<typeof setInterval> | undefined;
+  if (config.founderReportScheduleEnabled && config.analyticsExcludedAccountIds?.length) {
+    let running = false;
+    const tick = () => {
+      if (running) return;
+      running = true;
+      void advanceFounderReportSchedule(db)
+        .catch(() => logger.warn('Founder report schedule refresh failed'))
+        .finally(() => { running = false; });
+    };
+    founderReportTimer = setInterval(tick, 60 * 60_000);
+    founderReportTimer.unref();
+    tick();
+  }
+
   httpServer.listen(config.port, () => {
     logger.info({ port: config.port, env: config.env }, 'CampusBus API listening');
   });
@@ -68,6 +84,7 @@ export async function start(): Promise<void> {
     stopping = true;
     logger.info({ signal }, 'shutting down');
     clearInterval(retention);
+    clearInterval(founderReportTimer);
     const deadline = setTimeout(() => process.exit(1), 25_000);
     deadline.unref();
     try {

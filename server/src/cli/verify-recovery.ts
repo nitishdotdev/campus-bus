@@ -53,7 +53,8 @@ async function seedGrowthFixtures(url: string, applied: readonly string[]): Prom
   const feedback = applied.includes('031_feedback.sql');
   const activity = applied.includes('032_meaningful_activity.sql');
   const consent = applied.includes('033_analytics_consent.sql');
-  if (!feedback && !activity) return;
+  const schedule = applied.includes('034_founder_report_schedule.sql');
+  if (!feedback && !activity && !schedule) return;
 
   const c = new pg.Client({ connectionString: url });
   await c.connect();
@@ -95,6 +96,10 @@ async function seedGrowthFixtures(url: string, applied: readonly string[]): Prom
       );
       if (observed.rowCount !== 2) throw new Error('Expected a student and a driver recovery activity fixture.');
       console.log('Seeded activity fixtures: one student and one driver.');
+    }
+    if (schedule) {
+      await c.query(`INSERT INTO public.founder_report_schedule (singleton, through_date) VALUES (TRUE, DATE '2020-03-01')`);
+      console.log('Seeded a report cutoff, with no report snapshot.');
     }
   } finally {
     await c.end();

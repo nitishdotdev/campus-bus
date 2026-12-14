@@ -10,6 +10,7 @@ import { createPlatformSession, createSession, SESSION_COOKIE } from '../src/lib
 import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
 import { analyticsRange, platformAnalytics } from '../src/services/platformAnalytics.js';
 import { observeMeaningfulActivity } from '../src/services/meaningfulActivity.js';
+import { advanceFounderReportSchedule } from '../src/services/founderReportSchedule.js';
 import { purgeExpired } from '../src/services/retention.js';
 
 const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_test';
@@ -147,7 +148,7 @@ describe('platform analytics on migrated PostgreSQL', () => {
     server = createServer();
     hub = attachRealtime(server, { db, allowedOrigins: fixtureConfig.appOrigins });
     server.on('request', createApp({
-      config: { ...fixtureConfig, analyticsExcludedAccountIds: [excluded], analyticsActivityEnabled: true }, db, hub
+      config: { ...fixtureConfig, analyticsExcludedAccountIds: [excluded], analyticsActivityEnabled: true, founderReportScheduleEnabled: true }, db, hub
     }));
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -364,6 +365,30 @@ describe('platform analytics on migrated PostgreSQL', () => {
     expect(await platformAnalytics(db, analyticsRange({}), [excluded], true)).toMatchObject({
       engagement: { firstRecordedOn: null, dailyActiveUsers: null }
     });
+  });
+
+  it('returns the latest private, idempotent scheduled cutoff only to platform sessions', async () => {
+    const scheduled = (sessionCookie?: string) => fetch(base + PATH + '/scheduled-report', {
+      headers: sessionCookie ? { origin: ORIGIN, cookie: sessionCookie } : { origin: ORIGIN }
+    });
+    expect((await scheduled()).status).toBe(401);
+    const college = cookie((await createSession(db, tenantAdmin, 60_000, 'college')).token);
+    expect((await scheduled(college)).status).toBe(403);
+    expect(await (await scheduled(platformCookie)).json()).toEqual({ status: 'pending' });
+    await advanceFounderReportSchedule(db, new Date('2020-03-02T00:29:59Z'));
+    const first = await scheduled(platformCookie);
+    expect(first.headers.get('cache-control')).toContain('no-store');
+    const before = await first.json();
+    expect(before).toMatchObject({ status: 'available', snapshot: { range: { start: '2020-02-23', end: '2020-02-29' } } });
+    await Promise.all([
+      advanceFounderReportSchedule(db, new Date('2020-03-02T00:30:00Z')),
+      advanceFounderReportSchedule(db, new Date('2020-03-02T00:30:00Z'))
+    ]);
+    const after = await (await scheduled(platformCookie)).json();
+    expect(after).toMatchObject({ status: 'available', snapshot: { range: { start: '2020-02-24', end: '2020-03-01' } } });
+    await advanceFounderReportSchedule(db, new Date('2020-03-02T00:29:59Z'));
+    expect((await (await scheduled(platformCookie)).json()).scheduledAt).toBe(after.scheduledAt);
+    expect(JSON.stringify(after)).not.toMatch(/hidden-|analytics\.test/);
   });
 
   it('re-checks the platform grant before returning cached aggregates', async () => {
