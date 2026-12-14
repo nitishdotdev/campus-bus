@@ -98,13 +98,14 @@ export function PlatformSearch({ range, revision }: { range: AnalyticsRange; rev
     { key: 'google', label: 'Google Search Console', result: data.google, href: 'https://search.google.com/search-console/' },
     { key: 'bing', label: 'Bing Webmaster Tools', result: data.bing, href: 'https://www.bing.com/webmasters/' }
   ] : [];
-  return <section className="card sa-search" aria-labelledby="sa-search-heading">
+  return <section className="card sa-search-report" aria-labelledby="sa-search-heading">
     <h2 id="sa-search-heading" className="card-title">Search performance</h2>
     <p>Google shows web search. Bing reports its own search surfaces. Compare trends separately rather than adding totals. Recent days and some details may be unavailable.</p>
     {!current && <p role="status">Loading search reports…</p>}
     {current && !data && <p role="status">Search reports are unavailable for these dates. Try a completed date range or refresh.</p>}
     {data && <>
       <p className="sa-search-property"><strong>{data.property}</strong> · Report period {data.range.start} to {data.range.end}.</p>
+      <p className="sa-search-scroll-note">Swipe the table to see all metrics.</p>
       <div className="sa-search-table" tabIndex={0} role="region" aria-label="Scrollable search comparison">
         <table><caption className="sa-search-caption">Search engine comparison</caption>
           <thead><tr><th scope="col">Search engine</th><th scope="col">Clicks</th><th scope="col">Impressions</th>
@@ -115,7 +116,7 @@ export function PlatformSearch({ range, revision }: { range: AnalyticsRange; rev
           </tr>)}</tbody>
         </table>
       </div>
-      {providers.map(({ key, label, result: provider, href }) => <section key={key} className="sa-search-provider" aria-labelledby={`sa-search-${key}`}>
+      <div className="sa-search-providers">{providers.map(({ key, label, result: provider, href }) => <section key={key} className="sa-search-provider" aria-labelledby={`sa-search-${key}`}>
         <h3 id={`sa-search-${key}`}>{label}</h3>
         {provider.fetchedAt && <p>Fetched <time dateTime={provider.fetchedAt}>{provider.fetchedAt}</time>.</p>}
         {provider.coverage && <p>{provider.coverage.observedDays} reporting days, {provider.coverage.firstDay} to {provider.coverage.lastDay}.</p>}
@@ -129,7 +130,7 @@ export function PlatformSearch({ range, revision }: { range: AnalyticsRange; rev
         <p>Sitemap: {provider.sitemap?.status === 'submitted' ? 'Submission found' : provider.sitemap?.status === 'not_found' ? 'No submission found' : 'Unavailable'}.
           {provider.sitemap?.processing && <> Processing: {provider.sitemap.processing}. </>}
           {provider.sitemap?.lastRead && <> Last read <time dateTime={provider.sitemap.lastRead}>{provider.sitemap.lastRead.slice(0, 10)}</time>. </>}
-          A sitemap submission does not verify indexing.</p>
+          {' '}A sitemap submission does not verify indexing.</p>
         <SearchRecommendation provider={provider} name={label} href={href} />
         {provider.providerBreakdown && <p>Top-query and top-page reports use Bing's own snapshot, not the date filter.
           {provider.providerBreakdown.queriesReportedDate && <> Queries: {provider.providerBreakdown.queriesReportedDate}.</>}
@@ -138,7 +139,7 @@ export function PlatformSearch({ range, revision }: { range: AnalyticsRange; rev
         <Trend label={label} days={provider.daily} />
         <Breakdown title={`${label} top queries`} rows={provider.topQueries} />
         <Breakdown title={`${label} top pages`} rows={provider.topPages} />
-      </section>)}
+      </section>)}</div>
     </>}
   </section>;
 }

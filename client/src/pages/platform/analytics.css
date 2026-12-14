@@ -57,10 +57,16 @@
 .sa-analytics-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; padding: 0; margin: 0 0 .5rem; list-style: none; }
 .sa-analytics-legend li::before { content: ''; display: inline-block; inline-size: .8em; block-size: .8em; margin-inline-end: .35em; background: var(--series); border: 1px solid var(--color-border); }
 
-.sa-search { min-width: 0; }
-.sa-search-property, .sa-search-table th { overflow-wrap: anywhere; }
+.sa-search-report { min-width: 0; container-type: inline-size; }
+.sa-search-property { overflow-wrap: anywhere; }
+.sa-search-providers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: var(--space-4); }
+.sa-search-scroll-note { display: none; }
+@container (max-width: 27rem) { .sa-search-report .sa-search-scroll-note { display: block; } }
 .sa-search-table { max-inline-size: 100%; overflow-x: auto; padding: 2px; }
 .sa-search-table table { min-inline-size: 27rem; }
+.sa-search-table th, .sa-search-table td { overflow-wrap: normal; }
+.sa-search-table th[scope="row"] { min-inline-size: 7.25rem; }
+.sa-search-table:focus-visible { outline: 2px solid var(--color-border); outline-offset: 2px; }
 .sa-search-table th span { display: block; font-size: .75rem; font-weight: normal; }
 .sa-search-caption { text-align: start; font-weight: 800; padding-block: .35rem; }
 .sa-search-provider { min-width: 0; border-block-start: 2px solid var(--color-border); padding-block-start: .75rem; }
