@@ -42,7 +42,7 @@ try {
     assert.equal(response?.status(), 200, url.pathname);
     await staticPage.locator('main h1').first().waitFor({ state: 'visible' });
     assert.equal(await staticPage.locator('link[rel="canonical"]').getAttribute('href'), url.href, url.pathname);
-    assert.ok(await staticPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    assert.ok(await staticPage.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth),
       `Mobile document overflows on ${url.pathname}`);
   }
   await staticPage.goto(base + '/faq');
