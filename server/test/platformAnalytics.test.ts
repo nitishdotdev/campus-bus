@@ -193,6 +193,7 @@ describe('platform analytics on migrated PostgreSQL', () => {
         firstRecordedOn: null, retainedSince: expect.any(String), windowEnd: '2020-03-01',
         dailyActiveUsers: null, weeklyActiveUsers: null, monthlyActiveUsers: null,
         weeklyActiveStudents: null, firstObservedAccounts: null,
+        acquisition: [],
         features: { studentRouteSavers: null, studentLiveRouteViewers: null, driverTripStarters: null, collegeAdminAssignmentCreators: null },
         signupCohort: { activationEligible: 0, activatedWithinSevenDays: 0, returns: [
           { day: 1, eligibleAccounts: 0, returnedAccounts: 0 },
@@ -248,10 +249,10 @@ describe('platform analytics on migrated PostgreSQL', () => {
       headers: { origin: ORIGIN, cookie: cookie(session.token), 'x-csrf-token': session.csrfToken, 'content-type': 'application/json' },
       ...(body ? { body: JSON.stringify(body) } : {})
     });
-    expect((await choice('PUT', { purposeVersion: 2 })).status).toBe(403);
+    expect((await choice('PUT', { purposeVersion: 3 })).status).toBe(403);
     await db.query("INSERT INTO analytics_eligibility (user_id, attested_at, expires_at) VALUES ($1, now() - interval '96 days', now() + interval '1 day')", [mainStudent]);
-    expect((await choice('PUT', { purposeVersion: 2 })).status).toBe(204);
-    expect((await choice('PUT', { purposeVersion: 2 })).status).toBe(204);
+    expect((await choice('PUT', { purposeVersion: 3 })).status).toBe(204);
+    expect((await choice('PUT', { purposeVersion: 3 })).status).toBe(204);
     expect((await save(mainRoute)).status).toBe(204);
     await vi.waitFor(async () => expect(await count()).toBe(1));
     expect((await save(mainRoute)).status).toBe(204);
@@ -282,7 +283,7 @@ describe('platform analytics on migrated PostgreSQL', () => {
       SELECT fixture, now() - interval '96 days', now() + interval '1 day' FROM unnest($1::bigint[]) AS fixture
       ON CONFLICT (user_id) DO NOTHING`, [[mainDriver, excluded]]);
     await db.query(`INSERT INTO analytics_consents (user_id, purpose_version, granted_at)
-      SELECT fixture, 2, now() - interval '95 days' FROM unnest($1::bigint[]) AS fixture`, [[mainDriver, excluded]]);
+      SELECT fixture, 3, now() - interval '95 days' FROM unnest($1::bigint[]) AS fixture`, [[mainDriver, excluded]]);
     await db.query("UPDATE analytics_consents SET granted_at = now() - interval '95 days' WHERE user_id = $1", [mainStudent]);
     await db.query(
       `INSERT INTO meaningful_activity_days (user_id, active_on, role, grant_id)
@@ -303,6 +304,26 @@ describe('platform analytics on migrated PostgreSQL', () => {
     expect((await db.query(
       "SELECT 1 FROM meaningful_activity_days WHERE active_on < (now() AT TIME ZONE 'Asia/Kolkata')::date - 90"
     )).rowCount).toBe(0);
+  });
+
+  it('stores only allowlisted first-touch labels for accounts with active consent', async () => {
+    const makeSession = (user: number) => createSession(db, user, 60_000, 'college');
+    const student = await makeSession(mainStudent);
+    const fixture = await makeSession(excluded);
+    const tag = (session: typeof student, body: object) => fetch(base + '/api/analytics-campaign', {
+      method: 'POST',
+      headers: { origin: ORIGIN, cookie: cookie(session.token), 'x-csrf-token': session.csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    expect((await tag(fixture, { source: 'x' })).status).toBe(403);
+    expect((await tag(student, { source: 'x', referrer: 'private@analytics.test' })).status).toBe(400);
+    expect((await tag(student, { source: 'x', medium: 'social', campaign: 'public-launch-2026-12' })).status).toBe(204);
+    expect((await tag(student, { source: 'linkedin' })).status).toBe(204);
+    expect((await db.query('SELECT source FROM analytics_campaign_attribution WHERE user_id = $1', [mainStudent])).rows)
+      .toEqual([{ source: 'x' }]);
+    expect(await platformAnalytics(db, analyticsRange({}), [excluded], true)).toMatchObject({
+      engagement: { acquisition: [{ source: 'x', accounts: 1 }] }
+    });
   });
 
   it('reports only exact-day returns from mature, distinct first-observed cohorts as of the selected end', async () => {
@@ -382,6 +403,7 @@ describe('platform analytics on migrated PostgreSQL', () => {
     const config = { analyticsActivityEnabled: true, analyticsExcludedAccountIds: [excluded] };
     await observeMeaningfulActivity(db, config, { id: mainStudent, role: 'student' });
     expect((await db.query('SELECT 1 FROM meaningful_activity_days WHERE user_id = $1', [mainStudent])).rowCount).toBe(0);
+    expect((await db.query('SELECT 1 FROM analytics_campaign_attribution WHERE user_id = $1', [mainStudent])).rowCount).toBe(0);
     expect((await db.query('SELECT 1 FROM analytics_consents WHERE user_id = $1', [mainDriver])).rowCount).toBe(1);
     await db.query("UPDATE analytics_eligibility SET expires_at = now() - interval '1 minute' WHERE user_id = $1", [mainDriver]);
     await observeMeaningfulActivity(db, config, { id: mainDriver, role: 'driver' });

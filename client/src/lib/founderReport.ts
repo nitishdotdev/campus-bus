@@ -60,6 +60,15 @@ export function formatFounderReport(data: FounderAnalytics): string {
     for (const item of cohort.returns) lines.push(`Signup Day ${item.day}: ${share(item.returnedAccounts, item.eligibleAccounts)}`);
   }
 
+  if (engagement?.acquisition) {
+    lines.push('', 'First tagged source, eligible signed-in accounts only:');
+    if (engagement.acquisition.length) {
+      for (const item of engagement.acquisition) lines.push(`${item.source}: ${number.format(item.accounts)}`);
+    } else {
+      lines.push('No eligible tagged accounts in this period.');
+    }
+  }
+
   const retention = engagement?.retention;
   if (retention) {
     lines.push('', `Observed exact-day returns (not signup retention), closed through ${retention.snapshotThrough} IST:`);
@@ -75,7 +84,7 @@ export function formatFounderReport(data: FounderAnalytics): string {
 
   lines.push(
     '',
-    'Not included: acquisition, public landing conversion, full-population signup retention, search performance, platform reliability and feedback.',
+    'Not included: anonymous acquisition, public landing conversion, full-population signup retention, search performance, platform reliability and feedback.',
     'For current reliability and feedback, use the separate Super Admin views.'
   );
   return lines.join('\n');

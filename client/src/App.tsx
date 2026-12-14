@@ -9,6 +9,7 @@ import { RequireRole } from './components/RequireRole';
 import { BrandedLoading, CampusBusLogo } from './components/brand/CampusBusLogo';
 import { Landing } from './pages/Landing';
 import { PublicLayout } from './components/public/PublicLayout';
+import { CampaignAttribution } from './components/public/CampaignAttribution';
 import { PublicMetadata } from './components/public/PublicMetadata';
 import { About, CodeOfConduct, Contact, FrequentlyAskedQuestions, HowItWorks, Privacy, Terms } from './pages/PublicPages';
 import { Features, ForColleges, ForDrivers, ForStudents, LiveBusTracking } from './pages/ProductPages';
@@ -130,6 +131,7 @@ const routes = createRoutesFromElements(
   <Route element={<AuthProvider>
     <DemoNavigationBoundary />
     <PublicMetadata />
+    <CampaignAttribution />
     <Suspense fallback={<BrandedLoading />}>
       <Outlet />
     </Suspense>

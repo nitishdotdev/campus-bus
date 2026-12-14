@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
+import { ACQUISITION_CATALOG } from '@campusbus/shared';
 import { z } from 'zod';
 import type { Config } from '../config.js';
 import { withTransaction, type Db } from '../db.js';
@@ -50,5 +51,43 @@ export function analyticsConsentRouter(db: Db, config: Config) {
    });
    res.set('Cache-Control', 'private, no-store').status(204).end();
  });
+  router.post('/analytics-campaign', auth, budget, async (req, res) => {
+    const id = req.user!.id;
+    const unavailable = () => fail(403, 'ANALYTICS_UNAVAILABLE', 'Optional analytics is not available for this account.');
+    if (!offered(id) || req.user!.platformGranted) throw unavailable();
+    const tag = parseBody(z.strictObject({
+      source: z.enum(ACQUISITION_CATALOG.utm_source),
+      medium: z.enum(ACQUISITION_CATALOG.utm_medium).optional(),
+      campaign: z.enum(ACQUISITION_CATALOG.utm_campaign).optional()
+    }), req.body);
+    await withTransaction(db, async client => {
+      await client.query("SET LOCAL statement_timeout = '700ms'");
+      await client.query('SELECT id FROM public.users WHERE id = $1 FOR UPDATE', [id]);
+      const result = await client.query(`
+        INSERT INTO public.analytics_campaign_attribution
+          (user_id, grant_id, source, medium, campaign, first_seen_on)
+        SELECT c.user_id, c.grant_id, $3, $4, $5, (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date
+        FROM public.analytics_consents c JOIN public.analytics_eligibility e USING (user_id)
+        JOIN public.users u ON u.id = c.user_id AND u.status = 'active'
+        JOIN public.colleges college ON college.id = u.college_id AND college.status = 'active'
+        WHERE c.user_id = $1 AND c.purpose_version = $2
+          AND c.granted_at >= e.attested_at AND e.expires_at > statement_timestamp()
+          AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = u.id AND p.revoked_at IS NULL)
+        ON CONFLICT (user_id, grant_id) DO UPDATE SET
+          source = EXCLUDED.source, medium = EXCLUDED.medium, campaign = EXCLUDED.campaign,
+          first_seen_on = EXCLUDED.first_seen_on
+        WHERE analytics_campaign_attribution.first_seen_on < EXCLUDED.first_seen_on - 29
+        RETURNING 1`, [id, ACTIVITY_PURPOSE_VERSION, tag.source, tag.medium ?? null, tag.campaign ?? null]);
+      // Repeated touches keep the first attribution, even when no row was updated.
+      if (!result.rowCount) {
+        const grant = await client.query(`
+          SELECT 1 FROM public.analytics_consents c JOIN public.analytics_eligibility e USING (user_id)
+          WHERE c.user_id = $1 AND c.purpose_version = $2
+            AND c.granted_at >= e.attested_at AND e.expires_at > statement_timestamp()`, [id, ACTIVITY_PURPOSE_VERSION]);
+        if (!grant.rowCount) throw unavailable();
+      }
+    });
+    res.set('Cache-Control', 'private, no-store').status(204).end();
+  });
  return router;
 }

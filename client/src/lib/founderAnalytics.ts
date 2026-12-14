@@ -30,6 +30,7 @@ export interface FounderAnalytics {
     firstObservedAccounts: number | null;
     features?: { studentRouteSavers: number | null; studentLiveRouteViewers: number | null;
       driverTripStarters: number | null; collegeAdminAssignmentCreators: number | null };
+    acquisition?: Array<{ source: string; accounts: number }>;
     signupCohort?: { activationEligible: number; activatedWithinSevenDays: number;
       returns: Array<{ day: 1 | 7 | 30; eligibleAccounts: number; returnedAccounts: number }> };
     retention?: {

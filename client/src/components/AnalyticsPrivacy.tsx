@@ -40,8 +40,8 @@ export function AnalyticsPrivacy() {
 
   return <section className="card" aria-labelledby="optional-analytics-title">
     <h2 className="card-title" id="optional-analytics-title">Optional analytics</h2>
-    <p>Help improve CampusBus by sharing the day you save a route, open live tracking, start a trip, or create an assignment. This does not collect your location, and your choice does not affect bus tracking.</p>
-    <p>CampusBus keeps these activity records for up to 91 calendar days. You can turn this off and remove your records anytime.</p>
+    <p>Help improve CampusBus by sharing the day you save a route, open live tracking, start a trip, or create an assignment. It can also record approved campaign labels from tagged public links you open while signed in. This does not collect your location, and your choice does not affect bus tracking.</p>
+    <p>CampusBus keeps activity for up to 91 calendar days and campaign labels for up to 30 calendar days. You can turn this off and remove your records anytime.</p>
     <button className="btn" type="button" disabled={busy} onClick={() => void change(!status.hasStoredChoice)}>
       {status.hasStoredChoice ? 'Opt out and remove analytics activity' : 'Opt in to optional analytics'}
     </button>

@@ -2,7 +2,7 @@ import type { Config } from '../config.js';
 import { withTransaction, type Db } from '../db.js';
 import { logger } from '../lib/logger.js';
 
-export const ACTIVITY_PURPOSE_VERSION = 2;
+export const ACTIVITY_PURPOSE_VERSION = 3;
 const MAX_WRITES_IN_FLIGHT = 2;
 const pending = new Set<string>();
 const featureRoles = { route_saved: 'student', live_route_requested: 'student', production_trip_started: 'driver', assignment_created: 'admin' } as const;
@@ -67,6 +67,7 @@ export interface ActivitySummary {
   firstObservedAccounts: number | null;
   features: { studentRouteSavers: number | null; studentLiveRouteViewers: number | null;
     driverTripStarters: number | null; collegeAdminAssignmentCreators: number | null };
+  acquisition: Array<{ source: string; accounts: number }>;
   signupCohort: {
     activationEligible: number; activatedWithinSevenDays: number;
     returns: Array<{ day: 1 | 7 | 30; eligibleAccounts: number; returnedAccounts: number }>;
@@ -178,6 +179,24 @@ SELECT jsonb_build_object(
     'driverTripStarters', CASE WHEN first_recorded <= starts THEN starters END,
     'collegeAdminAssignmentCreators', CASE WHEN first_recorded <= starts THEN assigners END
   ) FROM feature_counts),
+  'acquisition', COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('source', source, 'accounts', accounts) ORDER BY accounts DESC, source)
+    FROM (
+      SELECT a.source, count(*) AS accounts
+      FROM public.analytics_campaign_attribution a
+      JOIN public.analytics_consents c USING (user_id, grant_id)
+      JOIN public.analytics_eligibility e USING (user_id)
+      JOIN public.users u ON u.id = a.user_id AND u.status = 'active'
+      JOIN public.colleges college ON college.id = u.college_id AND college.status = 'active'
+      CROSS JOIN settings
+      WHERE c.purpose_version = ${ACTIVITY_PURPOSE_VERSION} AND e.expires_at > statement_timestamp()
+        AND c.granted_at >= e.attested_at
+        AND a.user_id <> ALL($3::bigint[])
+        AND a.first_seen_on BETWEEN GREATEST(starts, (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date - 29) AND ends
+        AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = a.user_id AND p.revoked_at IS NULL)
+      GROUP BY a.source
+    ) sources
+  ), '[]'::jsonb),
   'signupCohort', (SELECT jsonb_build_object(
     'activationEligible', eligible_accounts, 'activatedWithinSevenDays', activated_accounts,
     'returns', (SELECT jsonb_agg(jsonb_build_object(

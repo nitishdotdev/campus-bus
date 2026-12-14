@@ -83,3 +83,16 @@ valid. Activation means any measured action from Day 0 through Day 7.
 Day 1, Day 7 and Day 30 each require an action on that exact IST day. Every
 denominator excludes immature cohorts, excluded test accounts, and
 withdrawn/expired grants. Never extrapolate these figures to all signups.
+
+## Campaign sources
+
+Counts are distinct eligible, currently opted-in signed-in accounts by
+first allowlisted tagged source in the selected dates. A touch is kept for
+30 IST calendar days subject to withdrawal, and repeated tags do not
+replace the first. This is not a count of visitors or new signups. The
+client never records an anonymous visit, loads a third-party tracker, or
+adds campaign values to authentication or signup requests. An authenticated
+write sends only controlled source, medium and campaign labels; arbitrary
+fields, URLs and referrers are rejected. No anonymous landing-to-signup
+conversion is shown because there is no verified, consented guest visitor
+denominator or link to a signup. Consent after signup cannot backfill it.

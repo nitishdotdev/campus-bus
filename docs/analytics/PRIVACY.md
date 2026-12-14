@@ -66,4 +66,4 @@ the consent and linked activity from the live store. Older unlinked rows
 are excluded from all metrics and age out under normal retention. The
 MFA-only engagement snapshot is read live rather than cached. Recovery
 must not restore active collection before reconciling later withdrawals.
-No third-party collection or guest tracking is authorized by this choice.
+The choice covers a signed-in account’s allowlisted campaign labels on public pages only. Campaign labels expire after 30 IST calendar days and are removed when the account withdraws. Raw URLs, query strings and referrers are not stored. No third-party collection or guest tracking is authorized by this choice.

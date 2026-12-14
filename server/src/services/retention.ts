@@ -35,5 +35,11 @@ export async function purgeExpired(db: Db, retentionDays: number): Promise<{ tel
       WHERE active_on < (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date - 90
       ORDER BY active_on, user_id, role LIMIT 1000
     )`);
+  await db.query(`
+    DELETE FROM public.analytics_campaign_attribution WHERE (user_id, grant_id) IN (
+      SELECT user_id, grant_id FROM public.analytics_campaign_attribution
+      WHERE first_seen_on < (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date - 29
+      ORDER BY first_seen_on LIMIT 1000
+    )`);
   return { telemetry: telemetry.rowCount ?? 0, sessions: sessions.rowCount ?? 0 };
 }

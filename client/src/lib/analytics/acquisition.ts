@@ -1,13 +1,8 @@
+import { ACQUISITION_CATALOG as allow } from '@campusbus/shared';
 import { PRODUCTION_ORIGIN } from '../publicSite';
 
 /** Raw query strings and referrers must never be passed to product analytics. */
-const allow = {
-  utm_source: ['instagram', 'linkedin', 'x', 'whatsapp', 'google', 'bing', 'github', 'college'],
-  utm_medium: ['social', 'organic', 'referral', 'community'],
-  utm_campaign: ['public-launch-2026-12'],
-  utm_content: ['story', 'launch-post', 'readme', 'team-share'],
-  utm_term: ['bus-tracking', 'campus-transport'],
-} as const;
+
 
 type Key = keyof typeof allow;
 type Value<K extends Key> = (typeof allow)[K][number];

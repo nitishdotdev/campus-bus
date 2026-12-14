@@ -221,6 +221,15 @@ function EngagementSummary({ data }: { data: NonNullable<FounderAnalytics['engag
         </div>)}
       </dl>
     </section>}
+    {data.acquisition && <section aria-labelledby="sa-source-breakdown">
+      <h3 id="sa-source-breakdown">Tagged campaign sources</h3>
+      <p>First observed campaign for eligible signed-in accounts, up to 30 days. Anonymous visits and landing-to-signup conversion aren’t measured.</p>
+      {data.acquisition.length ? <dl className="sa-analytics-metrics">
+        {data.acquisition.map(({ source, accounts }) => <div key={source}>
+          <dt>{source}</dt><dd><strong>{number.format(accounts)}</strong></dd>
+        </div>)}
+      </dl> : <p>No eligible tagged accounts in this period.</p>}
+    </section>}
     {data.signupCohort && <section aria-labelledby="sa-signup-cohort">
       <h3 id="sa-signup-cohort">Consented signup cohorts</h3>
       <p>Only self-service students who were eligible and opted in on signup day. Not representative of all signups.</p>
