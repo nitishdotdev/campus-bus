@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises';
 import { expect, test, type Page } from './support/test';
 
 async function mockAnalytics(page: Page, mode: 'metrics' | 'retention' | 'retry' | 'signedOut' = 'metrics') {
@@ -81,6 +82,24 @@ test('founder analytics displays source, scope, activity trend and a validated c
   await page.getByRole('button', { name: 'Apply dates' }).click();
   await expect(page.getByRole('heading', { name: 'Selected period · 2026-12-11 to 2026-12-12' })).toBeVisible();
   expect(windows.at(-1)).toEqual(['2026-12-11', '2026-12-12']);
+  if (process.env.CAMPUSBUS_CAPTURE === '1' && test.info().project.name === 'chromium') {
+    await mkdir('dashboard-evidence', { recursive: true });
+    const analytics = page.locator('.sa-analytics');
+    await analytics.evaluate((element) => {
+      const marker = document.createElement('p');
+      marker.textContent = 'Synthetic QA fixture · not live data';
+      marker.className = 'alert';
+      marker.style.fontWeight = '700';
+      element.prepend(marker);
+    });
+    for (const [name, width, height] of [['desktop', 1440, 1000], ['mobile', 390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await analytics.screenshot({
+        path: `dashboard-evidence/growth-analytics-${name}-synthetic.jpg`,
+        animations: 'disabled', quality: 86
+      });
+    }
+  }
 });
 
 test('founder analytics recovers from a network error without showing fake events', async ({ page }) => {
