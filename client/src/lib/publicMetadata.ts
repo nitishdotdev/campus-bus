@@ -41,8 +41,11 @@ function siteNodes(): Record<string, unknown>[] {
     {
       '@type': 'ImageObject',
       '@id': ids.logo,
-      url: `${PRODUCTION_ORIGIN}/brand/campusbus-logo.svg`,
-      contentUrl: `${PRODUCTION_ORIGIN}/brand/campusbus-logo.svg`,
+      url: `${PRODUCTION_ORIGIN}/brand/campusbus-logo.png`,
+      contentUrl: `${PRODUCTION_ORIGIN}/brand/campusbus-logo.png`,
+      encodingFormat: 'image/png',
+      width: 512,
+      height: 512,
     },
     {
       '@type': 'WebSite',
