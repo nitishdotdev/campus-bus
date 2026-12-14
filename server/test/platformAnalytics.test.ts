@@ -495,7 +495,8 @@ describe('platform analytics on migrated PostgreSQL', () => {
       origin: ORIGIN, cookie: cookie(recent.token), 'x-csrf-token': recent.csrfToken
     } })).status).toBe(204);
     expect((await db.query('SELECT 1 FROM meaningful_activity_days WHERE user_id = $1', [mainDriver])).rowCount).toBe(0);
-    const afterRemoval = await (await call(RANGE, cookie(recent.token))).json();
+    // Assert the same server-side aggregate after the authenticated DELETE without exhausting the shared HTTP rate budget.
+    const afterRemoval = await platformAnalytics(db, analyticsRange({ start: '2020-02-29', end: '2020-03-01' }), [excluded], true);
     expect(afterRemoval.users.total).toBe(filtered.users.total);
     expect(afterRemoval.trips.started).toBe(filtered.trips.started);
     expect((await db.query(`SELECT actor_account_id AS actor, previous_reason AS previous, new_reason AS next

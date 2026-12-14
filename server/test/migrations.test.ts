@@ -115,7 +115,7 @@ describe('migrations', () => {
     await c.connect();
     const { rows } = await c.query<{ n: number }>('SELECT count(*)::int AS n FROM schema_migrations');
     await c.end();
-    expect(rows[0]!.n).toBe(36);
+    expect(rows[0]!.n).toBe(37);
   });
 
   it('rolls back a failing migration completely and applies nothing after it', async () => {
