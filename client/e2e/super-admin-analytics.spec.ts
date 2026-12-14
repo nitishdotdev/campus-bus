@@ -190,7 +190,7 @@ for (const width of [320, 1440]) {
     expect(windows).toContain('2026-11-14');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await expect(search.getByText('Homepage indexing: Indexed.')).toBeVisible();
-    await search.getByText('Google Search Console daily trend', { exact: true }).click();
+    await search.locator('summary').filter({ hasText: 'Google Search Console daily trend' }).click();
     await expect(search.getByRole('row', { name: '2026-12-10' })).toBeVisible();
     if (process.env.CAMPUSBUS_CAPTURE === '1' && test.info().project.name === 'chromium') {
       await mkdir('dashboard-evidence', { recursive: true });
