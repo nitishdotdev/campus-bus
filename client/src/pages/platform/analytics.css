@@ -77,3 +77,12 @@
 .sa-search-trend figcaption { margin-block-end: 0.5rem; }
 .sa-search-spark { display: flex; align-items: flex-end; gap: 2px; height: 3rem; border-bottom: 2px solid currentColor; }
 .sa-search-spark span { flex: 1; background: currentColor; max-width: 1.5rem; }
+
+.sa-search-periods > * + *, .sa-search-period > * + * { margin-block-start: .45rem; }
+.sa-search-period-table { min-width: 0; max-inline-size: 100%; overflow-x: auto; }
+.sa-search-period-table table { min-inline-size: 15rem; }
+.sa-search-backlinks { border-block-start: 2px solid var(--color-border); padding-block-start: .75rem; }
+.sa-search-backlinks h3 { margin: 0 0 .4rem; }
+.sa-search-backlinks p + p { margin-block-start: .4rem; }
+
+.sa-search-period-table:focus-visible { outline: 2px solid var(--color-border); outline-offset: 2px; }

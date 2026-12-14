@@ -170,8 +170,17 @@ for (const width of [320, 1440]) {
         range: { start: params.get('start'), end: '2026-12-10' },
         google: { status: 'ready', stale: true, totals: { clicks: 0, impressions: 12, ctr: 0, position: 4.2 },
           daily: [{ date: '2026-12-10', clicks: 0, impressions: 12, ctr: 0, position: 4.2 }],
-          sitemap: { status: 'submitted', processing: 'success' }, indexing: 'indexed', topQueries: [] },
-        bing: { status: 'not_configured' }
+          sitemap: { status: 'submitted', processing: 'success' }, indexing: 'indexed', topQueries: [],
+          comparisons: {
+            weekly: params.get('start') === '2026-11-14' ? {
+              status: 'available',
+              current: { start: '2026-12-04', end: '2026-12-10', clicks: 0, impressions: 12, ctr: 0 },
+              previous: { start: '2026-11-27', end: '2026-12-03', clicks: 0, impressions: 9, ctr: 0 },
+              changes: { clicks: 0, impressions: 3, ctrPoints: 0 }
+            } : { status: 'insufficient_range' },
+            monthly: { status: 'insufficient_range' }
+          } },
+        bing: { status: 'rate_limited', retryAt: '2026-12-14T10:00:00Z' }
       } });
     });
     await page.setViewportSize({ width, height: 900 });
@@ -183,11 +192,21 @@ for (const width of [320, 1440]) {
     await expect(google).toContainText('Saved data');
     const bing = search.getByRole('row', { name: /Bing Webmaster Tools/ });
     await expect(bing.getByRole('cell')).toHaveText(Array(4).fill('Unavailable'));
+    await expect(search.getByText('Provider refresh paused until', { exact: false })).toBeVisible();
+    await expect(search.locator('time[datetime="2026-12-14T10:00:00Z"]')).toContainText('IST');
+    const backlinks = search.getByRole('region', { name: 'Backlinks & referring domains' });
+    await expect(backlinks).toContainText('Neither means zero backlinks.');
+    await expect(backlinks).toContainText('DA and DR are not provided.');
     await search.getByText('Google Search Console top queries', { exact: true }).click();
     await expect(search.getByText('No rows were returned for this period.')).toBeVisible();
     await page.getByLabel('Date range').selectOption('30');
     await expect(search).toContainText('Report period 2026-11-14 to 2026-12-10');
     expect(windows).toContain('2026-11-14');
+    await search.getByText('Google Search Console period comparisons', { exact: true }).click();
+    const weekly = search.getByRole('table', { name: 'Google Search Console · 7-day change' });
+    await expect(weekly.getByRole('row', { name: /Impressions/ }).getByRole('cell')).toHaveText(['12', '9', '+3']);
+    await expect(weekly.getByRole('row', { name: /Clicks/ }).getByRole('cell')).toHaveText(['0', '0', '0']);
+    await expect(search.getByText('Select at least 60 completed reporting days.', { exact: false })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await expect(search.getByText('Homepage indexing: Indexed.')).toBeVisible();
     await search.locator('summary').filter({ hasText: 'Google Search Console daily trend' }).click();
