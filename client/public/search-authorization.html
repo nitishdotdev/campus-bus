@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex,nofollow">
+  <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
@@ -11,6 +11,7 @@
   <script type="module" src="/search-authorization.js"></script>
 </head>
 <body>
+  <div id="root">
   <main>
     <h1>Temporary CampusBus search authorization</h1>
     <p>This setup is for the read-only reports for <strong>https://mycampusbus.vercel.app/</strong>.</p>
@@ -28,5 +29,6 @@
     <button id="copy" hidden type="button">Copy token once for Render</button>
     <p><a href="/super-admin/dashboard">Super Admin dashboard</a></p>
   </main>
+  </div>
 </body>
 </html>
