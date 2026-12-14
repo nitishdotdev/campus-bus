@@ -1,3 +1,5 @@
+import { AnalyticsPrivacy } from '../../components/AnalyticsPrivacy';
+import { ProductFeedback } from '../../components/ProductFeedback';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
@@ -64,6 +66,8 @@ export function StudentSettingsPage() {
         </fieldset>
         <p className="nb-fineprint">The theme is saved on this device only.</p>
       </section>
+      <AnalyticsPrivacy />
+      <ProductFeedback />
     </section>
   );
 }

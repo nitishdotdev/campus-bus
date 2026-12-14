@@ -8,6 +8,8 @@ import { createApp } from './app.js';
 import { openListenerClient } from './db.js';
 import { attachRealtime } from './realtime/hub.js';
 import { logger } from './lib/logger.js';
+import { createSearchIntelligence } from './services/searchIntelligence.js';
+import { advanceFounderReportSchedule } from './services/founderReportSchedule.js';
 import { purgeExpired } from './services/retention.js';
 import { isEntrypoint } from './lib/entry.js';
 
@@ -39,11 +41,17 @@ export async function start(): Promise<void> {
     thresholds: config.thresholds,
     listener: () => openListenerClient(config)
   });
+  // Explicit opt-in on the existing production Render API. Never run live
+  // provider sync on developer machines, previews, in CI, or on Vercel.
+  const searchEnabled = config.env === 'production' &&
+    process.env.RENDER === 'true' && process.env.SEARCH_SYNC_ENABLED === 'true';
+  const readSearch = createSearchIntelligence({ env: searchEnabled ? process.env : {} });
   const app = createApp({
     config,
     db,
     hub,
     releaseRevision,
+    readSearch,
     clientDir: path.resolve(here, '../../client/dist'),
     limits: {
       windowMs: config.loginWindowMs,
@@ -58,7 +66,31 @@ export async function start(): Promise<void> {
   retention.unref();
   purgeExpired(db, config.telemetryRetentionDays).catch(() => undefined);
 
+  let founderReportTimer: ReturnType<typeof setInterval> | undefined;
+  if (config.founderReportScheduleEnabled && config.analyticsExcludedAccountIds?.length) {
+    let running = false;
+    const tick = () => {
+      if (running) return;
+      running = true;
+      void advanceFounderReportSchedule(db)
+        .catch(() => logger.warn('Founder report schedule refresh failed'))
+        .finally(() => { running = false; });
+    };
+    founderReportTimer = setInterval(tick, 60 * 60_000);
+    founderReportTimer.unref();
+    tick();
+  }
+
+  const refreshSearch = () => {
+    void readSearch({}).catch(() => logger.warn('Search reporting refresh failed'));
+  };
+  // No additional worker or paid cron; a sleeping instance refreshes on
+  // restart. A dashboard request may populate another date range on demand.
+  const searchTimer = searchEnabled ? setInterval(refreshSearch, 60 * 60_000) : undefined;
+  searchTimer?.unref();
+
   httpServer.listen(config.port, () => {
+    if (searchEnabled) refreshSearch();
     logger.info({ port: config.port, env: config.env }, 'CampusBus API listening');
   });
 
@@ -68,6 +100,8 @@ export async function start(): Promise<void> {
     stopping = true;
     logger.info({ signal }, 'shutting down');
     clearInterval(retention);
+    clearInterval(founderReportTimer);
+    clearInterval(searchTimer);
     const deadline = setTimeout(() => process.exit(1), 25_000);
     deadline.unref();
     try {

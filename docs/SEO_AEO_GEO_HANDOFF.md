@@ -166,3 +166,9 @@ The [approved security contact](../SECURITY.md) is used by `/.well-known/securit
 ### Verification and publication
 
 Run `npm run build:web`, `npm run seo:audit` and the normal CI workflow. Check the preview HTTP robots response plus persistent HTML directives. After release check canonical public routes for HTTP 200, rendered content without JS, no noindex directive, HTML/OG canonical alignment, the social image HTTP response, robots and sitemap, key and contact file; verify that login and dashboards are still nonindexable. Search Console, Bing Webmaster Tools, and any account-specific tokens remain owner-managed. This verification establishes indexability, not actual indexing.
+
+### Evidence-backed FAQ refinements
+
+- **Try before signup:** “Can I try CampusBus without signing up?” belongs on the existing FAQ, not in a new thin page. The existing public demo offers Student, Driver and College Admin views with simulated data; the product FAQ and machine-readable summary explicitly separate it from live campus tracking.
+- **Bus waiting intent:** “How can I spend less time waiting for my college bus?” now has a practical answer based on available position, freshness labels, optional estimates and campus announcements. No reduction in wait time or verified GPS accuracy is claimed.
+- No search-volume, indexing or ranking claims are inferred. The visible FAQ and generated FAQPage graph use one source, and the homepage graph identifies the already-defined CampusBus application as its main entity.

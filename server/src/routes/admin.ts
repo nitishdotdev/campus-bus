@@ -12,6 +12,7 @@ import { audit } from '../lib/audit.js';
 import { fail, idParam, page, pagination, parseBody, trimmed } from '../lib/http.js';
 import { generateTemporaryPassword, hashPassword, PASSWORD_MAX, PASSWORD_MIN } from '../lib/passwords.js';
 import { randomToken, sha256, revokeAllUserSessions, revokeUserSessions } from '../lib/sessions.js';
+import { observeMeaningfulActivity } from '../services/meaningfulActivity.js';
 import { requireAuth } from '../middleware/auth.js';
 import { countRoutes, getRoute, listRoutes } from '../services/catalog.js';
 import { recordDriverNotification } from '../services/driverNotifications.js';
@@ -814,6 +815,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     }
     await publishBuses(req.user!.collegeId, changes);
     hub.notifyUser(body.driverId, 'assignment:assigned', { busId: body.busId, routeId: body.routeId });
+    void observeMeaningfulActivity(pool, config, req.user!, 'assignment_created');
     res.status(201).json({ assignmentId: created.id });
   });
 

@@ -1,0 +1,97 @@
+.sa-analytics { display: grid; gap: var(--space-5); min-width: 0; }
+.sa-analytics h1, .sa-analytics h2, .sa-analytics p { margin: 0; }
+.sa-analytics-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-block: var(--space-4);
+  border-bottom: 2px solid var(--color-border);
+}
+.sa-analytics-intro h1 { font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1; letter-spacing: -.04em; margin-block: var(--space-2) var(--space-3); }
+.sa-analytics-kicker { font-weight: 800; }
+.sa-analytics-controls { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; }
+.sa-analytics-controls .field { margin: 0; min-width: 0; flex: 0 1 min(100%, 13rem); }
+.sa-analytics-controls input, .sa-analytics-controls select { width: 100%; min-width: 0; min-height: 44px; }
+.sa-analytics .btn { min-height: 44px; }
+.sa-analytics-source { padding: var(--space-3); background: var(--color-surface); border: 2px solid var(--color-border); border-radius: var(--radius-sm); }
+.sa-analytics-group { min-width: 0; }
+.sa-analytics-group h2 { font-size: clamp(1rem, 2.4vw, 1.3rem); margin-block-end: var(--space-3); }
+.sa-analytics-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+.sa-analytics-metrics > div { min-width: 0; padding: var(--space-4); background: var(--color-surface); border: 2px solid var(--color-border); border-radius: var(--radius-sm); }
+.sa-analytics-metrics dt { font-weight: 750; }
+.sa-analytics-metrics dd { display: grid; gap: var(--space-2); margin: var(--space-2) 0 0; }
+.sa-analytics-metrics strong { font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1; font-variant-numeric: tabular-nums; }
+.sa-analytics-daily, .sa-analytics-providers { min-width: 0; }
+.sa-analytics .card > * + * { margin-block-start: var(--space-3); }
+.sa-analytics-trend { margin-inline: 0; }
+.sa-analytics-bars {
+  display: flex;
+  gap: clamp(0px, .1vw, 2px);
+  align-items: flex-end;
+  block-size: 6rem;
+  padding: 0 var(--space-2);
+  margin-block: var(--space-2);
+  border-bottom: 2px solid var(--color-border);
+}
+.sa-analytics-bars span { flex: 1; min-width: 0; background: var(--color-accent); }
+.sa-analytics details summary { min-height: 44px; padding-block: var(--space-3); font-weight: 750; cursor: pointer; }
+.sa-analytics table { width: 100%; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.sa-analytics th, .sa-analytics td { padding: var(--space-1); border-bottom: 1px solid var(--color-border); text-align: end; }
+.sa-analytics th:first-child { text-align: start; }
+.sa-analytics-providers li { display: flex; flex-wrap: wrap; column-gap: var(--space-3); align-items: baseline; }
+.sa-analytics-providers a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 750; }
+
+.sa-analytics-trend-totals { display: block; font-variant-numeric: tabular-nums; }
+.sa-analytics-bars-paired > div { display: flex; flex: 1; min-width: 0; height: 100%; align-items: flex-end; justify-content: center; }
+.sa-analytics .sa-analytics-started { --series: var(--color-accent); }
+.sa-analytics .sa-analytics-completed { --series: var(--color-border); }
+.sa-analytics-bars-paired span { background: var(--series); }
+.sa-analytics-bars-paired .sa-analytics-started { border-inline-end: 1px solid var(--color-surface); }
+.sa-analytics-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; padding: 0; margin: 0 0 .5rem; list-style: none; }
+.sa-analytics-legend li::before { content: ''; display: inline-block; inline-size: .8em; block-size: .8em; margin-inline-end: .35em; background: var(--series); border: 1px solid var(--color-border); }
+
+.sa-search-report { min-width: 0; container-type: inline-size; }
+.sa-search-property { overflow-wrap: anywhere; }
+.sa-search-providers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: var(--space-4); }
+.sa-search-scroll-note { display: none; }
+@container (max-width: 27rem) { .sa-search-report .sa-search-scroll-note { display: block; } }
+.sa-search-table { max-inline-size: 100%; overflow-x: auto; padding: 2px; }
+.sa-search-table table { min-inline-size: 27rem; }
+.sa-search-table th, .sa-search-table td { overflow-wrap: normal; }
+.sa-search-table th[scope="row"] { min-inline-size: 7.25rem; }
+.sa-search-table:focus-visible { outline: 2px solid var(--color-border); outline-offset: 2px; }
+.sa-search-table th span { display: block; font-size: .75rem; font-weight: normal; }
+.sa-search-caption { text-align: start; font-weight: 800; padding-block: .35rem; }
+.sa-search-provider { min-width: 0; border-block-start: 2px solid var(--color-border); padding-block-start: .75rem; }
+.sa-search-provider h3 { margin: 0 0 .4rem; }
+.sa-search-provider time { overflow-wrap: anywhere; }
+
+.sa-search-trend { margin: 0.75rem 0; }
+.sa-search-trend figcaption { margin-block-end: 0.5rem; }
+.sa-search-spark { display: flex; align-items: flex-end; gap: 2px; height: 3rem; border-bottom: 2px solid currentColor; }
+.sa-search-spark span { flex: 1; background: currentColor; max-width: 1.5rem; }
+
+.sa-search-periods > * + *, .sa-search-period > * + * { margin-block-start: .45rem; }
+.sa-search-period-table { min-width: 0; max-inline-size: 100%; overflow-x: auto; }
+.sa-search-period-table table { min-inline-size: 15rem; }
+.sa-search-backlinks { border-block-start: 2px solid var(--color-border); padding-block-start: .75rem; }
+.sa-search-backlinks h3 { margin: 0 0 .4rem; }
+.sa-search-backlinks p + p { margin-block-start: .4rem; }
+
+.sa-search-period-table:focus-visible { outline: 2px solid var(--color-border); outline-offset: 2px; }
+
+.sa-analytics-exclusions, .sa-exclusion-form { min-width: 0; }
+.sa-analytics-exclusions #sa-exclusions-rules:not([hidden]) { display: grid; gap: var(--space-3); }
+.sa-analytics-exclusions h3 { margin: 0; }
+.sa-exclusion-list { padding: 0; list-style: none; }
+.sa-exclusion-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; padding-block: .5rem; border-block-end: 1px solid var(--color-border); }
+.sa-exclusion-list li > div, .sa-exclusion-form { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.sa-exclusion-form .field { flex: 1 1 min(100%, 11rem); min-width: 0; margin: 0; }
+.sa-exclusion-form input, .sa-exclusion-form select { width: 100%; min-height: 44px; }

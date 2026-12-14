@@ -68,11 +68,24 @@ test('demo cards give pointer and keyboard feedback without moving surrounding c
       return transform === 'none' ? 0 : new DOMMatrix(transform).m42;
     });
     await student.hover();
-    await expect.poll(offset).toBeLessThan(0);
+    await expect.poll(offset).toBe(-3);
+
+    // The hover transform moves the hit box. Aim the actual press at the
+    // settled card's left padding, not at a child text or SVG node.
+    const hovered = await student.boundingBox();
+    if (!hovered) throw new Error('Hovered demo card has no bounding box');
+    const point = { x: hovered.x + 8, y: hovered.y + hovered.height / 2 };
+    await page.mouse.move(point.x, point.y);
+    await expect.poll(() => student.evaluate((el, { x, y }) =>
+      document.elementFromPoint(x, y) === el, point)).toBe(true);
+
     await page.mouse.down();
-    await expect.poll(offset).toBeGreaterThan(0);
-    await page.mouse.move(0, 0);
-    await page.mouse.up();
+    try {
+      await expect.poll(offset).toBeGreaterThan(0);
+    } finally {
+      await page.mouse.move(0, 0);
+      await page.mouse.up();
+    }
     expect(await layout()).toEqual(before);
   }
 
@@ -203,7 +216,8 @@ test('mobile menu, keyboard navigation, FAQ and reduced motion', async ({ page }
   const disclosure = page.getByText('What is CampusBus?', { exact: true });
   await disclosure.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText(/connects students, drivers and administrators through GPS/)).toBeVisible();
+  await expect(page.locator('#faq details[open]')).toHaveCount(1);
+  await expect(page.locator('#faq details[open]').getByText(/CampusBus is a multi-college bus tracking and transport management web app/)).toBeVisible();
   await page.keyboard.press('Space');
   await expect(page.locator('#faq details[open]')).toHaveCount(0);
   await expect(page.locator('.lp-map-art')).toHaveCSS('animation-name', 'none');

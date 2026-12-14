@@ -53,6 +53,7 @@ for (const file of readdirSync(dist).filter(file => file.endsWith('.html'))) {
 const sitemap = read('sitemap.xml');
 const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
 if (locs.length === 0) fail('sitemap.xml contains no URLs');
+if (new Set(locs).size !== locs.length) fail('sitemap.xml contains duplicate URLs');
 const titleOwners = new Map();
 const origin = 'https://mycampusbus.vercel.app';
 const linked = new Map();
@@ -84,8 +85,14 @@ for (const loc of locs) {
   else if (titleOwners.has(title)) fail(`duplicate title on ${loc} and ${titleOwners.get(title)}`);
   else titleOwners.set(title, loc);
   if (!/name="description" content="[^"]+"/.test(html)) fail(`missing meta description: ${loc}`);
-  if (/name="robots" content="noindex"/.test(html)) fail(`public page is marked noindex: ${loc}`);
-  for (const [, json] of html.matchAll(/<script data-campusbus-meta type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+  for (const [, directives] of html.matchAll(/<meta\b[^>]*\bname="(?:robots|googlebot|bingbot)"[^>]*\bcontent="([^"]+)"/gi)) {
+    if (directives.split(/[\s,]+/).some(token => /^(?:none|noindex|nofollow)$/i.test(token))) {
+      fail(`public page restricts indexing or following: ${loc}`);
+    }
+  }
+  const jsonLd = [...html.matchAll(/<script data-campusbus-meta type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+  if (jsonLd.length !== 1) fail(`expected one JSON-LD graph: ${loc}`);
+  for (const [, json] of jsonLd) {
     try {
       const graph = JSON.parse(json)['@graph'];
       if (!graph?.some(node => node.url === loc)) fail(`missing canonical JSON-LD page: ${loc}`);
