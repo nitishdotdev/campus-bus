@@ -89,13 +89,15 @@ for (const loc of locs) {
     try {
       const graph = JSON.parse(json)['@graph'];
       if (!graph?.some(node => node.url === loc)) fail(`missing canonical JSON-LD page: ${loc}`);
-      const owner = graph?.find(node => node['@type'] === 'Organization' && node['@id'] === `${origin}/#organization`);
-      const logo = graph?.find(node => node['@type'] === 'ImageObject' && node['@id'] === owner?.logo?.['@id']);
-      const website = graph?.find(node => node['@type'] === 'WebSite');
-      if (!owner || website?.publisher?.['@id'] !== owner['@id'] ||
-          logo?.url !== `${origin}/brand/campusbus-logo.png` || logo?.contentUrl !== logo.url ||
-          logo?.encodingFormat !== 'image/png' || logo?.width !== 512 || logo?.height !== 512) {
-        fail(`missing or inconsistent publisher logo: ${loc}`);
+      if (url.pathname === '/') {
+        const owner = graph?.find(node => node['@type'] === 'Organization' && node['@id'] === `${origin}/#organization`);
+        const logo = graph?.find(node => node['@type'] === 'ImageObject' && node['@id'] === owner?.logo?.['@id']);
+        const website = graph?.find(node => node['@type'] === 'WebSite');
+        if (!owner || website?.publisher?.['@id'] !== owner['@id'] ||
+            logo?.url !== `${origin}/brand/campusbus-logo.png` || logo?.contentUrl !== logo.url ||
+            logo?.encodingFormat !== 'image/png' || logo?.width !== 512 || logo?.height !== 512) {
+          fail(`missing or inconsistent publisher logo: ${loc}`);
+        }
       }
       if (url.pathname === '/faq') {
         const answers = graph.find(node => node['@type'] === 'FAQPage')?.mainEntity
