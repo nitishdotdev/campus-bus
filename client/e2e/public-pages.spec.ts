@@ -135,6 +135,8 @@ test('dedicated FAQ expands the homepage questions and exposes keyboard-operable
     'How can a college register or request access?',
     'What if my college is not listed?',
     'Why is my bus not showing live?',
+    'Can I try CampusBus without signing up?',
+    'How can I spend less time waiting for my college bus?',
     'Does CampusBus work on mobile devices?',
   ]);
   const answer = page.locator('main details').filter({ has: question }).locator('p');

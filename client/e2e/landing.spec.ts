@@ -203,7 +203,8 @@ test('mobile menu, keyboard navigation, FAQ and reduced motion', async ({ page }
   const disclosure = page.getByText('What is CampusBus?', { exact: true });
   await disclosure.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText(/connects students, drivers and administrators through GPS/)).toBeVisible();
+  await expect(page.locator('#faq details[open]')).toHaveCount(1);
+  await expect(page.locator('#faq details[open]').getByText(/CampusBus is a multi-college bus tracking and transport management web app/)).toBeVisible();
   await page.keyboard.press('Space');
   await expect(page.locator('#faq details[open]')).toHaveCount(0);
   await expect(page.locator('.lp-map-art')).toHaveCSS('animation-name', 'none');
