@@ -17,11 +17,11 @@ export function analyticsConsentRouter(db: Db, config: Config) {
  const offered = (id: number) => activityEnabled(config) && !config.analyticsExcludedAccountIds?.includes(id);
  router.get('/analytics-consent', auth, budget, async (req, res) => {
    const id = req.user!.id;
-   const { rows } = await db.query<{ eligible: boolean; opted_in: boolean; has_choice: boolean }>(
+   const { rows } = await db.query<{ eligible: boolean; opted_in: boolean; has_choice: boolean; excluded: boolean }>(
      'SELECT EXISTS (SELECT 1 FROM public.analytics_eligibility WHERE user_id = $1 AND attested_at <= now() AND expires_at > now()) AS eligible, ' +
-     'EXISTS (SELECT 1 FROM public.analytics_consents c JOIN public.analytics_eligibility e USING(user_id) WHERE c.user_id = $1 AND c.purpose_version = $2 AND c.granted_at >= e.attested_at AND c.granted_at < e.expires_at AND e.expires_at > now()) AS opted_in, EXISTS (SELECT 1 FROM public.analytics_consents WHERE user_id = $1) AS has_choice',
+     'EXISTS (SELECT 1 FROM public.analytics_consents c JOIN public.analytics_eligibility e USING(user_id) WHERE c.user_id = $1 AND c.purpose_version = $2 AND c.granted_at >= e.attested_at AND c.granted_at < e.expires_at AND e.expires_at > now()) AS opted_in, EXISTS (SELECT 1 FROM public.analytics_consents WHERE user_id = $1) AS has_choice, EXISTS (SELECT 1 FROM public.analytics_exclusions WHERE user_id = $1) AS excluded',
      [id, ACTIVITY_PURPOSE_VERSION]);
-   res.set('Cache-Control', 'private, no-store').json({purposeVersion: ACTIVITY_PURPOSE_VERSION, available: offered(id) && !req.user!.platformGranted && rows[0]!.eligible, optedIn: rows[0]!.opted_in, hasStoredChoice: rows[0]!.has_choice });
+   res.set('Cache-Control', 'private, no-store').json({purposeVersion: ACTIVITY_PURPOSE_VERSION, available: offered(id) && !rows[0]!.excluded && !req.user!.platformGranted && rows[0]!.eligible, optedIn: rows[0]!.opted_in, hasStoredChoice: rows[0]!.has_choice });
  });
  router.put('/analytics-consent', auth, budget, async (req, res) => {
    parseBody(body, req.body);
@@ -34,6 +34,7 @@ export function analyticsConsentRouter(db: Db, config: Config) {
        "SELECT u.id FROM public.users u JOIN public.colleges c ON c.id = u.college_id AND c.status = 'active' WHERE u.id = $1 AND u.role = $2 AND u.status = 'active' " +
        'AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = u.id AND p.revoked_at IS NULL) FOR UPDATE OF u', [id, role]);
      if (!account.rowCount) throw unavailable();
+     if ((await client.query('SELECT 1 FROM public.analytics_exclusions WHERE user_id = $1', [id])).rowCount) throw unavailable();
      const attestation = await client.query('SELECT user_id FROM public.analytics_eligibility WHERE user_id = $1 AND attested_at <= statement_timestamp() AND expires_at > statement_timestamp() FOR SHARE', [id]);
      if (!attestation.rowCount) throw unavailable();
      await client.query('DELETE FROM public.analytics_consents c USING public.analytics_eligibility e WHERE c.user_id = $1 AND e.user_id = c.user_id AND (c.purpose_version <> $2 OR c.granted_at < e.attested_at OR c.granted_at >= e.expires_at)', [id, ACTIVITY_PURPOSE_VERSION]);
@@ -63,6 +64,7 @@ export function analyticsConsentRouter(db: Db, config: Config) {
     await withTransaction(db, async client => {
       await client.query("SET LOCAL statement_timeout = '700ms'");
       await client.query('SELECT id FROM public.users WHERE id = $1 FOR UPDATE', [id]);
+      if ((await client.query('SELECT 1 FROM public.analytics_exclusions WHERE user_id = $1', [id])).rowCount) throw unavailable();
       const result = await client.query(`
         INSERT INTO public.analytics_campaign_attribution
           (user_id, grant_id, source, medium, campaign, first_seen_on)

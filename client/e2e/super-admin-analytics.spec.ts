@@ -224,3 +224,67 @@ for (const width of [320, 1440]) {
     }
   });
 }
+
+test('analytics exclusion settings keep environment rules immutable and require step-up for changes', async ({ page }) => {
+  await mockAnalytics(page);
+  let managed = false;
+  let confirmed = false;
+  const writes: Array<[string, unknown, string | undefined, boolean]> = [];
+  await page.route('**/api/super-admin/reauth', async (route) => {
+    confirmed = true;
+    await route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/super-admin/analytics/exclusions/22', async (route) => {
+    const request = route.request();
+    writes.push([request.method(), request.postDataJSON(), request.headers()['x-csrf-token'], confirmed]);
+    managed = request.method() === 'PUT';
+    confirmed = false;
+    await route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/super-admin/analytics/exclusions', async (route) => route.fulfill({ json: {
+    configured: true,
+    items: [{ accountId: 11, reason: 'test', source: 'environment', updatedAt: null },
+      ...(managed ? [{ accountId: 22, reason: 'synthetic', source: 'policy', updatedAt: null }] : [])]
+  } }));
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/super-admin/dashboard?view=analytics');
+  const panel = page.getByRole('region', { name: 'Analytics exclusions' });
+  await panel.getByRole('button', { name: 'Manage exclusion rules' }).click();
+  await expect(panel.getByText('Account 11 · fixed')).toBeVisible();
+  await expect(panel.getByRole('button', { name: /account 11/ })).toHaveCount(0);
+  await panel.getByLabel('Account ID', { exact: true }).fill('11');
+  await panel.getByRole('button', { name: 'Review exclusion' }).click();
+  await expect(panel.getByRole('alert')).toContainText('already excluded by deployment');
+  await panel.getByLabel('Account ID', { exact: true }).fill('22');
+  await panel.getByLabel('Exclusion category').selectOption('synthetic');
+  await panel.getByRole('button', { name: 'Review exclusion' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Confirm it is you' });
+  await expect(dialog).toContainText('Exclude account 22 as Synthetic fixture');
+  expect(writes).toHaveLength(0);
+  await dialog.getByLabel('Password').fill('fixture-only-password');
+  await dialog.getByLabel('Authenticator code').fill('123456');
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(panel.getByText('Account 22 · Synthetic fixture')).toBeVisible();
+  expect(writes).toEqual([['PUT', { reason: 'synthetic' }, 'fixture', true]]);
+
+  await panel.getByRole('button', { name: 'Remove exclusion for account 22' }).click();
+  await expect(dialog).toContainText('does not opt the account in');
+  expect(writes).toHaveLength(1);
+  await dialog.getByLabel('Password').fill('fixture-only-password');
+  await dialog.getByLabel('Authenticator code').fill('123456');
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(panel.getByText('No managed exclusions.')).toBeVisible();
+  expect(writes[1]).toEqual(['DELETE', null, 'fixture', true]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('unavailable analytics exclusion rules do not offer a write form', async ({ page }) => {
+  await mockAnalytics(page);
+  await page.route('**/api/super-admin/analytics/exclusions', async (route) =>
+    route.fulfill({ status: 503, json: { error: { code: 'TEST_UNAVAILABLE', message: 'Test unavailable' } } }));
+  await page.goto('/super-admin/dashboard?view=analytics');
+  const panel = page.getByRole('region', { name: 'Analytics exclusions' });
+  await panel.getByRole('button', { name: 'Manage exclusion rules' }).click();
+  await expect(panel.getByRole('status')).toContainText('Exclusion rules are unavailable');
+  await expect(panel.getByRole('form', { name: 'Set analytics exclusion' })).toHaveCount(0);
+});

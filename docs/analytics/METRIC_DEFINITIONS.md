@@ -26,10 +26,17 @@ Scope: simulated trips and configured fixture-driven trips are excluded.
 Active platform grants are removed from eligible user counts. Set
 `ANALYTICS_EXCLUDED_ACCOUNT_IDS` server-side to the approved synthetic and
 smoke account IDs (comma-separated positive integers, up to 100). Do not
-publish IDs or guess them. Missing configuration is visibly labeled;
-invalid configuration fails just the analytics route. Inventory figures
-do not exclude every object provisioned by a test account; they are inventory,
-not a product-adoption proxy. No schema migration or analytics write is used.
+publish IDs or guess them. Missing or invalid production configuration blocks
+native growth totals without blocking operations or search diagnostics.
+Migration 037 adds account exclusions by stable ID and reason: test, demo,
+synthetic, smoke, or internal. Super Admin changes require MFA, recent
+reauthentication and CSRF protection and are logged with old and new reasons.
+Environment exclusions cannot be removed from the dashboard. Excluding an
+account clears its optional consent and linked observations without changing
+core records. Removing a rule does not revive historical signups or trips,
+consent or deleted observations. Future consented activity can be measured
+only if otherwise eligible. Unattributed college and fleet inventory is
+shown separately as inventory, not used as an adoption measure.
 
 This endpoint does not claim full-population signup retention, public landing conversion, anonymous sessions or paid-provider metrics. The consented signup cohort is a separate limited measure, defined below. See [Founder reporting](FOUNDER_REPORTING.md).
 

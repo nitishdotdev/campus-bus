@@ -458,7 +458,52 @@ describe('platform analytics on migrated PostgreSQL', () => {
     expect(JSON.stringify(after)).not.toMatch(/hidden-|analytics\.test/);
   });
 
-  it('re-checks the platform grant before returning cached aggregates', async () => {
+  it('enforces step-up and CSRF on durable exclusions, filters immediately, and audits without restoring purged history', async () => {
+    const endpoint = base + PATH + '/exclusions';
+    const recent = await createPlatformSession(db, owner, new Date());
+    const stale = await createPlatformSession(db, owner, null);
+    const college = await createSession(db, tenantAdmin, 60_000, 'college');
+    const get = (token: string) => fetch(endpoint, { headers: { origin: ORIGIN, cookie: cookie(token) } });
+    const put = (id: number, session: { token: string; csrfToken: string }, csrf = true) => fetch(endpoint + '/' + id, {
+      method: 'PUT', headers: { origin: ORIGIN, cookie: cookie(session.token), 'content-type': 'application/json',
+        ...(csrf ? { 'x-csrf-token': session.csrfToken } : {}) },
+      body: JSON.stringify({ reason: 'smoke' })
+    });
+    const before = await (await call(RANGE, cookie(recent.token))).json();
+    expect((await get(college.token)).status).toBe(403);
+    expect((await put(mainDriver, recent, false)).status).toBe(403);
+    const stepUp = await put(mainDriver, stale);
+    expect(stepUp.status).toBe(403);
+    expect((await stepUp.json()).error.code).toBe('REAUTH_REQUIRED');
+    expect((await put(excluded, recent)).status).toBe(409);
+    expect((await put(mainDriver, recent)).status).toBe(204);
+    expect((await put(mainDriver, recent)).status).toBe(204);
+    const settings = await get(recent.token);
+    expect(settings.headers.get('cache-control')).toContain('no-store');
+    const payload = await settings.json();
+    expect(payload).toMatchObject({ configured: true, items: expect.arrayContaining([
+      { accountId: excluded, reason: 'test', source: 'environment', updatedAt: null },
+      { accountId: mainDriver, reason: 'smoke', source: 'policy', updatedAt: expect.any(String) }
+    ]) });
+    expect(JSON.stringify(payload)).not.toMatch(/hidden-|analytics\.test/);
+    const filtered = await (await call(RANGE, cookie(recent.token))).json();
+    expect(filtered.users.total).toBe(before.users.total - 1);
+    expect(filtered.trips.started).toBe(0);
+    expect((await db.query('SELECT 1 FROM analytics_consents WHERE user_id = $1', [mainDriver])).rowCount).toBe(0);
+    expect((await db.query('SELECT 1 FROM meaningful_activity_days WHERE user_id = $1', [mainDriver])).rowCount).toBe(0);
+    expect((await fetch(endpoint + '/' + mainDriver, { method: 'DELETE', headers: {
+      origin: ORIGIN, cookie: cookie(recent.token), 'x-csrf-token': recent.csrfToken
+    } })).status).toBe(204);
+    expect((await db.query('SELECT 1 FROM meaningful_activity_days WHERE user_id = $1', [mainDriver])).rowCount).toBe(0);
+    const afterRemoval = await (await call(RANGE, cookie(recent.token))).json();
+    expect(afterRemoval.users.total).toBe(filtered.users.total);
+    expect(afterRemoval.trips.started).toBe(filtered.trips.started);
+    expect((await db.query(`SELECT actor_account_id AS actor, previous_reason AS previous, new_reason AS next
+      FROM analytics_exclusion_audit WHERE subject_account_id = $1 ORDER BY id`, [mainDriver])).rows)
+      .toEqual([{ actor: owner, previous: null, next: 'smoke' }, { actor: owner, previous: 'smoke', next: null }]);
+  });
+
+  it('re-checks the platform grant before returning aggregates', async () => {
     await db.query('UPDATE platform_admins SET revoked_at = now() WHERE user_id = $1', [owner]);
     expect([401, 403]).toContain((await call(RANGE, platformCookie)).status);
   });

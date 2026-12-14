@@ -6,6 +6,7 @@ import { getFounderAnalytics, presetRange, todayInKolkata, validateAnalyticsRang
 import { usePlatformAuth } from '../../lib/platformAuth';
 import { FounderReport } from './FounderReport';
 import { PlatformSearch } from './PlatformSearch';
+import { AnalyticsExclusions } from './AnalyticsExclusions';
 import './analytics.css';
 
 const number = new Intl.NumberFormat('en-IN');
@@ -104,6 +105,7 @@ export function PlatformAnalytics() {
       </div>}
       {current?.state === 'ready' && <NativeMetrics data={current.data} />}
       <PlatformSearch range={query.range} revision={query.revision} />
+      <AnalyticsExclusions onChanged={() => request(query.range)} />
       <section aria-labelledby="sa-analytics-providers" className="card sa-analytics-providers">
         <h2 id="sa-analytics-providers" className="card-title">Growth and search</h2>
         <p>Not reported in this dashboard. Open each provider to see the data and configuration it has available.</p>

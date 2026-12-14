@@ -1,10 +1,10 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError } from '../../lib/api';
 import { platformApi } from '../../lib/platform';
 import { usePlatformAuth } from '../../lib/platformAuth';
 import { Modal } from './Modal';
 
-export function ReauthDialog({ onConfirmed, onCancel }: { onConfirmed: () => Promise<void>; onCancel: () => void }) {
+export function ReauthDialog({ onConfirmed, onCancel, children }: { onConfirmed: () => Promise<void>; onCancel: () => void; children?: ReactNode }) {
   const { reportError } = usePlatformAuth();
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -37,6 +37,7 @@ export function ReauthDialog({ onConfirmed, onCancel }: { onConfirmed: () => Pro
 
   return (
     <Modal title="Confirm it is you" onClose={onCancel}>
+      {children}
       <p>This change needs your password and a current code from your authenticator app.</p>
       {error && <p className="alert alert-error" role="alert">{error}</p>}
       <form onSubmit={submit} noValidate aria-label="Confirm identity">

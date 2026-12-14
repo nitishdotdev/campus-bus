@@ -86,3 +86,12 @@
 .sa-search-backlinks p + p { margin-block-start: .4rem; }
 
 .sa-search-period-table:focus-visible { outline: 2px solid var(--color-border); outline-offset: 2px; }
+
+.sa-analytics-exclusions, .sa-exclusion-form { min-width: 0; }
+.sa-analytics-exclusions #sa-exclusions-rules:not([hidden]) { display: grid; gap: var(--space-3); }
+.sa-analytics-exclusions h3 { margin: 0; }
+.sa-exclusion-list { padding: 0; list-style: none; }
+.sa-exclusion-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; padding-block: .5rem; border-block-end: 1px solid var(--color-border); }
+.sa-exclusion-list li > div, .sa-exclusion-form { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.sa-exclusion-form .field { flex: 1 1 min(100%, 11rem); min-width: 0; margin: 0; }
+.sa-exclusion-form input, .sa-exclusion-form select { width: 100%; min-height: 44px; }

@@ -56,7 +56,8 @@ async function seedGrowthFixtures(url: string, applied: readonly string[]): Prom
   const schedule = applied.includes('034_founder_report_schedule.sql');
   const features = applied.includes('035_analytics_feature_usage.sql');
   const attribution = applied.includes('036_analytics_campaign_attribution.sql');
-  if (!feedback && !activity && !schedule) return;
+  const exclusions = applied.includes('037_analytics_exclusions.sql');
+  if (!feedback && !activity && !schedule && !exclusions) return;
 
   const c = new pg.Client({ connectionString: url });
   await c.connect();
@@ -112,6 +113,17 @@ async function seedGrowthFixtures(url: string, applied: readonly string[]): Prom
         SELECT user_id, grant_id, 'x', 'social', 'public-launch-2026-12', (now() AT TIME ZONE 'Asia/Kolkata')::date
         FROM public.analytics_consents`);
       console.log('Seeded approved synthetic campaign labels.');
+    }
+    if (exclusions) {
+      const policy = await c.query(`
+        INSERT INTO public.analytics_exclusions (user_id, reason)
+        SELECT id, 'synthetic' FROM public.users WHERE email = 'student@campusbus.test'`);
+      const audit = await c.query(`
+        INSERT INTO public.analytics_exclusion_audit (subject_account_id, actor_account_id, new_reason)
+        SELECT x.user_id, actor.id, x.reason FROM public.analytics_exclusions x
+        CROSS JOIN LATERAL (SELECT id FROM public.users WHERE role = 'admin' ORDER BY id LIMIT 1) actor`);
+      if (policy.rowCount !== 1 || audit.rowCount !== 1) throw new Error('Expected synthetic exclusion and audit fixtures.');
+      console.log('Seeded a synthetic analytics exclusion policy and audit event.');
     }
     if (schedule) {
       await c.query(`INSERT INTO public.founder_report_schedule (singleton, through_date) VALUES (TRUE, DATE '2020-03-01')`);

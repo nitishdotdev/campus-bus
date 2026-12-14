@@ -40,6 +40,7 @@ export function observeMeaningfulActivity(
          AND e.expires_at > GREATEST(statement_timestamp(), $4::timestamptz)
          WHERE u.id = $1 AND u.status = 'active' AND u.role = $2
            AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = u.id AND p.revoked_at IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM public.analytics_exclusions x WHERE x.user_id = u.id)
        ), daily AS (
          INSERT INTO public.meaningful_activity_days (user_id, active_on, role, grant_id)
          SELECT id, active_on, role, grant_id FROM permitted
@@ -102,6 +103,7 @@ WITH settings AS (
     AND consent.granted_at >= e.attested_at AND e.expires_at > statement_timestamp()
     AND a.active_on >= (consent.granted_at AT TIME ZONE 'Asia/Kolkata')::date
     AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = a.user_id AND p.revoked_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM public.analytics_exclusions x WHERE x.user_id = a.user_id)
 ), availability AS (
   SELECT min(active_on) AS first_recorded FROM eligible
 ), first_seen AS (
@@ -128,6 +130,7 @@ WITH settings AS (
   WHERE u.role = 'student' AND u.status = 'active' AND u.student_enrollment_method IS NOT NULL
     AND u.id <> ALL($3::bigint[]) AND c.purpose_version = ${ACTIVITY_PURPOSE_VERSION}
     AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = u.id AND p.revoked_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM public.analytics_exclusions x WHERE x.user_id = u.id)
     AND c.granted_at >= GREATEST(u.created_at, e.attested_at) AND e.expires_at > statement_timestamp()
     AND (c.granted_at AT TIME ZONE 'Asia/Kolkata')::date = (u.created_at AT TIME ZONE 'Asia/Kolkata')::date
     AND (u.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN GREATEST(starts, cutoff) AND closed_through
@@ -194,6 +197,7 @@ SELECT jsonb_build_object(
         AND a.user_id <> ALL($3::bigint[])
         AND a.first_seen_on BETWEEN GREATEST(starts, (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date - 29) AND ends
         AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = a.user_id AND p.revoked_at IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM public.analytics_exclusions x WHERE x.user_id = a.user_id)
       GROUP BY a.source
     ) sources
   ), '[]'::jsonb),

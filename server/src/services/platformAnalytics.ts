@@ -67,6 +67,11 @@ WITH bounds AS (
   SELECT u.role, u.status, u.created_at, u.student_enrollment_method
   FROM public.users u
   WHERE u.id <> ALL($3::bigint[])
+    AND NOT EXISTS (SELECT 1 FROM public.analytics_exclusions x WHERE x.user_id = u.id)
+    -- An account created before or during exclusion is never reclassified as
+    -- organic signup merely because an operator later removes the rule.
+    AND NOT EXISTS (SELECT 1 FROM public.analytics_exclusion_audit x
+      WHERE x.subject_account_id = u.id AND x.changed_at >= u.created_at)
     AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = u.id AND p.revoked_at IS NULL)
 ), users_daily AS (
   SELECT (u.created_at AT TIME ZONE 'Asia/Kolkata')::date AS day, count(*) AS n
@@ -77,6 +82,11 @@ WITH bounds AS (
   SELECT t.bus_id, t.college_id, t.status, t.started_at, t.ended_at, t.end_reason
   FROM public.trips t CROSS JOIN bounds
   WHERE t.source = 'production' AND t.driver_id <> ALL($3::bigint[])
+    AND NOT EXISTS (SELECT 1 FROM public.analytics_exclusions x WHERE x.user_id = t.driver_id)
+    -- Do not revive old test trips or their later completions on re-inclusion.
+    AND NOT EXISTS (SELECT 1 FROM public.analytics_exclusion_audit x
+      WHERE x.subject_account_id = t.driver_id AND x.changed_at >= t.started_at)
+    AND NOT EXISTS (SELECT 1 FROM public.platform_admins p WHERE p.user_id = t.driver_id AND p.revoked_at IS NULL)
     AND (t.status = 'active' OR (t.started_at >= starts_at AND t.started_at < ends_at)
          OR (t.status = 'ended' AND t.ended_at >= starts_at AND t.ended_at < ends_at))
 ), ended_in_period AS MATERIALIZED (
@@ -171,7 +181,7 @@ export async function platformAnalytics(
   db: Db, range: AnalyticsRange, excludedAccountIds?: readonly number[], includeEngagement = false
 ) {
   const snapshot = await withTransaction(db, async (client) => {
-    await client.query('SET TRANSACTION READ ONLY');
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     await client.query("SET LOCAL statement_timeout = '2000ms'");
     const result = await client.query<{ snapshot: AnalyticsCounts }>(
       COUNTS_SQL, [range.start, range.end, excludedAccountIds ?? []]
