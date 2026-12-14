@@ -47,3 +47,12 @@
 .sa-analytics th:first-child { text-align: start; }
 .sa-analytics-providers li { display: flex; flex-wrap: wrap; column-gap: var(--space-3); align-items: baseline; }
 .sa-analytics-providers a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 750; }
+
+.sa-analytics-trend-totals { display: block; font-variant-numeric: tabular-nums; }
+.sa-analytics-bars-paired > div { display: flex; flex: 1; min-width: 0; height: 100%; align-items: flex-end; justify-content: center; }
+.sa-analytics .sa-analytics-started { --series: var(--color-accent); }
+.sa-analytics .sa-analytics-completed { --series: var(--color-border); }
+.sa-analytics-bars-paired span { background: var(--series); }
+.sa-analytics-bars-paired .sa-analytics-started { border-inline-end: 1px solid var(--color-surface); }
+.sa-analytics-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; padding: 0; margin: 0 0 .5rem; list-style: none; }
+.sa-analytics-legend li::before { content: ''; display: inline-block; inline-size: .8em; block-size: .8em; margin-inline-end: .35em; background: var(--series); border: 1px solid var(--color-border); }

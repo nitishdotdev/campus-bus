@@ -18,6 +18,8 @@ reads; HTTP clients and shared intermediaries must not cache responses.
 | Active trips / running buses | Qualifying current active production trip rows / unique assigned buses |
 | Trips started | Qualifying trip start timestamps in range |
 | Trips completed | Qualifying trip end timestamps in range with explicit completion reason; not completion rate |
+| Explicit completion share | Completed trips divided by classified production trip endings in the selected period; administrative endings remain in the denominator and old unclassified endings are shown separately. No denominator means unavailable, not 0%. |
+| New colleges with completed service | Colleges created in the selected period that completed a qualifying trip after their creation and before period end; compare with colleges registered in that period. This is an operational onboarding milestone, not user signup activation or a fixed-day cohort. |
 | Daily activity | Calendar buckets for accounts created, trip starts and explicit completions, including genuinely empty days |
 
 Scope: simulated trips and configured fixture-driven trips are excluded.

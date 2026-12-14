@@ -93,6 +93,7 @@ describe('platform analytics on migrated PostgreSQL', () => {
     db = createPool(fixtureConfig);
     const college = await db.query<{ id: number }>("SELECT id FROM colleges WHERE slug = 'existing-campus'");
     const mainCollege = college.rows[0]!.id;
+    await db.query("UPDATE colleges SET created_at = '2020-02-28T18:30:00Z' WHERE id = $1", [mainCollege]);
     const otherCollege = (await db.query<{ id: number }>(
       "INSERT INTO colleges (slug, name) VALUES ('analytics-campus', 'Analytics Campus') RETURNING id"
     )).rows[0]!.id;
@@ -138,6 +139,7 @@ describe('platform analytics on migrated PostgreSQL', () => {
     const otherFleet = await assign(otherCollege, excluded);
     await trip(mainFleet, 'production', '2020-02-29T18:20:00Z', '2020-02-29T18:35:00Z', 'completed');
     await trip(mainFleet, 'production', '2020-03-01T06:00:00Z', '2020-03-01T07:00:00Z', 'administrative');
+    await trip(mainFleet, 'production', '2020-02-25T05:00:00Z', '2020-03-01T05:59:00Z');
     await trip(mainFleet, 'simulated', '2020-03-01T07:00:00Z', '2020-03-01T08:00:00Z', 'completed');
     await trip(mainFleet, 'production', '2020-03-01T08:00:00Z');
     await trip(otherFleet, 'production', '2020-03-01T09:00:00Z');
@@ -178,6 +180,10 @@ describe('platform analytics on migrated PostgreSQL', () => {
       colleges: { total: 2, activeStatus: 2, operationallyActive: 1 },
       buses: { total: 2, inService: 2, running: 1 },
       trips: { active: 1, started: 3, completed: 1 },
+      operations: {
+        classifiedTripEndings: 2, administrativelyEndedTrips: 1, unclassifiedTripEndings: 1,
+        newlyRegisteredColleges: 1, newlyRegisteredCollegesWithCompletedTrip: 1
+      },
       daily: [
         { date: '2020-02-29', registrations: 1, tripsStarted: 1, tripsCompleted: 0 },
         { date: '2020-03-01', registrations: 0, tripsStarted: 2, tripsCompleted: 1 }
@@ -210,6 +216,10 @@ describe('platform analytics on migrated PostgreSQL', () => {
     const response = await call('?start=2020-01-02&end=2020-01-02', platformCookie);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
+      operations: {
+        classifiedTripEndings: 0, administrativelyEndedTrips: 0, unclassifiedTripEndings: 0,
+        newlyRegisteredColleges: 0, newlyRegisteredCollegesWithCompletedTrip: 0
+      },
       daily: [{ date: '2020-01-02', registrations: 0, tripsStarted: 0, tripsCompleted: 0 }],
       coverage: { engagement: 'limited_actions' }
     });

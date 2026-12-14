@@ -12,6 +12,13 @@ export interface FounderAnalytics {
   colleges: { total: number; activeStatus: number; operationallyActive: number };
   buses: { total: number; inService: number; running: number };
   trips: { active: number; started: number; completed: number };
+  operations?: {
+    classifiedTripEndings: number;
+    administrativelyEndedTrips: number;
+    unclassifiedTripEndings: number;
+    newlyRegisteredColleges: number;
+    newlyRegisteredCollegesWithCompletedTrip: number;
+  };
   engagement?: {
     firstRecordedOn: string | null;
     retainedSince: string;

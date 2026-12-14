@@ -22,6 +22,21 @@ export function formatFounderReport(data: FounderAnalytics): string {
     'Starts and completions are independent counts, not a completion rate.'
   ];
 
+  const operations = data.operations;
+  if (operations) {
+    const classified = operations.classifiedTripEndings;
+    lines.push(
+      '',
+      `Explicit completion among classified endings: ${classified > 0
+        ? `${percent.format(trips.completed / classified)} (${number.format(trips.completed)} of ${number.format(classified)})`
+        : 'No classified endings in this period'}`,
+      `Administrative endings: ${number.format(operations.administrativelyEndedTrips)}; unclassified endings: ${number.format(operations.unclassifiedTripEndings)} (excluded from the rate).`,
+      `New colleges with a completed trip by period end: ${number.format(operations.newlyRegisteredCollegesWithCompletedTrip)} of ${number.format(operations.newlyRegisteredColleges)}.`,
+      ...(operations.newlyRegisteredCollegesWithCompletedTrip < operations.newlyRegisteredColleges
+        ? ['Next check: identify which new colleges need help getting a first trip completed.'] : [])
+    );
+  }
+
   if (engagement) {
     const count = (value: number | null) => value === null ? 'Insufficient history' : number.format(value);
     lines.push(

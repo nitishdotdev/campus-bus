@@ -42,6 +42,13 @@ async function mockAnalytics(page: Page, mode: 'metrics' | 'retention' | 'retry'
       colleges: { total: 4, activeStatus: 3, operationallyActive: 2 },
       buses: { total: 10, inService: 8, running: 1 },
       trips: { active: 1, started: empty ? 0 : 2, completed: empty ? 0 : 1 },
+      operations: {
+        classifiedTripEndings: empty ? 0 : 2,
+        administrativelyEndedTrips: empty ? 0 : 1,
+        unclassifiedTripEndings: empty ? 0 : 1,
+        newlyRegisteredColleges: empty ? 0 : 2,
+        newlyRegisteredCollegesWithCompletedTrip: empty ? 0 : 1
+      },
       daily: [{ date: start, registrations: empty ? 0 : 3, tripsStarted: empty ? 0 : 2, tripsCompleted: empty ? 0 : 1 }]
     } });
   });
@@ -56,6 +63,10 @@ test('founder analytics displays source, scope, activity trend and a validated c
   await expect(page.getByText('Source: CampusBus database.')).toBeVisible();
   await expect(page.getByText('Test-account exclusions are not configured.', { exact: false })).toBeVisible();
   await expect(page.getByText('Accounts created by day · daily high 3')).toBeVisible();
+  await expect(page.getByText('Trip starts and completions by day', { exact: true })).toBeVisible();
+  const outcomes = page.getByRole('region', { name: 'Operational outcomes' });
+  await expect(outcomes.getByText('50%', { exact: true })).toBeVisible();
+  await expect(outcomes.getByText('1 of 2', { exact: true })).toBeVisible();
   await page.getByText('Daily figures', { exact: true }).click();
   await expect(page.getByRole('columnheader', { name: 'Accounts' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
@@ -78,6 +89,8 @@ test('founder analytics recovers from a network error without showing fake event
   await expect(page.getByRole('alert')).toContainText('Could not reach CampusBus');
   await page.getByRole('button', { name: 'Retry analytics' }).click();
   await expect(page.getByText('No registrations or qualifying trip activity recorded for this period.')).toBeVisible();
+  await expect(page.getByText('No classified endings', { exact: true })).toBeVisible();
+  await expect(page.getByText('No new colleges', { exact: true })).toBeVisible();
   await expect(page.getByText('Meaningful activity and retention are not collected here.', { exact: false })).toBeVisible();
 });
 

@@ -25,6 +25,13 @@ interface AnalyticsCounts {
   colleges: { total: number; activeStatus: number; operationallyActive: number };
   buses: { total: number; inService: number; running: number };
   trips: { active: number; started: number; completed: number };
+  operations: {
+    classifiedTripEndings: number;
+    administrativelyEndedTrips: number;
+    unclassifiedTripEndings: number;
+    newlyRegisteredColleges: number;
+    newlyRegisteredCollegesWithCompletedTrip: number;
+  };
   daily: Array<{ date: string; registrations: number; tripsStarted: number; tripsCompleted: number }>;
 }
 
@@ -70,7 +77,14 @@ WITH bounds AS (
   FROM public.trips t CROSS JOIN bounds
   WHERE t.source = 'production' AND t.driver_id <> ALL($3::bigint[])
     AND (t.status = 'active' OR (t.started_at >= starts_at AND t.started_at < ends_at)
-         OR (t.end_reason = 'completed' AND t.ended_at >= starts_at AND t.ended_at < ends_at))
+         OR (t.status = 'ended' AND t.ended_at >= starts_at AND t.ended_at < ends_at))
+), ended_in_period AS MATERIALIZED (
+  SELECT t.college_id, t.ended_at, t.end_reason
+  FROM production_trips t CROSS JOIN bounds
+  WHERE t.status = 'ended' AND t.ended_at >= starts_at AND t.ended_at < ends_at
+), newly_registered_colleges AS MATERIALIZED (
+  SELECT c.id, c.created_at FROM public.colleges c CROSS JOIN bounds
+  WHERE c.created_at >= starts_at AND c.created_at < ends_at
 ), started_daily AS (
   SELECT (t.started_at AT TIME ZONE 'Asia/Kolkata')::date AS day, count(*) AS n
   FROM production_trips t CROSS JOIN bounds
@@ -124,6 +138,17 @@ SELECT jsonb_build_object(
     'started', COALESCE((SELECT sum(n) FROM started_daily), 0),
     'completed', COALESCE((SELECT sum(n) FROM completed_daily), 0)
   ),
+  'operations', (SELECT jsonb_build_object(
+    'classifiedTripEndings', count(*) FILTER (WHERE end_reason IN ('completed', 'administrative')),
+    'administrativelyEndedTrips', count(*) FILTER (WHERE end_reason = 'administrative'),
+    'unclassifiedTripEndings', count(*) FILTER (WHERE end_reason IS NULL),
+    'newlyRegisteredColleges', (SELECT count(*) FROM newly_registered_colleges),
+    'newlyRegisteredCollegesWithCompletedTrip', (
+      SELECT count(*) FROM newly_registered_colleges c
+      WHERE EXISTS (SELECT 1 FROM ended_in_period t
+        WHERE t.college_id = c.id AND t.ended_at >= c.created_at AND t.end_reason = 'completed')
+    )
+  ) FROM ended_in_period),
   'daily', (
     SELECT jsonb_agg(jsonb_build_object(
       'date', to_char(days.day, 'YYYY-MM-DD'), 'registrations', COALESCE(u.n, 0),

@@ -139,6 +139,23 @@ function NativeMetrics({ data }: { data: FounderAnalytics }) {
       Test-account exclusions are not configured. Account and inventory figures may include operational test fixtures.
     </p>}
     <MetricGroup heading={`Selected period · ${range.start} to ${range.end}`} values={windowTiles} />
+    {data.operations && <section className="card" aria-labelledby="sa-analytics-outcomes">
+      <h2 id="sa-analytics-outcomes" className="card-title">Operational outcomes</h2>
+      <dl className="sa-analytics-metrics">
+        <div><dt>Completion among classified endings</dt><dd>
+          <strong>{data.operations.classifiedTripEndings > 0
+            ? returnPercent.format(trips.completed / data.operations.classifiedTripEndings)
+            : 'No classified endings'}</strong>
+          <span>{number.format(trips.completed)} of {number.format(data.operations.classifiedTripEndings)} classified endings · {number.format(data.operations.unclassifiedTripEndings)} unclassified excluded</span>
+        </dd></div>
+        <div><dt>New colleges with a completed trip</dt><dd>
+          <strong>{data.operations.newlyRegisteredColleges > 0
+            ? `${number.format(data.operations.newlyRegisteredCollegesWithCompletedTrip)} of ${number.format(data.operations.newlyRegisteredColleges)}`
+            : 'No new colleges'}</strong>
+          <span>Registered in this period; completed a qualifying trip by period end.</span>
+        </dd></div>
+      </dl>
+    </section>}
     <MetricGroup heading="Current inventory · unaffected by date filters" values={currentTiles} />
     <section className="card sa-analytics-daily" aria-labelledby="sa-analytics-daily-heading">
       <h2 id="sa-analytics-daily-heading" className="card-title">Daily activity</h2>
@@ -146,6 +163,7 @@ function NativeMetrics({ data }: { data: FounderAnalytics }) {
         ? <p>No registrations or qualifying trip activity recorded for this period.</p>
         : <>
           <RegistrationTrend rows={daily} />
+          <TripTrend rows={daily} />
           <details>
             <summary>Daily figures</summary>
             <table>
@@ -230,5 +248,29 @@ function RegistrationTrend({ rows }: { rows: FounderAnalytics['daily'] }) {
     <div className="sa-analytics-bars" aria-hidden="true">
       {rows.map(({ date, registrations }) => <span key={date} style={{ height: `${100 * registrations / peak}%` }} />)}
     </div>
+  </figure>;
+}
+
+function TripTrend({ rows }: { rows: FounderAnalytics['daily'] }) {
+  const peak = Math.max(0, ...rows.flatMap(({ tripsStarted, tripsCompleted }) => [tripsStarted, tripsCompleted]));
+  if (!peak) return <p>No qualifying trips started or completed in this period.</p>;
+  const starts = rows.reduce((total, day) => total + day.tripsStarted, 0);
+  const completions = rows.reduce((total, day) => total + day.tripsCompleted, 0);
+  return <figure className="sa-analytics-trend">
+    <figcaption>
+      <strong>Trip starts and completions by day</strong>
+      <span className="sa-analytics-trend-totals">{number.format(starts)} started · {number.format(completions)} completed · daily scale 0–{number.format(peak)}</span>
+    </figcaption>
+    <div className="sa-analytics-bars sa-analytics-bars-paired" aria-hidden="true">
+      {rows.map(({ date, tripsStarted, tripsCompleted }) => <div key={date}>
+        <span className="sa-analytics-started" style={{ height: `${100 * tripsStarted / peak}%` }} />
+        <span className="sa-analytics-completed" style={{ height: `${100 * tripsCompleted / peak}%` }} />
+      </div>)}
+    </div>
+    <ul className="sa-analytics-legend" aria-hidden="true">
+      <li className="sa-analytics-started">Started</li>
+      <li className="sa-analytics-completed">Completed</li>
+    </ul>
+    <p>Trips may complete on a different day from their start. Compare volumes, not a completion rate.</p>
   </figure>;
 }
