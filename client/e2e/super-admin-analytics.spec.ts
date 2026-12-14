@@ -157,3 +157,51 @@ test('observed retention distinguishes matured zero from an immature cohort', as
   await expect(page.getByText('This is not signup retention.', { exact: false })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
+
+for (const width of [320, 1440]) {
+  test(`search comparison shows reporting lag and preserves unavailable values at ${width}px`, async ({ page }) => {
+    await mockAnalytics(page);
+    const windows: string[] = [];
+    await page.route('**/api/super-admin/analytics/search?**', async (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      windows.push(params.get('start') ?? '');
+      await route.fulfill({ json: {
+        property: 'https://mycampusbus.vercel.app/',
+        range: { start: params.get('start'), end: '2026-12-10' },
+        google: { status: 'ready', stale: true, totals: { clicks: 0, impressions: 12, ctr: 0, position: 4.2 },
+          daily: [{ date: '2026-12-10', clicks: 0, impressions: 12, ctr: 0, position: 4.2 }],
+          sitemap: { status: 'submitted', processing: 'success' }, indexing: 'indexed', topQueries: [] },
+        bing: { status: 'not_configured' }
+      } });
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/super-admin/dashboard?view=analytics');
+    const search = page.getByRole('region', { name: 'Search performance' });
+    await expect(search).toContainText('Report period 2026-12-07 to 2026-12-10');
+    const google = search.getByRole('row', { name: /Google Search Console/ });
+    await expect(google.getByRole('cell')).toHaveText(['0', '12', '0%', '4.2']);
+    await expect(google).toContainText('Saved data');
+    const bing = search.getByRole('row', { name: /Bing Webmaster Tools/ });
+    await expect(bing.getByRole('cell')).toHaveText(Array(4).fill('Unavailable'));
+    await search.getByText('Google Search Console top queries', { exact: true }).click();
+    await expect(search.getByText('No rows were returned for this period.')).toBeVisible();
+    await page.getByLabel('Date range').selectOption('30');
+    await expect(search).toContainText('Report period 2026-11-14 to 2026-12-10');
+    expect(windows).toContain('2026-11-14');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await expect(search.getByText('Homepage indexing: Indexed.')).toBeVisible();
+    await search.getByText('Google Search Console daily trend', { exact: true }).click();
+    await expect(search.getByRole('row', { name: '2026-12-10' })).toBeVisible();
+    if (process.env.CAMPUSBUS_CAPTURE === '1' && test.info().project.name === 'chromium') {
+      await mkdir('dashboard-evidence', { recursive: true });
+      await search.evaluate((element) => {
+        const badge = document.createElement('p');
+        badge.textContent = 'Synthetic QA fixture · not live data';
+        badge.className = 'alert';
+        element.prepend(badge);
+      });
+      await search.screenshot({ path: `dashboard-evidence/search-comparison-${width}-synthetic.jpg`,
+        animations: 'disabled', quality: 86 });
+    }
+  });
+}

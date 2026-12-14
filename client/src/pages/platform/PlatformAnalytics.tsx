@@ -5,12 +5,11 @@ import { ApiError } from '../../lib/api';
 import { getFounderAnalytics, presetRange, todayInKolkata, validateAnalyticsRange, type AnalyticsPreset, type AnalyticsRange, type FounderAnalytics } from '../../lib/founderAnalytics';
 import { usePlatformAuth } from '../../lib/platformAuth';
 import { FounderReport } from './FounderReport';
+import { PlatformSearch } from './PlatformSearch';
 import './analytics.css';
 
 const number = new Intl.NumberFormat('en-IN');
 const views = [
-  { name: 'Google Search Console', gaps: 'Indexing, search clicks, impressions and queries', href: 'https://search.google.com/search-console/' },
-  { name: 'Bing Webmaster Tools', gaps: 'Indexing, search clicks, impressions and queries', href: 'https://www.bing.com/webmasters/' },
   { name: 'Vercel', gaps: 'Acquisition channels, devices and Core Web Vitals', href: 'https://vercel.com/dashboard' },
   { name: 'PostHog', gaps: 'Conversion, activation and retention', href: 'https://app.posthog.com/' }
 ];
@@ -104,6 +103,7 @@ export function PlatformAnalytics() {
         {current.message} <button className="btn" type="button" onClick={() => request(query.range)}>Retry analytics</button>
       </div>}
       {current?.state === 'ready' && <NativeMetrics data={current.data} />}
+      <PlatformSearch range={query.range} revision={query.revision} />
       <section aria-labelledby="sa-analytics-providers" className="card sa-analytics-providers">
         <h2 id="sa-analytics-providers" className="card-title">Growth and search</h2>
         <p>Not reported in this dashboard. Open each provider to see the data and configuration it has available.</p>
