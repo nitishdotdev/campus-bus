@@ -4,12 +4,13 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from '@playwright/test';
 
 const dist = new URL('../dist/', import.meta.url);
-const files = {
-  '/': 'index.html',
-  '/faq': 'faq.html',
-  '/features': 'features.html',
-  '/for-colleges': 'for-colleges.html',
-};
+const origin = 'https://mycampusbus.vercel.app';
+const sitemap = await readFile(new URL('sitemap.xml', dist), 'utf8');
+const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) => new URL(loc));
+assert.ok(urls.length >= 13, 'Public sitemap lost a required page');
+const files = Object.fromEntries(urls.map(url => [
+  url.pathname, url.pathname === '/' ? 'index.html' : url.pathname.slice(1) + '.html'
+]));
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
 const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
@@ -34,7 +35,16 @@ const base = 'http://127.0.0.1:' + server.address().port;
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-  const staticPage = await browser.newPage({ javaScriptEnabled: false });
+  const staticPage = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  for (const url of urls) {
+    assert.equal(url.origin, origin);
+    const response = await staticPage.goto(base + url.pathname);
+    assert.equal(response?.status(), 200, url.pathname);
+    await staticPage.locator('main h1').first().waitFor({ state: 'visible' });
+    assert.equal(await staticPage.locator('link[rel="canonical"]').getAttribute('href'), url.href, url.pathname);
+    assert.ok(await staticPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      `Mobile document overflows on ${url.pathname}`);
+  }
   await staticPage.goto(base + '/faq');
   await staticPage.getByRole('heading', { name: 'Frequently Asked Questions' }).waitFor({ state: 'visible' });
   await staticPage.getByText('Can CampusBus support multiple colleges?', { exact: true }).click();
