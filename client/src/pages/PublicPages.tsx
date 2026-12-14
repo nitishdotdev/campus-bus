@@ -192,10 +192,14 @@ export function Privacy() {
         <PolicySection title="Cookies and browser storage">
           <p>CampusBus sets the necessary <code>cb_session</code> cookie when you sign in. It keeps your browser connected to your authorized account. Sign out to end your session.</p>
           <p>Your browser can remember your theme, tracked bus selection and browser alert preference. It can also cache the public offline help page. You can switch browser alerts off in your dashboard or browser and clear this site’s data to remove local preferences and cached pages. Clearing local data does not delete information saved against your account, such as saved routes, boarding preferences, notification settings or which announcements you’ve read.</p>
-          <p>CampusBus does not use optional analytics or advertising trackers in this release.</p>
+          <p>CampusBus does not use third-party analytics trackers, session recordings or advertising trackers.</p>
         </PolicySection>
         <PolicySection title="Operational diagnostics">
           <p>CampusBus logs API request paths, methods, statuses and response times to diagnose failures, and uses network information to prevent abuse. For signed-in accounts, unexpected browser errors can report the dashboard area, a short error category and the release revision. These diagnostic reports do not include the error message or the record identifier from the browser URL.</p>
+        </PolicySection>
+        <PolicySection title="Feedback and product measurement">
+          <p>If you send feedback in Settings, the platform team can read your message and optional rating. Please do not include personal contact details, precise locations or passwords. Feedback expires after 90 days. Use Settings to remove your submitted messages and ratings sooner. A short account-linked record of the submission remains to enforce the daily limit.</p>
+          <p>When first-party product measurement is enabled, CampusBus can record that an account saved a new route or started a production trip on a reporting day. This record uses the account, role and date, without the route, GPS coordinates or trip details. It stays in the CampusBus database for up to 91 calendar days and is used to produce aggregate reports for authorized platform staff.</p>
         </PolicySection>
         <PolicySection title="Trip chat">
           <p>Students who join an eligible trip can see messages and sender names in that trip’s chat. The assigned driver can read the archive after the trip ends. College administrators can review reported messages and hide them. A scheduled cleanup removes messages and associated reports according to your college’s configured chat retention.</p>

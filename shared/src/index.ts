@@ -7,3 +7,4 @@ export * from './domain.js';
 export * from './liveState.js';
 export * from './liveView.js';
 export * from './clientDiagnostics.js';
+export * from './acquisition.js';

@@ -1,0 +1,15 @@
+.cb-feedback, .sa-feedback { display: grid; gap: var(--space-3); min-width: 0; }
+.cb-feedback p, .sa-feedback p { margin: 0; }
+.cb-feedback form { display: grid; gap: var(--space-3); min-width: 0; }
+.cb-feedback form > button { justify-self: start; }
+.cb-feedback .field, .sa-feedback .field { margin: 0; min-width: 0; }
+.cb-feedback select, .cb-feedback textarea, .sa-feedback select { width: 100%; min-width: 0; }
+.cb-feedback select, .cb-feedback button, .sa-feedback button, .sa-feedback select { min-height: 44px; }
+.sa-feedback .sa-section-head h1, .sa-feedback h2 { margin: 0; }
+.sa-feedback-controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
+.sa-feedback-list { display: grid; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
+.sa-feedback-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sa-feedback-meta { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.sa-feedback-page { flex-wrap: wrap; }
+.sa-feedback-card { display: grid; gap: var(--space-3); min-width: 0; }
+.sa-feedback-card button { justify-self: start; }

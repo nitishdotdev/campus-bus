@@ -75,6 +75,8 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
     res = await fetch(`${BASE}${path}`, {
       method,
       credentials: 'same-origin',
+      ...(path === '/api/analytics-campaign' || path === '/api/analytics-consent'
+        ? { referrerPolicy: 'no-referrer' as const } : {}),
       signal: requestSignal,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body)

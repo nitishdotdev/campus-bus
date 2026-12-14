@@ -15,7 +15,7 @@ export const publicPages = {
   },
   '/faq': {
     title: 'Frequently Asked Questions | CampusBus',
-    description: 'Get answers about campus bus tracking, arrival estimates, transport updates and college onboarding.',
+    description: 'Get answers about college bus tracking, arrival estimates, the no-signup demo, student privacy and college onboarding.',
   },
   '/code-of-conduct': {
     title: 'Code of Conduct | CampusBus',
@@ -109,7 +109,7 @@ export const campusRoles = [
 ] as const;
 
 export const faqs = [
-  ['What is CampusBus?', 'CampusBus is a campus transport management platform that connects students, drivers and administrators through GPS-based bus tracking, route information, announcements and emergency alerts.'],
+  ['What is CampusBus?', productDescription + ' It shows available bus locations, routes, stops and estimated arrival times, and lets college transport teams manage service updates.'],
   ['How do I track my campus bus?', 'Sign in to your student account, select your bus or route, and view its latest available location, next stop and estimated arrival time.'],
   ['Who can use CampusBus?', 'Students, drivers and college administrators have separate campus dashboards. Platform administrators onboard and manage colleges through a separate dashboard.'],
   ['How accurate is the live bus location and ETA?', 'Location accuracy depends on GPS signal strength, internet connectivity and the driver’s device. Estimated arrival times may vary due to traffic and other conditions.'],
@@ -129,5 +129,7 @@ export const faqs = [
   ['How can a college register or request access?', 'Contact CampusBus through the Contact page to discuss onboarding. Administrator and driver accounts are not open to public signup; they are issued for each college.'],
   ['What if my college is not listed?', 'The list includes colleges that are accepting public student enrollment. If yours is not listed, ask your transport office for an invitation code or check whether it has onboarded.'],
   ['Why is my bus not showing live?', 'Your bus may not be on an active trip, or the driver’s phone may have lost GPS or connectivity. A last known position is not a live location.'],
+  ['Can I try CampusBus without signing up?', 'Yes. The public demo lets you explore the student, driver and college administrator views without an account. Its buses, trips and arrival estimates are simulated. Live campus tracking requires an account for a participating college.'],
+  ['How can I spend less time waiting for my college bus?', 'Before leaving for your stop, check the bus’s latest position, its freshness label and any available arrival estimate. If the location is last known or the ETA is missing, check a campus announcement or ask your transport office instead of relying on the map.'],
   ['Does CampusBus work on mobile devices?', 'CampusBus is built as a responsive web app for mobile browsers. Driver location sharing depends on the phone allowing location access, and GPS accuracy varies by device and signal strength.'],
 ] as const;

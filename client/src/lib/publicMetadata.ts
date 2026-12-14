@@ -83,7 +83,7 @@ function pageNodes(path: PublicPath): Record<string, unknown>[] {
     inLanguage: 'en-IN',
     isPartOf: { '@id': ids.website },
     about: { '@id': ids.application },
-    ...(isHome ? {} : { breadcrumb: { '@id': breadcrumbId } }),
+    ...(isHome ? { mainEntity: { '@id': ids.application } } : { breadcrumb: { '@id': breadcrumbId } }),
   };
   if (path === '/faq') {
     // Mirrors the visible FAQ exactly, so the markup describes content the page actually shows.
@@ -189,6 +189,7 @@ export function llmsTxt() {
     '- Driver trip workflow: sign in, start the assigned trip, share location, end the trip.',
     '- Administrator fleet management: buses, drivers, routes, stops, schedules, assignments and alerts.',
     '- Separate transport data for each college.',
+    '- [Public demo](https://mycampusbus.vercel.app/demo): no signup required; bus locations, trips and ETAs are simulated.',
     '',
     '## Public pages',
     ...pageLines,

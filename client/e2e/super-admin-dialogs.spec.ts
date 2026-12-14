@@ -109,7 +109,18 @@ test('small-screen section picker keeps the same destinations and browser histor
   await expect(picker).toHaveValue('colleges');
   const go = nav.getByRole('button', { name: 'Go', exact: true });
   await expect(nav.getByRole('button')).toHaveCount(1);
-  await expect(picker.locator('option')).toHaveCount(12);
+  const destinations = [
+    ['overview', 'Overview'], ['analytics', 'Analytics'], ['feedback', 'Feedback'],
+    ['colleges', 'Colleges'], ['accounts', 'Accounts'], ['fleet', 'Fleet'],
+    ['routes', 'Routes and schedules'], ['trips', 'Trips'], ['assignments', 'Assignments'],
+    ['incidents', 'Incidents'], ['announcements', 'Announcements'], ['audit', 'Audit log'],
+    ['system-health', 'System health'], ['settings', 'Settings']
+  ] as const;
+  const labels = destinations.map(([, label]) => label);
+  const options = picker.getByRole('option');
+  await expect(options).toHaveText(labels);
+  expect(await options.evaluateAll((elements) => elements.map((element) => (element as HTMLOptionElement).value)))
+    .toEqual(destinations.map(([value]) => value));
   await expect(page.getByRole('button', { name: 'Manage Demo College' })).toBeVisible();
   expect((await picker.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect((await go.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -132,7 +143,7 @@ test('small-screen section picker keeps the same destinations and browser histor
 
   await page.setViewportSize({ width: 1024, height: 800 });
   await expect(picker).toBeHidden();
-  await expect(nav.getByRole('button')).toHaveCount(12);
+  await expect(nav.getByRole('button')).toHaveText(labels);
   await expect(nav.getByRole('button', { name: 'Colleges', exact: true })).toHaveAttribute('aria-current', 'page');
 });
 

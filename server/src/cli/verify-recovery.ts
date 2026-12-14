@@ -48,6 +48,92 @@ async function createDb(name: string): Promise<void> {
   created.push(name);
 }
 
+/** Populate Growth Intelligence tables with synthetic records, when those migrations are present. */
+async function seedGrowthFixtures(url: string, applied: readonly string[]): Promise<void> {
+  const feedback = applied.includes('031_feedback.sql');
+  const activity = applied.includes('032_meaningful_activity.sql');
+  const consent = applied.includes('033_analytics_consent.sql');
+  const schedule = applied.includes('034_founder_report_schedule.sql');
+  const features = applied.includes('035_analytics_feature_usage.sql');
+  const attribution = applied.includes('036_analytics_campaign_attribution.sql');
+  const exclusions = applied.includes('037_analytics_exclusions.sql');
+  if (!feedback && !activity && !schedule && !exclusions) return;
+
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  try {
+    if (feedback) {
+      const submitted = await c.query(
+        `INSERT INTO public.product_feedback (submitted_by, category, message, rating, status)
+         SELECT id, 'bug', 'Synthetic recovery drill feedback.', 4, 'resolved'
+           FROM public.users WHERE email = 'student@campusbus.test'`
+      );
+      const withdrawn = await c.query(
+        `INSERT INTO public.product_feedback (submitted_by, category, message, rating, withdrawn_at)
+         SELECT id, 'general', NULL, NULL, now()
+           FROM public.users WHERE email = 'driver1@campusbus.test'`
+      );
+      if (submitted.rowCount !== 1 || withdrawn.rowCount !== 1) throw new Error('Expected two recovery feedback fixtures.');
+      console.log('Seeded feedback fixtures: one submitted, one withdrawn.');
+    }
+    if (consent) {
+      const eligibility = await c.query(`
+        INSERT INTO public.analytics_eligibility (user_id, attested_at, expires_at)
+        SELECT id, now() - interval '1 minute', now() + interval '1 day'
+        FROM public.users WHERE email IN ('student@campusbus.test', 'driver1@campusbus.test')`);
+      const grants = await c.query(`
+        INSERT INTO public.analytics_consents (user_id, purpose_version)
+        SELECT user_id, ${attribution ? 3 : features ? 2 : 1} FROM public.analytics_eligibility`);
+      if (eligibility.rowCount !== 2 || grants.rowCount !== 2) throw new Error('Expected two recovery analytics grants.');
+      console.log('Seeded analytics consent fixtures: one student and one driver.');
+    }
+    if (activity) {
+      const observed = await c.query(
+        consent ? `INSERT INTO public.meaningful_activity_days (user_id, active_on, role, grant_id)
+          SELECT u.id, (now() AT TIME ZONE 'Asia/Kolkata')::date, u.role, c.grant_id
+          FROM public.users u JOIN public.analytics_consents c ON c.user_id = u.id
+          WHERE u.email IN ('student@campusbus.test', 'driver1@campusbus.test')`
+          : `INSERT INTO public.meaningful_activity_days (user_id, active_on, role)
+          SELECT id, (now() AT TIME ZONE 'Asia/Kolkata')::date, role FROM public.users
+          WHERE email IN ('student@campusbus.test', 'driver1@campusbus.test')`
+      );
+      if (observed.rowCount !== 2) throw new Error('Expected a student and a driver recovery activity fixture.');
+      console.log('Seeded activity fixtures: one student and one driver.');
+    }
+    if (features) {
+      await c.query(`INSERT INTO public.analytics_feature_days (user_id, grant_id, active_on, feature)
+        SELECT a.user_id, a.grant_id, a.active_on,
+          CASE a.role WHEN 'student' THEN 'route_saved' ELSE 'production_trip_started' END
+        FROM public.meaningful_activity_days a WHERE a.grant_id IS NOT NULL`);
+      console.log('Seeded consent-linked feature observations.');
+    }
+    if (attribution) {
+      await c.query(`INSERT INTO public.analytics_campaign_attribution
+        (user_id, grant_id, source, medium, campaign, first_seen_on)
+        SELECT user_id, grant_id, 'x', 'social', 'public-launch-2026-12', (now() AT TIME ZONE 'Asia/Kolkata')::date
+        FROM public.analytics_consents`);
+      console.log('Seeded approved synthetic campaign labels.');
+    }
+    if (exclusions) {
+      const policy = await c.query(`
+        INSERT INTO public.analytics_exclusions (user_id, reason)
+        SELECT id, 'synthetic' FROM public.users WHERE email = 'student@campusbus.test'`);
+      const audit = await c.query(`
+        INSERT INTO public.analytics_exclusion_audit (subject_account_id, actor_account_id, new_reason)
+        SELECT x.user_id, actor.id, x.reason FROM public.analytics_exclusions x
+        CROSS JOIN LATERAL (SELECT id FROM public.users WHERE role = 'admin' ORDER BY id LIMIT 1) actor`);
+      if (policy.rowCount !== 1 || audit.rowCount !== 1) throw new Error('Expected synthetic exclusion and audit fixtures.');
+      console.log('Seeded a synthetic analytics exclusion policy and audit event.');
+    }
+    if (schedule) {
+      await c.query(`INSERT INTO public.founder_report_schedule (singleton, through_date) VALUES (TRUE, DATE '2020-03-01')`);
+      console.log('Seeded a report cutoff, with no report snapshot.');
+    }
+  } finally {
+    await c.end();
+  }
+}
+
 type Snapshot = Map<string, { n: number; digest: string }>;
 
 async function snapshot(url: string, probe = false): Promise<Snapshot> {
@@ -111,8 +197,9 @@ async function main(): Promise<void> {
     log('Create source database, migrate, seed demo data');
     await createDb(SRC);
     await createDb(DST);
-    await migrate(dbUrl(SRC), false, (l) => console.log(l));
+    const sourceMigrations = await migrate(dbUrl(SRC), false, (l) => console.log(l));
     await seedDemo({ ...env, DEMO_PASSWORD: DEMO, NODE_ENV: 'development' } as NodeJS.ProcessEnv);
+    await seedGrowthFixtures(dbUrl(SRC), sourceMigrations);
     const source = await snapshot(dbUrl(SRC));
 
     log('Back up with scripts/db-backup.mjs');

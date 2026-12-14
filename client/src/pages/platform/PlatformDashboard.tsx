@@ -14,9 +14,15 @@ import { AccountsSection } from './PlatformAccounts';
 const FleetSection = lazy(() => import('./PlatformFleet').then((m) => ({ default: m.FleetSection })));
 const OperationsSection = lazy(() => import('./PlatformOperations').then((m) => ({ default: m.OperationsSection })));
 
-type View = 'overview' | 'colleges' | 'accounts' | 'fleet' | 'system-health' | 'settings' | OperationsView;
+const AnalyticsSection = lazy(() => import('./PlatformAnalytics').then((m) => ({ default: m.PlatformAnalytics })));
+
+const FeedbackSection = lazy(() => import('./PlatformFeedback').then((m) => ({ default: m.PlatformFeedback })));
+
+type View = 'feedback' | 'analytics' | 'overview' | 'colleges' | 'accounts' | 'fleet' | 'system-health' | 'settings' | OperationsView;
 const VIEWS: { id: View; label: string }[] = [
   { id: 'overview', label: 'Overview' },
+  { id: 'analytics', label: 'Analytics' },
+  { id: 'feedback', label: 'Feedback' },
   { id: 'colleges', label: 'Colleges' },
   { id: 'accounts', label: 'Accounts' },
   { id: 'fleet', label: 'Fleet' },
@@ -116,6 +122,8 @@ export function PlatformDashboard() {
 function DashboardSection({ view }: { view: View }) {
   switch (view) {
     case 'overview': return <OverviewSection />;
+    case 'analytics': return <AnalyticsSection />;
+    case 'feedback': return <FeedbackSection />;
     case 'colleges': return <CollegesSection />;
     case 'accounts': return <AccountsSection />;
     case 'fleet': return <FleetSection />;
