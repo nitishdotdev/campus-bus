@@ -4,6 +4,9 @@ import indexNow from './indexnow.json';
 import { PRODUCTION_ORIGIN, publicPages, type PublicPath } from './src/lib/publicSite';
 import { llmsTxt, pageHead, pageHeadMarker, robotsTxt } from './src/lib/publicMetadata';
 
+// Public ownership proof for the canonical production homepage. Keep it on releases.
+const googleSiteVerification = '<meta name="google-site-verification" content="56XIlLfXD0IZ2FJd1B_2Cgu5cxth95HndgFNBCx83YY" />';
+
 const apiTarget = process.env.CAMPUSBUS_API ?? 'http://127.0.0.1:4000';
 
 export default defineConfig(({ command, mode }) => {
@@ -80,7 +83,8 @@ export default defineConfig(({ command, mode }) => {
             for (const path of paths) {
               const body = renderPublicPage(path);
               if (!body.includes('<main') || !body.includes('<h1')) this.error(`Prerendered page is incomplete: ${path}`);
-              const source = template.replace(pageHeadMarker, () => pageHead(path))
+              const verification = path === '/' && !preview ? `\n    ${googleSiteVerification}` : '';
+              const source = template.replace(pageHeadMarker, () => pageHead(path) + verification)
                 .replace(rootMarker, () => `<div id="root">${body}</div>`);
               if (path === '/') index.source = source;
               else this.emitFile({ type: 'asset', fileName: `${path.slice(1)}.html`, source });
