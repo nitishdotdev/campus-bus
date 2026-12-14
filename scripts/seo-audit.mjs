@@ -96,6 +96,16 @@ for (const loc of locs) {
     try {
       const graph = JSON.parse(json)['@graph'];
       if (!graph?.some(node => node.url === loc)) fail(`missing canonical JSON-LD page: ${loc}`);
+      if (url.pathname === '/') {
+        const owner = graph?.find(node => node['@type'] === 'Organization' && node['@id'] === `${origin}/#organization`);
+        const logo = graph?.find(node => node['@type'] === 'ImageObject' && node['@id'] === owner?.logo?.['@id']);
+        const website = graph?.find(node => node['@type'] === 'WebSite');
+        if (!owner || website?.publisher?.['@id'] !== owner['@id'] ||
+            logo?.url !== `${origin}/brand/campusbus-logo.png` || logo?.contentUrl !== logo.url ||
+            logo?.encodingFormat !== 'image/png' || logo?.width !== 512 || logo?.height !== 512) {
+          fail(`missing or inconsistent publisher logo: ${loc}`);
+        }
+      }
       if (url.pathname === '/faq') {
         const answers = graph.find(node => node['@type'] === 'FAQPage')?.mainEntity
           .map(node => [node.name, node.acceptedAnswer.text]);
@@ -117,6 +127,20 @@ while (queue.length) {
   }
 }
 for (const target of linked.keys()) if (!reached.has(target)) fail('No internal link path from home to ' + target);
+
+for (const [filename, size] of [
+  ['brand/campusbus-logo.png', 512], ['apple-touch-icon.png', 180],
+  ['favicon-16x16.png', 16], ['favicon-32x32.png', 32], ['icon-192x192.png', 192], ['icon-512x512.png', 512]
+]) {
+  const png = readFileSync(path.join(dist, filename));
+  if (png.length < 24 || png.toString('hex', 0, 8) !== '89504e470d0a1a0a' ||
+      png.readUInt32BE(16) !== size || png.readUInt32BE(20) !== size) fail(`Incorrect PNG type or size: ${filename}`);
+}
+const manifest = JSON.parse(read('manifest.webmanifest'));
+for (const size of [192, 512]) {
+  if (!manifest.icons?.some(icon => icon.src === `/icon-${size}x${size}.png` &&
+      icon.sizes === `${size}x${size}` && icon.type === 'image/png' && icon.purpose === 'any')) fail(`Missing manifest icon ${size}px`);
+}
 
 const social = readFileSync(path.join(dist, 'brand/social-preview.png'));
 if (social.toString('hex', 0, 8) !== '89504e470d0a1a0a' || social.readUInt32BE(16) !== 1200 || social.readUInt32BE(20) !== 630) {

@@ -1,7 +1,9 @@
 import { expect, test } from './support/test';
 
 const brandSrc = '/brand/campusbus-logo.svg';
-const publicPages = ['/', '/about', '/how-it-works', '/faq', '/contact', '/privacy', '/terms', '/code-of-conduct'];
+const searchLogo = '/brand/campusbus-logo.png';
+const publicPages = ['/', '/about', '/how-it-works', '/faq', '/contact', '/privacy', '/terms', '/code-of-conduct',
+  '/features', '/live-bus-tracking', '/for-students', '/for-drivers', '/for-colleges'];
 const authPages = ['/choose-role', '/signup', '/signin?role=student', '/signin?role=driver', '/signin?role=admin',
   '/super-admin/login', '/account/email-link'];
 
@@ -36,7 +38,7 @@ test('browser, install and social assets are published as images', async ({ page
   for (const [url, mime] of [
     ['/favicon.svg?v=2', 'svg'], ['/favicon.ico', 'icon'], ['/favicon-16x16.png', 'png'],
     ['/favicon-32x32.png', 'png'], ['/apple-touch-icon.png', 'png'], ['/icon-192x192.png', 'png'],
-    ['/icon-512x512.png', 'png'], [brandSrc, 'svg'], ['/brand/social-preview.png', 'png']
+    ['/icon-512x512.png', 'png'], [brandSrc, 'svg'], [searchLogo, 'png'], ['/brand/social-preview.png', 'png']
   ]) {
     const response = await request.get(url!);
     expect(response.status(), url).toBe(200);
@@ -56,7 +58,7 @@ test('browser, install and social assets are published as images', async ({ page
   const organization = graph.find((entry: { '@type': string }) => entry['@type'] === 'Organization');
   expect(organization).toMatchObject({ '@type': 'Organization', name: 'CampusBus', logo: { '@id': expect.any(String) } });
   const logo = graph.find((entry: { '@id': string }) => entry['@id'] === organization.logo['@id']);
-  expect(logo).toMatchObject({ '@type': 'ImageObject', contentUrl: expect.stringContaining(brandSrc) });
+  expect(logo).toMatchObject({ '@type': 'ImageObject', contentUrl: expect.stringContaining(searchLogo), encodingFormat: 'image/png', width: 512, height: 512 });
 
   for (const route of ['/404.html', '/offline.html']) {
     await page.goto(route);
