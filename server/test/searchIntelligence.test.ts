@@ -80,6 +80,17 @@ test('provider errors redact body; authorization failure removes cached data', a
   now += 31 * 60_000;
   const next = await read({});
   expect(next.google).toEqual({ status: 'forbidden' });
+
+  const calls = fetcher.mock.calls.length;
+  expect((await read({ start: '2026-12-08', end: '2026-12-10' })).google)
+    .toEqual({ status: 'forbidden' });
+  expect(fetcher).toHaveBeenCalledTimes(calls);
+
+  now += 31 * 60_000;
+  blocked = false;
+  const restored = await read({ start: '2026-12-08', end: '2026-12-10' });
+  expect(restored.google.status).toBe('ready');
+  expect(fetcher.mock.calls.length).toBeGreaterThan(calls);
 });
 
 test('Bing OAuth uses header-only credentials and labels provider-dated breakdowns and omits incomplete totals', async () => {

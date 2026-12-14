@@ -275,7 +275,7 @@ export function createSearchIntelligence({
   };
   const cache = new Map<string, State>();
   const pending = new Map<string, Promise<Snapshot>>();
-  const quota = { google: { until: 0, count: 0, backoff: 0, authorizationEpoch: 0 }, bing: { until: 0, count: 0, backoff: 0, authorizationEpoch: 0 } };
+  const quota = { google: { until: 0, count: 0, backoff: 0, forbiddenUntil: 0, authorizationEpoch: 0 }, bing: { until: 0, count: 0, backoff: 0, forbiddenUntil: 0, authorizationEpoch: 0 } };
   const tokens = new Map<Provider, { value: string; until: number }>();
   const tokenPending = new Map<Provider, Promise<string>>();
 
@@ -400,6 +400,8 @@ export function createSearchIntelligence({
     if (!c) return { status: 'not_configured' };
     const key = [provider, range.start, range.end].join('/');
     const time = now(), cached = cache.get(key), q = quota[provider];
+    // Authorization denial is provider-wide, not a per-range 429 quota response.
+    if (q.forbiddenUntil > time) return { status: 'forbidden' };
     if (cached && cached.retryAt > time) return cached.snapshot;
     const previous = pending.get(key);
     if (previous) return previous;
@@ -431,7 +433,7 @@ export function createSearchIntelligence({
           q.authorizationEpoch++;
           tokens.delete(provider);
           for (const entry of cache.keys()) if (entry.startsWith(provider + '/')) cache.delete(entry);
-          q.backoff = time + FRESH_MS;
+          q.forbiddenUntil = now() + FRESH_MS;
         }
         if (status === 'rate_limited') q.backoff = time + providerRetryDelay(
           error instanceof ProviderError ? error.retryAfter : null, time,
