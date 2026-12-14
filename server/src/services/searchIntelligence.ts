@@ -1,15 +1,19 @@
+import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import { z } from 'zod';
 import { fail, parseBody } from '../lib/http.js';
 
 const PROPERTY = 'https://mycampusbus.vercel.app/';
 const SITEMAP = PROPERTY + 'sitemap.xml';
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
+const GOOGLE_READ_SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
+const GOOGLE_ASSERTION_SECONDS = 300;
 const BING_TOKEN = 'https://www.bing.com/webmasters/oauth/token';
 const GOOGLE = 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(PROPERTY);
 const BING = 'https://www.bing.com/webmaster/api.svc/json/';
 const DAY = 86_400_000;
 const FRESH_MS = 30 * 60_000;
 const STALE_MS = 24 * 60 * 60_000;
+const MAX_PROVIDER_RETRY_MS = 24 * 60 * 60_000;
 const MAX_BYTES = 768 * 1024;
 const MAX_RANGES = 12;
 const MAX_REFRESHES = 8;
@@ -41,13 +45,55 @@ export function searchRange(query: unknown, now: number) {
 type Range = ReturnType<typeof searchRange>;
 type Metrics = { clicks: number; impressions: number; ctr: number | null; position: number | null };
 type Row = Metrics & { label: string };
+type Traffic = Pick<Metrics, 'clicks' | 'impressions' | 'ctr'>;
+type Period = Range & Traffic;
+type Comparison = {
+  status: 'available';
+  current: Period;
+  previous: Period;
+  changes: { clicks: number; impressions: number; ctrPoints: number | null };
+} | { status: 'insufficient_range' | 'incomplete_data' };
+
+export function compareSearchPeriods(days: Array<Metrics & { date: string }> | null | undefined, range: Range) {
+  const byDate = new Map((days ?? []).map((d) => [d.date, d]));
+  const compare = (length: number): Comparison => {
+    const end = ts(range.end);
+    if (ts(range.start) > end - (2 * length - 1) * DAY) return { status: 'insufficient_range' };
+    const period = (until: number): Period | null => {
+      let clicks = 0, impressions = 0;
+      const start = until - (length - 1) * DAY;
+      for (let cursor = start; cursor <= until; cursor += DAY) {
+        const row = byDate.get(day(cursor));
+        if (!row) return null;
+        clicks += row.clicks;
+        impressions += row.impressions;
+      }
+      const observed = metrics(clicks, impressions, null);
+      return observed ? { start: day(start), end: day(until), clicks, impressions, ctr: observed.ctr } : null;
+    };
+    const current = period(end), previous = period(end - length * DAY);
+    if (!current || !previous) return { status: 'incomplete_data' };
+    return {
+      status: 'available', current, previous,
+      changes: {
+        clicks: current.clicks - previous.clicks, impressions: current.impressions - previous.impressions,
+        ctrPoints: current.ctr !== null && previous.ctr !== null ? (current.ctr - previous.ctr) * 100 : null,
+      },
+    };
+  };
+  return { weekly: compare(7), monthly: compare(30) };
+}
 type Status = 'not_configured' | 'forbidden' | 'rate_limited' | 'unavailable' | 'ready' | 'partial';
-type Credential = { clientId: string; clientSecret: string; refreshToken: string };
+type OAuthCredential = { mode: 'oauth'; clientId: string; clientSecret: string; refreshToken: string };
+type GoogleServiceAccount = { mode: 'service_account'; email: string; key: KeyObject; keyId: string | undefined };
+type Credential = OAuthCredential | GoogleServiceAccount;
 type Provider = 'google' | 'bing';
 type Snapshot = {
   status: Status;
   fetchedAt?: string;
   stale?: boolean;
+  retryAt?: string;
+  comparisons?: ReturnType<typeof compareSearchPeriods>;
   totals?: Metrics | null;
   daily?: Array<Metrics & { date: string }> | null;
   topQueries?: Row[] | null;
@@ -59,12 +105,42 @@ type Snapshot = {
   coverage?: { firstDay: string; lastDay: string; observedDays: number };
 };
 type State = { snapshot: Snapshot; at: number; retryAt: number };
-const credential = (env: NodeJS.ProcessEnv, prefix: string): Credential | null => {
+const credential = (env: NodeJS.ProcessEnv, prefix: string): OAuthCredential | null => {
   const read = (suffix: string) => env[prefix + '_' + suffix]?.trim() ?? '';
   const clientId = read('CLIENT_ID'), clientSecret = read('CLIENT_SECRET'), refreshToken = read('REFRESH_TOKEN');
   return [clientId, clientSecret, refreshToken].every((value) => value.length >= 1 && value.length <= 4096)
-    ? { clientId, clientSecret, refreshToken } : null;
+    ? { mode: 'oauth', clientId, clientSecret, refreshToken } : null;
 };
+function googleCredential(env: NodeJS.ProcessEnv): Credential | null {
+  const email = env.SEARCH_GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim() ?? '';
+  const textKey = env.SEARCH_GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.trim() ?? '';
+  const keyId = env.SEARCH_GOOGLE_SERVICE_ACCOUNT_KEY_ID?.trim() || undefined;
+  if (!email && !textKey && !keyId) return credential(env, 'SEARCH_GOOGLE');
+  if (['SEARCH_GOOGLE_CLIENT_ID', 'SEARCH_GOOGLE_CLIENT_SECRET', 'SEARCH_GOOGLE_REFRESH_TOKEN']
+    .some((name) => !!env[name]?.trim())) return null;
+  if (email.length > 254 || !/^[a-z0-9][a-z0-9-]*@[a-z0-9][a-z0-9-]*\.iam\.gserviceaccount\.com$/.test(email) ||
+      textKey.length > 8192 || (keyId && !/^[a-f0-9]{40}$/.test(keyId))) return null;
+  // Google service account key material is unencrypted PKCS#8 RSA. Validate
+  // at startup; never include parser input or errors in logs or responses.
+  const pem = textKey.replace(/\\n/g, '\n').trim();
+  if (!/^-----BEGIN PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]+\r?\n-----END PRIVATE KEY-----$/.test(pem)) return null;
+  try {
+    const key = createPrivateKey({ key: pem, format: 'pem', type: 'pkcs8' });
+    const bits = key.asymmetricKeyDetails?.modulusLength;
+    return key.asymmetricKeyType === 'rsa' && bits && bits >= 2048 && bits <= 4096
+      ? { mode: 'service_account', email, key, keyId } : null;
+  } catch { return null; }
+}
+
+function googleAssertion(c: GoogleServiceAccount, now: number) {
+  const encode = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
+  const iat = Math.floor(now / 1000);
+  const header = encode({ alg: 'RS256', typ: 'JWT', ...(c.keyId ? { kid: c.keyId } : {}) });
+  const payload = encode({ iss: c.email, scope: GOOGLE_READ_SCOPE, aud: GOOGLE_TOKEN,
+    iat, exp: iat + GOOGLE_ASSERTION_SECONDS });
+  const claims = header + '.' + payload;
+  return claims + '.' + sign('RSA-SHA256', Buffer.from(claims), c.key).toString('base64url');
+}
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const array = (value: unknown) => Array.isArray(value) ? value.slice(0, 300) as unknown[] : [];
@@ -96,7 +172,26 @@ const safeStamp = (value: unknown) =>
   typeof value === 'string' && /^\d{4}-\d\d-\d\dT[\d:.+-]+(?:Z)?$/.test(value) && Number.isFinite(Date.parse(value))
     ? new Date(value).toISOString() : undefined;
 class ProviderError extends Error {
-  constructor(readonly status: 'forbidden' | 'rate_limited' | 'unavailable' | 'not_found') { super(status); }
+  constructor(readonly status: 'forbidden' | 'rate_limited' | 'unavailable' | 'not_found',
+    readonly retryAfter: string | null = null) { super(status); }
+}
+
+function throttledProbe(results: Array<PromiseSettledResult<Record<string, unknown>>>, now: number) {
+  let longest: ProviderError | undefined, delay = -1;
+  for (const result of results) {
+    if (result.status === 'rejected' && result.reason instanceof ProviderError && result.reason.status === 'rate_limited') {
+      const retry = providerRetryDelay(result.reason.retryAfter, now);
+      if (retry > delay) { longest = result.reason; delay = retry; }
+    }
+  }
+  if (longest) throw longest;
+}
+
+function providerRetryDelay(value: string | null, now: number) {
+  if (!value || value.length > 64) return FRESH_MS;
+  const duration = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now;
+  if (!Number.isFinite(duration)) return FRESH_MS;
+  return Math.min(MAX_PROVIDER_RETRY_MS, Math.max(FRESH_MS, duration));
 }
 
 async function request(fetcher: typeof fetch, url: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
@@ -104,7 +199,8 @@ async function request(fetcher: typeof fetch, url: string, init: RequestInit = {
   if (!response.ok) {
     await response.body?.cancel();
     throw new ProviderError(response.status === 429 ? 'rate_limited' : response.status === 404 ? 'not_found' :
-      [400, 401, 403].includes(response.status) ? 'forbidden' : 'unavailable');
+      [400, 401, 403].includes(response.status) ? 'forbidden' : 'unavailable',
+      response.status === 429 ? response.headers.get('retry-after') : null);
   }
   if (!response.body || Number(response.headers.get('content-length') || 0) > MAX_BYTES) {
     await response.body?.cancel();
@@ -175,7 +271,7 @@ export function createSearchIntelligence({
   // Read only explicit secrets at startup; do not put them in serializable config,
   // browser bundles, URLs, error bodies, persistence, or provider request logs.
   const credentials = {
-    google: credential(env, 'SEARCH_GOOGLE'), bing: credential(env, 'SEARCH_BING'),
+    google: googleCredential(env), bing: credential(env, 'SEARCH_BING'),
   };
   const cache = new Map<string, State>();
   const pending = new Map<string, Promise<Snapshot>>();
@@ -189,9 +285,11 @@ export function createSearchIntelligence({
     const already = tokenPending.get(provider);
     if (already) return already;
     const url = provider === 'google' ? GOOGLE_TOKEN : BING_TOKEN;
-    const body = new URLSearchParams({
-      grant_type: 'refresh_token', client_id: c.clientId, client_secret: c.clientSecret, refresh_token: c.refreshToken,
-    });
+    if (c.mode === 'service_account' && provider !== 'google') throw new ProviderError('unavailable');
+    const params: Record<string, string> = c.mode === 'service_account'
+      ? { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: googleAssertion(c, now()) }
+      : { grant_type: 'refresh_token', client_id: c.clientId, client_secret: c.clientSecret, refresh_token: c.refreshToken };
+    const body = new URLSearchParams(params);
     const next = request(fetcher, url, {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body
     }).then((data) => {
@@ -220,6 +318,7 @@ export function createSearchIntelligence({
       }),
     ]);
     if (all.status === 'rejected') throw all.reason;
+    throttledProbe([trend, queries, pages, sitemap, inspected], now());
     const row = record(array(all.value.rows)[0]);
     const site = sitemap.status === 'fulfilled' ? sitemap.value : null;
     const index = inspected.status === 'fulfilled'
@@ -262,6 +361,7 @@ export function createSearchIntelligence({
       get('GetRankAndTrafficStats'), get('GetFeeds'), get('GetUrlInfo'), get('GetQueryStats'), get('GetPageStats'),
     ]);
     if (traffic.status === 'rejected') throw traffic.reason;
+    throttledProbe([sitemap, urlInfo, queries, pages], now());
     if (!Array.isArray(traffic.value.d)) throw new ProviderError('unavailable');
     const dates = new Map<string, Metrics>();
     for (const raw of array(traffic.value.d)) {
@@ -294,6 +394,7 @@ export function createSearchIntelligence({
     };
   }
 
+
   async function read(provider: Provider, range: Range): Promise<Snapshot> {
     const c = credentials[provider];
     if (!c) return { status: 'not_configured' };
@@ -306,7 +407,10 @@ export function createSearchIntelligence({
       (status === 'unavailable' || status === 'rate_limited')
       ? { ...cached.snapshot, status, stale: true } : { status };
     if (q.until <= time) { q.until = time + 60 * 60_000; q.count = 0; }
-    if (q.backoff > time || q.count >= MAX_REFRESHES || pending.size >= 2) return stale('rate_limited');
+    if (q.backoff > time || q.count >= MAX_REFRESHES || pending.size >= 2) {
+      const retry = q.backoff > time ? q.backoff : q.count >= MAX_REFRESHES ? q.until : null;
+      return { ...stale('rate_limited'), retryAt: retry ? new Date(retry).toISOString() : undefined };
+    }
     q.count++;
     const authorizationEpoch = q.authorizationEpoch;
     const work = (async () => {
@@ -315,7 +419,8 @@ export function createSearchIntelligence({
         const data = await (provider === 'google' ? google(range, headers) : bing(range, headers));
         if (authorizationEpoch !== q.authorizationEpoch) return { status: 'forbidden' } as const;
         const observed = now();
-        const snapshot = { ...data, fetchedAt: new Date(observed).toISOString(), stale: false };
+        const snapshot = { ...data, fetchedAt: new Date(observed).toISOString(), stale: false,
+          comparisons: compareSearchPeriods(data.daily, range) };
         cache.set(key, { snapshot, at: observed, retryAt: observed + FRESH_MS });
         return snapshot;
       } catch (error) {
@@ -328,8 +433,12 @@ export function createSearchIntelligence({
           for (const entry of cache.keys()) if (entry.startsWith(provider + '/')) cache.delete(entry);
           q.backoff = time + FRESH_MS;
         }
-        if (status === 'rate_limited') q.backoff = time + FRESH_MS;
-        const snapshot = stale(status);
+        if (status === 'rate_limited') q.backoff = time + providerRetryDelay(
+          error instanceof ProviderError ? error.retryAfter : null, time,
+        );
+        const snapshot = { ...stale(status),
+          retryAt: status === 'rate_limited' ? new Date(q.backoff).toISOString() : undefined };
+
         cache.set(key, { snapshot, at: snapshot.stale ? cached!.at : time, retryAt: time + 60_000 });
         return snapshot;
       } finally {
@@ -347,5 +456,6 @@ export function createSearchIntelligence({
     return { property: PROPERTY, range, google: gsc, bing: bwt };
   };
 }
+
 
 

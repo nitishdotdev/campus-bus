@@ -1,5 +1,6 @@
+import { generateKeyPairSync, verify } from 'node:crypto';
 import { expect, test, vi } from 'vitest';
-import { createSearchIntelligence, searchRange } from '../src/services/searchIntelligence.js';
+import { compareSearchPeriods, createSearchIntelligence, searchRange } from '../src/services/searchIntelligence.js';
 
 const fixed = Date.parse('2026-12-14T10:00:00Z');
 const env = {
@@ -144,5 +145,94 @@ test('discards a concurrent stale success after another range detects revoked ac
   release();
   expect((await oldAccess).google).toEqual({ status: 'forbidden' });
   expect((await read({ start: '2026-12-08', end: '2026-12-10' })).google.totals).toBeUndefined();
+});
+
+
+test('Google service account signs a short scoped assertion for Google only', async () => {
+  const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const key = pair.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
+  const env = {
+    SEARCH_GOOGLE_SERVICE_ACCOUNT_EMAIL: 'campusbus-search@campusbus-fixture.iam.gserviceaccount.com',
+    SEARCH_GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: key.replace(/\n/g, '\\n'),
+    SEARCH_GOOGLE_SERVICE_ACCOUNT_KEY_ID: 'abcdef0123'.repeat(4),
+  };
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input);
+    if (url === 'https://oauth2.googleapis.com/token') {
+      const payload = new URLSearchParams(String(init?.body));
+      expect(payload.get('grant_type')).toBe('urn:ietf:params:oauth:grant-type:jwt-bearer');
+      expect(payload.get('client_secret')).toBeNull();
+      const assertion = payload.get('assertion')!;
+      const [h, p, signature] = assertion.split('.');
+      expect(JSON.parse(Buffer.from(h!, 'base64url').toString())).toEqual({
+        alg: 'RS256', typ: 'JWT', kid: env.SEARCH_GOOGLE_SERVICE_ACCOUNT_KEY_ID,
+      });
+      expect(JSON.parse(Buffer.from(p!, 'base64url').toString())).toEqual({
+        iss: env.SEARCH_GOOGLE_SERVICE_ACCOUNT_EMAIL,
+        scope: 'https://www.googleapis.com/auth/webmasters.readonly',
+        aud: 'https://oauth2.googleapis.com/token', iat: fixed / 1000, exp: fixed / 1000 + 300,
+      });
+      expect(verify('RSA-SHA256', Buffer.from(h + '.' + p), pair.publicKey, Buffer.from(signature!, 'base64url'))).toBe(true);
+      return json({ access_token: 'scoped-bearer', expires_in: 3600 });
+    }
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer scoped-bearer');
+    return json({ rows: [] });
+  });
+  const read = createSearchIntelligence({ env, fetcher, now: () => fixed });
+  const response = await read({});
+  expect(response.google.status).toBe('ready');
+  expect(JSON.stringify(response)).not.toMatch(/scoped-bearer|gserviceaccount|PRIVATE KEY/);
+  const mixed = createSearchIntelligence({ env: { ...env, SEARCH_GOOGLE_CLIENT_ID: 'mixed' }, fetcher, now: () => fixed });
+  const invalid = createSearchIntelligence({ env: { ...env, SEARCH_GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: 'bad-value' }, fetcher, now: () => fixed });
+  const calls = fetcher.mock.calls.length;
+  expect((await mixed({})).google.status).toBe('not_configured');
+  expect((await invalid({})).google.status).toBe('not_configured');
+  expect(fetcher).toHaveBeenCalledTimes(calls);
+});
+
+
+test('compares only contiguous equal complete windows and distinguishes reported zeros', () => {
+  const end = Date.parse('2026-12-10T00:00:00Z'), span = 86_400_000;
+  const date = (i: number) => new Date(end - i * span).toISOString().slice(0, 10);
+  const days = Array.from({ length: 60 }, (_, i) => ({
+    date: date(i), clicks: i < 7 ? 3 : 0, impressions: i < 7 ? 10 : 0, ctr: i < 7 ? 0.3 : null, position: null,
+  }));
+  const result = compareSearchPeriods(days, { start: date(59), end: date(0) });
+  expect(result.weekly).toMatchObject({
+    status: 'available', current: { start: date(6), end: date(0), clicks: 21, impressions: 70, ctr: 0.3 },
+    previous: { start: date(13), end: date(7), clicks: 0, impressions: 0, ctr: null },
+    changes: { clicks: 21, impressions: 70, ctrPoints: null },
+  });
+  expect(result.monthly).toMatchObject({
+    status: 'available', current: { start: date(29), end: date(0) }, previous: { start: date(59), end: date(30) },
+  });
+  expect(compareSearchPeriods(days.filter((r) => r.date !== date(8)), { start: date(59), end: date(0) }))
+    .toEqual({ weekly: { status: 'incomplete_data' }, monthly: { status: 'incomplete_data' } });
+  expect(compareSearchPeriods(days, { start: date(12), end: date(0) }))
+    .toEqual({ weekly: { status: 'insufficient_range' }, monthly: { status: 'insufficient_range' } });
+});
+
+test('honors bounded retry-after from an auxiliary probe, retaining only stamped stale aggregate', async () => {
+  let time = fixed, throttled = false;
+  const fetcher = vi.fn<typeof fetch>(async (input) => {
+    const url = String(input);
+    if (url === 'https://oauth2.googleapis.com/token') return json({ access_token: 'fixture-bearer', expires_in: 3600 });
+    if (url.includes('/sitemaps/') && throttled) {
+      return new Response('never returned', { status: 429, headers: { 'Retry-After': '5400' } });
+    }
+    return json({ rows: [row('unused')] });
+  });
+  const read = createSearchIntelligence({ env, fetcher, now: () => time });
+  const good = await read({});
+  time += 31 * 60_000;
+  throttled = true;
+  const blocked = await read({});
+  expect(blocked.google).toMatchObject({ status: 'rate_limited', stale: true, fetchedAt: good.google.fetchedAt,
+    retryAt: new Date(time + 90 * 60_000).toISOString() });
+  expect(JSON.stringify(blocked)).not.toContain('never returned');
+  const calls = fetcher.mock.calls.length;
+  time += 60 * 60_000;
+  expect((await read({})).google.retryAt).toBe(blocked.google.retryAt);
+  expect(fetcher).toHaveBeenCalledTimes(calls);
 });
 
