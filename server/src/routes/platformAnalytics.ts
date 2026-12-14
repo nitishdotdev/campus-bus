@@ -16,6 +16,7 @@ export function platformAnalyticsRouter(db: Db, config: Config): Router {
   const router = Router();
   // Shared only between verified platform sessions; no tenant or per-user data is cached.
   const cache = new Map<string, { snapshot: Snapshot; expires: number }>();
+  let privateReads = 0;
   const pending = new Map<string, Promise<Snapshot>>();
   const perUser = rateLimit({
     windowMs: 60_000,
@@ -32,6 +33,21 @@ export function platformAnalyticsRouter(db: Db, config: Config): Router {
       throw fail(503, 'ANALYTICS_CONFIG_INVALID', 'The analytics account exclusions are not configured correctly.');
     }
     const range = analyticsRange(req.query);
+    // Optional engagement is linked to live consent; never cache a result or share an
+    // in-flight result across requests after a user has withdrawn.
+    if (activityEnabled(config)) {
+      if (privateReads >= MAX_CONCURRENT_RANGES) {
+        res.set('Retry-After', '3');
+        throw fail(503, 'ANALYTICS_BUSY', 'Analytics is busy. Try again shortly.');
+      }
+      privateReads++;
+      try {
+        res.json(await platformAnalytics(db, range, config.analyticsExcludedAccountIds, true));
+      } finally {
+        privateReads--;
+      }
+      return;
+    }
     const key = `${range.start}/${range.end}`;
     const cached = cache.get(key);
     if (cached && cached.expires > Date.now()) {
@@ -45,7 +61,7 @@ export function platformAnalyticsRouter(db: Db, config: Config): Router {
         res.set('Retry-After', '3');
         throw fail(503, 'ANALYTICS_BUSY', 'Analytics is busy. Try again shortly.');
       }
-      work = platformAnalytics(db, range, config.analyticsExcludedAccountIds, activityEnabled(config))
+      work = platformAnalytics(db, range, config.analyticsExcludedAccountIds)
         .then((snapshot) => {
           if (cache.size >= MAX_CACHE_RANGES) cache.delete(cache.keys().next().value!);
           cache.set(key, { snapshot, expires: Date.now() + CACHE_TTL_MS });

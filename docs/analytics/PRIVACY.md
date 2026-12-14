@@ -49,13 +49,21 @@ by existing audit constraints, cascades to corresponding feedback. These
 are live store controls; backup and recovery retention follows the existing
 database policy.
 
-## First-party activity enablement remains blocked
+## First-party activity eligibility and user choice
 
-Do not enable `ANALYTICS_ACTIVITY_ENABLED` in production merely because the
-fixture exclusions are set. This first-party, account-linked feature requires
-a separate privacy decision and a verified, fail-closed eligibility and
-withdrawal mechanism appropriate for users whose ages are not established.
-A durable consent or opt-out record, where needed, requires its own
-authorization, testing, and handling for account disable and privacy requests.
-No third-party tracker is approved as a workaround. Keep the flag unset or
-false in production and preview until these gates pass.
+Optional activity remains disabled by default. When offered, a Student or
+Driver can opt in explicitly from Settings only if that account has an
+unexpired, trusted eligibility attestation and is not excluded. Unknown
+eligibility, a missing or outdated choice, a disabled account, an inactive
+college, or an active platform grant prevents recording. The app cannot
+issue or extend attestations; no rules infer age from a role or request a
+date of birth. Do not provision production attestations until the owner
+has approved and verified the trusted source and scope.
+
+Activity writes are tied to the current grant. Withdrawal is available
+even if collection is turned off, via the signed-in account, and deletes
+the consent and linked activity from the live store. Older unlinked rows
+are excluded from all metrics and age out under normal retention. The
+MFA-only engagement snapshot is read live rather than cached. Recovery
+must not restore active collection before reconciling later withdrawals.
+No third-party collection or guest tracking is authorized by this choice.

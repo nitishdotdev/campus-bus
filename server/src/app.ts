@@ -20,6 +20,7 @@ import { superAdminRouter } from './routes/superAdmin.js';
 import { platformOperationsRouter } from './routes/platformOperations.js';
 import { platformAnalyticsRouter } from './routes/platformAnalytics.js';
 import { feedbackRouter } from './routes/feedback.js';
+import { analyticsConsentRouter } from './routes/analyticsConsent.js';
 import { platformFleetRouter } from './routes/platformFleet.js';
 import { platformUsersRouter } from './routes/platformUsers.js';
 import { driverRouter } from './routes/driver.js';
@@ -251,6 +252,7 @@ export function createApp(opts: AppOptions): express.Express {
   app.use('/api/super-admin', platformOperationsRouter(db, hub, config));
   app.use('/api/super-admin', platformAnalyticsRouter(db, config));
   app.use('/api', feedbackRouter(db));
+  app.use('/api', analyticsConsentRouter(db, config));
   app.use('/api/driver', driverRouter({ db, config, hub, limits }));
   app.use('/api/admin', adminRouter({ db, config, hub }));
 

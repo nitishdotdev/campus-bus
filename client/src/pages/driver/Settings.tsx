@@ -1,3 +1,4 @@
+import { AnalyticsPrivacy } from '../../components/AnalyticsPrivacy';
 import { ProductFeedback } from '../../components/ProductFeedback';
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useState, useEffect } from 'react';
@@ -111,6 +112,7 @@ export function DriverSettingsPage() {
         </div>
       </section>
       </>}
+      <AnalyticsPrivacy />
       <ProductFeedback />
     </section>
   );

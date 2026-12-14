@@ -204,7 +204,7 @@ describe('platform analytics on migrated PostgreSQL', () => {
     });
     expect(JSON.stringify(body)).not.toMatch(/hidden-|analytics\.test|Route One/);
     const duplicate = await call(RANGE, platformCookie);
-    expect(await duplicate.json()).toEqual(body);
+    expect(await duplicate.json()).toEqual({ ...body, asOf: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.{12}Z$/) });
   });
 
   it('fired range validation before reading aggregates', async () => {
@@ -236,6 +236,15 @@ describe('platform analytics on migrated PostgreSQL', () => {
     )).rows[0]!.n;
     expect((await save(99_999)).status).toBe(404);
     expect(await count()).toBe(0);
+    const choice = (method: 'PUT' | 'DELETE', body?: object) => fetch(base + '/api/analytics-consent', {
+      method,
+      headers: { origin: ORIGIN, cookie: cookie(session.token), 'x-csrf-token': session.csrfToken, 'content-type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+    expect((await choice('PUT', { purposeVersion: 1 })).status).toBe(403);
+    await db.query("INSERT INTO analytics_eligibility (user_id, attested_at, expires_at) VALUES ($1, now() - interval '96 days', now() + interval '1 day')", [mainStudent]);
+    expect((await choice('PUT', { purposeVersion: 1 })).status).toBe(204);
+    expect((await choice('PUT', { purposeVersion: 1 })).status).toBe(204);
     expect((await save(mainRoute)).status).toBe(204);
     await vi.waitFor(async () => expect(await count()).toBe(1));
     expect((await save(mainRoute)).status).toBe(204);
@@ -262,13 +271,18 @@ describe('platform analytics on migrated PostgreSQL', () => {
   });
 
   it('calculates rolling unique counts, excludes fixture rows even if preexisting, and purges expired rows', async () => {
+    await db.query(`INSERT INTO analytics_eligibility (user_id, attested_at, expires_at)
+      SELECT fixture, now() - interval '96 days', now() + interval '1 day' FROM unnest($1::bigint[]) AS fixture
+      ON CONFLICT (user_id) DO NOTHING`, [[mainDriver, excluded]]);
+    await db.query(`INSERT INTO analytics_consents (user_id, purpose_version, granted_at)
+      SELECT fixture, 1, now() - interval '95 days' FROM unnest($1::bigint[]) AS fixture`, [[mainDriver, excluded]]);
+    await db.query("UPDATE analytics_consents SET granted_at = now() - interval '95 days' WHERE user_id = $1", [mainStudent]);
     await db.query(
-      `INSERT INTO meaningful_activity_days (user_id, active_on, role) VALUES
-        ($1, (now() AT TIME ZONE 'Asia/Kolkata')::date - 29, 'student'),
-        ($1, (now() AT TIME ZONE 'Asia/Kolkata')::date - 2, 'student'),
-        ($2, (now() AT TIME ZONE 'Asia/Kolkata')::date - 1, 'driver'),
-        ($3, (now() AT TIME ZONE 'Asia/Kolkata')::date, 'driver'),
-        ($2, (now() AT TIME ZONE 'Asia/Kolkata')::date - 91, 'driver')`,
+      `INSERT INTO meaningful_activity_days (user_id, active_on, role, grant_id)
+       SELECT fixture.id, (now() AT TIME ZONE 'Asia/Kolkata')::date - fixture.days, fixture.role, c.grant_id
+       FROM (VALUES ($1::bigint, 29, 'student'), ($1, 2, 'student'), ($2, 1, 'driver'),
+                    ($3, 0, 'driver'), ($2, 91, 'driver')) AS fixture(id, days, role)
+       JOIN analytics_consents c ON c.user_id = fixture.id`,
       [mainStudent, mainDriver, excluded]
     );
     const metrics = await platformAnalytics(db, analyticsRange({}), [excluded], true);
@@ -287,16 +301,16 @@ describe('platform analytics on migrated PostgreSQL', () => {
   it('reports only exact-day returns from mature, distinct first-observed cohorts as of the selected end', async () => {
     await db.query('DELETE FROM meaningful_activity_days');
     await db.query(
-      `INSERT INTO meaningful_activity_days (user_id, active_on, role)
+      `INSERT INTO meaningful_activity_days (user_id, active_on, role, grant_id)
        SELECT fixture.user_id, (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date - fixture.days_ago,
-              fixture.role
+              fixture.role, consent.grant_id
        FROM (VALUES
          ($1::bigint, 31, 'student'), ($1, 30, 'student'), ($1, 30, 'driver'), ($1, 24, 'student'),
          ($1, 1, 'student'),
          ($2, 8, 'driver'), ($2, 0, 'driver'),
          ($3, 32, 'driver'), ($3, 31, 'driver'), ($3, 2, 'driver'),
          ($4, 40, 'driver'), ($4, 39, 'driver')
-       ) AS fixture(user_id, days_ago, role)`,
+       ) AS fixture(user_id, days_ago, role) LEFT JOIN analytics_consents consent USING (user_id)`,
       [mainStudent, mainDriver, excluded, owner]
     );
     const dates = (await db.query<{ today: string; yesterday: string; from: string; later: string; oldEnd: string }>(
@@ -329,6 +343,26 @@ describe('platform analytics on migrated PostgreSQL', () => {
         { day: 7, eligibleAccounts: 1, returnedAccounts: 1 },
         { day: 30, eligibleAccounts: 0, returnedAccounts: 0 }
       ] } }
+    });
+  });
+
+  it('withdraws only the account’s grant and measurements, requiring CSRF', async () => {
+    const session = await createSession(db, mainStudent, 60_000, 'college');
+    const headers = { origin: ORIGIN, cookie: cookie(session.token) };
+    expect((await fetch(base + '/api/analytics-consent', { method: 'DELETE', headers })).status).toBe(403);
+    expect((await fetch(base + '/api/analytics-consent', { method: 'DELETE',
+      headers: { ...headers, 'x-csrf-token': session.csrfToken }
+    })).status).toBe(204);
+    const config = { analyticsActivityEnabled: true, analyticsExcludedAccountIds: [excluded] };
+    await observeMeaningfulActivity(db, config, { id: mainStudent, role: 'student' });
+    expect((await db.query('SELECT 1 FROM meaningful_activity_days WHERE user_id = $1', [mainStudent])).rowCount).toBe(0);
+    expect((await db.query('SELECT 1 FROM analytics_consents WHERE user_id = $1', [mainDriver])).rowCount).toBe(1);
+    await db.query("UPDATE analytics_eligibility SET expires_at = now() - interval '1 minute' WHERE user_id = $1", [mainDriver]);
+    await observeMeaningfulActivity(db, config, { id: mainDriver, role: 'driver' });
+    expect((await db.query(`SELECT 1 FROM meaningful_activity_days WHERE user_id = $1
+      AND active_on = (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date AND grant_id IS NOT NULL`, [mainDriver])).rowCount).toBe(1);
+    expect(await platformAnalytics(db, analyticsRange({}), [excluded], true)).toMatchObject({
+      engagement: { firstRecordedOn: null, dailyActiveUsers: null }
     });
   });
 

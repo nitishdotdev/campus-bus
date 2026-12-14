@@ -52,6 +52,7 @@ async function createDb(name: string): Promise<void> {
 async function seedGrowthFixtures(url: string, applied: readonly string[]): Promise<void> {
   const feedback = applied.includes('031_feedback.sql');
   const activity = applied.includes('032_meaningful_activity.sql');
+  const consent = applied.includes('033_analytics_consent.sql');
   if (!feedback && !activity) return;
 
   const c = new pg.Client({ connectionString: url });
@@ -71,10 +72,25 @@ async function seedGrowthFixtures(url: string, applied: readonly string[]): Prom
       if (submitted.rowCount !== 1 || withdrawn.rowCount !== 1) throw new Error('Expected two recovery feedback fixtures.');
       console.log('Seeded feedback fixtures: one submitted, one withdrawn.');
     }
+    if (consent) {
+      const eligibility = await c.query(`
+        INSERT INTO public.analytics_eligibility (user_id, attested_at, expires_at)
+        SELECT id, now() - interval '1 minute', now() + interval '1 day'
+        FROM public.users WHERE email IN ('student@campusbus.test', 'driver1@campusbus.test')`);
+      const grants = await c.query(`
+        INSERT INTO public.analytics_consents (user_id, purpose_version)
+        SELECT user_id, 1 FROM public.analytics_eligibility`);
+      if (eligibility.rowCount !== 2 || grants.rowCount !== 2) throw new Error('Expected two recovery analytics grants.');
+      console.log('Seeded analytics consent fixtures: one student and one driver.');
+    }
     if (activity) {
       const observed = await c.query(
-        `INSERT INTO public.meaningful_activity_days (user_id, active_on, role)
-         SELECT id, (now() AT TIME ZONE 'Asia/Kolkata')::date, role FROM public.users
+        consent ? `INSERT INTO public.meaningful_activity_days (user_id, active_on, role, grant_id)
+          SELECT u.id, (now() AT TIME ZONE 'Asia/Kolkata')::date, u.role, c.grant_id
+          FROM public.users u JOIN public.analytics_consents c ON c.user_id = u.id
+          WHERE u.email IN ('student@campusbus.test', 'driver1@campusbus.test')`
+          : `INSERT INTO public.meaningful_activity_days (user_id, active_on, role)
+          SELECT id, (now() AT TIME ZONE 'Asia/Kolkata')::date, role FROM public.users
           WHERE email IN ('student@campusbus.test', 'driver1@campusbus.test')`
       );
       if (observed.rowCount !== 2) throw new Error('Expected a student and a driver recovery activity fixture.');
