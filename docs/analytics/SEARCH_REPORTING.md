@@ -71,7 +71,7 @@ enable the bootstrap in CI or on a preview that uses real secrets.
 For Bing, reuse its registered client and keep the exact HTTPS redirect
 `https://mycampusbus.vercel.app/super-admin/search-authorization`. Do not
 substitute a public token catcher. Authenticate through Super Admin with MFA,
-then open that exact page and request only `Webmaster.read`. The provider's
+then open that exact page and request only `webmaster.read`. The provider's
 initial callback necessarily uses the standard query string with a short-lived
 code and OAuth state; the standalone page immediately removes the query,
 loads no analytics, and does not send a referrer. It does not change the main

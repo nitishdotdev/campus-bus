@@ -10,7 +10,7 @@ export const BING_REDIRECT = ORIGIN + '/super-admin/search-authorization';
 const BING_AUTHORIZE = 'https://www.bing.com/webmasters/oauth/authorize';
 const BING_TOKEN = 'https://www.bing.com/webmasters/oauth/token';
 const BING_API = 'https://www.bing.com/webmaster/api.svc/json/';
-const READ_SCOPE = 'Webmaster.read';
+const READ_SCOPE = 'webmaster.read';
 const STATE_MS = 4 * 60_000;
 const MAX_WINDOW_MS = 60 * 60_000;
 const MAX_PENDING = 16;
@@ -65,8 +65,8 @@ async function requestJson(fetcher: typeof fetch, url: URL | string, init: Reque
 function assertReadScope(scope: string | undefined) {
   // Microsoft's documented successful token response does not include a scope
   // field; OAuth 2.0 permits omission only if scope equals the requested scope.
-  // Reject any explicitly returned scope other than exact Webmaster.read.
-  if (scope !== undefined && scope.trim() !== READ_SCOPE) {
+  // Permit only the exact read scope, in request form or documented display casing.
+  if (scope !== undefined && scope.trim() !== READ_SCOPE && scope.trim() !== 'Webmaster.read') {
     throw fail(403, 'BING_SETUP_SCOPE', 'Bing did not return the exact read-only grant.');
   }
 }

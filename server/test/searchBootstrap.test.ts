@@ -102,7 +102,7 @@ describe('one-time search authorization', () => {
     const { call, start } = await host({ fetcher });
     const url = await start();
     expect(url.origin + url.pathname).toBe('https://www.bing.com/webmasters/oauth/authorize');
-    expect(url.searchParams.get('scope')).toBe('Webmaster.read');
+    expect(url.searchParams.get('scope')).toBe('webmaster.read');
     expect(url.searchParams.get('redirect_uri')).toBe(BING_REDIRECT);
     expect(url.searchParams.has('client_secret')).toBe(false);
     const body = { state: url.searchParams.get('state'), code: 'fixture-code' };
@@ -118,9 +118,18 @@ describe('one-time search authorization', () => {
     expect(fetcher).toHaveBeenCalledTimes(4);
   });
 
+  it.each(['webmaster.read', 'Webmaster.read'])('accepts exact read-only provider echoes: %s', async (scope) => {
+    const { call, start } = await host({ fetcher: provider({ scope }) });
+    const started = await start();
+    const result = await call('/bing/complete', { code: 'fixture-code', state: started.searchParams.get('state') }, { 'x-test-stepup': 'fresh' });
+    expect(result.status).toBe(200);
+  });
+
   it('does not release tokens under a broader grant or identity with additional sites', async () => {
     for (const variant of [
       { scope: 'Webmaster.manage' },
+      { scope: 'webmaster.read webmaster.manage' },
+      { scope: 'WEBMASTER.READ' },
       { sites: [{ Url: property, IsVerified: true }, { Url: 'https://unrelated.example/', IsVerified: true }] },
     ]) {
       const { call, start } = await host({ fetcher: provider(variant) });
