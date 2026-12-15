@@ -78,6 +78,7 @@ test.each([
   ['invalid_client', 401, 'refresh_client_rejected'],
   ['unauthorized_client', 400, 'refresh_client_rejected'],
   ['invalid_grant', 400, 'refresh_grant_rejected'],
+  ['invalid_scope', 400, 'refresh_scope_rejected'],
   ['wrong-client secret-shaped input', 400, 'refresh_http_rejected'],
   ['invalid_grant', 503, 'refresh_http_rejected'],
 ] as const)('classifies only allowlisted error codes: %s (%i)', async (error, status, expected) => {
