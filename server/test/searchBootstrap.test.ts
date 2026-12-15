@@ -37,7 +37,7 @@ async function host(options: Parameters<typeof searchBootstrapRouter>[0] = {}) {
   app.use(csrfGuard(new Set([origin])));
   app.use(searchBootstrapRouter({ now: () => at, env: fixture, ...options }));
   app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    if (err instanceof HttpError) res.status(err.status).json({ code: err.code });
+    if (err instanceof HttpError) res.status(err.status).json({ code: err.code, message: err.message });
     else res.status(500).json({ code: 'UNEXPECTED' });
   });
   const server = app.listen(0, '127.0.0.1');
@@ -138,6 +138,28 @@ describe('one-time search authorization', () => {
       expect(result.status).toBe(403);
       expect(await result.text()).not.toContain('fixture-refresh');
     }
+  });
+
+  it.each([
+    ['invalid_client', 'BING_SETUP_INVALID_CLIENT'],
+    ['invalid_grant', 'BING_SETUP_INVALID_GRANT'],
+    ['invalid_scope', 'BING_SETUP_INVALID_SCOPE'],
+    ['private-provider-error', 'BING_SETUP_PROVIDER_ERROR'],
+    ['timeout-fixture', 'BING_SETUP_TIMEOUT'],
+    ['network-fixture', 'BING_SETUP_NETWORK'],
+  ])('returns fixed token diagnostics without raw data: %s', async (fixtureError, expectedCode) => {
+    const fetcher = vi.fn<typeof fetch>(async () => {
+      if (fixtureError === 'timeout-fixture') throw new DOMException('private response detail', 'TimeoutError');
+      if (fixtureError === 'network-fixture') throw new TypeError('private response detail');
+      return Response.json({ error: fixtureError, error_description: 'private response detail' }, { status: 400 });
+    });
+    const { call, start } = await host({ fetcher });
+    const started = await start();
+    const result = await call('/bing/complete', { code: 'fixture-code', state: started.searchParams.get('state') }, { 'x-test-stepup': 'fresh' });
+    const body = await result.json();
+    expect(body.code).toBe(expectedCode);
+    expect(body.message).not.toContain('private');
+    expect(fetcher).toHaveBeenCalledOnce();
   });
 
   it('never replaces a set Bing token; returns a Google preflight summary only after step-up', async () => {

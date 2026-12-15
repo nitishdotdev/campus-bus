@@ -34,9 +34,32 @@ const refreshSchema = z.object({
 });
 const reportSchema = z.object({ d: z.array(z.unknown()).max(500) });
 
+function tokenFailure(body: unknown) {
+  const label = typeof body === 'object' && body !== null && 'error' in body ? body.error : undefined;
+  switch (label) {
+    case 'invalid_client': return fail(403, 'BING_SETUP_INVALID_CLIENT', 'Bing rejected the OAuth client (invalid_client).');
+    case 'invalid_grant': return fail(403, 'BING_SETUP_INVALID_GRANT', 'Bing rejected the OAuth grant (invalid_grant).');
+    case 'invalid_scope': return fail(403, 'BING_SETUP_INVALID_SCOPE', 'Bing rejected the requested scope (invalid_scope).');
+    default: return fail(502, 'BING_SETUP_PROVIDER_ERROR', 'Bing returned an authorization error (provider_error).');
+  }
+}
+
+function requestFailure(err: unknown) {
+  return err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
+    ? fail(504, 'BING_SETUP_TIMEOUT', 'The Bing request timed out (timeout).')
+    : fail(502, 'BING_SETUP_NETWORK', 'The Bing connection failed (network_error).');
+}
+
 async function requestJson(fetcher: typeof fetch, url: URL | string, init: RequestInit): Promise<unknown> {
-  const response = await fetcher(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(6000) });
-  if (!response.ok || !response.body || Number(response.headers.get('content-length')) > MAX_PROVIDER_BYTES) {
+  let response: Response;
+  try {
+    response = await fetcher(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(6000) });
+  } catch (err) {
+    throw requestFailure(err);
+  }
+  const tokenEndpoint = url === BING_TOKEN;
+  if ((!response.ok && (!tokenEndpoint || response.status === 429)) || !response.body ||
+      Number(response.headers.get('content-length')) > MAX_PROVIDER_BYTES) {
     await response.body?.cancel().catch(() => undefined);
     if (response.status === 429) throw fail(429, 'BING_SETUP_THROTTLED', 'Bing temporarily throttled the verification. Try again later.');
     if ([400, 401, 403].includes(response.status)) {
@@ -49,13 +72,22 @@ async function requestJson(fetcher: typeof fetch, url: URL | string, init: Reque
   let bytes = 0, content = '';
   try {
     while (true) {
-      const result = await reader.read();
+      const result = await reader.read().catch((err: unknown) => { throw requestFailure(err); });
       if (result.done) break;
       bytes += result.value.byteLength;
-      if (bytes > MAX_PROVIDER_BYTES) throw new Error('oversized response');
+      if (bytes > MAX_PROVIDER_BYTES) throw tokenFailure(null);
       content += decoder.decode(result.value, { stream: true });
     }
-    return JSON.parse(content + decoder.decode());
+    let body: unknown;
+    try {
+      body = JSON.parse(content + decoder.decode());
+    } catch {
+      throw tokenFailure(null);
+    }
+    if (tokenEndpoint && (!response.ok || (typeof body === 'object' && body !== null && 'error' in body))) {
+      throw tokenFailure(body);
+    }
+    return body;
   } finally {
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
