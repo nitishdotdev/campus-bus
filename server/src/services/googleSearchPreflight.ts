@@ -5,7 +5,9 @@ const SITES = 'https://www.googleapis.com/webmasters/v3/sites';
 const READ = SITES + '/' + encodeURIComponent(PROPERTY) + '/searchAnalytics/query';
 const LIMIT = 8;
 
-type Failure = 'credentials_missing' | 'refresh_failed' | 'scope_unverified' |
+type RefreshFailure = 'refresh_client_rejected' | 'refresh_grant_rejected' | 'refresh_timeout' |
+  'refresh_network_error' | 'refresh_malformed_response' | 'refresh_http_rejected';
+type Failure = 'credentials_missing' | RefreshFailure | 'scope_unverified' |
   'property_check_failed' | 'property_unavailable' | 'property_not_isolated' | 'report_read_failed';
 type Result = { status: Failure } | { status: 'verified'; hasRows: boolean; rowCount: number };
 type Options = { env?: NodeJS.ProcessEnv; fetcher?: typeof fetch; now?: () => number };
@@ -24,6 +26,39 @@ async function request(fetcher: typeof fetch, url: string, init: RequestInit) {
   return undefined;
 }
 
+async function refreshAccess(fetcher: typeof fetch, body: URLSearchParams): Promise<
+  { token: Record<string, unknown> } | { status: RefreshFailure }
+> {
+  const signal = AbortSignal.timeout(5000);
+  let response: Response;
+  try {
+    response = await fetcher(TOKEN, { method: 'POST', body, redirect: 'error', signal });
+  } catch (error) {
+    return { status: signal.aborted || (error instanceof Error && error.name === 'TimeoutError')
+      ? 'refresh_timeout' : 'refresh_network_error' };
+  }
+  if (!response.ok && response.status !== 400 && response.status !== 401) {
+    return { status: 'refresh_http_rejected' };
+  }
+  let payload: Record<string, unknown> | undefined;
+  try {
+    payload = record(await response.json());
+  } catch {
+    return { status: signal.aborted ? 'refresh_timeout'
+      : response.ok ? 'refresh_malformed_response' : 'refresh_http_rejected' };
+  }
+  if (!response.ok) {
+    // Map only exact documented identifiers. Never forward descriptions, raw
+    // responses, URLs, credentials, or provider-specific fields.
+    if (payload?.error === 'invalid_client' || payload?.error === 'unauthorized_client') {
+      return { status: 'refresh_client_rejected' };
+    }
+    if (payload?.error === 'invalid_grant') return { status: 'refresh_grant_rejected' };
+    return { status: 'refresh_http_rejected' };
+  }
+  return payload ? { token: payload } : { status: 'refresh_malformed_response' };
+}
+
 export async function preflightGoogleSearch({
   env = process.env, fetcher = fetch, now = Date.now,
 }: Options = {}): Promise<Result> {
@@ -31,14 +66,15 @@ export async function preflightGoogleSearch({
   const secret = env.SEARCH_GOOGLE_CLIENT_SECRET?.trim();
   const refresh = env.SEARCH_GOOGLE_REFRESH_TOKEN?.trim();
   if (!id || !secret || !refresh) return { status: 'credentials_missing' };
-  const token = await request(fetcher, TOKEN, {
-    method: 'POST',
-    body: new URLSearchParams({ client_id: id, client_secret: secret, refresh_token: refresh, grant_type: 'refresh_token' }),
-  });
-  const access = token?.access_token;
+  const refreshed = await refreshAccess(fetcher, new URLSearchParams({
+    client_id: id, client_secret: secret, refresh_token: refresh, grant_type: 'refresh_token',
+  }));
+  if ('status' in refreshed) return refreshed;
+  const { token } = refreshed;
+  const access = token.access_token;
   if (typeof access !== 'string' || !/^[A-Za-z0-9._~+/-]+=*$/.test(access) ||
-      typeof token?.token_type !== 'string' || token.token_type.toLowerCase() !== 'bearer') {
-    return { status: 'refresh_failed' };
+      typeof token.token_type !== 'string' || token.token_type.toLowerCase() !== 'bearer') {
+    return { status: 'refresh_malformed_response' };
   }
   // Scope can be omitted on a refresh response. That is not affirmative proof.
   // Do not send a token as a query parameter to a tokeninfo endpoint.
