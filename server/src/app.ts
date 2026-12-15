@@ -20,6 +20,8 @@ import { superAdminRouter } from './routes/superAdmin.js';
 import { platformOperationsRouter } from './routes/platformOperations.js';
 import type { createSearchIntelligence } from './services/searchIntelligence.js';
 import { platformAnalyticsRouter } from './routes/platformAnalytics.js';
+import { preflightGoogleSearch } from './services/googleSearchPreflight.js';
+import { searchBootstrapRouter } from './routes/searchBootstrap.js';
 import { feedbackRouter } from './routes/feedback.js';
 import { analyticsConsentRouter } from './routes/analyticsConsent.js';
 import { platformFleetRouter } from './routes/platformFleet.js';
@@ -253,6 +255,7 @@ export function createApp(opts: AppOptions): express.Express {
   app.use('/api/super-admin', platformFleetRouter(db, config.thresholds));
   app.use('/api/super-admin', platformOperationsRouter(db, hub, config));
   app.use('/api/super-admin', platformAnalyticsRouter(db, config, opts.readSearch));
+  app.use('/api/super-admin', searchBootstrapRouter({ googlePreflight: preflightGoogleSearch }));
   app.use('/api', feedbackRouter(db));
   app.use('/api', analyticsConsentRouter(db, config));
   app.use('/api/driver', driverRouter({ db, config, hub, limits }));
