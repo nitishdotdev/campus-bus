@@ -3,15 +3,43 @@
 const callbackPath = '/super-admin/search-authorization';
 const endpoint = '/api/super-admin/search-authorization';
 const wasReturn = !!location.search;
+let returnReason = 'invalid_callback';
 let reply = (() => {
   const params = new URLSearchParams(location.search);
   if (wasReturn) history.replaceState(null, '', callbackPath);
-  const code = params.get('code');
-  const state = params.get('state');
-  return params.getAll('code').length === 1 && params.getAll('state').length === 1
-    && !params.has('error') && /^[A-Za-z0-9._~+/=-]{1,2048}$/.test(code ?? '')
-    && /^[A-Za-z0-9_-]{43}$/.test(state ?? '') ? { code, state } : null;
+  const codes = params.getAll('code');
+  const states = params.getAll('state');
+  const errors = params.getAll('error');
+  if (errors.length) {
+    if (errors.length === 1 && !codes.length) {
+      switch (errors[0]) {
+        case 'access_denied': returnReason = 'provider_denied'; break;
+        case 'invalid_scope': returnReason = 'provider_invalid_scope'; break;
+        case 'redirect_uri_mismatch': returnReason = 'provider_redirect_mismatch'; break;
+        case 'unauthorized_client': returnReason = 'provider_unauthorized_client'; break;
+        default: returnReason = 'provider_error';
+      }
+    } else returnReason = 'provider_error';
+    return null;
+  }
+  if (codes.length > 1 || states.length > 1) return null;
+  const validCode = /^[A-Za-z0-9._~+/=-]{1,2048}$/.test(codes[0] ?? '');
+  const validState = /^[A-Za-z0-9_-]{43}$/.test(states[0] ?? '');
+  if (!states.length && validCode) returnReason = 'missing_state';
+  else if (!codes.length && validState) returnReason = 'missing_code';
+  else if (validCode && validState) return { code: codes[0], state: states[0] };
+  return null;
 })();
+const returnMessages = {
+  provider_denied: 'Bing authorization was not approved (provider_denied).',
+  provider_invalid_scope: 'Bing rejected the requested scope (provider_invalid_scope).',
+  provider_redirect_mismatch: 'Bing rejected the registered callback (provider_redirect_mismatch).',
+  provider_unauthorized_client: 'Bing rejected the OAuth client (provider_unauthorized_client).',
+  provider_error: 'Bing returned an authorization error (provider_error).',
+  missing_state: 'Bing did not return the required request binding (missing_state).',
+  missing_code: 'Bing did not return an authorization code (missing_code).',
+  invalid_callback: 'Bing returned an invalid authorization response (invalid_callback).',
+};
 
 const status = document.getElementById('status');
 const form = document.getElementById('authorize');
@@ -118,7 +146,7 @@ try {
   google.hidden = !checks.googleReady;
   form.hidden = begin.hidden && finish.hidden && google.hidden;
   status.textContent = reply ? 'Confirm your identity to verify Bing’s read-only grant.'
-    : wasReturn ? 'Bing did not return a usable authorization. Start again if needed.'
+    : wasReturn ? returnMessages[returnReason]
     : form.hidden ? 'No search authorization action is available.' : 'Choose an authorization action.';
 } catch {
   status.textContent = 'Search authorization is inactive or requires a current Super Admin session.';
