@@ -5,7 +5,7 @@ const SITES = 'https://www.googleapis.com/webmasters/v3/sites';
 const READ = SITES + '/' + encodeURIComponent(PROPERTY) + '/searchAnalytics/query';
 const LIMIT = 8;
 
-type RefreshFailure = 'refresh_client_rejected' | 'refresh_grant_rejected' | 'refresh_timeout' |
+type RefreshFailure = 'refresh_client_rejected' | 'refresh_grant_rejected' | 'refresh_scope_rejected' | 'refresh_timeout' |
   'refresh_network_error' | 'refresh_malformed_response' | 'refresh_http_rejected';
 type Failure = 'credentials_missing' | RefreshFailure | 'scope_unverified' |
   'property_check_failed' | 'property_unavailable' | 'property_not_isolated' | 'report_read_failed';
@@ -54,6 +54,7 @@ async function refreshAccess(fetcher: typeof fetch, body: URLSearchParams): Prom
       return { status: 'refresh_client_rejected' };
     }
     if (payload?.error === 'invalid_grant') return { status: 'refresh_grant_rejected' };
+    if (payload?.error === 'invalid_scope') return { status: 'refresh_scope_rejected' };
     return { status: 'refresh_http_rejected' };
   }
   return payload ? { token: payload } : { status: 'refresh_malformed_response' };
