@@ -109,18 +109,30 @@ test('small-screen section picker keeps the same destinations and browser histor
   await expect(picker).toHaveValue('colleges');
   const go = nav.getByRole('button', { name: 'Go', exact: true });
   await expect(nav.getByRole('button')).toHaveCount(1);
-  const destinations = [
-    ['overview', 'Overview'], ['analytics', 'Analytics'], ['feedback', 'Feedback'],
-    ['colleges', 'Colleges'], ['accounts', 'Accounts'], ['fleet', 'Fleet'],
-    ['routes', 'Routes and schedules'], ['trips', 'Trips'], ['assignments', 'Assignments'],
-    ['incidents', 'Incidents'], ['announcements', 'Announcements'], ['audit', 'Audit log'],
-    ['system-health', 'System health'], ['settings', 'Settings']
-  ] as const;
-  const labels = destinations.map(([, label]) => label);
+  const groups: ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, string]>]> = [
+    ['Operations', [
+      ['overview', 'Overview'], ['incidents', 'Incidents'], ['system-health', 'System health'], ['fleet', 'Fleet']
+    ]],
+    ['Campus management', [
+      ['colleges', 'Colleges'], ['accounts', 'Accounts'], ['routes', 'Routes and schedules'],
+      ['trips', 'Trips'], ['assignments', 'Assignments'], ['announcements', 'Announcements']
+    ]],
+    ['Growth', [['analytics', 'Analytics'], ['feedback', 'Feedback']]],
+    ['Security and settings', [['audit', 'Audit log'], ['settings', 'Settings']]]
+  ];
+  const destinations = groups.flatMap(([, items]) => items.map(([value, label]) => ({ value, label })));
+  const labels = destinations.map(({ label }) => label);
   const options = picker.getByRole('option');
   await expect(options).toHaveText(labels);
   expect(await options.evaluateAll((elements) => elements.map((element) => (element as HTMLOptionElement).value)))
-    .toEqual(destinations.map(([value]) => value));
+    .toEqual(destinations.map(({ value }) => value));
+  const mobileGroups = picker.locator('optgroup');
+  await expect(mobileGroups).toHaveCount(groups.length);
+  for (const [index, [name, items]] of groups.entries()) {
+    const group = mobileGroups.nth(index);
+    await expect(group).toHaveAttribute('label', name);
+    await expect(group.getByRole('option')).toHaveText(items.map(([, label]) => label));
+  }
   await expect(page.getByRole('button', { name: 'Manage Demo College' })).toBeVisible();
   expect((await picker.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect((await go.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -144,6 +156,10 @@ test('small-screen section picker keeps the same destinations and browser histor
   await page.setViewportSize({ width: 1024, height: 800 });
   await expect(picker).toBeHidden();
   await expect(nav.getByRole('button')).toHaveText(labels);
+  for (const [name, items] of groups) {
+    await expect(nav.getByRole('group', { name, exact: true }).getByRole('button'))
+      .toHaveText(items.map(([, label]) => label));
+  }
   await expect(nav.getByRole('button', { name: 'Colleges', exact: true })).toHaveAttribute('aria-current', 'page');
 });
 
