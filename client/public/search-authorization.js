@@ -76,7 +76,7 @@ async function finishVerification(action) {
     const response = await request(endpoint + '/bing/start', {});
     const url = new URL(response.authorize);
     if (url.origin !== 'https://www.bing.com' || url.pathname !== '/webmasters/oauth/authorize'
-      || url.searchParams.get('scope') !== 'Webmaster.read') throw new Error('Bing authorization URL could not be verified.');
+      || url.searchParams.get('scope') !== 'webmaster.read') throw new Error('Bing authorization URL could not be verified.');
     location.assign(url.href);
   } else if (action === 'finish') {
     if (!reply) throw new Error('This Bing authorization has expired. Start again.');
