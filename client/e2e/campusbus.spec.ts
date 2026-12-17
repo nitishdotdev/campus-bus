@@ -3,6 +3,7 @@ import { expect, test, type Browser, type BrowserContext, type Locator, type Pag
 import { accessibilityScan } from './support/accessibility';
 import { DENY_GEOLOCATION, REBASE_FIX_TIMESTAMPS, isChromium } from './support/gps';
 import { clientContextOptions } from './support/client';
+import { holdAtStop, sendGpsFix } from './support/trip';
 
 /** End Trip opens a confirmation dialog; the first End Trip control is the dashboard's. */
 async function confirmEndTrip(page: Page): Promise<void> {
@@ -72,20 +73,6 @@ async function busBadge(page: Page, code: string): Promise<string> {
   return (await row.locator('.badge').textContent())?.trim() ?? '';
 }
 
-/**
- * Keeps the simulated bus inside a stop's 50 m radius for holdMs. Each step moves it between the stop
- * and a point about 8 m north (0.00007 degrees of latitude), so every reading is a new fix inside the radius.
- */
-async function holdAtStop(driver: { context: BrowserContext; page: Page }, stop: { lat: number; lng: number }, holdMs: number): Promise<void> {
-  const nudged = { lat: stop.lat + 0.00007, lng: stop.lng };
-  let step = 0;
-  for (let elapsed = 0; elapsed < holdMs; elapsed += 3_000) {
-    await driver.context.setGeolocation(geo(step % 2 === 0 ? stop : nudged));
-    await driver.page.waitForTimeout(3_000);
-    step++;
-  }
-}
-
 test.describe('CampusBus end to end', () => {
   test('driver starts a trip; student and admin see the bus move; stale, recovery and end-of-trip states', async ({ browser }) => {
     test.setTimeout(360_000);
@@ -138,11 +125,11 @@ test.describe('CampusBus end to end', () => {
       const first = await markerTransform(student.page, 'CB-01');
       const initialAdminPosition = await markerTransform(admin.page, 'CB-01');
 
-      // Drive along the route: each step is one telemetry interval (5 s) plus margin.
+      // Drive along the route, advancing only after the server accepts each reported fix.
       const path = densify(ROUTE_A);
+      await driver.page.bringToFront();
       for (const p of path.slice(1, 7)) {
-        await driver.context.setGeolocation(geo(p));
-        await driver.page.waitForTimeout(5_800);
+        await sendGpsFix(driver, p);
       }
       await expect.poll(async () => (await markerTransform(student.page, 'CB-01')) !== first, { timeout: 20_000 }).toBeTruthy();
       const moved = await markerTransform(student.page, 'CB-01');
@@ -216,15 +203,14 @@ test.describe('CampusBus end to end', () => {
       // The trip starts at Main Gate. Holding inside its radius for longer than the e2e dwell (2 s) confirms the stop.
       await driver.context.setGeolocation(geo(ROUTE_A[0]!));
       await expect.poll(() => busBadge(student.page, 'CB-01'), { timeout: 30_000 }).toBe('Live');
-      await holdAtStop(driver, ROUTE_A[0]!, 14_000);
+      await holdAtStop(driver, ROUTE_A[0]!, 1);
       await expect(student.page.locator('.bus-row', { hasText: 'CB-01' })).toContainText('Hostel Block (placeholder)', { timeout: 30_000 });
 
       // Drive to Hostel Block in steps the server accepts (no jump faster than the plausibility ceiling), then hold there.
       for (const p of densify(ROUTE_A.slice(0, 2)).slice(1)) {
-        await driver.context.setGeolocation(geo(p));
-        await driver.page.waitForTimeout(5_800);
+        await sendGpsFix(driver, p);
       }
-      await holdAtStop(driver, ROUTE_A[1]!, 14_000);
+      await holdAtStop(driver, ROUTE_A[1]!, 2);
       const studentRow = student.page.locator('.bus-row', { hasText: 'CB-01' });
       await expect(studentRow).toContainText('Library (placeholder)', { timeout: 30_000 });
       await expect(studentRow).not.toContainText('Hostel Block (placeholder)');

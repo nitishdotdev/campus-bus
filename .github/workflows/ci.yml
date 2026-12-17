@@ -1,5 +1,5 @@
 # Release gate. Every pull request and every push to main runs all of these steps against
-# PostgreSQL 16 and Chromium. The production workflow starts only after this passes on main.
+# PostgreSQL 16 and all three browsers. Production can start only after this passes on main.
 name: CI
 
 on:
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -61,18 +61,14 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Production build
-        run: |
-          npm run build
-          test "$(cat server/dist/release-revision)" = "$GITHUB_SHA"
-
-      - name: Verify Vercel production build and source-map policy
+      - name: Build and verify the production release
         env:
           VERCEL_ENV: production
           VITE_SOCKET_URL: https://campus-bus-klef.onrender.com
           VITE_RELEASE_REVISION: ${{ github.sha }}
         run: |
-          npm run build:web
+          npm run build
+          test "$(cat server/dist/release-revision)" = "$GITHUB_SHA"
           test -z "$(find client/dist -name '*.map' -print -quit)"
           grep -F 'wss://campus-bus-klef.onrender.com' client/dist/index.html
           grep -F "name=\"campusbus-revision\" content=\"$GITHUB_SHA\"" client/dist/index.html
@@ -98,22 +94,11 @@ jobs:
         working-directory: client
         run: npx playwright install --with-deps chromium
 
+      - name: Test the required browser result gate
+        run: node --test scripts/require-browser-results.test.mjs
+
       - name: Browser smoke for prerendered production HTML
         run: node client/scripts/seo-smoke.mjs
-
-      - name: Browser end-to-end and accessibility tests (Chromium)
-        env:
-          CAMPUSBUS_CAPTURE: '1'
-        run: npm run test:e2e -w @campusbus/client
-
-      - name: Store synthetic dashboard screenshots
-        if: always() && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: dashboard-evidence
-          path: client/dashboard-evidence/*.jpg
-          retention-days: 7
-          if-no-files-found: warn
 
       # The sign-in regression was intermittent in CI, so one green run is not evidence. Each pass below is a
       # separate Playwright process, with its own database reset and server start. No retries are used.
@@ -121,7 +106,10 @@ jobs:
         run: |
           for run in 1 2 3; do
             echo "Independent run $run of 3"
-            npm run test:e2e -w @campusbus/client -- e2e/live-connection.spec.ts e2e/auth-session-race.spec.ts
+            report="$RUNNER_TEMP/signin-$run.json"
+            PLAYWRIGHT_JSON_OUTPUT_FILE="$report" npm run test:e2e -w @campusbus/client -- \
+              --forbid-only --reporter=list,json e2e/live-connection.spec.ts e2e/auth-session-race.spec.ts
+            node scripts/require-browser-results.mjs "$report"
           done
 
       - name: Production dependency audit
@@ -183,9 +171,9 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # Firefox and WebKit run the same browser suite as Chromium, each in its own job with the official
-  # Playwright binaries for the pinned Playwright version. A failure in either blocks the release.
-  browsers:
+  # Keep one worker per runner: tests share a disposable database and application.
+  # File-level shards run on separate runners, each with its own Postgres and servers.
+  browser-shards:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -201,7 +189,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox, webkit]
+        browser: [chromium, firefox, webkit]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
 
@@ -210,27 +199,78 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      # Playwright global setup creates the database through node-postgres.
       - name: Install from lockfile
         run: npm ci
 
       - name: Build shared domain rules
         run: npm run build -w @campusbus/shared
 
-      - name: Install ${{ matrix.browser }} and its system dependencies
+      - name: Install browser and system dependencies
         working-directory: client
         run: npx playwright install --with-deps ${{ matrix.browser }}
 
-      - name: Browser end-to-end and accessibility tests (${{ matrix.browser }})
+      - name: Browser end-to-end and accessibility tests
         working-directory: client
-        run: npx playwright test --project=${{ matrix.browser }}
+        env:
+          CAMPUSBUS_CAPTURE: ${{ matrix.browser == 'chromium' && '1' || '' }}
+        run: |
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/browser-inventory.json" \
+            npx playwright test --forbid-only --list --reporter=json --project=${{ matrix.browser }}
+          node ../scripts/plan-browser-shard.mjs "$RUNNER_TEMP/browser-inventory.json" ${{ matrix.shard }} \
+            "$RUNNER_TEMP/browser-files.txt" "$RUNNER_TEMP/browser-expected.json"
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/campusbus-browser-shard.json" \
+            npx playwright test --forbid-only --reporter=list,json --project=${{ matrix.browser }} \
+              --test-list "$RUNNER_TEMP/browser-files.txt"
+
+      - name: Require a complete browser test result
+        run: node scripts/require-browser-results.mjs "$RUNNER_TEMP/campusbus-browser-shard.json" "$RUNNER_TEMP/browser-expected.json"
+
+      - name: Store synthetic dashboard screenshots
+        if: always() && github.event_name == 'pull_request' && matrix.browser == 'chromium'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-evidence-shard-${{ matrix.shard }}
+          path: client/dashboard-evidence/*.jpg
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-${{ matrix.browser }}
+          name: playwright-report-${{ matrix.browser }}-${{ matrix.shard }}
           path: |
             client/playwright-report
             client/test-results
           if-no-files-found: ignore
+
+  # Preserve the original required check contexts. Fail closed on failed,
+  # cancelled or skipped dependencies; no shard may silently bypass a gate.
+  verify:
+    needs: [checks, browser-shards]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all verification and browser shards
+        env:
+          STATIC_RESULT: ${{ needs.checks.result }}
+          BROWSER_RESULT: ${{ needs.browser-shards.result }}
+        run: |
+          test "$STATIC_RESULT" = success
+          test "$BROWSER_RESULT" = success
+
+  browsers:
+    needs: [browser-shards]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - name: Require complete browser matrix
+        env:
+          BROWSER_RESULT: ${{ needs.browser-shards.result }}
+        run: test "$BROWSER_RESULT" = success

@@ -44,6 +44,15 @@ async function overflowOffenders(page: Page): Promise<string[]> {
   });
 }
 
+/** Wait for loading indicators, fonts and two frames before measuring overflow or running axe. */
+async function waitForLayout(page: Page): Promise<void> {
+  await expect(page.locator('main [role="status"]:visible').filter({ hasText: /^Loading\b/i })).toHaveCount(0);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+}
+
 async function seriousViolations(page: Page): Promise<string[]> {
   const r = await accessibilityScan(page).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
   return r.violations
@@ -66,7 +75,7 @@ for (const width of WIDTHS) {
       for (const path of ['/student', '/student/routes/1']) {
         await page.goto(path);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        await page.waitForTimeout(500);
+        await waitForLayout(page);
         problems.push(...(await overflowOffenders(page)).map((o) => `${path} ${o}`));
         problems.push(...(await seriousViolations(page)).map((v) => `${path} ${v}`));
       }
@@ -92,7 +101,7 @@ for (const width of WIDTHS) {
       for (const path of ['/admin', '/admin/buses', '/admin/drivers', '/admin/students', '/admin/routes', '/admin/assignments', '/admin/alerts']) {
         await page.goto(path);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        await page.waitForTimeout(300);
+        await waitForLayout(page);
         problems.push(...(await overflowOffenders(page)).map((o) => `${path} ${o}`));
         problems.push(...(await seriousViolations(page)).map((v) => `${path} ${v}`));
       }
