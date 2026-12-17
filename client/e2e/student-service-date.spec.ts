@@ -19,6 +19,49 @@ test('next departure follows the selected service day and never advertises a pas
   await expect(page.getByText('No scheduled departures match these filters.')).toBeVisible();
 });
 
+test('phone schedules keep the date and search accessible without opening extra filters', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-14T06:30:00+05:30'));
+  await page.goto('/demo/student/schedules');
+  const toolbar = page.getByRole('search', { name: 'Filter schedules' });
+  const toggle = toolbar.getByRole('button', { name: /^Filters/ });
+  const date = toolbar.getByLabel('Service date', { exact: true });
+  const day = toolbar.getByLabel('Day', { exact: true });
+  const next = page.getByText(/^Next published departure/);
+
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(toolbar.getByLabel('View', { exact: true })).toBeVisible();
+    await expect(toolbar.getByRole('searchbox', { name: 'Search', exact: true })).toBeVisible();
+    await expect(date).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(day).toBeHidden();
+    await expect(page.locator('.nb-schedule-card').first()).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+
+  await date.fill('2026-12-15');
+  await expect(next).toContainText('Tue at');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  await expect(toolbar.getByLabel('Route', { exact: true })).toBeFocused();
+  await day.selectOption('3');
+  await expect(page.getByText('No scheduled departures match these filters.')).toBeVisible();
+
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAccessibleName('Filters (1 active)');
+  await expect(day).toBeHidden();
+  await expect(page.getByText('No scheduled departures match these filters.')).toBeVisible();
+  await toggle.press('Enter');
+  await expect(day).toHaveValue('3');
+  await toolbar.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(day).toHaveValue('');
+  await expect(date).toHaveValue('');
+  await expect(next).toContainText('Today');
+});
+
 test('student route catalog outage is distinct from a missing route', async ({ page }) => {
   await page.goto('/signin?role=student');
   await page.getByLabel('Email').fill('student@campusbus.test');
