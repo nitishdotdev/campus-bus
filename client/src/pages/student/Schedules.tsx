@@ -22,6 +22,10 @@ function serviceTime(now: number) {
 export function SchedulesPage() {
   const p = usePath();
   const filterId = useId();
+  // Start compact on phones, but keep the full toolbar visible on desktop.
+  const [filtersOpen, setFiltersOpen] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches
+  );
   const { routes, routesError, savedRoutes, savedRoutesError } = useStudent();
   const fleet = useAccessibleFleet(routes);
   const linked = useApiData<{ trips: LinkedTrip[] }>('/api/scheduled-trips');
@@ -85,6 +89,7 @@ export function SchedulesPage() {
       (row.offset === best.offset && row.schedule.departureTime < best.schedule.departureTime) ? row : best, undefined
   );
   const stops = [...new Set(routeList.flatMap((route) => route.stops.map((stop) => stop.name)))].sort();
+  const extraFilterCount = [routeFilter, busFilter, dayFilter, stopFilter, savedOnly].filter(Boolean).length;
 
   return (
     <section className="nb-page" aria-labelledby="schedules-title">
@@ -92,29 +97,40 @@ export function SchedulesPage() {
       <p className="nb-muted">All times in IST. Upcoming departures cover the next 14 days.</p>
       {next && notices.data && !notices.error && <p className="nb-tag nb-tag-yellow">Next published departure · {next.route.name} · {next.offset === 0 ? 'Today' : ISO_DAY_SHORT[(today - 1 + next.offset) % 7]} at {next.schedule.departureTime}{next.offset > 0 && ` · ${dates[next.offset]}`}</p>}
       <ServiceNoticeList service={notices} routeId={routeFilter ? Number(routeFilter) : undefined} />
-      <div className="nb-toolbar nb-toolbar-filters" role="search" aria-label="Filter schedules">
-        <div className="nb-field"><label htmlFor={`${filterId}-view`}>View</label><select id={`${filterId}-view`} value={period} onChange={(e) => setPeriod(e.target.value)}>
-          <option value="weekly">Weekly schedules</option><option value="today">Today</option><option value="upcoming">Upcoming departures</option>
-        </select></div>
-        <label className="nb-field"><span>Search</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
-        <div className="nb-field"><label htmlFor={`${filterId}-route`}>Route</label><select id={`${filterId}-route`} value={routeFilter} onChange={(e) => setRouteFilter(e.target.value)}>
-          <option value="">All routes</option>{routeList.map((route) => <option key={route.id} value={route.id}>{route.name}</option>)}
-        </select></div>
-        <div className="nb-field"><label htmlFor={`${filterId}-bus`}>Bus</label><select id={`${filterId}-bus`} value={busFilter} onChange={(e) => setBusFilter(e.target.value)}>
-          <option value="">All buses</option>{fleet.buses.map((bus) => <option key={bus.busId} value={bus.busId}>{bus.busCode}</option>)}
-        </select></div>
-        <label className="nb-field"><span>Service date</span><input type="date" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} /></label>
-        <div className="nb-field"><label htmlFor={`${filterId}-day`}>Day</label><select id={`${filterId}-day`} value={dayFilter} onChange={(e) => setDayFilter(e.target.value)}>
-          <option value="">Any day</option>{ISO_DAY_SHORT.map((day, index) => <option key={day} value={index + 1}>{day}</option>)}
-        </select></div>
-        <div className="nb-field"><label htmlFor={`${filterId}-stop`}>Boarding stop</label><select id={`${filterId}-stop`} value={stopFilter} onChange={(e) => setStopFilter(e.target.value)}>
-          <option value="">Any stop</option>{stops.map((stop) => <option key={stop}>{stop}</option>)}
-        </select></div>
-        <label className="nb-check"><input type="checkbox" checked={savedOnly} disabled={!savedRoutes} onChange={(e) => setSavedOnly(e.target.checked)} /> <span>Saved routes only</span></label>
-        <button className="nb-btn" type="button" onClick={() => {
-          setPeriod('weekly'); setQuery(''); setRouteFilter(''); setBusFilter('');
-          setDayFilter(''); setDateFilter(''); setStopFilter(''); setSavedOnly(false);
-        }}>Reset filters</button>
+      <div className="nb-bus-search" role="search" aria-label="Filter schedules">
+        <div className="nb-toolbar nb-toolbar-filters">
+          <div className="nb-field"><label htmlFor={`${filterId}-view`}>View</label><select id={`${filterId}-view`} value={period} onChange={(e) => setPeriod(e.target.value)}>
+            <option value="weekly">Weekly schedules</option><option value="today">Today</option><option value="upcoming">Upcoming departures</option>
+          </select></div>
+          <label className="nb-field"><span>Search</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+          <label className="nb-field"><span>Service date</span><input type="date" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} /></label>
+        </div>
+        <div>
+          <button type="button" className="nb-bus-filter-toggle" aria-expanded={filtersOpen}
+            aria-controls={`${filterId}-extra`} onClick={() => setFiltersOpen(open => !open)}>
+            <span aria-hidden="true">{filtersOpen ? '▾' : '▸'}</span>
+            Filters{extraFilterCount > 0 && ` (${extraFilterCount} active)`}
+          </button>
+          <div id={`${filterId}-extra`} className="nb-toolbar nb-toolbar-filters" hidden={!filtersOpen}>
+            <div className="nb-field"><label htmlFor={`${filterId}-route`}>Route</label><select id={`${filterId}-route`} value={routeFilter} onChange={(e) => setRouteFilter(e.target.value)}>
+              <option value="">All routes</option>{routeList.map((route) => <option key={route.id} value={route.id}>{route.name}</option>)}
+            </select></div>
+            <div className="nb-field"><label htmlFor={`${filterId}-bus`}>Bus</label><select id={`${filterId}-bus`} value={busFilter} onChange={(e) => setBusFilter(e.target.value)}>
+              <option value="">All buses</option>{fleet.buses.map((bus) => <option key={bus.busId} value={bus.busId}>{bus.busCode}</option>)}
+            </select></div>
+            <div className="nb-field"><label htmlFor={`${filterId}-day`}>Day</label><select id={`${filterId}-day`} value={dayFilter} onChange={(e) => setDayFilter(e.target.value)}>
+              <option value="">Any day</option>{ISO_DAY_SHORT.map((day, index) => <option key={day} value={index + 1}>{day}</option>)}
+            </select></div>
+            <div className="nb-field"><label htmlFor={`${filterId}-stop`}>Boarding stop</label><select id={`${filterId}-stop`} value={stopFilter} onChange={(e) => setStopFilter(e.target.value)}>
+              <option value="">Any stop</option>{stops.map((stop) => <option key={stop}>{stop}</option>)}
+            </select></div>
+            <label className="nb-check"><input type="checkbox" checked={savedOnly} disabled={!savedRoutes} onChange={(e) => setSavedOnly(e.target.checked)} /> <span>Saved routes only</span></label>
+            <button className="nb-btn" type="button" onClick={() => {
+              setPeriod('weekly'); setQuery(''); setRouteFilter(''); setBusFilter('');
+              setDayFilter(''); setDateFilter(''); setStopFilter(''); setSavedOnly(false);
+            }}>Reset filters</button>
+          </div>
+        </div>
       </div>
       {fleet.error && <p className="nb-alert nb-alert-warn" role="status">Current bus assignments are unavailable.</p>}
       {savedRoutesError && <p className="nb-alert nb-alert-warn" role="status">Saved routes filter is unavailable: {savedRoutesError}</p>}
