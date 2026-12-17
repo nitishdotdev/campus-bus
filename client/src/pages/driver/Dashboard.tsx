@@ -439,10 +439,6 @@ function QuickActions() {
           <Icon name="navigate" size={26} />
           <span>Share Live Location</span>
         </Link>
-        <button type="button" className="nb-tile" onClick={() => d.openDialog('update')}>
-          <Icon name="megaphone" size={26} />
-          <span>Send update</span><small>Unavailable</small>
-        </button>
         {d.trip ? <Link to={p('/driver/trips')} className="nb-tile"><Icon name="calendar" size={26} />Timetable</Link>
           : <button type="button" className="nb-tile" disabled={!d.data?.assignment} onClick={() => d.openDialog('issue')}>
             <Icon name="alert" size={26} />
