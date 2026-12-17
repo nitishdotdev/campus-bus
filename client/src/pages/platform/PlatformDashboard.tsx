@@ -19,22 +19,31 @@ const AnalyticsSection = lazy(() => import('./PlatformAnalytics').then((m) => ({
 const FeedbackSection = lazy(() => import('./PlatformFeedback').then((m) => ({ default: m.PlatformFeedback })));
 
 type View = 'feedback' | 'analytics' | 'overview' | 'colleges' | 'accounts' | 'fleet' | 'system-health' | 'settings' | OperationsView;
-const VIEWS: { id: View; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'analytics', label: 'Analytics' },
-  { id: 'feedback', label: 'Feedback' },
-  { id: 'colleges', label: 'Colleges' },
-  { id: 'accounts', label: 'Accounts' },
-  { id: 'fleet', label: 'Fleet' },
-  { id: 'routes', label: 'Routes and schedules' },
-  { id: 'trips', label: 'Trips' },
-  { id: 'assignments', label: 'Assignments' },
-  { id: 'incidents', label: 'Incidents' },
-  { id: 'announcements', label: 'Announcements' },
-  { id: 'audit', label: 'Audit log' },
-  { id: 'system-health', label: 'System health' },
-  { id: 'settings', label: 'Settings' }
+const VIEW_GROUPS: { label: string; views: { id: View; label: string }[] }[] = [
+  { label: 'Operations', views: [
+    { id: 'overview', label: 'Overview' },
+    { id: 'incidents', label: 'Incidents' },
+    { id: 'system-health', label: 'System health' },
+    { id: 'fleet', label: 'Fleet' }
+  ] },
+  { label: 'Campus management', views: [
+    { id: 'colleges', label: 'Colleges' },
+    { id: 'accounts', label: 'Accounts' },
+    { id: 'routes', label: 'Routes and schedules' },
+    { id: 'trips', label: 'Trips' },
+    { id: 'assignments', label: 'Assignments' },
+    { id: 'announcements', label: 'Announcements' }
+  ] },
+  { label: 'Growth', views: [
+    { id: 'analytics', label: 'Analytics' },
+    { id: 'feedback', label: 'Feedback' }
+  ] },
+  { label: 'Security and settings', views: [
+    { id: 'audit', label: 'Audit log' },
+    { id: 'settings', label: 'Settings' }
+  ] }
 ];
+const VIEWS = VIEW_GROUPS.flatMap(({ views }) => views);
 
 export function PlatformDashboard() {
   const { status, user, signOut, reportError } = usePlatformAuth();
@@ -83,16 +92,23 @@ export function PlatformDashboard() {
 
       <nav className="sa-nav" aria-label="Super Admin sections">
         <div className="sa-nav-buttons">
-          {VIEWS.map(({ id, label }) => (
-            <button
-              key={id}
-              type="button"
-              className={`btn sa-tab${view === id ? ' sa-tab-active' : ''}`}
-              aria-current={view === id ? 'page' : undefined}
-              onClick={() => selectView(id)}
-            >
-              {label}
-            </button>
+          {VIEW_GROUPS.map((group) => (
+            <div key={group.label} className="sa-nav-group" role="group" aria-label={group.label}>
+              <span className="sa-nav-group-label" aria-hidden="true">{group.label}</span>
+              <div className="sa-nav-group-actions">
+                {group.views.map(({ id, label }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`btn sa-tab${view === id ? ' sa-tab-active' : ''}`}
+                    aria-current={view === id ? 'page' : undefined}
+                    onClick={() => selectView(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
         </div>
         <form className="sa-nav-picker" onSubmit={(event) => {
@@ -103,7 +119,11 @@ export function PlatformDashboard() {
           <label>
             Section
             <select key={view} name="section" defaultValue={view}>
-              {VIEWS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              {VIEW_GROUPS.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.views.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                </optgroup>
+              ))}
             </select>
           </label>
           <button className="btn" type="submit">Go</button>
