@@ -71,5 +71,33 @@ test('distinguishes a valid empty report from arbitrary 200 JSON', async () => {
 
 test('does not propagate thrown provider errors or sensitive body data', async () => {
   const fetcher = vi.fn<typeof fetch>().mockRejectedValue(new Error('fixture-secret'));
-  expect(await preflightGoogleSearch({ env, fetcher })).toEqual({ status: 'refresh_failed' });
+  expect(await preflightGoogleSearch({ env, fetcher })).toEqual({ status: 'refresh_network_error' });
+});
+
+test.each([
+  ['invalid_client', 401, 'refresh_client_rejected'],
+  ['unauthorized_client', 400, 'refresh_client_rejected'],
+  ['invalid_grant', 400, 'refresh_grant_rejected'],
+  ['invalid_scope', 400, 'refresh_scope_rejected'],
+  ['wrong-client secret-shaped input', 400, 'refresh_http_rejected'],
+  ['invalid_grant', 503, 'refresh_http_rejected'],
+] as const)('classifies only allowlisted error codes: %s (%i)', async (error, status, expected) => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+    error, error_description: 'fixture-secret', refresh_token: 'fixture-refresh',
+  }, { status }));
+  expect(await preflightGoogleSearch({ env, fetcher })).toEqual({ status: expected });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+test('distinguishes timeout from network failure without copying error text', async () => {
+  const fetcher = vi.fn<typeof fetch>().mockRejectedValue(new DOMException('fixture-refresh', 'TimeoutError'));
+  expect(await preflightGoogleSearch({ env, fetcher })).toEqual({ status: 'refresh_timeout' });
+});
+
+test('rejects malformed success payloads without requesting sites', async () => {
+  for (const response of [new Response('fixture-secret'), Response.json([]), Response.json({ ...token, token_type: 'Basic' })]) {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response);
+    expect(await preflightGoogleSearch({ env, fetcher })).toEqual({ status: 'refresh_malformed_response' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  }
 });
