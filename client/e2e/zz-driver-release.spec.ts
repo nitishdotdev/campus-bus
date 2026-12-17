@@ -57,7 +57,7 @@ async function capture(page: Page, name: string, fullPage = false) {
   await page.screenshot({ path: path.join(screenshots, name + '.jpg'), fullPage, type: 'jpeg', quality: 82 });
 }
 
-test('driver pages use assigned records, show unsupported options and work with keyboard and both themes', async ({ page }) => {
+test('driver pages show working actions for assigned records and support keyboard and both themes', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await signIn(page);
@@ -73,16 +73,19 @@ test('driver pages use assigned records, show unsupported options and work with 
   const count = timetable.route.schedules.filter((entry: { days: number[] }) => entry.days.includes(day)).length;
   await expect(page.locator('.nb-ops-facts > div', { hasText: "Today's Trips" }).locator('dd')).toHaveText(String(count));
 
-  const update = page.getByRole('button', { name: 'Send update Unavailable', exact: true });
-  await update.focus();
+  const actions = page.getByRole('region', { name: 'Quick Actions' });
+  await expect(actions.getByRole('button', { name: /Send update/i })).toHaveCount(0);
+  await expect(actions.getByRole('link', { name: 'Share Live Location' })).toHaveAttribute('href', '/driver/live-location');
+  const report = actions.getByRole('button', { name: 'Report issue', exact: true });
+  await report.focus();
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Send Update' });
-  await expect(dialog).toContainText('nothing is sent');
+  const dialog = page.getByRole('dialog', { name: 'Report Issue' });
+  await expect(dialog).toContainText('Linked to CB-01');
   await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
-  await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Send report', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(update).toBeFocused();
+  await expect(report).toBeFocused();
 
   const navigation = page.getByRole('navigation', { name: 'Primary' });
   for (const [label, url] of routes.slice(1)) {
