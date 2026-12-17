@@ -23,6 +23,21 @@ test('administrator demo keeps fleet controls accessible and navigation inside t
   await expect(page.getByRole('region', { name: 'Demo controls' })).toBeVisible();
 });
 
+test('one assignment shortcut keeps the keyboard path inside the demo', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/demo/admin');
+  const assignment = page.getByRole('navigation', { name: 'Operations shortcuts' })
+    .getByRole('link', { name: 'Try a simulated assignment', exact: true });
+  await expect(assignment).toHaveAttribute('href', '/demo/admin/assignments#assign');
+  await expect(page.locator('a[href$="/assignments#assign"]')).toHaveCount(1);
+  await assignment.focus();
+  await expect(assignment).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/demo\/admin\/assignments#assign$/);
+  await expect(page.getByRole('form', { name: 'Create assignment' })).toBeInViewport();
+  await expect(page.getByRole('region', { name: 'Demo controls' })).toBeVisible();
+});
+
 test('fleet search opens an idle bus without inventing a GPS marker', async ({ page }) => {
   await page.goto('/demo/admin');
   const fleet = page.getByRole('region', { name: 'Live Fleet Tracking', exact: true });

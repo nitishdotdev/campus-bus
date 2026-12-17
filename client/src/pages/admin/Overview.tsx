@@ -113,7 +113,7 @@ function Readiness({ counts }: { counts: CountsState }) {
       <dl className="admin-operations-summary" aria-label="Fleet readiness">
         <div><dt>Active buses</dt><dd>{counts.value.activeBuses}</dd></div>
         <div><dt>Assigned drivers</dt><dd>{counts.value.assignedDrivers}</dd></div>
-        <div className={counts.value.unassignedDrivers ? 'needs-assignment' : undefined}><dt><Link to={path('/admin/assignments#assign')}>Unassigned active drivers</Link></dt><dd>{counts.value.unassignedDrivers}</dd></div>
+        <div className={counts.value.unassignedDrivers ? 'needs-assignment' : undefined}><dt>Unassigned active drivers</dt><dd>{counts.value.unassignedDrivers}</dd></div>
         <div className={counts.value.openIncidents ? 'needs-incident-review' : undefined}><dt><Link to={path('/admin/alerts')}>Open incidents</Link></dt><dd>{counts.value.openIncidents}</dd></div>
       </dl>
     )}
@@ -134,12 +134,13 @@ function FleetSetupNotice({ setup }: { setup: FleetSetup }) {
         {enabledBuses} enabled bus{enabledBuses === 1 ? '' : 'es'},{' '}
         {enabledBusesWithoutAssignment} without an active assignment, {studentVisibleBuses} visible to students.
       </p>
-      <nav aria-label="Setup shortcuts">
-        {enabledBuses === 0 && <Link to={path('/admin/buses')}>Manage buses</Link>}
-        {studentVisibleBuses === 0 && <Link to={path('/admin/routes')}>Manage routes and stops</Link>}
-        {studentVisibleBuses === 0 && <Link to={path('/admin/drivers')}>Manage drivers</Link>}
-        <Link to={path('/admin/assignments#assign')}>Assign a driver</Link>
-      </nav>
+      {(enabledBuses === 0 || studentVisibleBuses === 0) && (
+        <nav aria-label="Setup shortcuts">
+          {enabledBuses === 0 && <Link to={path('/admin/buses')}>Manage buses</Link>}
+          {studentVisibleBuses === 0 && <Link to={path('/admin/routes')}>Manage routes and stops</Link>}
+          {studentVisibleBuses === 0 && <Link to={path('/admin/drivers')}>Manage drivers</Link>}
+        </nav>
+      )}
     </section>
   );
 }
@@ -170,7 +171,7 @@ function Welcome() {
       </div>
       <nav aria-label="Operations shortcuts" className="admin-desk-links">
         <Link className="admin-btn" to={path('/admin/alerts')}><AdminIcon name="alert" size={18} /> Review incidents</Link>
-        <Link className="admin-btn admin-btn-primary" to={path('/admin/assignments#assign')}><AdminIcon name="trip" size={18} /> New assignment</Link>
+        <Link className="admin-btn admin-btn-primary" to={path('/admin/assignments#assign')}><AdminIcon name="trip" size={18} /> {demo ? 'Try a simulated assignment' : 'New assignment'}</Link>
       </nav>
     </section>
   );
@@ -309,13 +310,11 @@ const ACTIONS: { label: string; to: string; icon: AdminIconName; tone: string }[
   { label: 'Add Bus', to: '/admin/buses?new=1', icon: 'bus', tone: 'tone-yellow' },
   { label: 'Create Route', to: '/admin/routes?new=1', icon: 'route', tone: 'tone-blue' },
   { label: 'Add Driver', to: '/admin/drivers?new=1', icon: 'driver', tone: 'tone-green' },
-  { label: 'Assign Driver', to: '/admin/assignments#assign', icon: 'trip', tone: 'tone-pink' },
   { label: 'Post Notice', to: '/admin/announcements?new=1', icon: 'megaphone', tone: 'tone-lavender' },
   { label: 'View Reports', to: '/admin/reports', icon: 'chart', tone: 'tone-yellow' }
 ];
 
 function QuickActions() {
-  const demo = useIsDemo();
   const path = usePath();
   return (
     <section className="admin-panel admin-quick" aria-labelledby="quick-actions-title">
@@ -326,7 +325,7 @@ function QuickActions() {
         </div>
       </header>
       <ul className="admin-quick-grid">
-        {ACTIONS.filter(a => !demo || a.to !== '/admin/trips#assign').map((a) => (
+        {ACTIONS.map((a) => (
           <li key={a.label}>
             <Link to={path(a.to)} className={`admin-quick-tile ${a.tone}`}>
               <AdminIcon name={a.icon} size={30} />
