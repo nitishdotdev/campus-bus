@@ -41,7 +41,11 @@ test('phone overview keeps fleet setup guidance and compact, keyboard-accessible
   const live = page.getByRole('heading', { name: 'Live Fleet Tracking' });
   await expect(totals.getByText('Loading…')).toHaveCount(0);
   await expect(totals.getByRole('link')).toHaveCount(5);
-  await expect(setup.getByRole('link', { name: 'Assign a driver' })).toBeVisible();
+  await expect(setup.getByText(/without an active assignment/)).toBeVisible();
+  const assignment = page.getByRole('navigation', { name: 'Operations shortcuts' })
+    .getByRole('link', { name: 'New assignment', exact: true });
+  await expect(assignment).toHaveAttribute('href', '/admin/assignments#assign');
+  await expect(page.locator('a[href="/admin/assignments#assign"]')).toHaveCount(1);
   await expect(live).toBeVisible();
 
   const bounds = await totals.boundingBox();
