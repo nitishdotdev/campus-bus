@@ -83,25 +83,43 @@ test('linked schedule statuses stop polling while hidden and refresh on return',
   await page.waitForURL(url => url.pathname === '/student');
 
   let requests = 0;
+  let recovered = false;
   await page.route('**/api/scheduled-trips', route => {
     requests++;
-    return route.fulfill({ json: { trips: [] } });
+    return recovered
+      ? route.fulfill({ json: { trips: [] } })
+      : route.fulfill({ status: 400, json: { message: 'Fixture: linked trips unavailable' } });
   });
   await page.addInitScript(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   });
-  await page.clock.install();
+  const clockStart = new Date('2026-12-14T06:30:00+05:30');
+  await page.clock.install({ time: clockStart });
+  await page.clock.pauseAt(new Date(clockStart.getTime() + 1000));
   await page.goto('/student/schedules');
-  await expect.poll(() => requests).toBe(1);
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+
+  // Development StrictMode may issue two initial reads. Wait until the
+  // screen shows the result and measure only reads caused by the lifecycle.
+  const linkedWarning = page.getByText('Linked trip status is unavailable.');
+  await expect(linkedWarning).toBeVisible();
+  const initialRequests = requests;
+  expect(initialRequests).toBeGreaterThan(0);
+  recovered = true;
+
+  const changeVisibility = (state: 'hidden' | 'visible') => page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value });
     document.dispatchEvent(new Event('visibilitychange'));
-  });
+  }, state);
+
+  await changeVisibility('hidden');
   await page.clock.runFor(30_000);
-  expect(requests).toBe(1);
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  await expect.poll(() => requests).toBe(2);
+  expect(requests).toBe(initialRequests);
+  await expect(linkedWarning).toBeVisible();
+
+  await changeVisibility('visible');
+  await expect(linkedWarning).toHaveCount(0);
+  expect(requests).toBe(initialRequests + 1);
+
+  await page.clock.runFor(15_000);
+  await expect.poll(() => requests).toBe(initialRequests + 2);
 });

@@ -34,12 +34,18 @@ export function SchedulesPage() {
       if (document.visibilityState === 'visible') linked.reload();
     };
     const poll = window.setInterval(reloadIfVisible, 15_000);
-    document.addEventListener('visibilitychange', reloadIfVisible);
+    let wasVisible = document.visibilityState === 'visible';
+    const handleVisibilityChange = () => {
+      const visible = document.visibilityState === 'visible';
+      if (visible && !wasVisible) linked.invalidate();
+      wasVisible = visible;
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.clearInterval(poll);
-      document.removeEventListener('visibilitychange', reloadIfVisible);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [linked.reload]);
+  }, [linked.reload, linked.invalidate]);
   const [period, setPeriod] = useState('weekly');
   const [query, setQuery] = useState('');
   const [routeFilter, setRouteFilter] = useState('');
