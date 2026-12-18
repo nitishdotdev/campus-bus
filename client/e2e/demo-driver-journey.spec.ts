@@ -54,3 +54,18 @@ test('driver demo prioritizes the trip, handles incidents locally and never requ
   await expect(page.locator('html')).not.toHaveAttribute('data-location-requested', 'true');
   expect(services).toEqual([]);
 });
+
+test('Escape returns keyboard focus to the Driver profile trigger', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/demo/driver');
+  const profile = page.locator('.nb-profile-btn');
+  await profile.focus();
+  await page.keyboard.press('Enter');
+  const settings = page.getByRole('link', { name: 'Account settings', exact: true });
+  await expect(settings).toBeVisible();
+  await settings.focus();
+  await page.keyboard.press('Escape');
+  await expect(profile).toHaveAttribute('aria-expanded', 'false');
+  await expect(settings).toHaveCount(0);
+  await expect(profile).toBeFocused();
+});
