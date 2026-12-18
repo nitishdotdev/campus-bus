@@ -30,9 +30,22 @@ export function SchedulesPage() {
   const fleet = useAccessibleFleet(routes);
   const linked = useApiData<{ trips: LinkedTrip[] }>('/api/scheduled-trips');
   useEffect(() => {
-    const poll = setInterval(linked.reload, 15_000);
-    return () => clearInterval(poll);
-  }, [linked.reload]);
+    const reloadIfVisible = () => {
+      if (document.visibilityState === 'visible') linked.reload();
+    };
+    const poll = window.setInterval(reloadIfVisible, 15_000);
+    let wasVisible = document.visibilityState === 'visible';
+    const handleVisibilityChange = () => {
+      const visible = document.visibilityState === 'visible';
+      if (visible && !wasVisible) linked.invalidate();
+      wasVisible = visible;
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(poll);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [linked.reload, linked.invalidate]);
   const [period, setPeriod] = useState('weekly');
   const [query, setQuery] = useState('');
   const [routeFilter, setRouteFilter] = useState('');

@@ -74,3 +74,53 @@ test('student route catalog outage is distinct from a missing route', async ({ p
   await expect(page.getByText(/Routes could not load:/)).toBeVisible();
   await expect(page.getByText('Route not found')).toHaveCount(0);
 });
+
+test('linked schedule statuses stop polling while hidden and refresh on return', async ({ page }) => {
+  await page.goto('/signin?role=student');
+  await page.getByLabel('Email').fill('student@campusbus.test');
+  await page.getByLabel('Password').fill('demo-password-change-me');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL(url => url.pathname === '/student');
+
+  let requests = 0;
+  let recovered = false;
+  await page.route('**/api/scheduled-trips', route => {
+    requests++;
+    return recovered
+      ? route.fulfill({ json: { trips: [] } })
+      : route.fulfill({ status: 400, json: { message: 'Fixture: linked trips unavailable' } });
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  });
+  await page.clock.install();
+  await page.goto('/student/schedules');
+
+  // Development StrictMode may issue two initial reads. Wait until the
+  // screen shows the result and measure only reads caused by the lifecycle.
+  const linkedWarning = page.getByText('Linked trip status is unavailable.');
+  await expect(linkedWarning).toBeVisible();
+  // Let the authenticated route and its initial read settle before freezing timers.
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(new Date(now + 1000));
+  const initialRequests = requests;
+  expect(initialRequests).toBeGreaterThan(0);
+  recovered = true;
+
+  const changeVisibility = (state: 'hidden' | 'visible') => page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+
+  await changeVisibility('hidden');
+  await page.clock.runFor(30_000);
+  expect(requests).toBe(initialRequests);
+  await expect(linkedWarning).toBeVisible();
+
+  await changeVisibility('visible');
+  await expect(linkedWarning).toHaveCount(0);
+  expect(requests).toBe(initialRequests + 1);
+
+  await page.clock.runFor(15_000);
+  await expect.poll(() => requests).toBe(initialRequests + 2);
+});
