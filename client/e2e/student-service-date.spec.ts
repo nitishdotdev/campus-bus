@@ -93,15 +93,16 @@ test('linked schedule statuses stop polling while hidden and refresh on return',
   await page.addInitScript(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   });
-  const clockStart = new Date('2026-12-14T06:30:00+05:30');
-  await page.clock.install({ time: clockStart });
-  await page.clock.pauseAt(new Date(clockStart.getTime() + 1000));
+  await page.clock.install();
   await page.goto('/student/schedules');
 
   // Development StrictMode may issue two initial reads. Wait until the
   // screen shows the result and measure only reads caused by the lifecycle.
   const linkedWarning = page.getByText('Linked trip status is unavailable.');
   await expect(linkedWarning).toBeVisible();
+  // Let the authenticated route and its initial read settle before freezing timers.
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(new Date(now + 1000));
   const initialRequests = requests;
   expect(initialRequests).toBeGreaterThan(0);
   recovered = true;
