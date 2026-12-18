@@ -74,7 +74,12 @@ test('a newly enabled college runs one complete four-role transport service', as
       await A.goto('/admin');
       await expect(setup).toBeVisible();
       await assertContrast();
-      await setup.getByRole('link', {name:'Assign a driver'}).click();
+      await expect(setup.getByRole('link', {name:'Manage routes and stops'})).toHaveAttribute('href', '/admin/routes');
+      await expect(setup.getByRole('link', {name:'Manage drivers'})).toHaveAttribute('href', '/admin/drivers');
+      const assignment = A.getByRole('navigation', {name:'Operations shortcuts'}).getByRole('link', {name:'New assignment', exact:true});
+      await expect(assignment).toHaveAttribute('href', '/admin/assignments#assign');
+      await expect(A.locator('a[href="/admin/assignments#assign"]')).toHaveCount(1);
+      await assignment.click();
       await expect(A.getByRole('heading', {name:'Assign a driver'})).toBeVisible();
       await expect(A).toHaveURL(/\/admin\/assignments#assign$/);
       await A.goto('/admin/settings');
