@@ -265,6 +265,7 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const profileRef = useRef<HTMLDivElement>(null);
+  const profileButtonRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   function dismissMenuOnEscape(event: ReactKeyboardEvent<HTMLElement>) {
@@ -280,7 +281,10 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
       if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setProfileOpen(false);
+      if (e.key === 'Escape') {
+        setProfileOpen(false);
+        profileButtonRef.current?.focus();
+      }
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -342,6 +346,7 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
           <div className="nb-profile" ref={profileRef}>
             <button
               type="button"
+              ref={profileButtonRef}
               className="nb-profile-btn"
               aria-expanded={profileOpen}
               aria-controls="nb-driver-profile-menu"
