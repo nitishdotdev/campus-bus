@@ -74,3 +74,34 @@ test('student route catalog outage is distinct from a missing route', async ({ p
   await expect(page.getByText(/Routes could not load:/)).toBeVisible();
   await expect(page.getByText('Route not found')).toHaveCount(0);
 });
+
+test('linked schedule statuses stop polling while hidden and refresh on return', async ({ page }) => {
+  await page.goto('/signin?role=student');
+  await page.getByLabel('Email').fill('student@campusbus.test');
+  await page.getByLabel('Password').fill('demo-password-change-me');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL(url => url.pathname === '/student');
+
+  let requests = 0;
+  await page.route('**/api/scheduled-trips', route => {
+    requests++;
+    return route.fulfill({ json: { trips: [] } });
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  });
+  await page.clock.install();
+  await page.goto('/student/schedules');
+  await expect.poll(() => requests).toBe(1);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.runFor(30_000);
+  expect(requests).toBe(1);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(() => requests).toBe(2);
+});
