@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { Role } from '@campusbus/shared';
-import { api, isDemoPath, setCsrfToken } from './api';
+import { api, ApiError, isDemoPath, setCsrfToken } from './api';
 import type { MfaChallenge } from './platform';
 
 export interface SessionUser {
@@ -26,6 +26,9 @@ export interface AuthState {
   /** True after an administrator issued a temporary password; the user must change it first. */
   mustChangePassword: boolean;
   loading: boolean;
+  reconnecting?: boolean;
+  sessionUnavailable?: boolean;
+  retrySession?: () => void;
   signIn: (email: string, password: string, role: Role, enrollmentToken?: string) => Promise<SignInResult>;
   signUp: (email: string, fullName: string, password: string, enrollment: { invitation: string } | { collegeSlug: string }) => Promise<SessionUser>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
@@ -38,6 +41,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [mustChangePassword, setMustChange] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [sessionUnavailable, setSessionUnavailable] = useState(false);
+  const [readRevision, setReadRevision] = useState(0);
+  const retrySession = useCallback(() => setReadRevision(value => value + 1), []);
   const inDemo = isDemoPath(useLocation().pathname);
   // Advanced by every action that changes the session. A session check started before the change
   // was sent without the new cookie, so its answer must not overwrite the result of that action.
@@ -50,23 +57,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     const epoch = sessionEpoch.current;
     const isCurrent = () => !controller.signal.aborted && !isDemoPath() && epoch === sessionEpoch.current;
-    api<SessionResponse>('GET', '/api/auth/me', undefined, controller.signal)
-      .then((r) => {
-        if (!isCurrent() || r.scope === 'platform') return;
-        setCsrfToken(r.csrfToken);
-        setUser(r.user);
-        setMustChange(Boolean(r.mustChangePassword));
-      })
-      .catch(() => {
-        if (isCurrent()) setUser(null);
-      })
-      .finally(() => {
-        if (isCurrent()) setLoading(false);
-      });
+    let retryTimer: number | undefined;
+    const started = Date.now();
+    const delays = [500, 1000];
+    setLoading(true);
+    setReconnecting(false);
+    setSessionUnavailable(false);
+
+    async function check(attempt: number) {
+      if (!isCurrent()) return;
+      try {
+        const response = await api<SessionResponse>('GET', '/api/auth/me', undefined, controller.signal);
+        if (!isCurrent()) return;
+        if (response.scope === 'platform') {
+          setUser(null);
+          setMustChange(false);
+        } else {
+          setCsrfToken(response.csrfToken);
+          setUser(response.user);
+          setMustChange(Boolean(response.mustChangePassword));
+        }
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (error instanceof ApiError && [0, 502, 503, 504].includes(error.status)) {
+          // Retry a fast transient read, never an authorization denial or a write.
+          const delay = delays[attempt];
+          if (delay !== undefined && Date.now() - started + delay < 15_000) {
+            setReconnecting(true);
+            retryTimer = window.setTimeout(() => void check(attempt + 1), delay);
+            return;
+          }
+          // A health failure is not evidence that the cookie or user is invalid.
+          setSessionUnavailable(true);
+        } else {
+          setUser(null);
+          setMustChange(false);
+        }
+      }
+      setReconnecting(false);
+      setLoading(false);
+    }
+
+    void check(0);
     return () => {
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       controller.abort();
     };
-  }, [inDemo]);
+  }, [inDemo, readRevision]);
 
   const signIn = useCallback(async (email: string, password: string, role: Role, enrollmentToken?: string) => {
     sessionEpoch.current += 1;
@@ -78,6 +115,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCsrfToken(r.csrfToken);
     setUser(r.user);
     setMustChange(Boolean(r.mustChangePassword));
+    setSessionUnavailable(false);
+    setReconnecting(false);
     setLoading(false);
     return { user: r.user, mustChangePassword: Boolean(r.mustChangePassword) };
   }, []);
@@ -89,6 +128,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCsrfToken(r.csrfToken);
     setUser(r.user);
     setMustChange(false);
+    setSessionUnavailable(false);
+    setReconnecting(false);
     setLoading(false);
     return r.user;
   }, []);
@@ -115,8 +156,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, mustChangePassword, loading, signIn, signUp, changePassword, signOut }),
-    [user, mustChangePassword, loading, signIn, signUp, changePassword, signOut]
+    () => ({ user, mustChangePassword, loading, reconnecting, sessionUnavailable, retrySession, signIn, signUp, changePassword, signOut }),
+    [user, mustChangePassword, loading, reconnecting, sessionUnavailable, retrySession, signIn, signUp, changePassword, signOut]
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
