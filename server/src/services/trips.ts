@@ -184,30 +184,29 @@ export interface SampleInput {
 const CONTINUITY_MS = 15_000;
 
 interface ProgressWindow {
-  stops: LatLng[];
-  history: PreviousSample[];
+  stops: [lat: number, lng: number][];
+  history: [seq: number, lat: number, lng: number, accuracyM: number, recordedAtMs: number][];
 }
 
 /**
- * The cursor may advance once per fix. Only its predecessor (overlapping
- * fences), target and successor (terminal detection) are relevant. Fetch
- * evidence from before this submission in the same tenant-scoped query.
+ * Only the predecessor, target and successor matter. Keep the same
+ * tenant-scoped evidence but use positional PostgreSQL arrays on this
+ * hot path so repeated property names do not cross the wire.
  */
 async function progressWindow(c: PoolClient, trip: TripRow, offset: number, historyLimit: number) {
-  const { rows } = await c.query<ProgressWindow>(
-    `SELECT to_json(ARRAY(
-       SELECT json_build_object('lat', lat, 'lng', lng)
-         FROM stops WHERE route_id = $1 AND position >= $2
-         ORDER BY position LIMIT 3
-     )) AS stops,
-     to_json(ARRAY(
-       SELECT json_build_object('seq', seq, 'lat', lat, 'lng', lng, 'accuracyM', accuracy_m,
-                                'recordedAtMs', extract(epoch FROM recorded_at) * 1000)
-         FROM telemetry_samples WHERE trip_id = $3 ORDER BY seq DESC LIMIT $4
-     )) AS history`,
+  const { rows: [row] } = await c.query<ProgressWindow>(
+    `SELECT ARRAY(SELECT ARRAY[lat, lng] FROM stops
+      WHERE route_id = $1 AND position >= $2 ORDER BY position LIMIT 3) AS stops,
+      ARRAY(SELECT ARRAY[seq::float8, lat, lng, accuracy_m, (extract(epoch FROM recorded_at) * 1000)::float8]
+      FROM telemetry_samples WHERE trip_id = $3 ORDER BY seq DESC LIMIT $4) AS history`,
     [trip.route_id, offset, trip.id, historyLimit]
   );
-  return rows[0]!;
+  return {
+    stops: row!.stops.map(([lat, lng]): LatLng => ({ lat, lng })),
+    history: row!.history.map(([seq, lat, lng, accuracyM, recordedAtMs]): PreviousSample => ({
+      seq, lat, lng, accuracyM, recordedAtMs
+    }))
+  };
 }
 
 /**
