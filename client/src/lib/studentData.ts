@@ -1,9 +1,10 @@
 import { arrivalLabel, currentForecast } from './currentForecast';
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { computeTrackingStatus, type BusLive, type TrackingStatus } from '@campusbus/shared';
-import { api } from './api';
+import { api, ApiError } from './api';
 import { listenForFleetInvalidation, useOperationUpdates } from './live';
 import { useThresholds } from './config';
+import { createStudentFleetRefresh } from './studentFleetRefresh';
 
 /** Route shape returned by GET /api/routes (students only receive active routes). */
 export interface RouteStop {
@@ -198,47 +199,32 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    let reading = false;
-    let invalidated = false;
-    const load = (operation = false) => {
-      if (controller.signal.aborted) return;
-      // One request in flight, and one trailing reload if an assignment/trip changed in flight.
-      if (reading) {
-        if (operation) invalidated = true;
-        return;
-      }
-      reading = true;
-      const current = () => !controller.signal.aborted;
-      return api<{ buses: BusLive[]; serverTime: string }>('GET', '/api/buses', undefined, controller.signal)
-        .then((result) => {
-          if (!current()) return;
-          const serverTime = Date.parse(result.serverTime);
-          if (Number.isFinite(serverTime)) {
-            serverOffset.current = serverTime - Date.now();
-            setNowMs(serverTime);
-          }
-          setSnapshot({ buses: result.buses, ok: true, loaded: true, error: null });
-        })
-        .catch((e: Error) => {
-          if (!current()) return;
-          setSnapshot((prev) => ({ ...prev, ok: false, loaded: true, error: e.message }));
-        }).finally(() => {
-          reading = false;
-          if (invalidated) {
-            invalidated = false;
-            void load();
-          }
-        });
-    };
-    void load();
-    // The server signals fleet changes (assignments, bus or route changes). Refetch at once; polling stays as recovery.
-    const stopListening = listenForFleetInvalidation(() => void load(true));
-    const poll = setInterval(() => void load(), POLL_MS);
+    const fleet = createStudentFleetRefresh(
+      (signal) => api<{ buses: BusLive[]; serverTime: string }>('GET', '/api/buses', undefined, signal),
+      (result) => {
+        const serverTime = Date.parse(result.serverTime);
+        if (Number.isFinite(serverTime)) {
+          serverOffset.current = serverTime - Date.now();
+          setNowMs(serverTime);
+        }
+        setSnapshot({ buses: result.buses, ok: true, loaded: true, error: null });
+      },
+      (error) => setSnapshot((prev) => ({
+        // A refresh loss may retain last-known data, but losing access may not.
+        buses: error instanceof ApiError && [401, 403, 404].includes(error.status) ? [] : prev.buses,
+        ok: false,
+        loaded: true,
+        error: error.message
+      }))
+    );
+    fleet.refresh();
+    // Coalesce assignment events without blocking the ordinary recovery poll.
+    const stopListening = listenForFleetInvalidation(fleet.invalidate);
+    const poll = setInterval(fleet.refresh, POLL_MS);
     return () => {
-      controller.abort();
       clearInterval(poll);
       stopListening();
+      fleet.stop();
     };
   }, []);
 
