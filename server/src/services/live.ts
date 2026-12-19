@@ -1,4 +1,4 @@
-import { predictArrivals, type PredictionInputs } from './arrivals.js';
+import { MOTION_WINDOW_MS, predictArrivals, type PredictionInputs } from './arrivals.js';
 import { DEFAULT_THRESHOLDS, TELEMETRY_LIMITS, type BusLive, type BusPosition, type FreshnessThresholds } from '@campusbus/shared';
 import type { Queryable } from '../db.js';
 
@@ -43,6 +43,11 @@ const liveSelect = (platform: boolean, includeAudience = false) => `
          bl.lat, bl.lng, bl.accuracy_m, bl.heading_deg, bl.speed_mps, bl.recorded_at, bl.received_at,
          COALESCE(bl.next_stop_index, 0) AS next_stop_index, COALESCE(bl.version, 0) AS version,
          ns.name AS next_stop_name, ns.lat AS next_lat, ns.lng AS next_lng,
+         CASE WHEN bl.trip_active AND bl.received_at IS NOT NULL AND bl.next_stop_index > 0 THEN
+           (SELECT json_build_object('lat', prev.lat, 'lng', prev.lng,
+                     'departed', COALESCE(t.departed_stop_index = prev.position, false))
+            FROM stops prev WHERE prev.route_id = bl.route_id AND prev.position = bl.next_stop_index - 1)
+         END AS previous,
          CASE WHEN bl.trip_active AND bl.received_at IS NOT NULL THEN
            (SELECT json_agg(json_build_object('lat', s.lat, 'lng', s.lng, 'position', s.position) ORDER BY s.position)
               FROM stops s WHERE s.route_id = bl.route_id AND s.position >= bl.next_stop_index)
@@ -50,8 +55,8 @@ const liveSelect = (platform: boolean, includeAudience = false) => `
          CASE WHEN bl.trip_active AND bl.received_at IS NOT NULL THEN
            (SELECT json_agg(sample ORDER BY sample.time DESC) FROM (
               SELECT lat, lng, speed_mps AS speed, accuracy_m AS accuracy, extract(epoch FROM recorded_at)*1000 AS time
-              FROM telemetry_samples WHERE trip_id = bl.trip_id ORDER BY seq DESC LIMIT 9
-           ) sample)
+              FROM telemetry_samples WHERE trip_id = bl.trip_id ORDER BY seq DESC LIMIT 16
+           ) sample WHERE sample.time >= extract(epoch FROM bl.recorded_at)*1000 - ${MOTION_WINDOW_MS})
          END AS recent,
          (SELECT count(*)::int FROM stops s WHERE s.route_id = bl.route_id) AS stop_count
     FROM (SELECT * FROM buses WHERE archived_at IS NULL) b

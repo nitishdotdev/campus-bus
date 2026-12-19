@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import type { BusLive, TelemetrySource } from '@campusbus/shared';
-import { advanceProgress, validateSample, type PreviousSample, type RejectReason } from '@campusbus/shared';
+import { advanceProgress, validateSample, type LatLng, type PreviousSample, type RejectReason } from '@campusbus/shared';
 import type { Config } from '../config.js';
 import { withTransaction, type Db } from '../db.js';
 import { fail } from '../lib/http.js';
@@ -180,6 +180,36 @@ export interface SampleInput {
   source: TelemetrySource;
 }
 
+// Three normal five-second uploads. Do not bridge a longer GPS outage.
+const CONTINUITY_MS = 15_000;
+
+interface ProgressWindow {
+  stops: LatLng[];
+  history: PreviousSample[];
+}
+
+/**
+ * The cursor may advance once per fix. Only its predecessor (overlapping
+ * fences), target and successor (terminal detection) are relevant. Fetch
+ * evidence from before this submission in the same tenant-scoped query.
+ */
+async function progressWindow(c: PoolClient, trip: TripRow, offset: number, historyLimit: number) {
+  const { rows } = await c.query<ProgressWindow>(
+    `SELECT to_json(ARRAY(
+       SELECT json_build_object('lat', lat, 'lng', lng)
+         FROM stops WHERE route_id = $1 AND position >= $2
+         ORDER BY position LIMIT 3
+     )) AS stops,
+     to_json(ARRAY(
+       SELECT json_build_object('seq', seq, 'lat', lat, 'lng', lng, 'accuracyM', accuracy_m,
+                                'recordedAtMs', extract(epoch FROM recorded_at) * 1000)
+         FROM telemetry_samples WHERE trip_id = $3 ORDER BY seq DESC LIMIT $4
+     )) AS history`,
+    [trip.route_id, offset, trip.id, historyLimit]
+  );
+  return rows[0]!;
+}
+
 /**
  * Validates and stores one GPS sample for an active trip. Work happens under a row
  * lock on the trip, so ordering and stop progression are serialised per trip.
@@ -241,39 +271,53 @@ export async function recordTelemetry(
       throw fail(422, 'STALE_TIMESTAMP', 'This location predates the trip. Wait for a new GPS fix.');
     }
 
+    const offset = Math.max(0, t.next_stop_index - 1);
+    const atMs = recordedAt.getTime();
+    // The normal sender reports every five seconds. Two observations on
+    // either side of a prolonged outage do not establish continuous dwell.
+    const gap = s.source === 'production' && prev && atMs - prev.recordedAtMs > CONTINUITY_MS;
+    const candidate = !gap && t.candidate_index === t.next_stop_index && t.candidate_since
+      ? { index: t.next_stop_index - offset, sinceMs: t.candidate_since.getTime() }
+      : null;
+    const confirming = candidate && atMs - candidate.sinceMs >= deps.config.geofence.dwellMs;
+    const { stops, history } = await progressWindow(c, t, offset,
+      confirming ? 32 : s.source === 'production' && prev ? 4 : 0);
+
+    // Pairwise checks alone allow a noisy intermediate fix to bridge
+    // physically impossible movement between two precise measurements.
+    // Reuse the same distance, time and endpoint uncertainty rules.
+    if (s.source === 'production') {
+      for (const anchor of history) {
+        if (atMs - anchor.recordedAtMs > CONTINUITY_MS) break;
+        if (anchor.seq === prev?.seq || anchor.accuracyM > deps.config.thresholds.poorAccuracyM) continue;
+        const check = validateSample(s, anchor, nowMs);
+        if (!check.ok && check.reason === 'IMPLAUSIBLE_SPEED') {
+          throw fail(422, check.reason, 'Location conflicts with recent GPS fixes. Wait for a new fix.');
+        }
+      }
+    }
+
+    // If a high-rate burst displaced the entry fix from the bounded
+    // history, restart the dwell rather than inferring missing evidence.
+    const incompleteDwell = s.source === 'production' && candidate && confirming &&
+      !history.some(fix => fix.recordedAtMs === candidate.sinceMs);
+    const progress = advanceProgress(
+      stops,
+      {
+        nextIndex: t.next_stop_index - offset,
+        departedPrevious: t.departed_stop_index === t.next_stop_index - 1,
+        candidate: incompleteDwell ? null : candidate
+      },
+      { lat: s.lat, lng: s.lng, accuracyM: s.accuracyM, speedMps: s.speedMps, recordedAtMs: atMs },
+      deps.config.geofence,
+      history
+    );
+    const nextIndex = progress.nextIndex + offset;
+
     const { rows: [receipt] } = await c.query<{ received_at: Date }>(
       `INSERT INTO telemetry_samples (trip_id, seq, lat, lng, accuracy_m, heading_deg, speed_mps, recorded_at, source)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING received_at`,
       [t.id, s.seq, s.lat, s.lng, s.accuracyM, s.headingDeg ?? null, s.speedMps ?? null, recordedAt, s.source]
-    );
-
-    const stopRows = await c.query<{ lat: number; lng: number }>(
-      'SELECT lat, lng FROM stops WHERE route_id = $1 ORDER BY position',
-      [t.route_id]
-    );
-    // Only inspect history when a candidate could actually advance. The
-    // trip/sequence index bounds this read even for a very long journey.
-    const confirming = t.candidate_since &&
-      recordedAt.getTime() - t.candidate_since.getTime() >= deps.config.geofence.dwellMs;
-    const dwellFixes = confirming ? (await c.query<PreviousSample>(
-      `SELECT seq, lat, lng, accuracy_m AS "accuracyM",
-              (extract(epoch FROM recorded_at) * 1000)::float8 AS "recordedAtMs"
-         FROM telemetry_samples WHERE trip_id = $1 AND seq < $2 ORDER BY seq DESC LIMIT 32`,
-      [t.id, s.seq]
-    )).rows : [];
-    const next = advanceProgress(
-      stopRows.rows,
-      {
-        nextIndex: t.next_stop_index,
-        departedPrevious: t.departed_stop_index === t.next_stop_index - 1,
-        candidate:
-          t.candidate_index !== null && t.candidate_since
-            ? { index: t.candidate_index, sinceMs: t.candidate_since.getTime() }
-            : null
-      },
-      { lat: s.lat, lng: s.lng, accuracyM: s.accuracyM, speedMps: s.speedMps, recordedAtMs: recordedAt.getTime() },
-      deps.config.geofence,
-      dwellFixes
     );
 
     await c.query(
@@ -288,27 +332,32 @@ export async function recordTelemetry(
         s.lat,
         s.lng,
         s.accuracyM,
-        next.nextIndex,
-        next.candidate?.index ?? null,
-        next.candidate ? new Date(next.candidate.sinceMs) : null,
-        next.departedPrevious ? next.nextIndex - 1 : null
+        nextIndex,
+        progress.candidate ? progress.candidate.index + offset : null,
+        progress.candidate ? new Date(progress.candidate.sinceMs) : null,
+        progress.departedPrevious ? nextIndex - 1 : null
       ]
     );
 
-    await c.query(
+    const updatedLive = await c.query(
       `UPDATE bus_live
           SET lat = $2, lng = $3, accuracy_m = $4, heading_deg = $5, speed_mps = $6,
               recorded_at = $7, received_at = now(), next_stop_index = $8,
               version = version + 1, updated_at = now()
-        WHERE bus_id = $1 AND trip_id = $9`,
-      [t.bus_id, s.lat, s.lng, s.accuracyM, s.headingDeg ?? null, s.speedMps ?? null, recordedAt, next.nextIndex, t.id]
+        WHERE bus_id = $1 AND trip_id = $9 AND trip_active`,
+      [t.bus_id, s.lat, s.lng, s.accuracyM, s.headingDeg ?? null, s.speedMps ?? null, recordedAt, nextIndex, t.id]
     );
+    // Acknowledge only after both the raw record and its live projection
+    // have succeeded. Throwing rolls back the entire ingestion transaction.
+    if (updatedLive.rowCount !== 1) {
+      throw fail(409, 'TRIP_NOT_ACTIVE', 'This trip is no longer live. Refresh your assignment.');
+    }
 
     return {
       accepted: true,
       acceptedAt: receipt!.received_at.toISOString(),
-      nextStopIndex: next.nextIndex,
-      completed: routeCompleted(next.nextIndex, stopRows.rows.length),
+      nextStopIndex: nextIndex,
+      completed: routeCompleted(progress.nextIndex, stops.length),
       busId: t.bus_id
     };
   });

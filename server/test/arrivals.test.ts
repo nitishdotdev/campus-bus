@@ -109,3 +109,34 @@ it('withholds a lone velocity contradicted by stationary positions', () => {
   }));
   expect(predictArrivals({ ...fix, speedMps: 9 }, { upcoming, recent: samples }, now)).toBeNull();
 });
+
+it('withholds a return ETA at a repeated marker until departure is confirmed', () => {
+  const loop = { upcoming: [{ lat: fix.lat, lng: fix.lng, position: 1 }], recent };
+  const previous = { lat: fix.lat, lng: fix.lng, departed: false };
+  expect(predictArrivals(fix, { ...loop, previous }, now)).toBeNull();
+});
+
+it('withholds an ETA for sustained lateral motion even with a reliable velocity', () => {
+  const across = [0, 5, 10, 15].map(seconds => ({
+    lat: fix.lat, lng: fix.lng - seconds * 0.0001, time: now - seconds * 1000, accuracy: 3, speed: 10
+  }));
+  expect(predictArrivals({ ...fix, speedMps: 10 }, { upcoming, recent: across }, now)).toBeNull();
+});
+
+it('includes uncertainty for a bend without changing the confirmed stop order', () => {
+  const previous = { lat: 19.99, lng: 77, departed: true };
+  const straight = predictArrivals(fix, { upcoming, recent, previous }, now)!;
+  const bend = predictArrivals(fix, { upcoming, recent, previous: { ...previous, lng: 77.004 } }, now)!;
+  expect(bend.stops[0]!.uncertaintyS).toBeGreaterThan(straight.stops[0]!.uncertaintyS);
+  expect(bend.stops.map(s => s.position)).toEqual([2, 3]);
+});
+
+it('uses measured closing speed on the current segment without slowing later legs', () => {
+  const diagonal = [0, 5, 10, 15].map(seconds => ({
+    lat: fix.lat - seconds * 6 / 111195, lng: fix.lng - seconds * 8 / 104500,
+    time: now - seconds * 1000, accuracy: 3, speed: 10
+  }));
+  const forecast = predictArrivals({ ...fix, speedMps: 10 }, { upcoming, recent: diagonal }, now)!;
+  expect(forecast.stops[0]!.etaS).toBeGreaterThan(150);
+  expect(forecast.stops[1]!.etaS - forecast.stops[0]!.etaS).toBeCloseTo(131, -1);
+});

@@ -1,3 +1,5 @@
+import { useSavedBuses } from './useSavedBuses';
+import { useAuth } from '../../lib/auth';
 import { arrivalLabel } from '../../lib/currentForecast';
 import { useServiceNotices } from '../../components/ServiceNotices';
 import { useId, useMemo, useState } from 'react';
@@ -23,6 +25,9 @@ export function AvailableBusesPage() {
   const service = useServiceNotices();
   const [query, setQuery] = useState('');
   const [params, setParams] = useSearchParams();
+  const { user } = useAuth();
+  const savedBuses = useSavedBuses(isDemo ? undefined : user?.id);
+  const savedBusesOnly = !isDemo && params.get('saved') === 'buses';
   const trip = (params.get('trip') ?? 'all') as TripFilter;
   const [sort, setSort] = useState('bus');
   const [savedOnly, setSavedOnly] = useState(false);
@@ -45,6 +50,7 @@ export function AvailableBusesPage() {
       // Disabled buses were excluded above, so only the trip and schedule conditions remain here.
       if (trip === 'scheduled' && (b.tripActive || !route?.schedules.length)) return false;
       if (trip === 'inactive' && b.tripActive) return false;
+      if (savedBusesOnly && !savedBuses.ids.has(b.busId)) return false;
       if (savedOnly && (b.routeId === null || !savedRoutes?.includes(b.routeId))) return false;
       if (boarding && !route?.stops.some((stop) => stop.name === boarding)) return false;
       if (destination && !route?.stops.some((stop, index) => stop.name === destination &&
@@ -65,10 +71,10 @@ export function AvailableBusesPage() {
       chosen.sort((a, b) => (order.get(a.routeId ?? -1) ?? '9').localeCompare(order.get(b.routeId ?? -1) ?? '9'));
     }
     return chosen;
-  }, [fleet.buses, fleet.nowMs, service.data, routes, query, trip, savedRoutes, savedOnly, boarding, destination, sort, isDemo]);
+  }, [fleet.buses, fleet.nowMs, service.data, routes, query, trip, savedRoutes, savedOnly, savedBusesOnly, savedBuses.ids, boarding, destination, sort, isDemo]);
 
   const loading = routes === null && !routesError || (routes !== null && !fleet.loaded);
-  const filterCount = [trip !== 'all', savedOnly, boarding, destination, sort !== 'bus'].filter(Boolean).length;
+  const filterCount = [trip !== 'all', savedOnly, savedBusesOnly, boarding, destination, sort !== 'bus'].filter(Boolean).length;
   const filtersActive = Boolean(query || filterCount);
 
   const resetFilters = () => {
@@ -97,7 +103,10 @@ export function AvailableBusesPage() {
           <div id={`${filterId}-options`} className="nb-toolbar nb-toolbar-filters" hidden={!filtersOpen}>
             <div className="nb-field">
               <label htmlFor={`${filterId}-trip`}>Trip</label>
-              <select id={`${filterId}-trip`} value={trip} onChange={(e) => setParams(e.target.value === 'all' ? {} : { trip: e.target.value })}>
+              <select id={`${filterId}-trip`} value={trip} onChange={(e) => setParams({
+                ...(savedBusesOnly ? { saved: 'buses' } : {}),
+                ...(e.target.value === 'all' ? {} : { trip: e.target.value })
+              })}>
                 <option value="all">All buses</option>
                 <option value="live">Live buses</option>
                 <option value="active">Trip in progress</option>
@@ -116,6 +125,13 @@ export function AvailableBusesPage() {
               <option value="saved">Saved routes first</option><option value="departure">Earliest upcoming departure</option>
             </select></div>
             <div className="nb-filter-actions">
+              {!isDemo && <label className="nb-check">
+                <input type="checkbox" checked={savedBusesOnly} onChange={event => setParams({
+                  ...(trip !== 'all' ? { trip } : {}),
+                  ...(event.target.checked ? { saved: 'buses' } : {})
+                })} />
+                <span>Saved buses only</span>
+              </label>}
               <label className="nb-check">
                 <input type="checkbox" checked={savedOnly} disabled={!savedRoutes} onChange={(e) => setSavedOnly(e.target.checked)} />
                 <span>Saved routes only</span>
@@ -126,6 +142,9 @@ export function AvailableBusesPage() {
         </div>
       </div>
 
+      {savedBusesOnly && <p>Saved buses on this browser · <button type="button"
+        className="nb-link-btn" onClick={resetFilters}>Show all buses</button></p>}
+      {savedBuses.error && <p role="alert">Could not update saved buses. Allow storage in this browser and try again.</p>}
       {sort === 'departure' && service.error && <p role="status">Cancellations are unavailable. Sorting by published timetable.</p>}
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Buses could not load: {routesError}</p>}
       {fleet.error && fleet.loaded && !fleet.ok && <p className="nb-alert nb-alert-warn" role="status">{fleet.buses.length ? 'Could not refresh bus positions. Showing the last known values.' : 'Could not load buses. Retrying automatically.'}</p>}
@@ -134,7 +153,9 @@ export function AvailableBusesPage() {
       {fleet.ok && fleet.buses.length === 0 && <p className="nb-empty">Your college has no buses to display.</p>}
       {fleet.loaded && fleet.buses.length > 0 && visible.length === 0 && (
         <div className="nb-empty-state">
-          <p className="nb-empty">No buses match these filters.</p>
+          <p className="nb-empty">{savedBusesOnly && savedBuses.ids.size === 0
+            ? 'No saved buses yet. Show all buses and choose Save bus to keep a shortcut here.'
+            : 'No buses match these filters.'}</p>
           {filtersActive && <button type="button" className="nb-btn" onClick={resetFilters}>Clear filters</button>}
         </div>
       )}
@@ -151,6 +172,8 @@ export function AvailableBusesPage() {
               stops={stopList}
               boarding={boarding}
               isSaved={isSaved}
+              busSaved={savedBuses.ids.has(b.busId)}
+              onToggleBus={() => savedBuses.toggle(b.busId)}
               savesReady={savedRoutes !== null && savingRoute === null}
               saving={savingRoute !== null && savingRoute === b.routeId}
               onToggleSaved={() => { if (b.routeId !== null) void toggleSavedRoute(b.routeId); }}
@@ -162,11 +185,13 @@ export function AvailableBusesPage() {
   );
 }
 
-function BusCard({ bus: b, stops, boarding, isSaved, savesReady, saving, onToggleSaved }: {
+function BusCard({ bus: b, stops, boarding, isSaved, busSaved, onToggleBus, savesReady, saving, onToggleSaved }: {
   bus: FleetBus;
   stops: StopLike[];
   boarding: string;
   isSaved: boolean;
+  busSaved: boolean;
+  onToggleBus: () => void;
   savesReady: boolean;
   saving: boolean;
   onToggleSaved: () => void;
@@ -245,6 +270,9 @@ function BusCard({ bus: b, stops, boarding, isSaved, savesReady, saving, onToggl
       )}
 
       <div className="nb-card-actions">
+        {!isDemo && <button type="button" className="nb-btn" aria-pressed={busSaved} onClick={onToggleBus}>
+          {busSaved ? 'Saved bus' : 'Save bus'}<span className="sr-only"> {b.busCode} on this browser</span>
+        </button>}
         {b.tripActive && b.status === 'LIVE' && b.tripId && (
           <Link className="nb-btn" to={p(`/student/chat?trip=${b.tripId}`)}>Open Bus Chat</Link>
         )}

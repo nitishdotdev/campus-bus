@@ -1,4 +1,5 @@
 import { readdirSync } from 'node:fs';
+import { computeTrackingStatus } from '@campusbus/shared';
 import { Router } from 'express';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
@@ -19,6 +20,9 @@ const list = z.object({
   collegeId: z.coerce.number().int().positive().optional(),
   offset: z.coerce.number().int().nonnegative().max(1_000_000).default(0),
   filter: z.string().trim().max(80).default('')
+});
+const auditList = list.extend({
+  outcome: z.enum(['refused', 'succeeded']).optional()
 });
 const PAGE_SIZE = 25;
 const confirm = z.strictObject({ reason: trimmed(3, 280) });
@@ -62,6 +66,7 @@ const queries = {
      LEFT JOIN colleges c ON c.id = COALESCE(e.college_id,
        CASE WHEN jsonb_typeof(e.meta->'collegeId') = 'number' AND (e.meta->>'collegeId') ~ '^[0-9]{1,16}$' THEN (e.meta->>'collegeId')::bigint END)
      WHERE ($1::bigint IS NULL OR c.id = $1) AND (e.action ILIKE $2 OR e.entity ILIKE $2 OR e.meta->>'requestId' ILIKE $2)
+       AND ($5::text IS NULL OR e.meta->>'outcome' = $5)
      ORDER BY e.created_at DESC, e.id DESC`
 };
 
@@ -72,8 +77,11 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
 
   for (const [resource, query] of Object.entries(queries)) {
     router.get(`/${resource}`, async (req, res) => {
-      const { collegeId, filter, offset } = parseBody(list, req.query);
-      const result = await db.query(`${query} LIMIT $3 OFFSET $4`, [collegeId ?? null, `%${filter}%`, PAGE_SIZE + 1, offset]);
+      const params = resource === 'audit' ? parseBody(auditList, req.query) : parseBody(list, req.query);
+      const { collegeId, filter, offset } = params;
+      const values: unknown[] = [collegeId ?? null, `%${filter}%`, PAGE_SIZE + 1, offset];
+      if (resource === 'audit') values.push('outcome' in params ? params.outcome ?? null : null);
+      const result = await db.query(`${query} LIMIT $3 OFFSET $4`, values);
       const items = result.rows.slice(0, PAGE_SIZE).map(({ meta, ...row }) =>
         resource === 'audit' ? { ...row, meta: sanitizeMeta(meta) } : row);
       res.json({ items, hasMore: result.rows.length > PAGE_SIZE, offset, limit: PAGE_SIZE });
@@ -303,11 +311,42 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
     try {
       const { rows: [row] } = await db.query<{ applied: number }>('SELECT count(*)::int AS applied FROM schema_migrations');
       const databaseLatencyMs = Date.now() - startedAt;
-      const { rows: [fleet] } = await db.query<{ trip_count: number; latest_accepted: Date | null }>(
-        'SELECT count(*) FILTER (WHERE trip_active)::int AS trip_count, max(received_at) AS latest_accepted FROM bus_live');
+      // Limit the snapshot to active trips and never transfer coordinates or identities.
+      const { rows } = await db.query<{
+        source: string; received_at: Date | null; recorded_at: Date | null; accuracy_m: number | null
+      }>(`SELECT t.source, l.received_at, l.recorded_at, l.accuracy_m
+          FROM trips t LEFT JOIN bus_live l ON l.bus_id = t.bus_id AND l.trip_id = t.id
+            AND l.source = t.source AND l.trip_active
+          WHERE t.status = 'active'`);
+      const checkedAt = new Date();
+      const signals = { live: 0, degraded: 0, stale: 0, unknown: 0, simulated: 0 };
+      let latestAcceptedGps: Date | null = null;
+      for (const fix of rows) {
+        if (fix.source === 'simulated') { signals.simulated++; continue; }
+        if (fix.received_at && (!latestAcceptedGps || fix.received_at > latestAcceptedGps)) {
+          latestAcceptedGps = fix.received_at;
+        }
+        const status = computeTrackingStatus({
+          tripActive: true, viewerConnected: true, nowMs: checkedAt.getTime(),
+          lastAcceptedAtMs: fix.received_at?.getTime() ?? null,
+          lastCapturedAtMs: fix.recorded_at?.getTime(), accuracyM: fix.accuracy_m, thresholds: config.thresholds
+        });
+        if (status === 'LIVE') signals.live++;
+        else if (status === 'DEGRADED') signals.degraded++;
+        else if (status === 'STALE') signals.stale++;
+        else signals.unknown++;
+      }
+      // Managed databases can restrict statistics. A denied measurement is not an outage.
+      const storage = await db.query<{
+        databaseBytes: number; telemetryBytes: number; connections: number
+      }>(`SELECT pg_database_size(current_database()) AS "databaseBytes",
+                 pg_total_relation_size('telemetry_samples') AS "telemetryBytes",
+                 numbackends AS connections FROM pg_stat_database WHERE datname = current_database()`)
+        .then(result => result.rows[0] ?? null).catch(() => null);
       res.json({ database: 'reachable', databaseLatencyMs, migrationsApplied: row!.applied,
-        activeTrackedTrips: fleet!.trip_count, latestAcceptedGps: fleet!.latest_accepted,
-        migrationsExpected: expectedMigrations, uptimeSeconds: Math.floor(process.uptime()), checkedAt: new Date().toISOString() });
+        activeTrackedTrips: rows.length - signals.simulated, latestAcceptedGps, signals, storage,
+        processBytes: process.memoryUsage.rss(), telemetryRetentionDays: config.telemetryRetentionDays,
+        migrationsExpected: expectedMigrations, uptimeSeconds: Math.floor(process.uptime()), checkedAt: checkedAt.toISOString() });
     } catch {
       res.status(503).json({ error: { code: 'DATABASE_CHECK_FAILED', message: 'The database check failed.' } });
     }

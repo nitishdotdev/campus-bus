@@ -56,6 +56,7 @@ export function trackingSentence(status: TrackingStatus): string {
 }
 
 export function permissionText(t: TelemetryState): string {
+  if (t.standby) return 'Managed in another tab';
   switch (t.permission) {
     case 'unknown':
       return 'Checked when GPS starts';
@@ -73,6 +74,7 @@ export function permissionText(t: TelemetryState): string {
 }
 
 export function connectionText(t: TelemetryState): string {
+  if (t.standby) return 'On standby in this tab';
   if (!t.online) return 'Offline. Location will resume when the connection returns.';
   if (t.connection === 'offline') return 'Server unreachable';
   if (t.connection === 'retrying') return 'Retrying…';
@@ -82,6 +84,7 @@ export function connectionText(t: TelemetryState): string {
 
 /** Compact GPS summary for panels where space is tight. */
 export function gpsSummary(t: TelemetryState): string {
+  if (t.standby) return 'Other tab controls GPS';
   if (t.permission === 'denied') return 'Blocked';
   if (t.permission === 'unsupported' || t.permission === 'insecure') return 'Unavailable';
   if (t.fix === null) return 'Waiting for the first GPS fix';

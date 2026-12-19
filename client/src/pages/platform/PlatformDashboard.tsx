@@ -205,6 +205,7 @@ function OverviewSection() {
           <Link to="?view=incidents"><strong>{c.incidents_open}</strong> Review open incidents →</Link>
           <Link to="?view=fleet"><strong>{c.trips_live}</strong> Monitor active trips →</Link>
           <Link to="?view=colleges">Manage colleges and enrollment →</Link>
+          <Link to="?view=system-health">Check GPS and database health →</Link>
         </div>
       </section>
       <section aria-labelledby="sa-stats-title">
@@ -236,6 +237,7 @@ function OverviewSection() {
 
         <section className="card" aria-labelledby="sa-recent-activity">
           <h2 id="sa-recent-activity" className="card-title">Recent platform activity</h2>
+          <Link to="?view=audit">Review audit log and outcomes →</Link>
           {data.recentActivity.length === 0 ? (
             <p className="muted">No activity recorded yet.</p>
           ) : (

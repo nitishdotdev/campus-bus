@@ -17,7 +17,7 @@ interface Snapshot {
   serverTime: string;
 }
 
-type AckPayload = { ok: boolean; buses?: BusLive[]; serverTime?: string; error?: { message: string } };
+type AckPayload = { ok: boolean; buses?: BusLive[]; serverTime?: string; error?: { code?: string; message: string } };
 
 const POLL_MS = 10_000;
 const LIVE_ACK_TIMEOUT_MS = 5_000;
@@ -95,6 +95,9 @@ class LiveConnection {
       this.pendingJoins.delete(room);
       const [kind, id] = room.split(':');
       if (this.connected && kind === 'route') this.socket?.emit('route:unsubscribe', { routeId: Number(id) });
+      if (this.connected && kind === 'fleet') this.socket?.emit('fleet:unsubscribe');
+      if (this.connected && kind === 'platformFleet') this.socket?.emit('platform:fleet:unsubscribe');
+      if (this.connected && kind === 'platformOperations') this.socket?.emit('platform:operations:unsubscribe');
       if (this.connected && kind === 'chat') this.socket?.emit('chat:unsubscribe', { tripId: Number(id) });
     }
     if (this.subscribers.size === 0 && !this.releaseTimer) {
@@ -349,6 +352,7 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
     let subscriptionPending = false;
     let subscriptionReady = false;
     let authFailed = false;
+    let denied = false;
     // The ordering rules (removals, tombstones, snapshot checkpoints) live in LiveBusView, which is tested directly.
     const view = new LiveBusView((b) => scope.kind !== 'route' || b.routeId === scope.routeId);
     const connection: LiveChannel = isDemoTransportActive() ? demoLiveChannel : scope.kind === 'platformFleet' ? platformConnection : liveConnection;
@@ -373,6 +377,7 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
     const applySnapshot = (incoming: BusLive[], serverTime: string, checkpoint: number, requestId: number) => {
       if (!active || authFailed || requestId < appliedSnapshot) return;
       appliedSnapshot = requestId;
+      denied = false;
       const parsed = Date.parse(serverTime);
       if (Number.isFinite(parsed)) {
         offsetRef.current = parsed - Date.now();
@@ -380,6 +385,17 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
       }
       show(view.snapshot(incoming, checkpoint));
       update({ loaded: true, error: null });
+    };
+
+    // A denial supersedes older reads, including the REST request racing the
+    // initial socket join. Ignore pushes until a fresh authorized snapshot.
+    const denyScope = (requestId: number, message: string) => {
+      if (requestId < appliedSnapshot) return;
+      appliedSnapshot = requestId;
+      denied = true;
+      subscriptionReady = false;
+      view.snapshot([], view.checkpoint());
+      update({ buses: {}, error: message, connected: false });
     };
 
     const subscriber: Subscriber = {
@@ -396,13 +412,17 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
           if (!active || authFailed || generation !== subscriptionGeneration) return;
           subscriptionPending = false;
           if (ack?.ok && ack.buses && ack.serverTime && connection.isConnected()) {
+            if (denied && requestId < appliedSnapshot) return;
             subscriptionReady = true;
             update({ connected: true });
             applySnapshot(ack.buses, ack.serverTime, checkpoint, requestId);
-          } else if (ack?.error && requestId >= appliedSnapshot) update({ error: ack.error.message });
+          } else if (ack?.error && requestId >= appliedSnapshot) {
+            if (ack.error.code === 'FORBIDDEN' || ack.error.code === 'NOT_FOUND') denyScope(requestId, ack.error.message);
+            else update({ error: ack.error.message });
+          }
         });
       },
-      onUpdate: (b) => show(view.update(b)),
+      onUpdate: (b) => { if (!denied) show(view.update(b)); },
       onFleetInvalidated: scope.kind === 'platformFleet' ? () => load() : undefined,
       // Archive/restore can remove or add a bus without a bus:update payload.
       // Refetch the college admin fleet using the existing tenant-scoped transport signal.
@@ -449,10 +469,7 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
         .catch((e: Error) => {
           if (!active || authFailed || requestId < appliedSnapshot) return;
           if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
-            // A revoked scope must not retain the last authorized positions.
-            view.snapshot([], view.checkpoint());
-            update({ buses: {}, error: e.message, connected: false });
-            subscriptionReady = false;
+            denyScope(requestId, e.message);
           } else if (!polling || !subscriptionReady) update({ error: e.message });
         })
         .finally(() => {
@@ -587,9 +604,13 @@ export function useChatUpdates(tripId: number, reload: () => void) {
 export function useOperationUpdates(change: OperationChange | 'all', reload: () => void, platform = false) {
   useEffect(() => {
     const connection = platform ? platformConnection : liveConnection;
+    let active = true;
     const subscriber: Subscriber = {
+      room: platform ? 'platformOperations' : undefined,
       subscribe() {
-        if (platform) connection.emit('platform:operations:subscribe', {}, (ack) => { if (ack.ok) reload(); });
+        if (platform) connection.emitLiveSubscription('platformOperations', 'platform:operations:subscribe', {}, (ack) => {
+          if (active && ack?.ok) reload();
+        });
         else reload();
       },
       onOperation(kind) { if (change === 'all' || change === kind) reload(); },
@@ -598,6 +619,6 @@ export function useOperationUpdates(change: OperationChange | 'all', reload: () 
       onAuthError: () => undefined
     };
     connection.add(subscriber);
-    return () => connection.remove(subscriber);
+    return () => { active = false; connection.remove(subscriber); };
   }, [change, reload, platform]);
 }

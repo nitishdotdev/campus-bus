@@ -36,3 +36,22 @@
 }
 .sa-brief-links strong { font-size:26px; font-variant-numeric:tabular-nums; }
 .sa-brief-links a:hover, .sa-brief-links a:focus-visible { text-decoration:underline; box-shadow:3px 3px var(--color-border); }
+
+.sa-signal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-3);
+}
+.sa-signal-grid > div {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  font-weight: 700;
+}
+.sa-signal-grid dd {
+  margin: 0;
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+}

@@ -190,18 +190,34 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
   const [followTrip, setFollowTrip] = useState<number | null>(null);
   const [view, setView] = useState('all');
   const [search, setSearch] = useState('');
+  const [routeFilter, setRouteFilter] = useState('');
+  const routeIndex = useMemo(() => new Map(routes.map(route => [route.id, route])), [routes]);
   const query = search.trim().toLowerCase();
-  const filtered = view !== 'all' || query !== '';
-  const visible = filtered ? live.buses.filter(bus => {
-    if ((view === 'attention' || view === 'running') && !bus.tripActive) return false;
-    if (view === 'idle' && bus.tripActive) return false;
-    if (view === 'unassigned' && bus.driverName) return false;
-    if (view === 'attention' && live.statusOf(bus) === 'LIVE') return false;
+  const filtered = view !== 'all' || query !== '' || routeFilter !== '';
+  // A lost viewer connection masks GPS quality across the entire fleet.
+  // Keep the last known trip list visible without blaming individual drivers.
+  const reviewing = view === 'attention' || view === 'weak' || view === 'missing' || view === 'stale';
+  const candidates = filtered ? live.buses.filter(bus => {
+    if (routeFilter && String(bus.routeId) !== routeFilter) return false;
+    if (!demo && !query) return true;
     const matches = (value: string | null | undefined) => value?.toLowerCase().includes(query);
     if ([bus.busCode, bus.routeCode, bus.driverName, bus.registrationNumber].some(matches)) return true;
-    return (demo && matches(demoBusName(bus.busId, bus.busCode))) ||
-      routes.some(route => route.id === bus.routeId && route.stops.some(stop => matches(stop.name)));
+    const mappedRoute = bus.routeId === null ? undefined : routeIndex.get(bus.routeId);
+    return (demo ? matches(demoBusName(bus.busId, bus.busCode)) : matches(mappedRoute?.name)) ||
+      mappedRoute?.stops.some(stop => matches(stop.name));
   }) : live.buses;
+  const visible = view === 'all' ? candidates : candidates.filter(bus => {
+    if ((reviewing || view === 'running') && !bus.tripActive) return false;
+    if (view === 'idle' && bus.tripActive) return false;
+    if (view === 'unassigned' && bus.driverName) return false;
+    if (reviewing) {
+      if (!demo && !live.connected) return false;
+      const status = live.statusOf(bus);
+      if (status === 'LIVE' || (view === 'weak' && status !== 'DEGRADED') ||
+        (view === 'missing' && status !== 'UNKNOWN') || (view === 'stale' && status !== 'STALE')) return false;
+    }
+    return true;
+  });
   const placed = visible.filter(bus => bus.position);
   const shownRoutes = new Set(visible.map(bus => bus.routeId));
   const selected = visible.find(bus => bus.busId === selectedId);
@@ -219,7 +235,12 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
   }
   const liveLabel = live.connected ? (demo ? 'Simulated' : 'Connected')
     : live.transportConnected ? 'Waiting for snapshot' : live.loaded ? 'Disconnected' : 'Connecting…';
-  const running = live.buses.filter(bus => bus.tripActive);
+  const running = (demo ? live.buses : candidates).filter(bus => bus.tripActive);
+  const fleetQuality = !demo && live.connected ? running.reduce((counts, bus) => {
+    const status = live.statusOf(bus);
+    if (status === 'LIVE' || status === 'DEGRADED' || status === 'UNKNOWN' || status === 'STALE') counts[status]++;
+    return counts;
+  }, { LIVE: 0, DEGRADED: 0, STALE: 0, UNKNOWN: 0 }) : null;
   const exceptions = visible.filter(bus => bus.tripActive).filter(bus => live.statusOf(bus) !== 'LIVE');
   return (
     <section className="admin-panel admin-live" aria-labelledby="live-fleet-title">
@@ -242,33 +263,69 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
         </div>
       </header>
 
+      {fleetQuality && live.loaded && running.length > 0 && (
+        <div className="dispatch-quality" role="group" aria-label="Filter matching running trips by GPS quality">
+          {([
+            ['running', 'Running', running.length],
+            ['missing', 'No fix', fleetQuality.UNKNOWN],
+            ['stale', 'Stale GPS', fleetQuality.STALE],
+            ['weak', 'Weak signal', fleetQuality.DEGRADED]
+          ] as const).map(([filter, label, count]) => (
+            <button type="button" key={filter} aria-pressed={view === filter}
+              data-attention={count > 0 && filter !== 'running'}
+              onClick={() => changeFilter(view === filter ? 'all' : filter, search)}>
+              <span>{label}</span><strong>{count}</strong>
+            </button>
+          ))}
+        </div>
+      )}
+      {!demo && live.loaded && !live.connected && !live.error && (
+        <p className="admin-notice admin-notice-warn" role="status">
+          Reconnecting to dispatch. Showing the last fleet snapshot. GPS quality is unavailable.
+        </p>
+      )}
       <div className="admin-fleet-tools">
-        {live.loaded && <span className="dispatch-signal">
-          <b>{running.filter(bus => live.statusOf(bus) === 'LIVE').length}/{running.length}</b> active trips with {demo ? 'simulated positions' : 'live GPS'}
+        {live.loaded && (demo || live.connected) && <span className="dispatch-signal">
+          <b>{fleetQuality?.LIVE ?? running.filter(bus => live.statusOf(bus) === 'LIVE').length}/{running.length}</b> active trips with {demo ? 'simulated positions' : 'live GPS'}
         </span>}
         <label>
           <span className="sr-only">Search fleet by bus, route or driver, or by stop</span>
           <input type="search" placeholder="Bus, route, driver or stop" value={search}
             onChange={event => changeFilter(view, event.target.value)} />
         </label>
+        {!demo && (routes.length > 0 || routeFilter) && <label>
+          <span className="sr-only">Filter by route</span>
+          <select value={routeFilter} onChange={event => { setRouteFilter(event.target.value); select(null); }}>
+            <option value="">All routes</option>
+            {routeFilter && !routeIndex.has(Number(routeFilter)) && <option value={routeFilter}>Route unavailable</option>}
+            {routes.map(r => <option key={r.id} value={r.id}>{r.code} · {r.name}</option>)}
+          </select>
+        </label>}
         <label>
           <span className="sr-only">Filter fleet</span>
           <select value={view} onChange={event => changeFilter(event.target.value, search)}>
             <option value="all">All buses</option>
             <option value="running">Running trips</option>
             <option value="attention">GPS needs review</option>
+            {!demo && <optgroup label="GPS quality">
+              <option value="missing">No fix</option>
+              <option value="stale">Stale GPS</option>
+              <option value="weak">Weak signal</option>
+            </optgroup>}
             <option value="idle">No active trip</option>
             <option value="unassigned">No driver</option>
           </select>
         </label>
-        {filtered && <button type="button" className="admin-btn" onClick={() => changeFilter('all', '')}>Reset</button>}
+        {filtered && <button type="button" className="admin-btn" onClick={() => { setRouteFilter(''); changeFilter('all', ''); }}>Reset</button>}
       </div>
-      {filtered && live.loaded && (
+      {filtered && live.loaded && (!demo && reviewing && !live.connected ? (
+        <p className="admin-match-count" role="status">GPS filters will resume with live updates.</p>
+      ) : (
         <p className="admin-match-count" role="status">
           {visible.length ? `${visible.length} matching · ${placed.length} on map · ${visible.length - placed.length} without GPS` : 'No buses match. Change the search or reset filters.'}
         </p>
-      )}
-      {live.loaded && (live.connected || filtered) && exceptions.length > 0 && (
+      ))}
+      {live.loaded && (live.connected || (demo && filtered)) && exceptions.length > 0 && (
         <details className="admin-notice admin-notice-warn">
           <summary>Check GPS · {exceptions.length} {exceptions.length === 1 ? 'bus' : 'buses'}</summary>
           <ul>{exceptions.map(bus => (

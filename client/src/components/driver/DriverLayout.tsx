@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { TelemetrySource } from '@campusbus/shared';
 import { useAuth } from '../../lib/auth';
+import { readSignal, releaseReadSignal } from '../../lib/requestTimeout';
 import { ApiError, api } from '../../lib/api';
 import { ASSIGNMENT_CHANGED_EVENT, useAssignmentEvents, useLiveBuses } from '../../lib/live';
 import { useDriverTelemetry, type TelemetryState } from '../../lib/driverTelemetry';
@@ -155,24 +156,31 @@ export function DriverRoot() {
     trip,
     stops,
     intervalMs: aData?.telemetryIntervalMs ?? 5000,
+    refreshAssignment: invalidate,
     onTripEnded
   });
 
   const startTrip = useCallback(
     async (source: TelemetrySource, scheduleId?: number) => {
       if (operation.current || trip || !aData?.assignment) return;
+      if (!demo && !navigator.onLine) {
+        setMessage('Reconnect before starting your trip.');
+        return;
+      }
       const assignmentId = aData.assignment.id;
       operation.current = true;
       setBusy(true);
       setMessage(null);
       endingByDriverRef.current = false;
+      const signal = readSignal(undefined, 30_000);
       try {
-        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source: demo ? 'simulated' : source, scheduleId, assignmentId }, AbortSignal.timeout(30_000));
+        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source: demo ? 'simulated' : source, scheduleId, assignmentId }, signal);
         setData(previous => previous?.assignment?.id === assignmentId && !previous.activeTrip
           ? { ...previous, activeTrip: r.trip } : previous);
       } catch (err) {
         setMessage(err instanceof ApiError ? err.message : 'Could not start the trip.');
       } finally {
+        releaseReadSignal(signal);
         reconcile();
         operation.current = false;
         setBusy(false);
@@ -186,8 +194,9 @@ export function DriverRoot() {
     operation.current = true;
     setBusy(true);
     endingByDriverRef.current = true;
+    const signal = readSignal(undefined, 30_000);
     try {
-      await api('POST', `/api/driver/trips/${trip.id}/end`, {}, AbortSignal.timeout(30_000));
+      await api('POST', `/api/driver/trips/${trip.id}/end`, {}, signal);
       clearTrip(trip.id);
       setMessage('Trip ended. Location sharing has stopped.');
 
@@ -198,6 +207,7 @@ export function DriverRoot() {
       setMessage(err instanceof ApiError ? err.message : 'Could not end the trip. Try again.');
       return false;
     } finally {
+      releaseReadSignal(signal);
       operation.current = false;
       setBusy(false);
     }

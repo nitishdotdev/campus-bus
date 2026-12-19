@@ -1,6 +1,7 @@
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { demoBusName } from '../../demo/fixtures';
-import { useMemo } from 'react';
+import { Pager } from '../../components/Pager';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatKolkataTime, type BusLive } from '@campusbus/shared';
 import { AdminIcon } from '../../components/admin/AdminIcons';
@@ -127,6 +128,9 @@ export function DepartureBoard({ routes }: { routes: RouteDto[] }) {
   const path = usePath();
   const { nowMs } = useAdminLive();
   const service = useServiceNotices();
+  const demo = useIsDemo();
+  const [scope, setScope] = useState('upcoming');
+  const [offset, setOffset] = useState(0);
   const minute = Math.floor(nowMs / 60_000);
   const departures = useMemo(() => {
     const now = minute * 60_000;
@@ -135,22 +139,43 @@ export function DepartureBoard({ routes }: { routes: RouteDto[] }) {
     const time = clock.format(now);
     const notices = new Map(service.data?.notices.filter(n => n.serviceDate === date).map(n => [n.scheduleId, n]));
     return routes.flatMap(route => route.status !== 'active' ? [] : route.schedules
-      .filter(s => s.days.includes(today) && s.departureTime >= time)
+      .filter(s => s.days.includes(today) &&
+        (scope === 'today' || (scope === 'changes' ? notices.has(s.id) : s.departureTime >= time)))
       .map(schedule => ({ route, schedule, change: notices.get(schedule.id) })))
-      .sort((a, b) => a.schedule.departureTime.localeCompare(b.schedule.departureTime)).slice(0, 5);
-  }, [routes, service.data, minute]);
+      .sort((a, b) => a.schedule.departureTime.localeCompare(b.schedule.departureTime));
+  }, [routes, service.data, minute, scope]);
+  const limit = 5;
+  const start = Math.min(offset, Math.max(0, Math.floor((departures.length - 1) / limit) * limit));
   return <section className="admin-panel dispatch-board" aria-label="Published departures">
     <header className="admin-panel-head tone-blue-head">
       <h2>Today’s timetable · IST</h2>
       <Link className="admin-view-all" to={path('/admin/routes')}>Routes <AdminIcon name="arrow" size={16} /></Link>
     </header>
-    {service.error && <p role="status">Service changes could not refresh.</p>}
-    {!departures.length && <p>No more published departures today.</p>}
-    {departures.map(({ route, schedule, change }) => <div key={schedule.id}>
+    {!demo && <nav aria-label="Departure schedule" className="dispatch-schedule">
+      <select aria-label="Show departures" value={scope} onChange={event => {
+        setScope(event.target.value);
+        setOffset(0);
+      }}>
+        <option value="upcoming">Upcoming</option>
+        <option value="today">All today</option>
+        <option value="changes">Delays &amp; cancellations</option>
+      </select>
+      <Link to={path('/admin/routes#timetable')}>Edit timetable</Link>
+    </nav>}
+    {service.error && <p role="status">Service changes could not refresh.{!demo && <>
+      {service.data && ' Displaying the last known notices.'} <button type="button" className="admin-btn" onClick={service.reload}>Retry</button>
+    </>}</p>}
+    {!demo && !service.error && !service.data && <p role="status">Checking service changes…</p>}
+    {!departures.length && (scope !== 'changes' || (service.data && !service.error)) && <p>{
+      scope === 'changes' ? 'No delays or cancellations published today.' :
+        scope === 'today' ? 'No published departures today.' : 'No more published departures today.'
+    }</p>}
+    {departures.slice(start, start + limit).map(({ route, schedule, change }) => <div key={schedule.id}>
       <time>{schedule.departureTime}</time>
       <span><strong>{route.code}</strong> · {schedule.direction || route.name}
         {change && <small>{change.status === 'cancelled' ? 'Cancelled' : 'Delayed'} · {change.note}</small>}
       </span>
     </div>)}
+    {!demo && <Pager label="Departures" total={departures.length} offset={start} limit={limit} onChange={setOffset} />}
   </section>;
 }

@@ -103,27 +103,49 @@ export function attachRealtime(
 
   io.on('connection', (socket: Socket) => {
     const me = socket.data as unknown as SocketData;
+    // Discard an in-flight join when the user navigates away or sends a newer request.
+    // Only keep entries for pending requests, never for every room a socket has visited.
+    const joining = new Map<string, symbol>();
+    const leave = (room: string) => {
+      joining.delete(room);
+      void socket.leave(room);
+    };
+
     if (me.scope === 'platform') {
       void socket.join([`platform:user:${me.userId}`, `session:${me.sessionHash}`, 'platform:sessions']);
       const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, me.expiresAt - Date.now()));
       expiry.unref();
       socket.once('disconnect', () => clearTimeout(expiry));
+      socket.on('platform:fleet:unsubscribe', () => leave(PLATFORM_FLEET));
+      socket.on('platform:operations:unsubscribe', () => leave(PLATFORM_OPERATIONS));
       socket.on('platform:operations:subscribe', async (_payload: unknown, ack?: (result: { ok: boolean }) => void) => {
         if (typeof ack !== 'function') return;
-        if (!(await authorizedPlatform([socket])).length) return;
-        await socket.join(PLATFORM_OPERATIONS);
-        ack({ ok: true });
+        const request = Symbol();
+        joining.set(PLATFORM_OPERATIONS, request);
+        try {
+          if (!(await authorizedPlatform([socket])).length || joining.get(PLATFORM_OPERATIONS) !== request) return;
+          await socket.join(PLATFORM_OPERATIONS);
+          if (joining.get(PLATFORM_OPERATIONS) === request) ack({ ok: true });
+        } finally {
+          if (joining.get(PLATFORM_OPERATIONS) === request) joining.delete(PLATFORM_OPERATIONS);
+        }
       });
       socket.on('platform:fleet:subscribe', async (_payload: unknown, ack?: Ack) => {
         if (typeof ack !== 'function') return;
+        const request = Symbol();
+        joining.set(PLATFORM_FLEET, request);
+        const current = () => socket.connected && joining.get(PLATFORM_FLEET) === request;
         try {
-          if (!(await authorizedPlatform([socket])).length) return;
+          if (!(await authorizedPlatform([socket])).length || !current()) return;
           await socket.join(PLATFORM_FLEET);
           const snapshot = await platformFleetSnapshot(deps.db, deps.thresholds);
-          if ((await authorizedPlatform([socket])).length) ack({ ok: true, ...snapshot });
+          if (current() && (await authorizedPlatform([socket])).length && current()) ack({ ok: true, ...snapshot });
         } catch {
-          void socket.leave(PLATFORM_FLEET);
+          if (!current()) return;
+          leave(PLATFORM_FLEET);
           ack({ ok: false, error: { code: 'LIVE_UNAVAILABLE', message: 'Live fleet is temporarily unavailable.' } });
+        } finally {
+          if (current()) joining.delete(PLATFORM_FLEET);
         }
       });
       return;
@@ -144,17 +166,9 @@ export function attachRealtime(
     expiry.unref();
     socket.once('disconnect', () => clearTimeout(expiry));
 
-    // Discard an in-flight join when the user navigates away or sends a newer request.
-    // Only keep entries for pending requests, never for every room a socket has visited.
-    const joining = new Map<string, symbol>();
     const roomFor = (routeId: number) => me.role === 'driver'
       ? driverRoom(me.userId, routeId)
       : routeRoom(me.collegeId, routeId, me.role);
-    const leave = (room: string) => {
-      joining.delete(room);
-      void socket.leave(room);
-    };
-
     socket.on('route:subscribe', async (payload: unknown, ack?: Ack) => {
       if (typeof ack !== 'function') return;
       const parsed = routeIdSchema.safeParse(payload);
@@ -227,20 +241,29 @@ export function attachRealtime(
       if (chat.success) leave(chatRoom(me.collegeId, chat.data.tripId));
     });
 
+    const fleetRoom = `college:${me.collegeId}:fleet`;
+    socket.on('fleet:unsubscribe', () => leave(fleetRoom));
     socket.on('fleet:subscribe', async (_payload: unknown, ack?: Ack) => {
       if (typeof ack !== 'function') return;
       if (me.role !== 'admin') {
         return ack?.({ ok: false, error: { code: 'FORBIDDEN', message: 'Admins only.' } });
       }
+      const request = Symbol();
+      joining.set(fleetRoom, request);
+      const current = () => socket.connected && joining.get(fleetRoom) === request;
       try {
         // Join first, then read: see route:subscribe for why the order matters.
-        await socket.join(`college:${me.collegeId}:fleet`);
+        await socket.join(fleetRoom);
         const rows = await fleetRows(db);
+        if (!current()) return;
         const now = Date.now();
         ack?.({ ok: true, buses: rows.map((r) => toBusLive(r, now, deps.thresholds)), serverTime: new Date(now).toISOString() });
       } catch {
-        void socket.leave(`college:${me.collegeId}:fleet`);
+        if (!current()) return;
+        leave(fleetRoom);
         ack?.({ ok: false, error: { code: 'LIVE_UNAVAILABLE', message: 'Live fleet is temporarily unavailable.' } });
+      } finally {
+        if (current()) joining.delete(fleetRoom);
       }
     });
   });
@@ -268,7 +291,9 @@ export function attachRealtime(
 
   function publishPlatform(room: string, event: 'bus:update' | 'fleet:invalidated' | 'operations:changed', payload: unknown): void {
     void authorizedPlatform(platformRoomSockets(room)).then((sockets) => {
-      for (const socket of sockets) socket.emit(event, payload);
+      for (const socket of sockets) {
+        if (socket.rooms.has(room)) socket.emit(event, payload);
+      }
     });
   }
 

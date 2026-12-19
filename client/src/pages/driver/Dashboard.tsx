@@ -40,14 +40,14 @@ export function DriverDashboard() {
   const currentBus = d.trip && ownBus && ownBus.tripId === d.trip.id && ownBus.tripActive ? ownBus : null;
   const ownStatus: TrackingStatus = !d.trip ? 'SCHEDULED' : currentBus && live
     ? live.statusOf(currentBus) : live?.connected === false ? 'OFFLINE' : 'UNKNOWN';
-  const cursor = d.trip ? Math.max(d.trip.nextStopIndex, currentBus?.nextStopIndex ?? 0) : null;
+  const cursor = d.trip ? Math.max(d.trip.nextStopIndex, currentBus?.nextStopIndex ?? 0, d.telemetry.confirmedStopIndex ?? 0) : null;
   const dataReady = d.data !== null;
 
 
   const p = usePath();
   const stopBus = currentBus?.nextStopIndex === cursor ? currentBus : null;
   const nextStop = d.trip
-    ? stopBus?.completed ? 'Route complete' : d.stops[cursor ?? 0]?.name ?? stopBus?.nextStopName ?? (live?.loaded ? 'Unavailable' : 'Loading')
+    ? stopBus?.completed || (!demo && d.stops.length > 0 && cursor === d.stops.length) ? 'Route complete' : d.stops[cursor ?? 0]?.name ?? stopBus?.nextStopName ?? (live?.loaded ? 'Unavailable' : 'Loading')
     : 'None';
   const forecast = ownStatus === 'LIVE' && stopBus && !stopBus.completed ? stopBus.forecast : null;
   const eta = d.trip ? shortEta(forecast ? currentBus?.etaToNextStopS : null) : 'None';
@@ -242,17 +242,21 @@ function DeliveryStrip() {
   const thresholds = useThresholds();
   const blocked = ['denied', 'unsupported', 'insecure'].includes(t.permission);
   const confirmed = t.lastSuccessAgeS !== null && t.lastSuccessAgeS <= thresholds.liveMaxAgeS;
-  const receipt = !t.online ? 'Offline' : t.connection === 'offline' ? 'Unreachable'
+  const receipt = t.standby ? 'Standby' : !t.online ? 'Offline' : t.connection === 'offline' ? 'Unreachable'
     : t.connection === 'retrying' ? 'Retrying' : t.connection === 'sending' ? 'Sending'
     : confirmed ? 'Received' : t.lastSuccessAgeS !== null ? 'Stale' : 'Waiting';
-  const gps = t.permission === 'denied' ? 'Denied' : blocked ? 'Unavailable' : t.gpsFault ? 'No signal' : t.fixStale && t.fix ? 'Stale'
+  const gps = t.standby ? 'Other tab' : t.permission === 'denied' ? 'Denied' : blocked ? 'Unavailable' : t.gpsFault ? 'No signal' : t.fixStale && t.fix ? 'Stale'
     : !t.fix ? 'Waiting' : t.fix.accuracyM > thresholds.poorAccuracyM ? 'Weak' : 'Acquired';
   return (
-    <div className="nb-duty-signals">
+    <div className="nb-duty-signals driver-transmission">
+      <span className="sr-only" role="status" aria-atomic="true">
+        GPS {gps}. {t.standby ? 'This tab is on standby.' : !t.online || t.connection === 'offline'
+          ? 'Delivery interrupted.' : confirmed ? 'Server delivery confirmed.' : 'Awaiting a recent server receipt.'}
+      </span>
       <div className={gps === 'Acquired' ? 'is-confirmed' : ''}>{trip?.source === 'simulated' ? 'Simulation' : 'Device GPS'}<strong>{gps}</strong>
-        {t.fix && <span>±{Math.round(t.fix.accuracyM)} m · {t.fixAgeS}s ago</span>}</div>
+        <span>{t.fix ? `±${Math.round(t.fix.accuracyM)} m · ${t.fixAgeS}s ago` : t.standby ? 'GPS on standby' : 'No fix yet'}</span></div>
       <div className={receipt === 'Received' ? 'is-confirmed' : ''}>Server<strong>{receipt}</strong>
-        {t.lastSuccessAgeS !== null && <span>Accepted {t.lastSuccessAgeS}s ago</span>}</div>
+        <span>{t.lastSuccessAgeS !== null ? `Accepted ${t.lastSuccessAgeS}s ago` : t.standby ? 'No sends here' : 'No receipt yet'}</span></div>
     </div>
   );
 }
@@ -330,7 +334,7 @@ function GpsAndPassengers() {
             <dt>GPS</dt>
             <dd>{d.trip ? gpsSummary(t) : 'Off until trip starts'}</dd>
             <dt>Connection</dt>
-            <dd><span role="status">{d.trip ? connectionText(t) : 'No transmission'}</span></dd>
+            <dd>{d.trip ? connectionText(t) : 'No transmission'}</dd>
             {d.trip && <>
               <dt>Server delivery</dt>
               <dd>{t.lastSuccessAgeS === null ? 'Awaiting first accepted fix' : `Last accepted ${t.lastSuccessAgeS}s ago`}</dd>

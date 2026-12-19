@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TelemetrySource } from '@campusbus/shared';
 import { ApiError, api, isDemoTransportActive, isNetworkError } from './api';
+import { readSignal, releaseReadSignal } from './requestTimeout';
+import { useDriverGpsOwner } from './driverGpsOwner';
 import { demoFixFor } from '../demo/adapter';
 import { fromPosition, simulatedPath, type Fix, type GpsPermission } from './gps';
 
@@ -19,6 +21,8 @@ export type TelemetryConnection = 'idle' | 'sending' | 'retrying' | 'offline';
 export type GpsFault = 'denied' | 'unavailable' | 'timeout';
 
 export interface TelemetryState {
+  standby: boolean;
+  confirmedStopIndex: number | null;
   permission: GpsPermission;
   fix: Fix | null;
   /** Seconds since the device reported the last fix; null before the first fix. */
@@ -50,11 +54,13 @@ export function useDriverTelemetry({
   trip,
   stops,
   intervalMs,
+  refreshAssignment,
   onTripEnded
 }: {
   trip: TelemetryTrip | null;
   stops: TelemetryStop[];
   intervalMs: number;
+  refreshAssignment: () => void;
   onTripEnded: (reason: 'assignment' | 'trip', tripId: number) => void;
 }): TelemetryState {
   const [permission, setPermission] = useState<GpsPermission>('unknown');
@@ -75,7 +81,9 @@ export function useDriverTelemetry({
   const seqRef = useRef(0);
   const pendingRef = useRef<{ timestampMs: number; body: unknown; attempts: number } | null>(null);
 
-  const tripId = trip?.id ?? null;
+  const ownership = useDriverGpsOwner(trip?.source === 'production' && !isDemoTransportActive() ? trip.id : null, refreshAssignment);
+  const tripId = ownership === 'owner' ? trip?.id ?? null : null;
+  const [progress, setProgress] = useState<{ id: number; cursor: number } | null>(null);
   const source = trip?.source ?? null;
   const simulatedStops = source === 'simulated' ? stops : null;
   const simulatedInterval = source === 'simulated' ? intervalMs : 0;
@@ -83,6 +91,7 @@ export function useDriverTelemetry({
 
   // A different trip (or no trip) starts a fresh session: sequence, pending sample and fix state reset.
   useEffect(() => {
+    setProgress(null);
     seqRef.current = lastSeq ?? 0;
     sentFixRef.current = 0;
     latestRef.current = null;
@@ -128,6 +137,22 @@ export function useDriverTelemetry({
     const tick = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(tick);
   }, [tripId]);
+
+  // A restored mobile tab can keep a watch ID while the underlying location
+  // provider has stopped. Replace only a silent watch, never a blocked one.
+  useEffect(() => {
+    if (tripId === null || source !== 'production' || permission !== 'granted') return;
+    const resume = () => {
+      if (document.visibilityState !== 'visible') return;
+      const nowMs = Date.now();
+      setNow(nowMs);
+      if (nowMs - (latestRef.current?.timestampMs ?? 0) > FIX_STALE_S * 1000) {
+        restartWatch(version => version + 1);
+      }
+    };
+    document.addEventListener('visibilitychange', resume);
+    return () => document.removeEventListener('visibilitychange', resume);
+  }, [tripId, source, permission]);
 
   // Browser connectivity. Sending resumes on the next tick once the network returns.
   useEffect(() => {
@@ -242,6 +267,12 @@ export function useDriverTelemetry({
     if (tripId === null || source === null) return;
     let sending = false;
     let stopped = false;
+    let nextRefreshAt = 0;
+    const syncSequence = () => {
+      if (source !== 'production' || Date.now() < nextRefreshAt) return;
+      nextRefreshAt = Date.now() + 30_000;
+      refreshAssignment();
+    };
     const controller = new AbortController();
     const isStale = (timestampMs: number) => Date.now() - timestampMs > FIX_STALE_S * 1000;
     const send = async () => {
@@ -275,11 +306,18 @@ export function useDriverTelemetry({
       sending = true;
       setConnection('sending');
       const sendStartedAt = Date.now();
+      const signal = readSignal(controller.signal, 15_000);
       try {
-        const result = await api<{ accepted: boolean; acceptedAt?: string; serverTime?: string }>('POST', `/api/driver/trips/${tripId}/telemetry`, pending.body,
-          AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
+        const result = await api<{ accepted: boolean; acceptedAt?: string; serverTime?: string; nextStopIndex?: number }>('POST', `/api/driver/trips/${tripId}/telemetry`, pending.body,
+          signal);
         if (controller.signal.aborted || pendingRef.current !== pending) return;
         pendingRef.current = null;
+        // A receipt can reach the driver before a route broadcast, or while
+        // the socket is down. Never project a local GPS fix onto the route.
+        const cursor = result.nextStopIndex;
+        if (source === 'production' && cursor !== undefined && Number.isSafeInteger(cursor) && cursor >= 0) {
+          setProgress(previous => previous?.id === tripId && previous.cursor >= cursor ? previous : { id: tripId, cursor });
+        }
         const receiptTime = Date.parse(result.acceptedAt ?? '');
         const serverTime = Date.parse(result.serverTime ?? '');
         if (Number.isFinite(receiptTime) && Number.isFinite(serverTime)) {
@@ -290,6 +328,7 @@ export function useDriverTelemetry({
           setLastSuccess(Date.now());
         } else {
           setConnection('idle');
+          syncSequence();
           setNotice('Duplicate update. Waiting for a new GPS fix.');
           return;
         }
@@ -307,6 +346,7 @@ export function useDriverTelemetry({
         if (err instanceof ApiError && err.status === 422) {
           // The server rejected this sample. Drop it; the next fix goes out with a new seq.
           pendingRef.current = null;
+          if (err.code === 'OUT_OF_ORDER') syncSequence();
           setNotice(`Sample not used: ${err.message}`);
           setConnection('idle');
           return;
@@ -326,6 +366,7 @@ export function useDriverTelemetry({
         setConnection('idle');
         setNotice(err instanceof Error ? err.message : 'Unexpected error while sending location.');
       } finally {
+        releaseReadSignal(signal);
         sending = false;
       }
     };
@@ -337,12 +378,15 @@ export function useDriverTelemetry({
       controller.abort();
       clearInterval(id);
     };
-  }, [tripId, source, intervalMs]);
+  }, [tripId, source, intervalMs, refreshAssignment]);
 
   const ageS = lastSuccess ? Math.max(0, Math.round((now - lastSuccess) / 1000)) : null;
   const fixAgeS = lastFixAt ? Math.max(0, Math.round((now - lastFixAt) / 1000)) : null;
   const fixStale = source !== 'simulated' && fixAgeS !== null && fixAgeS > FIX_STALE_S;
+  const standby = ownership === 'standby';
   return {
+    standby,
+    confirmedStopIndex: progress && progress.id === tripId ? progress.cursor : null,
     permission,
     fix,
     fixAgeS,
@@ -351,7 +395,7 @@ export function useDriverTelemetry({
     connection,
     online,
     lastSuccessAgeS: ageS,
-    notice: gpsNotice ?? notice,
+    notice: standby ? 'Another tab owns GPS for this trip. Keep that tab visible. This tab takes over when it closes.' : gpsNotice ?? notice,
     retryGps: () => restartWatch(version => version + 1)
   };
 }

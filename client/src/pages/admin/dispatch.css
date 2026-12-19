@@ -237,3 +237,65 @@
   .admin-app .admin-overview .admin-stat-value { font-size: 18px; }
   .admin-app .admin-overview .admin-quick-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
+
+/* Authenticated fleet quality filters. The counts respect route and search scope. */
+.admin-overview .dispatch-quality {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 16px;
+}
+.admin-overview .dispatch-quality button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 48px;
+  padding: 6px 12px;
+  color: var(--a-text);
+  font: 750 14px/1.25 var(--a-heading);
+  background: var(--a-surface);
+  border: var(--seam);
+  border-radius: var(--a-radius);
+  cursor: pointer;
+}
+.admin-overview .dispatch-quality button[data-attention="true"] { background: var(--a-light-yellow); }
+.admin-overview .dispatch-quality button[aria-pressed="true"] {
+  background: var(--a-ink);
+  color: var(--a-paper);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.admin-overview .dispatch-quality strong {
+  font: 900 22px/1 var(--a-display);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 760px) {
+  .admin-overview .dispatch-quality { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.admin-overview .dispatch-schedule {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: var(--seam);
+}
+.admin-overview .dispatch-schedule select {
+  max-width: 100%;
+  padding-inline: 8px;
+  min-height: 44px;
+  background: var(--a-surface);
+  color: var(--a-text);
+  font: 700 15px var(--a-heading);
+  border: var(--seam);
+  border-radius: var(--a-radius);
+}
+.admin-overview .dispatch-schedule a {
+  padding-block: 10px;
+  color: var(--a-text);
+  font-weight: 750;
+  text-underline-offset: 3px;
+}

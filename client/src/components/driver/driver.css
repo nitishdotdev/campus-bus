@@ -401,3 +401,36 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* Production GPS telemetry. Keep changing ages out of the live region and
+   reserve their line so an acknowledgement cannot move the trip controls. */
+.nb-driver .driver-transmission > div > span {
+  display: block;
+  min-block-size: 2.5em;
+  line-height: 1.25;
+  margin-top: 4px;
+  font-size: 14px;
+}
+.nb-driver .driver-stop-window {
+  display: grid;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border-block: 2px solid var(--nb-ink);
+}
+.nb-driver .driver-stop-window li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  padding: 12px 8px;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.nb-driver .driver-stop-window li[aria-current] {
+  color: var(--color-text);
+  background: var(--color-raised);
+  border-inline-start: 6px solid var(--color-accent);
+}
+.nb-driver .driver-stop-window li[aria-current] strong {
+  font: 800 18px/1.2 var(--nb-heading);
+}
