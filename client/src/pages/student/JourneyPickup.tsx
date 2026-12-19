@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { formatKolkataTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { api } from '../../lib/api';
-import { arrivalLabel } from '../../lib/currentForecast';
+import { atStop, stopArrival } from './studentArrival';
 import type { BoardingPreference, RouteDto } from '../../lib/studentData';
 import type { useApiData } from '../../lib/useApiData';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -38,6 +38,7 @@ export function JourneyPickup({ route, bus, status, preferences, saving, setSavi
   const next = bus.tripActive && !bus.completed ? route.stops.find(stop => stop.position === bus.nextStopIndex) : undefined;
   const stop = target ?? next;
   const estimate = status === 'LIVE' && bus.forecast?.stops.find(item => item.position === stop?.position);
+  const reached = stop && atStop(bus, status, stop.position);
   const passed = bus.tripActive && stop && stop.position < bus.nextStopIndex;
   const remaining = stop ? stop.position - bus.nextStopIndex : 0;
 
@@ -72,14 +73,13 @@ export function JourneyPickup({ route, bus, status, preferences, saving, setSavi
         </div>
         <div role="status" aria-atomic="true">
           <StatusBadge status={status} />
-          {passed ? <strong>Already passed</strong>
+          {reached ? <strong>At stop</strong> : passed ? <strong>Already passed</strong>
             : !bus.tripActive ? <strong>No active trip</strong>
             : bus.completed ? <strong>Route complete</strong>
             : estimate ? <>
               <strong>ETA <time dateTime={estimate.arrivalAt}>{formatKolkataTime(estimate.arrivalAt)} IST</time></strong>
-              <span>{arrivalLabel(estimate.etaS, estimate.uncertaintyS)}</span>
-            </> : <span>{status === 'LIVE' && bus.position?.speedMps != null && bus.position.speedMps < 0.5
-              ? 'Stationary · ETA unavailable' : 'No reliable ETA yet'}</span>}
+              <span>{stopArrival(bus, status, estimate.position)}</span>
+            </> : <span>{stopArrival(bus, status, stop?.position)}</span>}
         </div>
       </div>
       {route.stops.length > 0 && preferences.data && <form onSubmit={event => { event.preventDefault(); void save(); }}>

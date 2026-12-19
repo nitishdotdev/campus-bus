@@ -32,6 +32,22 @@ export interface BusPosition {
   receivedAt: string;
 }
 
+export type ForecastState = 'moving' | 'stationary' | 'stale' | 'poor-accuracy' | 'off-course'
+  | 'unavailable' | 'completed' | 'no-fix' | 'inactive';
+
+export interface StopForecast {
+  position: number;
+  remainingM: number;
+  etaS: number;
+  arrivalAt: string;
+  uncertaintyS: number;
+  /** Historical segment evidence contributed to this projection. */
+  historyUsed?: boolean;
+  confidence?: 'low' | 'medium';
+  /** Direction of change implied by recent approach speeds, when measurable. */
+  trend?: 'earlier' | 'later' | 'steady';
+}
+
 export interface BusLive {
   busId: number;
   busCode: string;
@@ -50,12 +66,16 @@ export interface BusLive {
   /** Stop names are shown for the next stop only; the full list comes from the route. */
   nextStopName: string | null;
   completed: boolean;
+  /** Last confirmed stop during a fresh dwell, cleared on departure. */
+  atStopPosition?: number | null;
+  /** Snapshot at serverTime. Clients still expire stale predictions locally. */
+  forecastState?: ForecastState;
   forecast?: {
     generatedAt: string;
     expiresAt: string;
     method: 'ordered-stops';
-    confidence: 'low';
-    stops: { position: number; remainingM: number; etaS: number; arrivalAt: string; uncertaintyS: number }[];
+    confidence: 'low' | 'medium';
+    stops: StopForecast[];
   } | null;
   etaToNextStopS: number | null;
   etaUncertaintyS: number | null;

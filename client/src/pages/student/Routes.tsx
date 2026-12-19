@@ -7,9 +7,9 @@ import { useLiveBuses } from '../../lib/live';
 import { etaLabel, useEverConnected, type BoardingPreference, type RouteDto } from '../../lib/studentData';
 import { useStudent } from '../../components/student/StudentLayout';
 import { Icon } from '../../components/student/Icons';
-import { LiveMap, type MapBus } from '../../components/LiveMap';
+import { confirmedMapBus, LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
-import { usePath } from '../../lib/rolePath';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 
 export function StudentRoutesPage() {
   const p = usePath();
@@ -85,14 +85,15 @@ function RouteDetail({ route }: { route: RouteDto }) {
   const boarding = preferred?.routeId === route.id ? route.stops.find(stop => stop.id === preferred.stopId) : undefined;
   const live = useLiveBuses({ kind: 'route', routeId: route.id, hideDisabled: true });
   const everConnected = useEverConnected(live.connected);
+  const demo = useIsDemo();
   const buses: MapBus[] = useMemo(
-    () =>
+    () => !demo ? live.buses.flatMap(bus => confirmedMapBus(bus, live.statusOf(bus)) ?? []) :
       live.buses
         .filter((b) => b.position)
         .map((b) => ({ id: b.busId, label: b.busCode, lat: b.position!.lat, lng: b.position!.lng, status: live.statusOf(b) })),
     // statusOf depends on connection and clock; include them so markers refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [live.buses, live.connected, live.nowMs]
+    [demo, live.buses, live.connected, live.nowMs]
   );
 
   return (
@@ -113,6 +114,7 @@ function RouteDetail({ route }: { route: RouteDto }) {
           {everConnected && !live.connected && <p className="nb-alert nb-alert-warn" role="status">Live updates paused. Showing the last known positions.</p>}
           {live.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
           <LiveMap stops={route.stops} buses={buses} label={`Live map for ${route.name}`}
+            operationalTracking={!demo} trackingTargetId={buses.find(bus => bus.status === "LIVE")?.id ?? buses[0]?.id}
             boardingPosition={boarding?.position}
             onSelect={id => navigate(p(`/student?route=${route.id}&bus=${id}#live-panel`))} />
         </div>

@@ -1,5 +1,5 @@
 import { currentForecast } from './currentForecast';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { computeTrackingStatus, LiveBusView, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
 import { api, ApiError, isDemoTransportActive, registerProductionLivePause, SOCKET_URL } from './api';
@@ -154,11 +154,15 @@ class LiveConnection {
     });
     // Assignment changes arrive on the user's own room. Pages refetch their assignment on this event.
     const assignmentChanged = () => window.dispatchEvent(new Event(ASSIGNMENT_CHANGED_EVENT));
-    socket.on('assignment:released', assignmentChanged);
+    const revoke = () => {
+      window.dispatchEvent(new Event('campusbus:driver-revoked'));
+      assignmentChanged();
+    };
+    socket.on('assignment:released', revoke);
     socket.on('assignment:assigned', assignmentChanged);
     socket.on('assignment:updated', assignmentChanged);
     socket.on('assignment:acknowledged', assignmentChanged);
-    socket.on('trip:ended', assignmentChanged);
+    socket.on('trip:ended', revoke);
     socket.on('operations:changed', (change: OperationChange) => {
       for (const subscriber of this.subscribers) subscriber.onOperation?.(change);
     });
@@ -222,6 +226,7 @@ class LiveConnection {
 
   private fail(message: string): void {
     this.teardown();
+    if (this === liveConnection) window.dispatchEvent(new Event('campusbus:driver-revoked'));
     for (const subscriber of this.subscribers) subscriber.onAuthError(message);
   }
 
@@ -329,18 +334,30 @@ const emptyFleet = { buses: {}, connected: false, transportConnected: false, loa
 export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: FreshnessThresholds) {
   const configured = useThresholds();
   const thresholds = thresholdsOverride ?? configured;
+  const [network, setNetwork] = useState(() => navigator.onLine);
   const [fleet, setFleet] = useState<ScopedFleet>();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const offsetRef = useRef(0);
   const scopeKey = scope?.kind === 'route' ? `route:${scope.routeId}` : scope?.kind;
   // A changed route must not render the previous route's buses or connected/error state
   // while React is still waiting to clean up the previous subscription.
-  const { buses, connected, transportConnected, loaded, error } = fleet && fleet.key === scopeKey ? fleet : emptyFleet;
+  const { buses, connected: joined, transportConnected, loaded, error } = fleet && fleet.key === scopeKey ? fleet : emptyFleet;
+
+  const connected = joined && (network || isDemoTransportActive());
 
   useEffect(() => {
     if (scopeKey === undefined) return;
-    const tick = setInterval(() => setNowMs(Date.now() + offsetRef.current), 1000);
-    return () => clearInterval(tick);
+    const online = () => setNetwork(navigator.onLine);
+    const tick = setInterval(() => {
+      if (!document.hidden || isDemoTransportActive()) setNowMs(Date.now() + offsetRef.current);
+    }, 1000);
+    window.addEventListener('online', online);
+    window.addEventListener('offline', online);
+    return () => {
+      clearInterval(tick);
+      window.removeEventListener('online', online);
+      window.removeEventListener('offline', online);
+    };
   }, [scopeKey]);
 
   useEffect(() => {
@@ -348,6 +365,18 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
     let active = true;
     let nextSnapshot = 0;
     let appliedSnapshot = 0;
+    // A delayed response is a lower bound on server time. Once synchronized,
+    // never let an older timestamp wind freshness or ETA back.
+    let synchronized = false;
+    const observeClock = (time: string) => {
+      const sample = Date.parse(time);
+      if (!Number.isFinite(sample)) return;
+      const local = Date.now();
+      const offset = sample - local;
+      if (!synchronized || offset > offsetRef.current) offsetRef.current = offset;
+      synchronized = true;
+      setNowMs(local + offsetRef.current);
+    };
     let subscriptionGeneration = 0;
     let subscriptionPending = false;
     let subscriptionReady = false;
@@ -364,8 +393,7 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
       if (!authFailed && changed) update({ buses: view.state() });
     };
 
-    const controller = new AbortController();
-    const fetchSnapshot = async (): Promise<Snapshot> => {
+    const fetchSnapshot = async (controller: AbortController): Promise<Snapshot> => {
       if (scope.kind === 'route') {
         const r = await api<{ buses: BusLive[]; serverTime: string }>('GET', `/api/routes/${scope.routeId}/live`, undefined, controller.signal);
         return { buses: r.buses, serverTime: r.serverTime };
@@ -377,12 +405,9 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
     const applySnapshot = (incoming: BusLive[], serverTime: string, checkpoint: number, requestId: number) => {
       if (!active || authFailed || requestId < appliedSnapshot) return;
       appliedSnapshot = requestId;
+      lastSnapshot = performance.now();
       denied = false;
-      const parsed = Date.parse(serverTime);
-      if (Number.isFinite(parsed)) {
-        offsetRef.current = parsed - Date.now();
-        setNowMs(parsed);
-      }
+      observeClock(serverTime);
       show(view.snapshot(incoming, checkpoint));
       update({ loaded: true, error: null });
     };
@@ -422,7 +447,11 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
           }
         });
       },
-      onUpdate: (b) => { if (!denied) show(view.update(b)); },
+      onUpdate: (b) => {
+        if (denied || authFailed || !active || !view.update(b)) return;
+        if (connection !== demoLiveChannel) observeClock(b.serverTime);
+        show(true);
+      },
       onFleetInvalidated: scope.kind === 'platformFleet' ? () => load() : undefined,
       // Archive/restore can remove or add a bus without a bus:update payload.
       // Refetch the college admin fleet using the existing tenant-scoped transport signal.
@@ -451,41 +480,60 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
       }
     };
 
-    // At most one REST request plus one trailing read after an invalidation.
-    // A slow cold start must not spawn a queue of overlapping fallback requests.
-    let reading = false;
-    let invalidated = false;
+    // Join first when the shared transport is already open. Otherwise
+    // race the cold socket handshake with one cancellable initial read.
+    let reading: AbortController | undefined;
+    let trailing: ReturnType<typeof setTimeout> | undefined;
+    let started = 0;
+    let lastSnapshot = 0;
     const load = (polling = false) => {
       if (!active || authFailed) return;
       if (reading) {
-        if (!polling) invalidated = true;
+        if (connection === demoLiveChannel || trailing !== undefined) return;
+        const elapsed = performance.now() - started;
+        if (polling && elapsed < 18_000) return;
+        // A real invalidation supersedes an older snapshot. Coalesce bursts
+        // and bound the wait, even when a backend fetch has stalled.
+        trailing = setTimeout(() => {
+          trailing = undefined;
+          reading?.abort();
+          reading = undefined;
+          load();
+        }, Math.max(100, 1800 - elapsed));
         return;
       }
-      reading = true;
+      clearTimeout(trailing);
+      trailing = undefined;
+      const request = new AbortController();
+      reading = request;
+      started = performance.now();
       const checkpoint = view.checkpoint();
       const requestId = ++nextSnapshot;
-      fetchSnapshot()
-        .then((s) => applySnapshot(s.buses, s.serverTime, checkpoint, requestId))
+      fetchSnapshot(request)
+        .then(s => {
+          if (!request.signal.aborted) applySnapshot(s.buses, s.serverTime, checkpoint, requestId);
+        })
         .catch((e: Error) => {
-          if (!active || authFailed || requestId < appliedSnapshot) return;
+          if (request.signal.aborted || !active || authFailed || requestId < appliedSnapshot) return;
           if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
             denyScope(requestId, e.message);
           } else if (!polling || !subscriptionReady) update({ error: e.message });
         })
         .finally(() => {
-          reading = false;
-          if (invalidated) {
-            invalidated = false;
-            load();
-          }
+          if (reading === request) reading = undefined;
         });
     };
-    load();
+    if (!connection.isConnected() || connection === demoLiveChannel) load();
     connection.add(subscriber);
+    const fallback = setTimeout(() => {
+      if (!subscriptionReady && !reading && !appliedSnapshot) load();
+    }, LIVE_ACK_TIMEOUT_MS);
 
     const poll = setInterval(() => {
-      if (authFailed || !navigator.onLine || (scope.kind !== 'platformFleet' && subscriptionReady)) return;
-      if (!subscriptionReady) subscriber.subscribe();
+      if (authFailed || !navigator.onLine || document.hidden) return;
+      if (subscriptionReady) {
+        if (scope.kind !== 'platformFleet' || performance.now() - lastSnapshot < 60_000) return;
+      } else subscriber.subscribe();
       load(true);
     }, POLL_MS);
 
@@ -500,7 +548,9 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
 
     return () => {
       active = false;
-      controller.abort();
+      clearTimeout(fallback);
+      clearTimeout(trailing);
+      reading?.abort();
       document.removeEventListener('visibilitychange', resume);
       window.removeEventListener('online', resume);
       clearInterval(poll);
@@ -523,8 +573,11 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
       thresholds
     });
 
-  const visible = Object.values(buses).filter((b) => !(scope?.kind === 'route' && scope.hideDisabled === true && b.busStatus === 'disabled'));
-  return { buses: visible.map(bus => currentForecast(bus, statusOf(bus), nowMs)).sort((a, b) => a.busCode.localeCompare(b.busCode)), connected, transportConnected, loaded, error, statusOf, nowMs };
+  const hideDisabled = scope?.kind === 'route' && scope.hideDisabled;
+  const visible = useMemo(() => Object.values(buses)
+    .filter(bus => !hideDisabled || bus.busStatus !== 'disabled')
+    .sort((a, b) => a.busCode.localeCompare(b.busCode)), [buses, hideDisabled]);
+  return { buses: visible.map(bus => currentForecast(bus, statusOf(bus), nowMs)), connected, network, transportConnected, loaded, error, statusOf, nowMs };
 }
 
 

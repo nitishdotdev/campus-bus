@@ -9,6 +9,12 @@ export async function purgeExpired(db: Db, retentionDays: number): Promise<{ tel
     "DELETE FROM telemetry_samples WHERE received_at < now() - ($1::int * interval '1 day')",
     [retentionDays]
   );
+  // Stop timing evidence is trip-linked. Keep it no longer than raw
+  // observations, even if operators configure an extended raw retention.
+  await db.query(
+    "DELETE FROM public.trip_stop_arrivals WHERE arrived_at < now() - (LEAST($1::int, 60) * interval '1 day')",
+    [retentionDays]
+  );
   const sessions = await db.query(
     'DELETE FROM sessions WHERE expires_at < now() - interval \'1 day\' OR (revoked_at IS NOT NULL AND revoked_at < now() - interval \'1 day\')'
   );

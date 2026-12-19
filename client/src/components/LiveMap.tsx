@@ -5,6 +5,8 @@ import { useIsDemo } from '../lib/rolePath';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { busPointer, stylePointer, movePointer } from '../lib/busPointer';
+import { pushDialog } from '../lib/dialogStack';
 import { keepPressOffMap } from '../lib/markerPress';
 import { chooseBusMarker, enableBusMarkerKeys } from '../lib/mapMarkerSelection';
 import { STATUS_LABEL, type BusLive, type TrackingStatus } from '@campusbus/shared';
@@ -23,6 +25,7 @@ export interface MapBus {
   lat: number;
   lng: number;
   status: TrackingStatus;
+  heading?: number | null;
   tracking?: { tripId: number; version: number };
 }
 
@@ -31,41 +34,12 @@ export function confirmedMapBus(bus: BusLive | null, status: TrackingStatus): Ma
   if (!bus?.tripActive || bus.tripId === null || !bus.position || !isValidPoint(bus.position.lat, bus.position.lng)) return null;
   return {
     id: bus.busId, label: bus.busCode, lat: bus.position.lat, lng: bus.position.lng, status,
+    heading: (bus.position.speedMps ?? 0) >= 1 ? bus.position.headingDeg : null,
     tracking: { tripId: bus.tripId, version: bus.version }
   };
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-function busIcon(label: string, status: TrackingStatus, selected: boolean, pointer = false): L.DivIcon {
-  return L.divIcon({
-    className: pointer ? 'bus-marker-wrap bus-tracking-pointer' : 'bus-marker-wrap',
-    iconSize: pointer ? [88, 44] : [88, 30],
-    iconAnchor: pointer ? [44, 43] : [44, 15],
-    html: `<div class="bus-marker bus-${status.toLowerCase()}${selected ? ' bus-selected' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><rect x="3" y="3" width="18" height="13" rx="2" fill="currentColor"/><rect x="5" y="6" width="14" height="5" fill="#fff"/><circle cx="7" cy="18" r="2" fill="currentColor"/><circle cx="17" cy="18" r="2" fill="currentColor"/></svg><span>${escapeHtml(label)}</span></div>`
-  });
-}
-
-/**
- * Updates an existing bus marker in place. setIcon would rebuild the marker's children, which can remove the element
- * under a pointer mid-click. Only the status class, selection class, label text and title change here.
- */
-function restyleBusMarker(marker: L.Marker, label: string, status: TrackingStatus, selected: boolean, pointer: boolean): void {
-  const title = `${label}, ${pointer ? STATUS_LABEL[status] : status}`;
-  marker.options.title = title;
-  const root = marker.getElement();
-  const body = root?.querySelector<HTMLElement>(':scope > .bus-marker');
-  const text = body?.querySelector<HTMLElement>(':scope > span');
-  if (!root || !body || !text) {
-    marker.setIcon(busIcon(label, status, selected, pointer));
-    return;
-  }
-  const className = `bus-marker bus-${status.toLowerCase()}${selected ? ' bus-selected' : ''}`;
-  if (body.className !== className) body.className = className;
-  if (text.textContent !== label) text.textContent = label;
-  if (root.title !== title) root.title = title;
-  if (marker.options.keyboard && root.getAttribute('aria-label') !== title) root.setAttribute('aria-label', title);
-}
 
 export interface StopPinEditor {
   target: number;
@@ -96,6 +70,10 @@ export interface LiveMapOptions {
   operationalTracking?: boolean;
   /** Camera target may be a nonpersistent suggestion, not an active marker selection. */
   trackingTargetId?: number | null;
+  /** Ephemeral, browser-only overlays. Never used for requests, tiles or camera bounds. */
+  viewerPosition?: (GeoPoint & { accuracyM: number }) | null;
+  nearbyBusId?: number | null;
+  proximityRadiusM?: number;
 }
 
 /**
@@ -103,11 +81,16 @@ export interface LiveMapOptions {
  * setLatLng, so zoom and pan are never reset and markers never duplicate.
  * The view is fitted to the route only once, on first load.
  */
-export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, selectedId = null, onSelect, recenterControl = false, trackingControls = false, operationalTracking = false, trackingTargetId, roadGeometry, hideSchematic = false, fitStopEdits = false, pinEditor }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
+export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, selectedId = null, onSelect, recenterControl = false, trackingControls = false, operationalTracking = false, trackingTargetId, viewerPosition, nearbyBusId, proximityRadiusM, roadGeometry, hideSchematic = false, fitStopEdits = false, pinEditor }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
   const demo = useIsDemo();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    const panel = wrapperRef.current;
+    if (expanded && panel) return pushDialog({ backdrop: panel, panel, close: () => setExpanded(false) });
+  }, [expanded]);
   const [follow, setFollow] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -269,21 +252,24 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
       const pointer = operational && b.tracking !== undefined;
       const title = demo ? `${demoBusName(b.id, b.label) ?? 'Bus'} · ${b.label}, simulated ${b.status.toLowerCase()}`
         : `${b.label}, ${pointer ? STATUS_LABEL[b.status] : b.status}`;
-      const signature = `${b.label}|${b.status}|${selected ? 1 : 0}`;
+      const signature = `${b.label}|${b.status}|${selected ? 1 : 0}|${b.heading ?? ""}`;
       const latlng: [number, number] = [b.lat, b.lng];
       const existing = markersRef.current.get(b.id);
       if (existing) {
         const previous = existing.marker.getLatLng();
-        if (previous.lat !== b.lat || previous.lng !== b.lng) existing.marker.setLatLng(latlng);
+        if (previous.lat !== b.lat || previous.lng !== b.lng) {
+          if (demo || b.status !== 'LIVE') existing.marker.setLatLng(latlng);
+          else movePointer(existing.marker, latlng, map);
+        }
         if (existing.signature !== signature) {
           if (demo) updateDemoPin(existing.marker, selected, title);
-          else restyleBusMarker(existing.marker, b.label, b.status, selected, pointer);
+          else stylePointer(existing.marker, b.label, b.status, selected, b.heading);
           existing.marker.setZIndexOffset(selected ? 1000 : 0);
           existing.signature = signature;
         }
       } else {
         const selectable = Boolean(onSelectRef.current);
-        const marker = L.marker(latlng, { icon: demo ? demoPin(selected, title) : busIcon(b.label, b.status, selected, pointer), zIndexOffset: selected ? 1000 : 0, keyboard: selectable, autoPanOnFocus: false, title });
+        const marker = L.marker(latlng, { icon: demo ? demoPin(selected, title) : busPointer(b.label, b.status, selected, b.heading), zIndexOffset: selected ? 1000 : 0, keyboard: selectable, autoPanOnFocus: false, title });
         // A press on a bus must not move focus to the map container (see keepPressOffMap).
         keepPressOffMap(marker);
         const select = () => {
@@ -304,6 +290,7 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
       if (pointer && b.tracking) {
         const element = markersRef.current.get(b.id)?.marker.getElement();
         if (element) {
+          if (element.dataset.locationVersion === String(b.tracking.version) && element.dataset.tripId === String(b.tracking.tripId)) continue;
           element.dataset.busId = String(b.id);
           element.dataset.tripId = String(b.tracking.tripId);
           element.dataset.locationVersion = String(b.tracking.version);
@@ -332,13 +319,58 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
     }
   }, [buses, selectedId, demo, operational, cameraBusId]);
 
+  // Never center on the viewer. Even implicit map fits could disclose the
+  // student's neighbourhood via tile requests. Keep these layers out of stops.
+  const nearby = nearbyBusId == null ? undefined : buses.find(bus => bus.id === nearbyBusId);
+  const overlayLat = nearby ? nearby.lat : viewerPosition?.lat;
+  const overlayLng = nearby ? nearby.lng : viewerPosition?.lng;
+  const radius = nearby ? proximityRadiusM : viewerPosition?.accuracyM;
+  const aroundBus = Boolean(nearby);
+  const overlay = useRef<{ ring: L.Circle; dot?: L.Marker } | null>(null);
+  const showOverlay = operational && overlayLat != null && overlayLng != null &&
+    isValidPoint(overlayLat, overlayLng) && radius != null && Number.isFinite(radius) && radius >= 0;
+  useEffect(() => {
+    if (!showOverlay) return;
+    return () => {
+      overlay.current?.dot?.remove();
+      overlay.current?.ring.remove();
+      overlay.current = null;
+    };
+  }, [aroundBus, showOverlay]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!showOverlay || !map) return;
+    const point: L.LatLngTuple = [overlayLat, overlayLng];
+    if (overlay.current) {
+      overlay.current.ring.setLatLng(point).setRadius(radius);
+      overlay.current.dot?.setLatLng(point);
+      return;
+    }
+    const ring = L.circle(point, {
+      radius, color: aroundBus ? '#00604b' : '#154cc7', weight: 2, interactive: false,
+      fillColor: aroundBus ? '#14d79e' : '#437fff', fillOpacity: aroundBus ? 0.24 : 0.10,
+      dashArray: aroundBus ? undefined : '4 5'
+    }).addTo(map);
+    const dot = aroundBus ? undefined : L.marker(point, {
+      icon: L.divIcon({ className: 'cb-viewer-dot', iconSize: [18, 18], iconAnchor: [9, 9] }),
+      title: 'Your location on this device', keyboard: false, interactive: false, zIndexOffset: 500
+    }).addTo(map);
+    overlay.current = { ring, dot };
+  }, [showOverlay, aroundBus, overlayLat, overlayLng, radius]);
+
   const selectedBus = buses.find((bus) => bus.id === cameraBusId);
   const followLat = selectedBus?.lat;
   const followLng = selectedBus?.lng;
   const following = follow && Boolean(selectedBus);
   useEffect(() => {
     if (follow && followLat !== undefined && followLng !== undefined) {
-      mapRef.current?.panTo([followLat, followLng], { animate: false });
+      const map = mapRef.current;
+      if (!map) return;
+      const target: L.LatLngTuple = [followLat, followLng];
+      const smooth = operational && map.getBounds().contains(target) &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      map.panTo(target, { animate: smooth, duration: 0.32 });
     }
   }, [follow, followLat, followLng, cameraBusId]);
 
@@ -377,7 +409,8 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
           No stops or accepted bus positions to show yet.
         </p>
       )}
-      <div className="live-map-wrap" ref={wrapperRef}>
+      <div className={expanded ? 'live-map-wrap cb-expanded' : 'live-map-wrap'} ref={wrapperRef}
+        role={expanded ? 'dialog' : undefined} aria-label={expanded ? label : undefined} aria-modal={expanded || undefined}>
         {trackingControls && (
           <div className="live-map-options">
             <button type="button" onClick={() => {
@@ -389,16 +422,19 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
               if (operational) manualView.current = true;
               setFollow(!(operational ? following : follow));
             }}>Follow bus</button>
-            {typeof document !== 'undefined' && document.fullscreenEnabled && (
+            {typeof document !== 'undefined' && (operational || document.fullscreenEnabled) && (
               <button type="button" onClick={async () => {
                 setFullscreenError(false);
                 try {
-                  if (fullscreen) await document.exitFullscreen();
+                  if (expanded) setExpanded(false);
+                  else if (operational && !document.fullscreenEnabled) setExpanded(true);
+                  else if (fullscreen) await document.exitFullscreen();
                   else await wrapperRef.current?.requestFullscreen();
                 } catch {
-                  setFullscreenError(true);
+                  if (operational && !fullscreen) setExpanded(true);
+                  else setFullscreenError(true);
                 }
-              }}>{fullscreen ? 'Exit fullscreen' : 'Fullscreen'}</button>
+              }}>{fullscreen || expanded ? 'Exit fullscreen' : 'Fullscreen'}</button>
             )}
             {fullscreenError && <span role="status">Fullscreen is unavailable.</span>}
           </div>

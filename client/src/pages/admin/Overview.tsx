@@ -208,6 +208,10 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
   }) : live.buses;
   const visible = view === 'all' ? candidates : candidates.filter(bus => {
     if ((reviewing || view === 'running') && !bus.tripActive) return false;
+    if (view === 'assigned' && (!bus.driverName || bus.routeId === null)) return false;
+    if (view === 'enabled' && bus.busStatus !== 'active') return false;
+    if (view === 'disabled' && bus.busStatus !== 'disabled') return false;
+    if (view === 'live' && live.statusOf(bus) !== 'LIVE') return false;
     if (view === 'idle' && bus.tripActive) return false;
     if (view === 'unassigned' && bus.driverName) return false;
     if (reviewing) {
@@ -253,7 +257,7 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
           <span className={`stat admin-live-pill ${live.connected ? 'is-live' : 'is-paused'}`} role="status">
             <span className="sr-only">Live link: </span>{liveLabel}
           </span>
-          {selected?.position && selected.tripActive && selected.tripId !== null && <button className="admin-btn dispatch-follow" type="button" aria-pressed={follow}
+          {demo && selected?.position && selected.tripActive && selected.tripId !== null && <button className="admin-btn dispatch-follow" type="button" aria-pressed={follow}
             onClick={() => setFollowTrip(follow ? null : selected.tripId)}>
             <AdminIcon name="locate" size={16} />{follow ? 'Stop following' : 'Follow'} {selected.busCode}
           </button>}
@@ -308,9 +312,15 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
             <option value="running">Running trips</option>
             <option value="attention">GPS needs review</option>
             {!demo && <optgroup label="GPS quality">
+              <option value="live">Live GPS</option>
               <option value="missing">No fix</option>
               <option value="stale">Stale GPS</option>
               <option value="weak">Weak signal</option>
+            </optgroup>}
+            {!demo && <optgroup label="Fleet readiness">
+              <option value="assigned">Driver and route assigned</option>
+              <option value="enabled">Enabled buses</option>
+              <option value="disabled">Disabled buses</option>
             </optgroup>}
             <option value="idle">No active trip</option>
             <option value="unassigned">No driver</option>
@@ -345,6 +355,7 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
             routes={filtered ? mapRoutes.filter(route => shownRoutes.has(route.routeId)) : mapRoutes}
             focusToken={focusToken}
             follow={follow}
+            onStartFollow={() => setFollowTrip(selected?.tripId ?? null)}
             onPauseFollow={() => setFollowTrip(null)}
             nowMs={live.nowMs}
             selectedId={selected?.busId ?? null}
@@ -438,7 +449,7 @@ function OngoingTrips() {
                   <td>{bus.driverName ?? '—'}</td>
                   <td><StatusBadge status={live.statusOf(bus)} /></td>
                   <td>{bus.completed ? 'Route complete' : bus.nextStopName ?? '—'}</td>
-                  <td>{bus.completed ? '—' : etaText(bus.etaToNextStopS, bus.etaUncertaintyS)}</td>
+                  <td>{bus.completed ? '—' : etaText(bus.etaToNextStopS, bus.etaUncertaintyS, bus.forecast?.confidence)}</td>
                 </tr>
               ))}
             </tbody>

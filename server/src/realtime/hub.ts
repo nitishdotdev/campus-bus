@@ -276,7 +276,7 @@ export function attachRealtime(
   async function authorizedPlatform(sockets: Socket[]): Promise<Socket[]> {
     if (!sockets.length) return [];
     try {
-      const valid = await validPlatformSockets(deps.db, sockets.map((s) => (s.data as SocketData).sessionHash));
+      const valid = await validPlatformSockets(deps.db, [...new Set(sockets.map((s) => (s.data as SocketData).sessionHash))]);
       return sockets.filter((socket) => {
         if (!socket.connected) return false;
         if (valid.has((socket.data as SocketData).sessionHash)) return true;
@@ -289,7 +289,34 @@ export function attachRealtime(
     }
   }
 
-  function publishPlatform(room: string, event: 'bus:update' | 'fleet:invalidated' | 'operations:changed', payload: unknown): void {
+  // Only platform-wide viewers need this fan-out. Reauthorize each batch,
+  // never cache permissions between deliveries. Under database backpressure
+  // keep at most one pending version per bus rather than a telemetry queue.
+  const pendingFleet = new Map<number, BusLive>();
+  let delivery: ReturnType<typeof setTimeout> | undefined;
+  let checking = false;
+  function scheduleFleetDelivery() {
+    if (closed || delivery || checking || !pendingFleet.size) return;
+    delivery = setTimeout(() => {
+      delivery = undefined;
+      checking = true;
+      const batch = [...pendingFleet.values()];
+      pendingFleet.clear();
+      void authorizedPlatform(platformRoomSockets(PLATFORM_FLEET)).then(sockets => {
+        if (closed) return;
+        for (const socket of sockets) {
+          if (!socket.connected || !socket.rooms.has(PLATFORM_FLEET)) continue;
+          for (const bus of batch) socket.emit('bus:update', bus);
+        }
+      }).finally(() => {
+        checking = false;
+        scheduleFleetDelivery();
+      });
+    }, 40);
+    delivery.unref();
+  }
+
+  function publishPlatform(room: string, event: 'fleet:invalidated' | 'operations:changed', payload: unknown): void {
     void authorizedPlatform(platformRoomSockets(room)).then((sockets) => {
       for (const socket of sockets) {
         if (socket.rooms.has(room)) socket.emit(event, payload);
@@ -418,7 +445,11 @@ export function attachRealtime(
         }
       }
       io.to(rooms).emit('bus:update', bus);
-      publishPlatform(PLATFORM_FLEET, 'bus:update', bus);
+      if (io.sockets.adapter.rooms.get(PLATFORM_FLEET)?.size &&
+          bus.version > (pendingFleet.get(bus.busId)?.version ?? -1)) {
+        pendingFleet.set(bus.busId, bus);
+        scheduleFleetDelivery();
+      }
       // The previous route's subscribers only learn that the bus is no longer theirs. The new route's
       // data is not sent to them.
       if (previousRouteId !== undefined && previousRouteId !== null && previousRouteId !== bus.routeId) {
@@ -442,6 +473,8 @@ export function attachRealtime(
     },
     async close(): Promise<void> {
       closed = true;
+      clearTimeout(delivery);
+      pendingFleet.clear();
       clearInterval(sweep);
       clearInterval(platformSweep);
       dropListener();

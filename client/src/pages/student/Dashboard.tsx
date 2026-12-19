@@ -1,3 +1,5 @@
+import { StudentLocation, useStudentLocation } from './StudentLocation';
+import { arrivalRange, atStop, forecastDetail, serviceRank, stopArrival, suggestedService } from './studentArrival';
 import { JourneyPickup } from './JourneyPickup';
 import { JourneyArt } from '../../components/student/JourneyArt';
 import { arrivalLabel } from '../../lib/currentForecast';
@@ -55,8 +57,9 @@ export function StudentDashboard() {
   // unserved, lower-sorting route the default in place of an available service.
   const servedRoutes = new Set(fleet.buses.filter((b) => b.busStatus !== 'disabled').map((b) => b.routeId));
   const servedRoute = routeList.find((r) => servedRoutes.has(r.id));
-  const activeRouteIds = new Set(fleet.buses.filter(b => b.tripActive && b.busStatus !== 'disabled').map(b => b.routeId));
-  const runningRoute = !isDemo ? routeList.find(r => activeRouteIds.has(r.id)) : undefined;
+  const activeRouteIds = new Set(fleet.buses.filter(b => b.tripActive && !b.completed && b.busStatus !== 'disabled').map(b => b.routeId));
+  const liveRouteIds = new Set(fleet.buses.filter(b => b.status === 'LIVE' && activeRouteIds.has(b.routeId) && !b.completed && b.busStatus !== 'disabled').map(b => b.routeId));
+  const runningRoute = !isDemo ? routeList.find(r => liveRouteIds.has(r.id)) ?? routeList.find(r => activeRouteIds.has(r.id)) : undefined;
   const activeRoute = requestedRoute ? routeList.find((r) => r.id === requestedRoute) ?? null
     : rememberedRoute ?? trackedRoute ?? preferredRoute ?? runningRoute ?? servedRoute ?? routeList[0] ?? null;
   const initialBusId = urlBusId ?? (remembered && activeRoute && remembered.routeId === activeRoute.id ? remembered.busId : null);
@@ -76,9 +79,13 @@ export function StudentDashboard() {
   }).sort((a, b) => a.etaS - b.etaS);
   const selectedBus = !isDemo ? live.buses.find(bus => bus.busId === initialBusId) : undefined;
   const selectedRoute = selectedBus ? activeRoute : null;
+  const fleetStatuses = new Map(fleet.buses.map(bus => [bus.busId, bus.status]));
+  const preferredStatus = (bus: BusLive): TrackingStatus => showingPreferred ? live.statusOf(bus)
+    : fleetStatuses.get(bus.busId) ?? 'UNKNOWN';
   const preferredBus = !isDemo && initialBusId && showingPreferred
     ? selectedBus
     : preferredBuses.find(bus => bus.busId === initialBusId)
+    ?? (!isDemo && preferredRoute ? suggestedService(preferredBuses, preferredStatus, preferredStop?.position) : null)
     ?? arrivals[0]?.bus
     ?? preferredBuses.find(bus => bus.tripActive && !bus.completed && bus.nextStopIndex <= (preferredStop?.position ?? Infinity))
     ?? preferredBuses.find(bus => bus.tripActive) ?? preferredBuses[0];
@@ -156,8 +163,10 @@ export function StudentDashboard() {
           ) : routesState === 'unavailable' ? <span>Your route is unavailable.</span> : preferredRoute ? (
             <>
               <strong>{preferredStop?.name ?? preferredRoute.name}</strong>
-              {preferredStop && <p>{preferredRoute.name} · {boardingETA
-                ? `${preferredBus?.busCode} · ${arrivalLabel(boardingETA.etaS, boardingETA.uncertaintyS)}`
+              {preferredStop && <p>{preferredRoute.name} · {!isDemo && preferredBus
+                ? `${preferredBus.busCode} · ${stopArrival(preferredBus, preferredStatus(preferredBus), preferredStop.position)}`
+                : boardingETA
+                ? `${preferredBus?.busCode} · ${arrivalLabel(boardingETA.etaS, boardingETA.uncertaintyS, boardingETA.confidence)}`
                 : preferredBus?.tripActive && preferredBus.nextStopIndex > preferredStop.position
                   ? `${preferredBus.busCode} passed this stop` : 'No boarding ETA yet'}</p>}
               <div className="nb-journey-links">
@@ -288,18 +297,19 @@ function LiveRoutePanel({
   const choice = initialBusId ?? (isDemo ? example : null);
   const [unavailable, setUnavailable] = useState(false);
   const [cleared, setCleared] = useState(false);
-  const buses = live.buses;
+  const buses = isDemo ? live.buses : [...live.buses].sort((a, b) =>
+    serviceRank(a, live.statusOf(a)) - serviceRank(b, live.statusOf(b)));
+  const boarding = route.stops.find(stop => stop.id === boardingStopId);
   const chosenId = choice === undefined
     ? buses.find(bus => bus.tripActive && live.statusOf(bus) === 'LIVE')?.busId
       ?? buses.find(bus => bus.tripActive)?.busId ?? buses[0]?.busId ?? null
     : choice;
   const chosen = chosenId === null ? null : buses.find(b => b.busId === chosenId) ?? null;
   const suggestedBus = !isDemo && !cleared && !unavailable && chosenId === null
-    ? buses.find(b => b.tripActive && b.position && live.statusOf(b) === 'LIVE')
-      ?? buses.find(b => b.tripActive && b.position)
-      ?? buses.find(b => b.tripActive) ?? null
+    ? suggestedService(buses, live.statusOf, boarding?.position)
     : null;
   const selected = chosen ?? suggestedBus;
+  const location = useStudentLocation(!isDemo, selected, selected ? live.statusOf(selected) : null);
 
   // Persist only intentional selections; an automatic live hint must not pin an idle route.
   const selectedAvailable = chosen !== null;
@@ -357,7 +367,7 @@ function LiveRoutePanel({
           <Icon name="pin" />
           <h2 id="live-heading">Live Bus Tracking</h2>
           <span className={`nb-conn ${live.connected ? 'on' : 'off'}`} role="status">
-            {live.connected ? isDemo ? 'Simulated' : 'Connected' : 'Reconnecting…'}
+            {live.connected ? isDemo ? 'Simulated' : 'Connected' : !isDemo && !live.network ? 'Offline' : 'Reconnecting…'}
           </span>
         </header>
         <div className="nb-map-toolbar">
@@ -378,6 +388,9 @@ function LiveRoutePanel({
           </label>}
           {!isDemo && suggestedRoute && <button type="button" className="nb-btn" onClick={() => onRouteChange(suggestedRoute.id)}>
             Track active route: {suggestedRoute.name}
+          </button>}
+          {suggestedBus && <button type="button" className="nb-btn" onClick={() => pick(suggestedBus.busId)}>
+            Track {suggestedBus.busCode}
           </button>}
           {selected && <a className="nb-journey-jump" href="#tracked-heading">
             Details for {selected.busCode} ↓
@@ -403,7 +416,10 @@ function LiveRoutePanel({
         {live.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
         <LiveMap
           stops={route.stops}
-          boardingPosition={route.stops.find(stop => stop.id === boardingStopId)?.position}
+          boardingPosition={boarding?.position}
+          viewerPosition={location.nearby ? null : location.fix}
+          nearbyBusId={location.nearby ? selected?.busId : null}
+          proximityRadiusM={location.enabled ? location.radius : undefined}
           nextPosition={selected?.tripActive ? selected.nextStopIndex : undefined}
           buses={mapBuses}
           label={`Live map for ${route.name}`}
@@ -414,6 +430,7 @@ function LiveRoutePanel({
           trackingControls
           operationalTracking={!isDemo}
         />
+        {!isDemo && <StudentLocation location={location} stop={boarding} bus={selected} />}
       </section>
 
       <TrackedBusPanel
@@ -463,6 +480,8 @@ function TrackedBusPanel({
   const isDemo = useIsDemo();
   const boarding = route.stops.find(stop => stop.id === boardingStopId);
   const busName = isDemo && selected ? demoBusName(selected.busId, selected.busCode) : undefined;
+  const currentStop = !isDemo && selected && statusOf(selected) === 'LIVE' && selected.tripActive
+    ? route.stops.find(stop => stop.position === selected.atStopPosition) : undefined;
   const forecast = selected?.forecast?.stops.find(stop => stop.position === boarding?.position);
   return (
     <section className="nb-panel nb-tracked" aria-labelledby="tracked-heading">
@@ -490,9 +509,9 @@ function TrackedBusPanel({
           {boarding && (!isDemo || boarding.position !== selected.nextStopIndex || !selected.tripActive) && (
             <div className="nb-boarding-summary">
               <strong>Boarding at {boarding.name}</strong>
-              <span>{!selected.tripActive ? 'No active trip · Check the timetable'
+              <span>{!isDemo ? stopArrival(selected, statusOf(selected), boarding.position) : !selected.tripActive ? 'No active trip · Check the timetable'
                 : boarding.position < selected.nextStopIndex ? 'Already passed · Check the next departure'
-                : forecast ? arrivalLabel(forecast.etaS, forecast.uncertaintyS)
+                : forecast ? arrivalLabel(forecast.etaS, forecast.uncertaintyS, forecast.confidence)
                 : 'No reliable ETA yet · Check service notices'}</span>
             </div>
           )}
@@ -505,13 +524,14 @@ function TrackedBusPanel({
           </p>
           <dl className="nb-facts">
             {!isDemo && <>
+              {currentStop && <div><dt>At stop</dt><dd>{currentStop.name}</dd></div>}
               <div>
                 <dt><Icon name="pin" size={18} /> Next stop</dt>
                 <dd>{nextStopLabel(selected)}</dd>
               </div>
               <div>
                 <dt><Icon name="clock" size={18} /> ETA</dt>
-                <dd>{etaLabel(selected, statusOf(selected))}</dd>
+                <dd>{stopArrival(selected, statusOf(selected))}</dd>
               </div>
             </>}
             <div>
@@ -529,24 +549,26 @@ function TrackedBusPanel({
           <div className="nb-stop-progress">
             <h3>Route stop timeline</h3>
             {selected.tripActive && route.stops.length > 0 && <>
-              <span>{Math.min(selected.nextStopIndex, route.stops.length)} / {route.stops.length} passed</span>
-              <progress aria-label="Stops passed" max={route.stops.length} value={selected.nextStopIndex} />
+              <span>{Math.min(selected.nextStopIndex, route.stops.length)} / {route.stops.length} {isDemo ? 'passed' : 'reached'}</span>
+              <progress aria-label={isDemo ? 'Stops passed' : 'Stops reached'} max={route.stops.length} value={selected.nextStopIndex} />
             </>}
           </div>
-          {!isDemo && selected.forecast && <p className="nb-muted">Estimated at {formatKolkataTime(selected.forecast.generatedAt)} IST · Low confidence. Distances follow straight lines between stops.</p>}
+          {!isDemo && selected.forecast && <p className="nb-muted">Estimated at {formatKolkataTime(selected.forecast.generatedAt)} IST · Distances follow straight lines between stops.</p>}
           <ol className="nb-trip-route">
             {route.stops.map((stop) => {
-              const passed = selected.tripId !== null && stop.position < selected.nextStopIndex;
+              const here = currentStop?.position === stop.position;
+              const passed = !here && selected.tripId !== null && stop.position < selected.nextStopIndex;
               const approaching = !passed && selected.tripActive && stop.position === selected.nextStopIndex
                 && statusOf(selected) === 'LIVE' && selected.position
-                && haversineMeters(stop, selected.position) <= 500;
+                && (isDemo ? haversineMeters(stop, selected.position) <= 500 : (selected.forecast?.stops[0]?.remainingM ?? Infinity) <= 500);
               const prediction = selected.forecast?.stops[stop.position - selected.nextStopIndex];
-              return <li key={stop.position} aria-current={selected.tripActive && stop.position === selected.nextStopIndex ? 'step' : undefined}
+              return <li key={stop.position} aria-current={currentStop ? here ? 'step' : undefined : selected.tripActive && stop.position === selected.nextStopIndex ? 'step' : undefined}
                 className={passed ? 'nb-passed' : undefined}>
                 <div>{stop.name}{stop.id === boardingStopId && <strong className="nb-boarding-label">Your boarding stop</strong>}</div>
-                <span>{passed ? 'Passed' : approaching ? 'Approaching' : !selected.tripActive ? 'Scheduled' : stop.position === selected.nextStopIndex ? 'Next' : 'Upcoming'}</span>
-                {!passed && (!isDemo || stop.position !== selected.nextStopIndex) && prediction?.position === stop.position && <small>
-                  <time dateTime={prediction.arrivalAt}>{formatKolkataTime(prediction.arrivalAt)}</time> · {arrivalLabel(prediction.etaS)} ±{Math.ceil(prediction.uncertaintyS / 60)} min · {prediction.remainingM < 1000 ? `${Math.round(prediction.remainingM)} m` : `${(prediction.remainingM / 1000).toFixed(1)} km`}
+                <span>{here ? 'At stop' : passed ? 'Passed' : approaching ? 'Approaching' : !selected.tripActive ? 'Scheduled' : stop.position === selected.nextStopIndex ? 'Next' : 'Upcoming'}</span>
+                {!isDemo && !passed && !here && selected.tripActive && !prediction && <small>{stopArrival(selected, statusOf(selected), stop.position)}</small>}
+                {!passed && !here && (!isDemo || stop.position !== selected.nextStopIndex) && prediction?.position === stop.position && <small>
+                  <time dateTime={prediction.arrivalAt}>{formatKolkataTime(prediction.arrivalAt)}</time> · {isDemo ? <>{arrivalLabel(prediction.etaS)} ±{Math.ceil(prediction.uncertaintyS / 60)} min</> : <>{arrivalRange(prediction)} · {forecastDetail(selected, prediction)}</>} · {prediction.remainingM < 1000 ? `${Math.round(prediction.remainingM)} m` : `${(prediction.remainingM / 1000).toFixed(1)} km`}
                 </small>}</li>;
             })}
           </ol>
@@ -592,7 +614,7 @@ function SelectBusPrompt({
                   Track {b.busCode}{isDemo && demoBusName(b.busId, b.busCode) && ` · ${demoBusName(b.busId, b.busCode)}`}
                 </button>
                 <StatusBadge status={statusOf(b)} />
-                {b.tripActive && !b.completed && b.nextStopName && <small>Next · {b.nextStopName} {b.forecast && `· ${arrivalLabel(b.etaToNextStopS)} · Low confidence`}</small>}
+                {b.tripActive && !b.completed && b.nextStopName && <small>Next · {b.nextStopName} {!isDemo ? stopArrival(b, statusOf(b)) : b.forecast && `· ${arrivalLabel(b.etaToNextStopS)} · Low confidence`}</small>}
               </li>
             ))}
           </ul>

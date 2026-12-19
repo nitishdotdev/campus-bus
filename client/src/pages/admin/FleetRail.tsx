@@ -39,7 +39,7 @@ function RunSheet({ bus, route, close }: { bus: BusLive; route: RouteDto | undef
       <div className="dispatch-facts">
         {bus.tripActive && <b>{bus.completed ? 'All stops passed' : `Next · ${bus.nextStopName ?? 'Unknown stop'}`}</b>}
         <strong>{bus.routeCode ?? 'No route'} · {bus.driverName ?? 'No driver'}</strong>
-        {bus.tripActive && !bus.completed && <span>ETA · {etaText(bus.etaToNextStopS, bus.etaUncertaintyS)}</span>}
+        {bus.tripActive && !bus.completed && <span>ETA · {etaText(bus.etaToNextStopS, bus.etaUncertaintyS, bus.forecast?.confidence)}</span>}
         {bus.source === 'simulated' && <b>Simulated trip</b>}
         <div><StatusBadge status={status} /> {ageOf(bus, nowMs)}</div>
         {position && <span>±{Math.round(position.accuracyM)} m · {speed === null ? 'Speed unavailable' : `${speed} km/h`}</span>}
@@ -64,7 +64,7 @@ function RunSheet({ bus, route, close }: { bus: BusLive; route: RouteDto | undef
                 {passed && <small>Passed</small>}
                 {estimate ? <small>
                   <time dateTime={estimate.arrivalAt}>{formatKolkataTime(estimate.arrivalAt)}</time> · {estimate.remainingM < 1000 ? `${Math.round(estimate.remainingM)} m` : `${(estimate.remainingM / 1000).toFixed(1)} km`}
-                  <br />{etaText(estimate.etaS, estimate.uncertaintyS)}
+                  <br />{etaText(estimate.etaS, estimate.uncertaintyS, estimate.confidence)}
                 </small> : active && !passed && <small>ETA unavailable</small>}
               </div>
             </li>;

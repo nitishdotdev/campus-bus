@@ -5,7 +5,7 @@ type Lease = { id: number; status: Ownership; lastSeq?: number; signal?: AbortSi
 
 /** Acquire only while visible; hiding a tab must not strand GPS in that tab. */
 export function startDriverGpsLease(
-  locks: LockManager,
+  locks: LockManager | undefined,
   tripId: number,
   visible: () => boolean,
   setLease: (lease: Lease | null) => void,
@@ -23,6 +23,11 @@ export function startDriverGpsLease(
     if (!visible() || controller) return;
     controller = new AbortController();
     const { signal } = controller;
+    if (!locks) {
+      // Still cancel on hide/release in browsers without the Locks API.
+      setLease({ id: tripId, status: 'owner', signal });
+      return;
+    }
     const delayed = setTimeout(() => setLease({ id: tripId, status: 'standby' }), 500);
     signal.addEventListener('abort', () => clearTimeout(delayed), { once: true });
 
@@ -61,19 +66,21 @@ export function useDriverGpsOwner(
 ): { status: Ownership; lastSeq?: number; signal?: AbortSignal } {
   const [lease, setLease] = useState<Lease | null>(null);
   useEffect(() => {
-    if (tripId === null || typeof navigator.locks?.request !== 'function') return;
+    if (tripId === null) return;
     const driverLease = startDriverGpsLease(navigator.locks, tripId, () => !document.hidden, setLease, getSequence);
     driverLease.resume();
+    window.addEventListener('campusbus:driver-revoked', driverLease.stop);
     window.addEventListener('pagehide', driverLease.pagehide);
     window.addEventListener('pageshow', driverLease.pageshow);
     document.addEventListener('visibilitychange', driverLease.visibilitychange);
     return () => {
+      window.removeEventListener('campusbus:driver-revoked', driverLease.stop);
       window.removeEventListener('pagehide', driverLease.pagehide);
       window.removeEventListener('pageshow', driverLease.pageshow);
       document.removeEventListener('visibilitychange', driverLease.visibilitychange);
       driverLease.stop();
     };
   }, [tripId, getSequence]);
-  if (tripId === null || typeof navigator.locks?.request !== 'function') return { status: 'owner' };
+  if (tripId === null) return { status: 'owner' };
   return lease?.id === tripId ? lease : { status: 'checking' };
 }

@@ -1,0 +1,42 @@
+.leaflet-marker-icon.cb-vehicle { border: 0; background: transparent; }
+.cb-vehicle .cb-motion { position: absolute; inset: 0; }
+.leaflet-marker-icon.cb-vehicle .cb-pin.bus-marker {
+  --pin: #99efbe;
+  display: block; position: absolute; top: 2px; left: 6px;
+  width: 32px; height: 38px; padding: 0; overflow: visible;
+  color: #161812; background: transparent; border: 0; box-shadow: none; outline: none;
+  filter: drop-shadow(0 1px 1px #fff) drop-shadow(0 2px 2px #1114);
+}
+.cb-vehicle .cb-pin.bus-marker.bus-degraded { --pin: #ffca63; }
+.cb-vehicle .cb-pin.bus-marker:is(.bus-offline,.bus-scheduled,.bus-unknown) { --pin: #d3d7d8; }
+.cb-vehicle .cb-pin.bus-marker.bus-stale { --pin: #ffc7b4; }
+.cb-vehicle .cb-pin.bus-stale svg > path:first-child { stroke-dasharray: 4 2; }
+.cb-vehicle .cb-pin > svg { display: block; }
+.cb-vehicle .cb-bearing { position: absolute; inset: -6px; height: 44px; }
+.cb-vehicle .cb-bearing::before {
+  content: ''; display: block; margin: auto; width: 12px; height: 8px;
+  clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); background: #131610;
+}
+.cb-vehicle .cb-pin .fleet-code {
+  position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: 128px; text-overflow: ellipsis; overflow: hidden;
+  padding: 3px 6px; color: white; background: #171915; border-radius: 5px;
+  font: 750 12px/1.25 var(--font); white-space: nowrap; pointer-events: none; opacity: 0;
+}
+.cb-vehicle:is(:hover,:focus-visible) .fleet-code,
+.cb-vehicle .cb-pin.bus-selected .fleet-code { opacity: 1; }
+.cb-vehicle .cb-pin.bus-selected > svg { filter: drop-shadow(0 0 2px #1052ff); }
+.cb-vehicle:focus-visible { outline: 3px solid #164cde; outline-offset: 2px; border-radius: 12px; }
+.leaflet-marker-icon.cb-viewer-dot {
+  background: #145aff; border: 3px solid white; border-radius: 50%;
+  box-shadow: 0 0 0 2px #122c66, 0 2px 5px #16181266; pointer-events: none;
+}
+
+/* Phone browsers without native element fullscreen use the same live map. */
+.live-map-wrap.cb-expanded {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; flex-direction: column; height: 100dvh; overflow: auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--nb-paper, white); overscroll-behavior: contain;
+}
+.live-map-wrap.cb-expanded .live-map { flex: 1; min-height: 200px; isolation: isolate; }

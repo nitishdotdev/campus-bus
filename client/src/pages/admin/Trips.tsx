@@ -180,7 +180,7 @@ export function TripsPage() {
     const lb = liveByCode.get(t.busCode);
     return {
       nextStop: lb?.nextStopName ?? '—',
-      eta: lb ? etaText(lb.etaToNextStopS, lb.etaUncertaintyS) : 'Unavailable',
+      eta: lb ? etaText(lb.etaToNextStopS, lb.etaUncertaintyS, lb.forecast?.confidence) : 'Unavailable',
       status: !live.loaded ? 'Checking…' : lb ? <StatusBadge status={live.statusOf(lb)} /> : 'Location unknown'
     };
   };

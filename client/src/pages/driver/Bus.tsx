@@ -52,7 +52,9 @@ export function DriverBusPage() {
   const a = d.data?.assignment ?? null;
   const bus = d.data?.bus ?? null;
   const busName = demo && a ? demoBusName(a.busId, a.busCode) : undefined;
-  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && (!d.trip || b.tripId === d.trip.id)) ?? null : null;
+  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && (demo
+    ? !d.trip || b.tripId === d.trip.id
+    : b.routeId === a.routeId && (d.trip ? b.tripActive && b.tripId === d.trip.id && b.source === d.trip.source : !b.tripActive))) ?? null : null;
   const status = ownBus && live ? live.statusOf(ownBus) : null;
 
   return (

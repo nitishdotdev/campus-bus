@@ -1,4 +1,4 @@
-import { MOTION_WINDOW_MS, predictArrivals, type PredictionInputs } from './arrivals.js';
+import { MOTION_WINDOW_MS, projectArrivals, type PredictionInputs } from './arrivals.js';
 import { DEFAULT_THRESHOLDS, TELEMETRY_LIMITS, type BusLive, type BusPosition, type FreshnessThresholds } from '@campusbus/shared';
 import type { Queryable } from '../db.js';
 
@@ -49,8 +49,31 @@ const liveSelect = (platform: boolean, includeAudience = false) => `
             FROM stops prev WHERE prev.route_id = bl.route_id AND prev.position = bl.next_stop_index - 1)
          END AS previous,
          CASE WHEN bl.trip_active AND bl.received_at IS NOT NULL THEN
-           (SELECT json_agg(json_build_object('lat', s.lat, 'lng', s.lng, 'position', s.position) ORDER BY s.position)
-              FROM stops s WHERE s.route_id = bl.route_id AND s.position >= bl.next_stop_index)
+           (SELECT json_agg(json_build_object(
+                     'lat', s.lat, 'lng', s.lng, 'position', s.position,
+                     'history', CASE WHEN bl.source = 'production' AND origin.id IS NOT NULL THEN (
+                       -- One indexed, bounded sample per ordered edge. Do not expose
+                       -- trips, timestamps or individual observations to viewers.
+                       SELECT json_build_object(
+                         'count', count(*),
+                         'seconds', percentile_cont(0.5) WITHIN GROUP (ORDER BY segment_seconds),
+                         'running', CASE WHEN count(previous_dwell_seconds) >= 3 THEN
+                           percentile_cont(0.5) WITHIN GROUP (ORDER BY segment_seconds - previous_dwell_seconds) END,
+                         'spread', percentile_cont(0.75) WITHIN GROUP (ORDER BY segment_seconds)
+                                 - percentile_cont(0.25) WITHIN GROUP (ORDER BY segment_seconds))
+                         FROM (
+                           SELECT segment_seconds, previous_dwell_seconds
+                             FROM trip_stop_arrivals h
+                            WHERE h.route_id = s.route_id AND h.stop_id = s.id AND h.previous_stop_id = origin.id
+                              AND h.arrived_at BETWEEN bl.recorded_at - interval '60 days' AND bl.recorded_at
+                              AND h.segment_seconds > 0 AND h.trip_id <> bl.trip_id
+                            ORDER BY h.arrived_at DESC LIMIT 12
+                         ) evidence
+                        HAVING count(*) >= 3
+                     ) END) ORDER BY s.position)
+              FROM stops s
+              LEFT JOIN stops origin ON origin.route_id = s.route_id AND origin.position = s.position - 1
+             WHERE s.route_id = bl.route_id AND s.position >= bl.next_stop_index)
          END AS upcoming,
          CASE WHEN bl.trip_active AND bl.received_at IS NOT NULL THEN
            (SELECT json_agg(sample ORDER BY sample.time DESC) FROM (
@@ -92,7 +115,7 @@ export function toBusLive(row: LiveRow, nowMs: number = Date.now(), thresholds?:
       : null;
   const stopCount = row.stop_count;
   const completed = stopCount > 0 && row.next_stop_index >= stopCount;
-  const forecast = position && row.trip_active && !completed ? predictArrivals(position, row, nowMs, thresholds) : null;
+  const { forecast, state, dwelling } = projectArrivals(position, row, nowMs, thresholds, row.trip_active, completed);
   const eta = forecast?.stops[0];
   return {
     busId: row.bus_id,
@@ -111,6 +134,8 @@ export function toBusLive(row: LiveRow, nowMs: number = Date.now(), thresholds?:
     stopCount,
     nextStopName: row.next_stop_name,
     completed,
+    forecastState: state,
+    atStopPosition: dwelling && row.next_stop_index > 0 ? row.next_stop_index - 1 : null,
     forecast,
     etaToNextStopS: eta?.etaS ?? null,
     etaUncertaintyS: eta?.uncertaintyS ?? null,

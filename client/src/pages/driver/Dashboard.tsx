@@ -36,7 +36,7 @@ export function DriverDashboard() {
   const busName = demo && a ? demoBusName(a.busId, a.busCode) : undefined;
   const firstName = user?.fullName.split(' ')[0] ?? 'Driver';
 
-  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
+  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && (demo || (b.routeId === a.routeId && b.tripActive && b.source === d.trip?.source))) ?? null : null;
   const currentBus = d.trip && ownBus && ownBus.tripId === d.trip.id && ownBus.tripActive ? ownBus : null;
   const ownStatus: TrackingStatus = !d.trip ? 'SCHEDULED' : currentBus && live
     ? live.statusOf(currentBus) : live?.connected === false ? 'OFFLINE' : 'UNKNOWN';
@@ -102,7 +102,9 @@ export function DriverDashboard() {
       {dataReady && a && (
         <div className="nb-duty">
           <DutyPass busName={busName} status={ownStatus} cursor={cursor} nextStop={nextStop}
-            eta={forecast ? eta + ' · Low confidence' : eta} />
+            eta={forecast ? eta + (demo || forecast.confidence === 'low' ? ' · Low confidence' : ' · Medium confidence')
+              : !demo && ownStatus === 'LIVE' && stopBus?.forecastState === 'stationary' ? 'Stationary'
+              : !demo && ownStatus === 'LIVE' && stopBus?.forecastState === 'off-course' ? 'Off route' : eta} />
           <TripActions key={a.id} />
         </div>
       )}
@@ -280,7 +282,7 @@ function RouteProgress({ stops, nextStopIndex, forecast }: {
   return (
     <section className="nb-panel nb-ops-progress" aria-labelledby="progress-heading">
       <PanelHead tone="green" icon="route" title="Stops" id="progress-heading" />
-      {forecast && <p className="nb-fineprint">Low confidence · Estimated at {formatKolkataTime(forecast.generatedAt)}</p>}
+      {forecast && <p className="nb-fineprint">{forecast.confidence === 'low' ? 'Low' : 'Medium'} confidence · Estimated at {formatKolkataTime(forecast.generatedAt)}</p>}
       <ol className="nb-timeline" aria-label="Route stops in order">
         {stops.map((stop, index) => {
           const state = nextStopIndex === null ? 'upcoming' : index < nextStopIndex ? 'passed' : index === nextStopIndex ? 'next' : 'upcoming';
@@ -308,7 +310,7 @@ function GpsAndPassengers() {
   const d = useDriver();
   const live = useLiveRoute();
   const a = d.data?.assignment ?? null;
-  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
+  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && (demo || (b.routeId === a.routeId && b.tripActive && b.source === d.trip?.source))) ?? null : null;
   const reported = d.trip && ownBus?.tripId === d.trip.id ? ownBus.passengerCount : null;
   const t = d.telemetry;
   const thresholds = useThresholds();

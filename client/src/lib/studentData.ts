@@ -1,7 +1,7 @@
 import { arrivalLabel, currentForecast } from './currentForecast';
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { computeTrackingStatus, type BusLive, type TrackingStatus } from '@campusbus/shared';
-import { api, ApiError } from './api';
+import { api, ApiError, isDemoTransportActive } from './api';
 import { listenForFleetInvalidation, useOperationUpdates } from './live';
 import { useThresholds } from './config';
 import { createStudentFleetRefresh } from './studentFleetRefresh';
@@ -93,12 +93,12 @@ export function daysLabel(days: number[]): string {
  * so a stale or offline position shows that the estimate is unavailable instead of a number.
  */
 export function etaLabel(
-  bus: { tripActive: boolean; etaToNextStopS: number | null; etaUncertaintyS: number | null },
+  bus: { tripActive: boolean; etaToNextStopS: number | null; etaUncertaintyS: number | null; forecast?: { confidence: 'low' | 'medium' } | null },
   status: TrackingStatus
 ): string {
   if (!bus.tripActive) return 'Available when a trip starts';
   if (status !== 'LIVE' && status !== 'DEGRADED') return 'Not available: location is not current';
-  return arrivalLabel(bus.etaToNextStopS, bus.etaUncertaintyS);
+  return arrivalLabel(bus.etaToNextStopS, bus.etaUncertaintyS, bus.forecast?.confidence);
 }
 
 /** Refresh the signed-in student’s route catalog alongside live bus data. */
@@ -199,13 +199,16 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
   }, []);
 
   useEffect(() => {
+    let synced = false;
     const fleet = createStudentFleetRefresh(
       (signal) => api<{ buses: BusLive[]; serverTime: string }>('GET', '/api/buses', undefined, signal),
       (result) => {
         const serverTime = Date.parse(result.serverTime);
         if (Number.isFinite(serverTime)) {
-          serverOffset.current = serverTime - Date.now();
-          setNowMs(serverTime);
+          const local = Date.now();
+          serverOffset.current = synced ? Math.max(serverOffset.current, serverTime - local) : serverTime - local;
+          synced = true;
+          setNowMs(local + serverOffset.current);
         }
         setSnapshot({ buses: result.buses, ok: true, loaded: true, error: null });
       },
@@ -220,8 +223,22 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
     fleet.refresh();
     // Coalesce assignment events without blocking the ordinary recovery poll.
     const stopListening = listenForFleetInvalidation(fleet.invalidate);
-    const poll = setInterval(fleet.refresh, POLL_MS);
+    const poll = setInterval(() => {
+      if (isDemoTransportActive() || (!document.hidden && navigator.onLine)) fleet.refresh();
+    }, POLL_MS);
+    const resume = () => {
+      if (document.hidden || isDemoTransportActive()) return;
+      setNowMs(Date.now() + serverOffset.current);
+      if (navigator.onLine) fleet.refresh();
+      else setSnapshot(prev => ({ ...prev, ok: false }));
+    };
+    window.addEventListener('online', resume);
+    window.addEventListener('offline', resume);
+    document.addEventListener('visibilitychange', resume);
     return () => {
+      window.removeEventListener('online', resume);
+      window.removeEventListener('offline', resume);
+      document.removeEventListener('visibilitychange', resume);
       clearInterval(poll);
       stopListening();
       fleet.stop();

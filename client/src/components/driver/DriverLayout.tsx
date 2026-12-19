@@ -1,7 +1,7 @@
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import type { TelemetrySource } from '@campusbus/shared';
+import { DEFAULT_THRESHOLDS, type FreshnessThresholds, type TelemetrySource } from '@campusbus/shared';
 import { useAuth } from '../../lib/auth';
 import { readSignal, releaseReadSignal } from '../../lib/requestTimeout';
 import { ApiError, api } from '../../lib/api';
@@ -109,7 +109,7 @@ export function DriverRoot() {
   // Keeps the socket open even without a bus, so an assignment made while this page is open still arrives.
   useAssignmentEvents();
   const assignment = useApiData<DriverAssignmentData>('/api/driver/assignment');
-  const config = useApiData<{ simulatedGpsAllowed: boolean }>('/api/config');
+  const config = useApiData<{ simulatedGpsAllowed: boolean; thresholds?: FreshnessThresholds }>('/api/config');
   const { invalidate, reconcile, setData } = assignment;
   // A released or new assignment changes what this driver may do. Refetch right away, so an
   // empty result clears the trip and the GPS watcher stops sending.
@@ -117,6 +117,17 @@ export function DriverRoot() {
     window.addEventListener(ASSIGNMENT_CHANGED_EVENT, invalidate);
     return () => window.removeEventListener(ASSIGNMENT_CHANGED_EVENT, invalidate);
   }, [invalidate]);
+  // A terminal server event invalidates the current snapshot *before* any
+  // refresh completes. This also rejects a late start-trip response or GET.
+  useEffect(() => {
+    if (demo) return;
+    const revoke = () => {
+      setData(null);
+      reconcile();
+    };
+    window.addEventListener('campusbus:driver-revoked', revoke);
+    return () => window.removeEventListener('campusbus:driver-revoked', revoke);
+  }, [demo, reconcile, setData]);
   const [message, setMessage] = useState<string | null>(null);
   const operation = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -176,6 +187,7 @@ export function DriverRoot() {
     trip,
     stops,
     intervalMs: aData?.telemetryIntervalMs ?? 5000,
+    poorAccuracyM: config.data?.thresholds?.poorAccuracyM ?? DEFAULT_THRESHOLDS.poorAccuracyM,
     refreshAssignment: invalidate,
     getGpsSequence,
     onTripEnded

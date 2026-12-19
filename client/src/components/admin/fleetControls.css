@@ -1,0 +1,47 @@
+.fleet-map-wrap .fleet-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  background: var(--a-surface, var(--paper));
+  color: var(--a-text, inherit);
+}
+.fleet-tools button {
+  min-height: 44px;
+  padding: 6px 12px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  border: 2px solid currentColor;
+  border-radius: var(--a-radius, 8px);
+  font: 750 14px/1.25 var(--font);
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.fleet-tools button[aria-pressed="true"] {
+  background: var(--a-green, #b8f2a6);
+  color: var(--a-text, #111);
+}
+.fleet-tools button:focus-visible { outline: 3px solid var(--a-focus, #164cde); outline-offset: 2px; }
+.fleet-map-wrap.fleet-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  grid-template-rows: auto minmax(200px, 1fr);
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--a-surface, var(--paper, white));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.fleet-map-wrap.fleet-expanded .fleet-map {
+  height: 100%;
+  min-height: 0;
+  isolation: isolate;
+  border-radius: 0;
+}
+@media (max-width: 540px) {
+  .fleet-map-wrap .fleet-tools button { flex: 1 1 auto; padding-inline: 8px; }
+}

@@ -19,7 +19,7 @@ export function DriverLiveLocationPage() {
   const a = d.data?.assignment ?? null;
   const route = d.data?.route ?? null;
   const busName = demo && a ? demoBusName(a.busId, a.busCode) : undefined;
-  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && b.tripActive && b.tripId === d.trip?.id) ?? null : null;
+  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && b.tripActive && b.tripId === d.trip?.id && (demo || (b.routeId === a.routeId && b.source === d.trip?.source))) ?? null : null;
   const status = ownBus && live ? live.statusOf(ownBus)
     : d.trip ? (!demo && (live?.connected === false || !d.telemetry.online) ? 'OFFLINE' : 'UNKNOWN') : 'SCHEDULED';
   const t = d.telemetry;
@@ -95,6 +95,7 @@ export function DriverLiveLocationPage() {
                 <div><dt>Permission</dt><dd>{!d.trip && t.permission === 'unknown' ? 'Checked at start' : permissionText(t)}</dd></div>
                 <div><dt>GPS accuracy</dt><dd>{d.trip ? gpsSummary(t) : 'Off'}</dd></div>
                 <div><dt>Connection</dt><dd>{d.trip ? connectionText(t) : t.online ? 'Network online' : 'Offline'}</dd></div>
+                {d.trip?.source === 'production' && <div><dt>Transmission</dt><dd>{!t.online ? 'Paused offline' : t.standby ? 'Other tab' : t.fixStale || t.gpsFault || !t.fix ? 'Awaiting GPS' : t.cadence ?? 'Awaiting update'}</dd></div>}
                 <div><dt>Last successful update</dt><dd>{t.lastSuccessAgeS === null ? 'None yet' : `${t.lastSuccessAgeS}s ago`}</dd></div>
                 <div><dt>Next stop</dt><dd>{!d.trip ? 'No active trip' : complete ? 'Route complete' : d.stops[next]?.name ?? 'Unavailable'}</dd></div>
                 <div><dt>ETA</dt><dd>{d.trip ? shortEta(eta) : 'None'}</dd></div>
@@ -105,7 +106,9 @@ export function DriverLiveLocationPage() {
               {d.trip && <p className="nb-fineprint">
                 GPS accuracy describes this device. Last successful update confirms server delivery.
                 Set up sharing before departure. Background tabs and screen locks can pause sharing. Park safely before checking this screen.
-                {ownBus?.forecast && ' ETA is a low-confidence estimate based on ordered stops.'}
+                {eta !== null && ownBus?.forecast && ` ETA confidence is ${ownBus.forecast.confidence}.`}
+                {status === 'LIVE' && ownBus?.forecastState === 'stationary' && ' ETA paused while stationary.'}
+                {status === 'LIVE' && ownBus?.forecastState === 'off-course' && ' ETA unavailable away from the route.'}
               </p>}
               {d.trip && d.stops.length > 0 && <ol className="driver-stop-window" aria-label="Confirmed route progress">
                 {next > 0 && d.stops[next - 1] && <li><span>Last reached</span><strong>{d.stops[next - 1]?.name}</strong></li>}
