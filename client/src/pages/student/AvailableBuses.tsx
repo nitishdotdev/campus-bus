@@ -270,8 +270,8 @@ function BusCard({ bus: b, stops, boarding, isSaved, busSaved, onToggleBus, save
       )}
 
       <div className="nb-card-actions">
-        {!isDemo && <button type="button" className="nb-btn" aria-pressed={busSaved} onClick={onToggleBus}>
-          {busSaved ? 'Saved bus' : 'Save bus'}<span className="sr-only"> {b.busCode} on this browser</span>
+        {!isDemo && <button type="button" className="nb-btn" aria-label={`Save bus ${b.busCode} on this browser`} aria-pressed={busSaved} onClick={onToggleBus}>
+          <span aria-hidden="true">{busSaved ? '✓ ' : ''}</span>Save bus
         </button>}
         {b.tripActive && b.status === 'LIVE' && b.tripId && (
           <Link className="nb-btn" to={p(`/student/chat?trip=${b.tripId}`)}>Open Bus Chat</Link>

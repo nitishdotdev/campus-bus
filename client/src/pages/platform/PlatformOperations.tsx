@@ -21,7 +21,7 @@ const dictionaries = {
 export type OperationsView = keyof typeof dictionaries;
 type Cell = string | boolean | number | null | undefined;
 type Row = { id: number; college?: string; meta?: Record<string, Cell> } & Record<string, Cell | Record<string, Cell>>;
-type Page = { items: Row[]; hasMore: boolean; limit: number };
+type Page = { items: Row[]; hasMore: boolean; limit: number; offset: number };
 type Operation = { target?: string; label: string; path: string; method: 'POST' | 'PATCH'; published?: boolean };
 
 function valueText(key: string, value: Row[string]) {
@@ -117,6 +117,9 @@ export function OperationsSection({ view }: { view: OperationsView }) {
     };
   }, [view, collegeId, filter, outcome, offset, refresh, reportError]);
 
+  const waitingForPage = !!page && page.offset !== offset;
+  const shownPage = waitingForPage ? null : page;
+
   function execute(event: FormEvent) {
     event.preventDefault();
     if (!operation) return;
@@ -162,11 +165,11 @@ export function OperationsSection({ view }: { view: OperationsView }) {
       </form>
     </div>
     {collegeError && <p className="alert alert-error" role="alert">{collegeError}</p>}
-    {error && <p className="alert alert-error" role="alert">{error} {page && 'Showing the last loaded records.'}</p>}
-    {!page && !error && <p role="status">Loading records…</p>}
-    {page?.items.length === 0 && <p>No records match these filters.</p>}
+    {error && <p className="alert alert-error" role="alert">{error} {shownPage && 'Showing the last loaded records.'}</p>}
+    {!shownPage && !error && <p role="status">Loading records…</p>}
+    {shownPage?.items.length === 0 && <p>No records match these filters.</p>}
     <ul className="sa-college-list">
-      {page?.items.map((row) => {
+      {shownPage?.items.map((row) => {
         const action = operationFor(view, row);
         return <li className="card" key={row.id}>
           <div className="sa-section-head">
@@ -190,11 +193,16 @@ export function OperationsSection({ view }: { view: OperationsView }) {
         </li>;
       })}
     </ul>
-    {page && (offset > 0 || page.hasMore) && <nav className="sa-pager" aria-label="Record pages">
-      <button className="btn" disabled={offset === 0} onClick={() => { setPage(null); setOffset(offset - page.limit); }}>Previous</button>
-      <span>Page {Math.floor(offset / page.limit) + 1}</span>
-      <button className="btn" disabled={!page.hasMore} onClick={() => { setPage(null); setOffset(offset + page.limit); }}>Next</button>
-    </nav>}
+    {page && (offset > 0 || page.offset > 0 || page.hasMore) &&
+      <nav className="sa-pager" aria-label="Record pages" aria-busy={waitingForPage && !error}>
+        <button className="btn" aria-disabled={offset === 0 || (waitingForPage && !error)} onClick={() => {
+          if (offset > 0 && (!waitingForPage || error)) setOffset(offset - page.limit);
+        }}>Previous</button>
+        <span>Page {Math.floor(offset / page.limit) + 1}</span>
+        <button className="btn" aria-disabled={waitingForPage || !page.hasMore} onClick={() => {
+          if (!waitingForPage && page.hasMore) setOffset(offset + page.limit);
+        }}>Next</button>
+      </nav>}
     {routeId !== null && <RouteDetails routeId={routeId} guard={guard} onSave={reload} onClose={() => setRouteId(null)} />}
     {operation && <Modal title={operation.label} onClose={() => setOperation(null)}>
       <form className="sa-lifecycle" onSubmit={execute}>

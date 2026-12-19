@@ -152,11 +152,32 @@ export function DriverRoot() {
     );
   }, [clearTrip, trip]);
 
+  const getGpsSequence = useCallback(async (tripId: number, leaseSignal: AbortSignal): Promise<number | null> => {
+    const signal = readSignal(leaseSignal, 8000);
+    try {
+      const result = await api<DriverAssignmentData>('GET', '/api/driver/assignment', undefined, signal);
+      if (result.activeTrip?.id === tripId) return result.activeTrip.lastSeq ?? 0;
+      invalidate();
+      return null;
+    } catch (err) {
+      if (leaseSignal.aborted) return null;
+      if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
+        invalidate();
+        return null;
+      }
+      // The normal telemetry ordering and bounded recovery remain available
+      // after transient read failures; an old position cannot be sent.
+      return 0;
+    } finally {
+      releaseReadSignal(signal);
+    }
+  }, [invalidate]);
   const telemetry = useDriverTelemetry({
     trip,
     stops,
     intervalMs: aData?.telemetryIntervalMs ?? 5000,
     refreshAssignment: invalidate,
+    getGpsSequence,
     onTripEnded
   });
 

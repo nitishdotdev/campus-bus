@@ -55,12 +55,14 @@ export function useDriverTelemetry({
   stops,
   intervalMs,
   refreshAssignment,
+  getGpsSequence,
   onTripEnded
 }: {
   trip: TelemetryTrip | null;
   stops: TelemetryStop[];
   intervalMs: number;
   refreshAssignment: () => void;
+  getGpsSequence: (tripId: number, signal: AbortSignal) => Promise<number | null>;
   onTripEnded: (reason: 'assignment' | 'trip', tripId: number) => void;
 }): TelemetryState {
   const [permission, setPermission] = useState<GpsPermission>('unknown');
@@ -81,13 +83,14 @@ export function useDriverTelemetry({
   const seqRef = useRef(0);
   const pendingRef = useRef<{ timestampMs: number; body: unknown; attempts: number } | null>(null);
 
-  const ownership = useDriverGpsOwner(trip?.source === 'production' && !isDemoTransportActive() ? trip.id : null, refreshAssignment);
-  const tripId = ownership === 'owner' ? trip?.id ?? null : null;
+  const ownership = useDriverGpsOwner(trip?.source === 'production' && !isDemoTransportActive() ? trip.id : null, getGpsSequence);
+  const tripId = ownership.status === 'owner' ? trip?.id ?? null : null;
+  const leaseSignal = ownership.signal;
   const [progress, setProgress] = useState<{ id: number; cursor: number } | null>(null);
   const source = trip?.source ?? null;
   const simulatedStops = source === 'simulated' ? stops : null;
   const simulatedInterval = source === 'simulated' ? intervalMs : 0;
-  const lastSeq = trip?.lastSeq ?? null;
+  const lastSeq = Math.max(trip?.lastSeq ?? 0, ownership.lastSeq ?? 0);
 
   // A different trip (or no trip) starts a fresh session: sequence, pending sample and fix state reset.
   useEffect(() => {
@@ -219,7 +222,7 @@ export function useDriverTelemetry({
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         const f = fromPosition(pos);
-        if (!watching || !Number.isFinite(f.timestampMs) || f.timestampMs <= (latestRef.current?.timestampMs ?? 0)) return;
+        if (!watching || leaseSignal?.aborted || !Number.isFinite(f.timestampMs) || f.timestampMs <= (latestRef.current?.timestampMs ?? 0)) return;
         if (!Number.isFinite(f.lat) || Math.abs(f.lat) > 90 || !Number.isFinite(f.lng) || Math.abs(f.lng) > 180
           || !Number.isFinite(f.accuracyM) || f.accuracyM < 0 || f.accuracyM > 10000
           || f.timestampMs > Date.now() + 5000) {
@@ -260,7 +263,7 @@ export function useDriverTelemetry({
       watching = false;
       navigator.geolocation.clearWatch(watchId);
     };
-  }, [tripId, source, simulatedInterval, simulatedStops, watchVersion]);
+  }, [tripId, source, simulatedInterval, simulatedStops, watchVersion, leaseSignal]);
 
   // Sender. One in-flight sample at a time, with bounded retries that reuse the same seq.
   useEffect(() => {
@@ -274,9 +277,11 @@ export function useDriverTelemetry({
       refreshAssignment();
     };
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    leaseSignal?.addEventListener('abort', abort, { once: true });
     const isStale = (timestampMs: number) => Date.now() - timestampMs > FIX_STALE_S * 1000;
     const send = async () => {
-      if (stopped || sending || !navigator.onLine) return;
+      if (stopped || leaseSignal?.aborted || sending || !navigator.onLine) return;
       if (pendingRef.current && isStale(pendingRef.current.timestampMs)) {
         pendingRef.current = null;
         setConnection('idle');
@@ -375,15 +380,16 @@ export function useDriverTelemetry({
     const id = setInterval(resume, intervalMs);
     return () => {
       window.removeEventListener('online', resume);
+      leaseSignal?.removeEventListener('abort', abort);
       controller.abort();
       clearInterval(id);
     };
-  }, [tripId, source, intervalMs, refreshAssignment]);
+  }, [tripId, source, intervalMs, refreshAssignment, leaseSignal]);
 
   const ageS = lastSuccess ? Math.max(0, Math.round((now - lastSuccess) / 1000)) : null;
   const fixAgeS = lastFixAt ? Math.max(0, Math.round((now - lastFixAt) / 1000)) : null;
   const fixStale = source !== 'simulated' && fixAgeS !== null && fixAgeS > FIX_STALE_S;
-  const standby = ownership === 'standby';
+  const standby = ownership.status === 'standby';
   return {
     standby,
     confirmedStopIndex: progress && progress.id === tripId ? progress.cursor : null,
@@ -395,7 +401,7 @@ export function useDriverTelemetry({
     connection,
     online,
     lastSuccessAgeS: ageS,
-    notice: standby ? 'Another tab owns GPS for this trip. Keep that tab visible. This tab takes over when it closes.' : gpsNotice ?? notice,
+    notice: standby ? 'Another tab is sharing GPS for this trip. This tab takes over when it becomes the visible GPS tab.' : gpsNotice ?? notice,
     retryGps: () => restartWatch(version => version + 1)
   };
 }

@@ -1,60 +1,79 @@
 import { useEffect, useState } from 'react';
 
 type Ownership = 'checking' | 'standby' | 'owner';
+type Lease = { id: number; status: Ownership; lastSeq?: number; signal?: AbortSignal };
 
-/**
- * Within one browser, only the owner of this trip's lock should acquire GPS.
- * Queue the next tab instead of polling. Web Locks are an optimization, never
- * authorization: the API still checks ownership and ordering across devices.
- */
-export function useDriverGpsOwner(tripId: number | null, refresh: () => void): Ownership {
-  const [lease, setLease] = useState<{ id: number; status: Ownership } | null>(null);
+/** Acquire only while visible; hiding a tab must not strand GPS in that tab. */
+export function startDriverGpsLease(
+  locks: LockManager,
+  tripId: number,
+  visible: () => boolean,
+  setLease: (lease: Lease | null) => void,
+  getSequence: (tripId: number, signal: AbortSignal) => Promise<number | null>
+) {
+  const key = `campusbus:driver:gps:${tripId}`;
+  let controller: AbortController | null = null;
+  let restoring = false;
+  function stop() {
+    controller?.abort();
+    controller = null;
+    setLease(null);
+  }
+  function resume() {
+    if (!visible() || controller) return;
+    controller = new AbortController();
+    const { signal } = controller;
+    const delayed = setTimeout(() => setLease({ id: tripId, status: 'standby' }), 500);
+    signal.addEventListener('abort', () => clearTimeout(delayed), { once: true });
+
+    void locks.request(key, { signal }, async () => {
+      clearTimeout(delayed);
+      if (signal.aborted) return;
+      setLease({ id: tripId, status: 'checking' });
+      // Read the current sequence after acquiring ownership, not when joining
+      // the queue. Do not send the first fix using a previous tab's snapshot.
+      const lastSeq = await getSequence(tripId, signal);
+      if (signal.aborted || lastSeq === null) return;
+      setLease({ id: tripId, status: 'owner', lastSeq, signal });
+      await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+    }).catch(() => {
+      clearTimeout(delayed);
+      // Unsupported/private contexts retain the existing non-lock path;
+      // server authorization and ordering still apply.
+      if (!signal.aborted) setLease({ id: tripId, status: 'owner', signal });
+    });
+  }
+  return {
+    resume,
+    pagehide: () => { restoring = true; stop(); },
+    pageshow: () => { restoring = false; resume(); },
+    visibilitychange: () => {
+      if (!visible()) stop();
+      else if (!restoring) resume();
+    },
+    stop
+  };
+}
+
+export function useDriverGpsOwner(
+  tripId: number | null,
+  getSequence: (tripId: number, signal: AbortSignal) => Promise<number | null>
+): { status: Ownership; lastSeq?: number; signal?: AbortSignal } {
+  const [lease, setLease] = useState<Lease | null>(null);
   useEffect(() => {
     if (tripId === null || typeof navigator.locks?.request !== 'function') return;
-    const locks = navigator.locks;
-    const key = `campusbus:driver:gps:${tripId}`;
-    let controller: AbortController | null = null;
-
-    function release() {
-      controller?.abort();
-      controller = null;
-      setLease(null);
-    }
-
-    const acquire = () => {
-      if (controller) return;
-      controller = new AbortController();
-      const { signal } = controller;
-      let queued = false;
-      const delayed = window.setTimeout(() => {
-        queued = true;
-        setLease({ id: tripId, status: 'standby' });
-      }, 500);
-      signal.addEventListener('abort', () => clearTimeout(delayed), { once: true });
-
-      void locks.request(key, { signal }, async () => {
-        clearTimeout(delayed);
-        if (signal.aborted) return;
-        // The prior sender may have moved the sequence on while we waited.
-        if (queued) refresh();
-        setLease({ id: tripId, status: 'owner' });
-        await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
-      }).catch(() => {
-        clearTimeout(delayed);
-        // Browsers can expose the API but deny access in private contexts.
-        if (!signal.aborted) setLease({ id: tripId, status: 'owner' });
-      });
-    };
-
-    acquire();
-    window.addEventListener('pagehide', release);
-    window.addEventListener('pageshow', acquire);
+    const driverLease = startDriverGpsLease(navigator.locks, tripId, () => !document.hidden, setLease, getSequence);
+    driverLease.resume();
+    window.addEventListener('pagehide', driverLease.pagehide);
+    window.addEventListener('pageshow', driverLease.pageshow);
+    document.addEventListener('visibilitychange', driverLease.visibilitychange);
     return () => {
-      window.removeEventListener('pagehide', release);
-      window.removeEventListener('pageshow', acquire);
-      release();
+      window.removeEventListener('pagehide', driverLease.pagehide);
+      window.removeEventListener('pageshow', driverLease.pageshow);
+      document.removeEventListener('visibilitychange', driverLease.visibilitychange);
+      driverLease.stop();
     };
-  }, [tripId, refresh]);
-  if (tripId === null || typeof navigator.locks?.request !== 'function') return 'owner';
-  return lease?.id === tripId ? lease.status : 'checking';
+  }, [tripId, getSequence]);
+  if (tripId === null || typeof navigator.locks?.request !== 'function') return { status: 'owner' };
+  return lease?.id === tripId ? lease : { status: 'checking' };
 }

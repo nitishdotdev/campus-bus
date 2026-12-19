@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { formatKolkataTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { api } from '../../lib/api';
 import { arrivalLabel } from '../../lib/currentForecast';
@@ -23,6 +23,15 @@ export function JourneyPickup({ route, bus, status, preferences, saving, setSavi
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const selector = useRef<HTMLSelectElement>(null);
+  const submit = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!saving && restoreFocus.current) {
+      restoreFocus.current = false;
+      selector.current?.focus();
+    }
+  }, [saving]);
   const candidate = route.stops.find(stop => String(stop.id) === draft);
   const target = candidate ?? current;
   const preview = candidate && candidate.id !== current?.id;
@@ -35,11 +44,14 @@ export function JourneyPickup({ route, bus, status, preferences, saving, setSavi
   async function save() {
     if (!candidate || saving || !preview) return;
     const preference = { routeId: route.id, stopId: candidate.id };
+    const hadFocus = document.activeElement === submit.current;
     setSaving(true);
     setError('');
     try {
       await api('PUT', '/api/boarding-preference', preference);
       preferences.setData({ preference });
+      preferences.reconcile();
+      restoreFocus.current = hadFocus && (document.activeElement === document.body || document.activeElement === submit.current);
       setDraft('');
       setConfirmation(`Boarding stop saved at ${candidate.name}.`);
     } catch (cause) {
@@ -73,7 +85,7 @@ export function JourneyPickup({ route, bus, status, preferences, saving, setSavi
       {route.stops.length > 0 && preferences.data && <form onSubmit={event => { event.preventDefault(); void save(); }}>
         <label className="nb-select-label">
           <span>Boarding stop</span>
-          <select disabled={saving} value={candidate?.id ?? current?.id ?? ''} onChange={event => {
+          <select ref={selector} disabled={saving} value={candidate?.id ?? current?.id ?? ''} onChange={event => {
             setDraft(event.target.value);
             setConfirmation('');
             setError('');
@@ -82,7 +94,7 @@ export function JourneyPickup({ route, bus, status, preferences, saving, setSavi
             {route.stops.map(item => <option key={item.id} value={item.id}>{item.position + 1}. {item.name}</option>)}
           </select>
         </label>
-        {preview && <button type="submit" className="nb-btn nb-btn-yellow" disabled={saving}>
+        {preview && <button ref={submit} type="submit" className="nb-btn nb-btn-yellow" disabled={saving}>
           {saving ? 'Saving…' : saved && saved.routeId !== route.id ? 'Replace preferred route & stop' : 'Save stop'}
         </button>}
       </form>}

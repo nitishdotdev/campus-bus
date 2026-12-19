@@ -55,3 +55,5 @@
   font-size: 1.75rem;
   font-variant-numeric: tabular-nums;
 }
+
+.sa-pager .btn[aria-disabled="true"] { opacity: .65; cursor: default; }

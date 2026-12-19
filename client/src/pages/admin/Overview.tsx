@@ -211,7 +211,7 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
     if (view === 'idle' && bus.tripActive) return false;
     if (view === 'unassigned' && bus.driverName) return false;
     if (reviewing) {
-      if (!demo && !live.connected) return false;
+      if (!demo && !live.connected) return true;
       const status = live.statusOf(bus);
       if (status === 'LIVE' || (view === 'weak' && status !== 'DEGRADED') ||
         (view === 'missing' && status !== 'UNKNOWN') || (view === 'stale' && status !== 'STALE')) return false;

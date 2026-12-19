@@ -66,19 +66,20 @@ export function SystemHealthSection() {
     {error && <p className="alert alert-error" role="alert">{error} {data && 'Showing the previous snapshot.'}</p>}
     <p role="status">{pending ? 'Checking system health…' : data && `Last checked ${formatKolkataDateTime(data.checkedAt)} IST`}</p>
     {data && <>
-      {signals && <section className="sa-brief" aria-labelledby="sa-tracking-health">
-        <header><h3 id="sa-tracking-health">Production GPS · {data.activeTrackedTrips} active trips</h3>
+      <section className="sa-brief" aria-labelledby="sa-tracking-health">
+        <header><h3 id="sa-tracking-health">{signals ? 'Production GPS' : 'Tracked trips'} · {data.activeTrackedTrips} active trips</h3>
           <Link className="btn" to="?view=fleet">Inspect fleet →</Link>
         </header>
-        {data.activeTrackedTrips > 0 ? <dl className="sa-signal-grid">
+        {signals && (data.activeTrackedTrips > 0 ? <dl className="sa-signal-grid">
           <div><dt>Live</dt><dd>{signals.live}</dd></div>
           <div><dt>Weak signal</dt><dd>{signals.degraded}</dd></div>
           <div><dt>Stale GPS</dt><dd>{signals.stale}</dd></div>
           <div><dt>Awaiting fix</dt><dd>{signals.unknown}</dd></div>
-        </dl> : <p>No active production trips.</p>}
-        {signals.simulated > 0 && <p>Excluded simulated trips · {signals.simulated}</p>}
-        {data.latestAcceptedGps && <p>Latest accepted GPS · {formatKolkataDateTime(data.latestAcceptedGps)} IST</p>}
-      </section>}
+        </dl> : <p>No active production trips.</p>)}
+        {signals && signals.simulated > 0 && <p>Excluded simulated trips · {signals.simulated}</p>}
+        {data.latestAcceptedGps ? <p>Latest accepted GPS · {formatKolkataDateTime(data.latestAcceptedGps)} IST</p>
+          : !signals && <p>Latest accepted GPS · No accepted fix</p>}
+      </section>
       <div className="sa-two-col">
         <section className="card" aria-labelledby="sa-runtime">
           <h3 id="sa-runtime">Service checks</h3>
