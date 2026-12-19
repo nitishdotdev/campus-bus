@@ -12,7 +12,7 @@ import { useAuth } from '../../lib/auth';
 import { kolkataIsoWeekday, type AnnouncementDto } from '../../lib/studentData';
 import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
 import { Icon } from '../../components/student/Icons';
-import { LiveMap, type MapBus } from '../../components/LiveMap';
+import { confirmedMapBus, LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PanelHead, connectionText, gpsSummary, permissionText, shortEta } from '../../components/driver/DriverParts';
 
@@ -53,11 +53,14 @@ export function DriverDashboard() {
   const eta = d.trip ? shortEta(forecast ? currentBus?.etaToNextStopS : null) : 'None';
 
   const mapBuses: MapBus[] = useMemo(
-    () =>
-      currentBus?.position
+    () => {
+      if (demo) return currentBus?.position
         ? [{ id: currentBus.busId, label: currentBus.busCode, lat: currentBus.position.lat, lng: currentBus.position.lng, status: ownStatus }]
-        : [],
-    [currentBus, ownStatus]
+        : [];
+      const marker = currentBus?.routeId === a?.routeId ? confirmedMapBus(currentBus, ownStatus) : null;
+      return marker ? [marker] : [];
+    },
+    [currentBus, ownStatus, demo, a?.routeId]
   );
 
   return (
@@ -120,7 +123,7 @@ export function DriverDashboard() {
                 Showing <strong>{route.name}</strong>. Only your assigned route is available.
               </p>}
               {live?.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
-              <LiveMap stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl />
+              <LiveMap key={demo ? undefined : a.id} stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl trackingControls={!demo} operationalTracking={!demo} />
               {demo ? (
                 <div className="nb-demo-map-note">
                   <span>{!d.trip ? 'Start a trip to see this bus move.' : currentBus?.position

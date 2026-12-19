@@ -3,7 +3,7 @@ import { demoBusName } from '../../demo/fixtures';
 import { STATUS_LABEL } from '@campusbus/shared';
 import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
 import { FeatureUnavailable, PanelHead, connectionText, gpsSummary, permissionText, shortEta, trackingSentence } from '../../components/driver/DriverParts';
-import { LiveMap, type MapBus } from '../../components/LiveMap';
+import { confirmedMapBus, LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useMemo } from 'react';
 import { formatKolkataTime } from '@campusbus/shared';
@@ -20,7 +20,8 @@ export function DriverLiveLocationPage() {
   const route = d.data?.route ?? null;
   const busName = demo && a ? demoBusName(a.busId, a.busCode) : undefined;
   const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && b.tripActive && b.tripId === d.trip?.id) ?? null : null;
-  const status = ownBus && live ? live.statusOf(ownBus) : d.trip ? 'UNKNOWN' : 'SCHEDULED';
+  const status = ownBus && live ? live.statusOf(ownBus)
+    : d.trip ? (!demo && (live?.connected === false || !d.telemetry.online) ? 'OFFLINE' : 'UNKNOWN') : 'SCHEDULED';
   const t = d.telemetry;
   const next = Math.max(d.trip?.nextStopIndex ?? 0, t.confirmedStopIndex ?? 0, ownBus?.nextStopIndex ?? 0);
   const complete = ownBus?.completed || (d.stops.length > 0 && next >= d.stops.length);
@@ -28,8 +29,13 @@ export function DriverLiveLocationPage() {
     ? ownBus.etaToNextStopS : null;
 
   const mapBuses: MapBus[] = useMemo(
-    () => (ownBus?.position && status ? [{ id: ownBus.busId, label: ownBus.busCode, lat: ownBus.position.lat, lng: ownBus.position.lng, status }] : []),
-    [ownBus, status]
+    () => {
+      if (demo) return ownBus?.position && status
+        ? [{ id: ownBus.busId, label: ownBus.busCode, lat: ownBus.position.lat, lng: ownBus.position.lng, status }] : [];
+      const marker = ownBus?.routeId === a?.routeId ? confirmedMapBus(ownBus, status) : null;
+      return marker ? [marker] : [];
+    },
+    [ownBus, status, demo, a?.routeId]
   );
 
   return (
@@ -58,7 +64,7 @@ export function DriverLiveLocationPage() {
           <section className="nb-panel nb-map-panel" aria-labelledby="map-heading">
             <PanelHead tone="yellow" icon="pin" title={`${busName ?? a.busCode} · ${route.name}`} id="map-heading" />
             {live?.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
-            <LiveMap stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl />
+            <LiveMap key={demo ? undefined : a.id} stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl trackingControls={!demo} operationalTracking={!demo} />
             {!demo && <p className="nb-fineprint">
               {ownBus?.position
                 ? status && trackingSentence(status)

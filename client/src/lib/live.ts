@@ -528,17 +528,16 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
 }
 
 
-/**
- * Calls `onInvalidated` when the server reports that the college fleet changed (assignments, bus or route
- * changes). It carries no data, so the caller refetches its own authorized view. Opens the shared connection if needed.
- */
+/** Trips starting/ending are existing tenant-scoped transport signals. Re-read the student's
+ * authorized fleet, without subscribing to other routes' positions or changing polling cadence. */
 export function listenForFleetInvalidation(onInvalidated: () => void): () => void {
   const subscriber: Subscriber = {
     subscribe: () => undefined,
     onUpdate: () => undefined,
     onConnection: () => undefined,
     onAuthError: () => undefined,
-    onFleetInvalidated: onInvalidated
+    onFleetInvalidated: onInvalidated,
+    onOperation: change => { if (change === 'transport') onInvalidated(); }
   };
   liveConnection.add(subscriber);
   return () => liveConnection.remove(subscriber);

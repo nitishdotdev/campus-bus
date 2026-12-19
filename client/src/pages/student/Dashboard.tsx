@@ -12,7 +12,7 @@ import { useLiveBuses } from '../../lib/live';
 import { etaLabel, ISO_DAY_SHORT, nextDeparture, useAccessibleFleet, useEverConnected, type BoardingPreference, type RouteDto } from '../../lib/studentData';
 import { useStudent } from '../../components/student/StudentLayout';
 import { Icon, type IconName } from '../../components/student/Icons';
-import { LiveMap, type MapBus } from '../../components/LiveMap';
+import { confirmedMapBus, LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
 import { clearTrackedBus, readTrackedBus, saveTrackedBus } from '../../lib/trackedBus';
 import { useIsDemo, usePath } from '../../lib/rolePath';
@@ -55,8 +55,10 @@ export function StudentDashboard() {
   // unserved, lower-sorting route the default in place of an available service.
   const servedRoutes = new Set(fleet.buses.filter((b) => b.busStatus !== 'disabled').map((b) => b.routeId));
   const servedRoute = routeList.find((r) => servedRoutes.has(r.id));
+  const activeRouteIds = new Set(fleet.buses.filter(b => b.tripActive && b.busStatus !== 'disabled').map(b => b.routeId));
+  const runningRoute = !isDemo ? routeList.find(r => activeRouteIds.has(r.id)) : undefined;
   const activeRoute = requestedRoute ? routeList.find((r) => r.id === requestedRoute) ?? null
-    : rememberedRoute ?? trackedRoute ?? preferredRoute ?? servedRoute ?? routeList[0] ?? null;
+    : rememberedRoute ?? trackedRoute ?? preferredRoute ?? runningRoute ?? servedRoute ?? routeList[0] ?? null;
   const initialBusId = urlBusId ?? (remembered && activeRoute && remembered.routeId === activeRoute.id ? remembered.busId : null);
 
   const routeId = activeRoute?.id;
@@ -113,6 +115,7 @@ export function StudentDashboard() {
             route={activeRoute} routes={routeList} userId={storedUserId} initialBusId={initialBusId}
             boardingStopId={activeRoute.id === preferredRoute?.id ? preferredStop?.id : undefined}
             onRouteChange={(id) => setParams({ route: String(id) })}
+            suggestedRoute={fleet.ok && runningRoute?.id !== activeRoute.id && !activeRouteIds.has(activeRoute.id) ? runningRoute : undefined}
             onTrackRoute={setTrackedRouteId}
           />
         </div>
@@ -261,6 +264,7 @@ function LiveRoutePanel({
   initialBusId,
   boardingStopId,
   onRouteChange,
+  suggestedRoute,
   onTrackRoute
 }: {
   live: ReturnType<typeof useLiveBuses>;
@@ -274,6 +278,7 @@ function LiveRoutePanel({
   initialBusId: number | null;
   boardingStopId?: number;
   onRouteChange: (id: number) => void;
+  suggestedRoute?: RouteDto;
   onTrackRoute: (routeId: number) => void;
 }) {
   const everConnected = useEverConnected(live.connected);
@@ -282,15 +287,22 @@ function LiveRoutePanel({
   const [example, setExample] = useState<number | null | undefined>();
   const choice = initialBusId ?? (isDemo ? example : null);
   const [unavailable, setUnavailable] = useState(false);
+  const [cleared, setCleared] = useState(false);
   const buses = live.buses;
   const chosenId = choice === undefined
     ? buses.find(bus => bus.tripActive && live.statusOf(bus) === 'LIVE')?.busId
       ?? buses.find(bus => bus.tripActive)?.busId ?? buses[0]?.busId ?? null
     : choice;
-  const selected: BusLive | null = chosenId === null ? null : buses.find((b) => b.busId === chosenId) ?? null;
+  const chosen = chosenId === null ? null : buses.find(b => b.busId === chosenId) ?? null;
+  const suggestedBus = !isDemo && !cleared && !unavailable && chosenId === null
+    ? buses.find(b => b.tripActive && b.position && live.statusOf(b) === 'LIVE')
+      ?? buses.find(b => b.tripActive && b.position)
+      ?? buses.find(b => b.tripActive) ?? null
+    : null;
+  const selected = chosen ?? suggestedBus;
 
-  // The clock and socket refresh bus objects frequently. Store a choice only when its identity or availability changes.
-  const selectedAvailable = selected !== null;
+  // Persist only intentional selections; an automatic live hint must not pin an idle route.
+  const selectedAvailable = chosen !== null;
 
   // Once the college's buses for this route have loaded, a chosen bus must still be one of them. A bus that is
   // deleted, disabled or reassigned is cleared and the student is asked to choose again. Nothing replaces it.
@@ -306,16 +318,19 @@ function LiveRoutePanel({
     if (isDemo) setExample(null);
     onBusChange(null);
     setUnavailable(true);
+    setCleared(true);
     if (userId !== undefined) clearTrackedBus(userId);
   }, [live.loaded, live.error, selectedAvailable, chosenId, route.id, userId, onTrackRoute, onBusChange, isDemo, choice]);
 
   const pick = (id: number) => {
     onTrackRoute(route.id);
     setUnavailable(false);
+    setCleared(false);
     onBusChange(id);
   };
   const clearChoice = () => {
     if (isDemo) setExample(null);
+    else setCleared(true);
     onBusChange(null);
     setUnavailable(false);
     if (userId !== undefined) clearTrackedBus(userId);
@@ -323,12 +338,16 @@ function LiveRoutePanel({
 
   const mapBuses: MapBus[] = useMemo(
     () =>
-      buses
+      isDemo ? buses
         .filter((b) => b.position)
-        .map((b) => ({ id: b.busId, label: b.busCode, lat: b.position!.lat, lng: b.position!.lng, status: live.statusOf(b) })),
+        .map((b) => ({ id: b.busId, label: b.busCode, lat: b.position!.lat, lng: b.position!.lng, status: live.statusOf(b) }))
+        : buses.flatMap(bus => {
+          const marker = confirmedMapBus(bus, live.statusOf(bus));
+          return marker ? [marker] : [];
+        }),
     // statusOf depends on connection and clock; include them so markers refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [buses, live.connected, live.nowMs]
+    [buses, live.connected, live.nowMs, isDemo]
   );
 
   return (
@@ -357,6 +376,9 @@ function LiveRoutePanel({
               {buses.map(b => <option key={b.busId} value={b.busId}>{isDemo && demoBusName(b.busId, b.busCode) ? `${demoBusName(b.busId, b.busCode)} · ${b.busCode}` : b.busCode}</option>)}
             </select>
           </label>}
+          {!isDemo && suggestedRoute && <button type="button" className="nb-btn" onClick={() => onRouteChange(suggestedRoute.id)}>
+            Track active route: {suggestedRoute.name}
+          </button>}
           {selected && <a className="nb-journey-jump" href="#tracked-heading">
             Details for {selected.busCode} ↓
           </a>}
@@ -385,10 +407,12 @@ function LiveRoutePanel({
           nextPosition={selected?.tripActive ? selected.nextStopIndex : undefined}
           buses={mapBuses}
           label={`Live map for ${route.name}`}
-          selectedId={selected?.busId ?? null}
+          selectedId={chosen?.busId ?? null}
+          trackingTargetId={selected?.busId ?? null}
           onSelect={pick}
           recenterControl
           trackingControls
+          operationalTracking={!isDemo}
         />
       </section>
 

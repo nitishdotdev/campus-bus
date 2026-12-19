@@ -107,6 +107,20 @@ textarea { min-height: 80px; resize: vertical; }
 .bus-marker-wrap { background: transparent; border: 0; }
 .bus-marker { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border: 2px solid var(--color-border); border-radius: 999px; box-shadow: var(--shadow-1); font: 700 12px/1 var(--font); white-space: nowrap; }
 .bus-marker svg { flex: none; }
+/* The tip is the GPS coordinate. Scope this to authenticated tracking maps. */
+.bus-tracking-pointer { display: flex; justify-content: center; }
+.nb .bus-tracking-pointer .bus-marker {
+  position: relative; align-self: flex-start; height: 34px; background: #b9f2c9;
+  box-shadow: 0 3px 7px #14140e66; font-size: 12px; border-radius: 10px; overflow: visible;
+}
+.nb .bus-tracking-pointer .bus-marker::after {
+  content: ''; position: absolute; width: 12px; height: 12px; background: inherit;
+  border: solid #12120e; border-width: 0 3px 3px 0;
+  left: 50%; bottom: -8px; transform: translateX(-50%) rotate(45deg);
+}
+.nb .bus-tracking-pointer .bus-marker.bus-degraded { background: #ffe27a; }
+.nb .bus-tracking-pointer .bus-marker.bus-stale { background: #fff; }
+.nb .bus-tracking-pointer .bus-marker:is(.bus-offline, .bus-unknown) { background: #d9d9d9; }
 .bus-live { background: #b9f2c9; color: #0d4d22; }
 .bus-degraded { background: #ffe27a; color: #4d3300; }
 .bus-stale { background: #ffd0c2; color: #6e210e; }

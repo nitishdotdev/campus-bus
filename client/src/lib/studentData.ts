@@ -199,17 +199,20 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
 
   useEffect(() => {
     const controller = new AbortController();
-    let issued = 0;
-    let applied = 0;
-    const load = () => {
-      const id = ++issued;
-      // Fleet invalidations and the regular poll can overlap. A late earlier success must
-      // never turn a newer failure into a "live" fleet (or resurrect a removed bus).
-      const current = () => !controller.signal.aborted && id >= applied;
+    let reading = false;
+    let invalidated = false;
+    const load = (operation = false) => {
+      if (controller.signal.aborted) return;
+      // One request in flight, and one trailing reload if an assignment/trip changed in flight.
+      if (reading) {
+        if (operation) invalidated = true;
+        return;
+      }
+      reading = true;
+      const current = () => !controller.signal.aborted;
       return api<{ buses: BusLive[]; serverTime: string }>('GET', '/api/buses', undefined, controller.signal)
         .then((result) => {
           if (!current()) return;
-          applied = id;
           const serverTime = Date.parse(result.serverTime);
           if (Number.isFinite(serverTime)) {
             serverOffset.current = serverTime - Date.now();
@@ -219,14 +222,19 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
         })
         .catch((e: Error) => {
           if (!current()) return;
-          applied = id;
           setSnapshot((prev) => ({ ...prev, ok: false, loaded: true, error: e.message }));
+        }).finally(() => {
+          reading = false;
+          if (invalidated) {
+            invalidated = false;
+            void load();
+          }
         });
     };
     void load();
     // The server signals fleet changes (assignments, bus or route changes). Refetch at once; polling stays as recovery.
-    const stopListening = listenForFleetInvalidation(() => void load());
-    const poll = setInterval(load, POLL_MS);
+    const stopListening = listenForFleetInvalidation(() => void load(true));
+    const poll = setInterval(() => void load(), POLL_MS);
     return () => {
       controller.abort();
       clearInterval(poll);
