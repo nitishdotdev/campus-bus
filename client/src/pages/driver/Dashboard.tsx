@@ -238,7 +238,6 @@ function TripActions() {
 
 /** Device fixes and server receipts can age independently. No timer in the live region. */
 function DeliveryStrip() {
-  const demo = useIsDemo();
   const { telemetry: t, trip } = useDriver();
   const thresholds = useThresholds();
   const blocked = ['denied', 'unsupported', 'insecure'].includes(t.permission);
@@ -248,14 +247,6 @@ function DeliveryStrip() {
     : confirmed ? 'Received' : t.lastSuccessAgeS !== null ? 'Stale' : 'Waiting';
   const gps = t.standby ? 'Other tab' : t.permission === 'denied' ? 'Denied' : blocked ? 'Unavailable' : t.gpsFault ? 'No signal' : t.fixStale && t.fix ? 'Stale'
     : !t.fix ? 'Waiting' : t.fix.accuracyM > thresholds.poorAccuracyM ? 'Weak' : 'Acquired';
-  if (demo) return (
-    <div className="nb-duty-signals">
-      <div className={gps === 'Acquired' ? 'is-confirmed' : ''}>{trip?.source === 'simulated' ? 'Simulation' : 'Device GPS'}<strong>{gps}</strong>
-        {t.fix && <span>±{Math.round(t.fix.accuracyM)} m · {t.fixAgeS}s ago</span>}</div>
-      <div className={receipt === 'Received' ? 'is-confirmed' : ''}>Server<strong>{receipt}</strong>
-        {t.lastSuccessAgeS !== null && <span>Accepted {t.lastSuccessAgeS}s ago</span>}</div>
-    </div>
-  );
   return (
     <div className="nb-duty-signals driver-transmission">
       <span className="sr-only" role="status" aria-atomic="true">
@@ -343,8 +334,7 @@ function GpsAndPassengers() {
             <dt>GPS</dt>
             <dd>{d.trip ? gpsSummary(t) : 'Off until trip starts'}</dd>
             <dt>Connection</dt>
-            <dd>{demo ? <span role="status">{d.trip ? connectionText(t) : 'No transmission'}</span>
-              : d.trip ? connectionText(t) : 'No transmission'}</dd>
+            <dd>{d.trip ? connectionText(t) : 'No transmission'}</dd>
             {d.trip && <>
               <dt>Server delivery</dt>
               <dd>{t.lastSuccessAgeS === null ? 'Awaiting first accepted fix' : `Last accepted ${t.lastSuccessAgeS}s ago`}</dd>

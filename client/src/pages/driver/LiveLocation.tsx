@@ -24,8 +24,7 @@ export function DriverLiveLocationPage() {
   const t = d.telemetry;
   const next = Math.max(d.trip?.nextStopIndex ?? 0, t.confirmedStopIndex ?? 0, ownBus?.nextStopIndex ?? 0);
   const complete = ownBus?.completed || (d.stops.length > 0 && next >= d.stops.length);
-  const eta = demo ? status === 'LIVE' && ownBus?.tripId === d.trip?.id ? ownBus?.etaToNextStopS : null
-    : !complete && status === 'LIVE' && ownBus?.nextStopIndex === next && ownBus.forecast
+  const eta = !complete && status === 'LIVE' && ownBus?.nextStopIndex === next && ownBus.forecast
     ? ownBus.etaToNextStopS : null;
 
   const mapBuses: MapBus[] = useMemo(
@@ -91,8 +90,7 @@ export function DriverLiveLocationPage() {
                 <div><dt>GPS accuracy</dt><dd>{d.trip ? gpsSummary(t) : 'Off'}</dd></div>
                 <div><dt>Connection</dt><dd>{d.trip ? connectionText(t) : t.online ? 'Network online' : 'Offline'}</dd></div>
                 <div><dt>Last successful update</dt><dd>{t.lastSuccessAgeS === null ? 'None yet' : `${t.lastSuccessAgeS}s ago`}</dd></div>
-                <div><dt>Next stop</dt><dd>{!d.trip ? 'No active trip' : demo ? ownBus?.nextStopName ?? 'Unavailable'
-                  : complete ? 'Route complete' : d.stops[next]?.name ?? 'Unavailable'}</dd></div>
+                <div><dt>Next stop</dt><dd>{!d.trip ? 'No active trip' : complete ? 'Route complete' : d.stops[next]?.name ?? 'Unavailable'}</dd></div>
                 <div><dt>ETA</dt><dd>{d.trip ? shortEta(eta) : 'None'}</dd></div>
                 <div><dt>Tracking status</dt><dd>{status ? STATUS_LABEL[status] : 'Loading'}</dd></div>
               </dl>
@@ -103,7 +101,7 @@ export function DriverLiveLocationPage() {
                 Set up sharing before departure. Background tabs and screen locks can pause sharing. Park safely before checking this screen.
                 {ownBus?.forecast && ' ETA is a low-confidence estimate based on ordered stops.'}
               </p>}
-              {!demo && d.trip && d.stops.length > 0 && <ol className="driver-stop-window" aria-label="Confirmed route progress">
+              {d.trip && d.stops.length > 0 && <ol className="driver-stop-window" aria-label="Confirmed route progress">
                 {next > 0 && d.stops[next - 1] && <li><span>Last reached</span><strong>{d.stops[next - 1]?.name}</strong></li>}
                 {d.stops[next] && <li aria-current="step"><span>Next</span><strong>{d.stops[next]?.name}</strong></li>}
                 {d.stops[next + 1] && <li><span>Then</span><strong>{d.stops[next + 1]?.name}</strong></li>}
