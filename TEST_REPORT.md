@@ -1,5 +1,13 @@
 # Test report
 
+## Session startup recovery after a temporary API failure
+
+Local candidate based on `2e81f44`: Node 22 typecheck (including E2E), frontend production build, and lint passed. Lint reported one existing `Schedules.tsx` hook dependency warning. Shared tests 59/59, client unit tests 34/34, and script tests 40/40 passed.
+
+The four new Playwright cases passed on desktop and mobile profiles (8/8) against the built frontend and intercepted session responses, using Chromium 143.0.7499.0. Verified two bounded retries, recoverable error and keyboard retry without an early sign-in redirect, the password-change requirement after recovery, and unchanged handling of 401 and 403.
+
+This was local, synthetic verification. No production access, GPS, or records were used. The full PostgreSQL-backed and hosted browser matrices remain release gates.
+
 ## Route builder stop lookup
 
 Local checks against the increment based on `073db18`: lint, full typecheck (including E2E), and production build passed. All 17 route-builder provider tests and all 6 route-builder Chromium E2E tests passed with Node 22.23.5, PostgreSQL 16.16 and Chromium 156.0.8078.4. The browser tests use signed-in disposable data and controlled map provider responses. They verify provider errors preserve manual entry, selecting an ambiguous match—not merely searching—places the pin, toggling off automatic search does not send the unconfirmed draft, and a failed online request does not falsely report the browser as offline. A separate signed-in visual check found no page overflow at 320 or 1280 px; before/after captures were inspected.
