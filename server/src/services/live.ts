@@ -1,6 +1,6 @@
 import { MOTION_WINDOW_MS, projectArrivals, type PredictionInputs } from './arrivals.js';
 import { DEFAULT_THRESHOLDS, TELEMETRY_LIMITS, type BusLive, type BusPosition, type FreshnessThresholds } from '@campusbus/shared';
-import { isCollegeDb, type Queryable } from '../db.js';
+import { collegeDbScope, type Db, type Queryable } from '../db.js';
 
 // Pack only the internal PostgreSQL representation. The public ETA contract
 // still uses the existing named fields and numeric values.
@@ -83,7 +83,7 @@ const liveSelect = (platform: boolean, includeAudience = false) => `
                             WHERE h.route_id = s.route_id AND h.stop_id = s.id AND h.previous_stop_id = origin.id
                               AND h.arrived_at BETWEEN bl.recorded_at - interval '60 days' AND bl.recorded_at
                               AND h.segment_seconds > 0 AND h.trip_id <> bl.trip_id
-                            ORDER BY h.arrived_at DESC LIMIT 12
+                            ORDER BY h.arrived_at DESC, h.trip_id DESC, h.position DESC LIMIT 12
                          ) evidence
                          JOIN trips prior ON prior.id = evidence.trip_id AND prior.route_id = s.route_id
                         WHERE evidence.duration > 0
@@ -189,11 +189,72 @@ export function assignedRecipient(bus: BusLive): number | undefined {
   return audience.get(bus);
 }
 
+type ForecastHistory = Map<number, PackedHistory>;
+type HistoryCacheEntry = {
+  route: number; trip: number; stop: number; epoch: string;
+  from: string; until: string; history: ForecastHistory; bytes: number;
+};
+type CachedLiveRow = WireLiveRow & {
+  audience_driver_id: number | null;
+  history_epoch: string; history_from: string | null;
+  history_until: string | null; history_hit: boolean;
+};
+
+// A WeakMap isolates independent pools; one LRU per pool bounds all tenant/bus
+// entries together, so a burst of tenants cannot grow memory without limit.
+const forecastCaches = new WeakMap<Db, { entries: Map<string, HistoryCacheEntry>; bytes: number }>();
+const MAX_HISTORY_BYTES = 512 * 1024;
+const MAX_HISTORY_ENTRIES = 128;
+const MAX_CACHED_STOPS = 256;
+function storeHistory(cache: { entries: Map<string, HistoryCacheEntry>; bytes: number }, key: string, entry?: HistoryCacheEntry) {
+  const previous = cache.entries.get(key);
+  if (previous) { cache.entries.delete(key); cache.bytes -= previous.bytes; }
+  if (!entry || entry.bytes > MAX_HISTORY_BYTES) return;
+  cache.entries.set(key, entry);
+  cache.bytes += entry.bytes;
+  while (cache.bytes > MAX_HISTORY_BYTES || cache.entries.size > MAX_HISTORY_ENTRIES) {
+    const eldest = cache.entries.keys().next().value!;
+    cache.bytes -= cache.entries.get(eldest)!.bytes;
+    cache.entries.delete(eldest);
+  }
+}
+
 export async function getBusLive(db: Queryable, busId: number, thresholds?: FreshnessThresholds): Promise<BusLive | null> {
-  const { rows } = await db.query<WireLiveRow & { audience_driver_id: number | null }>(isCollegeDb(db)
-    ? 'SELECT * FROM campus_tenant.live_bus_projection_v1 WHERE bus_id = $1'
-    : `${liveSelect(false, true)} WHERE b.id = $1`, [busId]);
-  const row = rows[0];
+  const scope = collegeDbScope(db);
+  let row: (WireLiveRow & { audience_driver_id: number | null }) | undefined;
+  if (scope) {
+    let cache = forecastCaches.get(scope.pool);
+    if (!cache) { cache = { bytes: 0, entries: new Map() }; forecastCaches.set(scope.pool, cache); }
+    const key = `${scope.collegeId}:${busId}`;
+    const previous = cache.entries.get(key);
+    const { rows: [current] } = await db.query<CachedLiveRow>(
+      `SELECT (x.payload).*, x.history_epoch, x.history_from, x.history_until, x.history_hit
+         FROM campus_tenant.live_bus_projection_cached($1,$2,$3,$4,$5,$6,$7) x`,
+      [busId, previous?.route ?? null, previous?.trip ?? null, previous?.stop ?? null,
+        previous?.epoch ?? null, previous?.from ?? null, previous?.until ?? null]
+    );
+    if (current?.history_hit && previous) {
+      current.upcoming = current.upcoming?.map(([lat, lng, position]) =>
+        [lat, lng, position, previous.history.get(position) ?? null]) ?? null;
+      // Do not promote a superseded observation from a concurrent request.
+      if (cache.entries.get(key) === previous) storeHistory(cache, key, previous);
+    } else if (cache.entries.get(key) === previous && current?.history_from && current.history_until && current.route_id !== null &&
+               current.trip_id !== null && (current.upcoming?.length ?? 0) <= MAX_CACHED_STOPS) {
+      const history: ForecastHistory = new Map();
+      for (const [, , position, stats] of current.upcoming ?? []) if (stats) history.set(position, stats);
+      // Conservative byte accounting for JS objects/map slots, not wire size.
+      storeHistory(cache, key, { route: current.route_id, trip: current.trip_id, stop: current.next_stop_index,
+        epoch: current.history_epoch, from: current.history_from, until: current.history_until,
+        history, bytes: 384 + history.size * 128 });
+    } else if (cache.entries.get(key) === previous) {
+      storeHistory(cache, key);
+    }
+    row = current;
+  } else {
+    const result = await db.query<WireLiveRow & { audience_driver_id: number | null }>(
+      `${liveSelect(false, true)} WHERE b.id = $1`, [busId]);
+    row = result.rows[0];
+  }
   if (!row) return null;
   const bus = toBusLive(unpackLiveRow(row), undefined, thresholds);
   if (row.audience_driver_id != null) audience.set(bus, row.audience_driver_id);

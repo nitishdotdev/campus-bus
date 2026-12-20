@@ -7,9 +7,9 @@ pg.types.setTypeParser(20, (v) => Number(v));
 export type Db = Pick<pg.Pool, 'query'>;
 const scopes = new WeakMap<Db, { pool: pg.Pool; collegeId: number }>();
 
-/** The projection view reads only through tenant-scoped relations. */
-export function isCollegeDb(db: Queryable): boolean {
-  return scopes.has(db);
+/** Partition runtime caches by pool and tenant; PoolClients never publish. */
+export function collegeDbScope(db: Queryable): { pool: Db; collegeId: number } | undefined {
+  return scopes.get(db);
 }
 
 /** Binds the query path to one college without retaining context on pooled connections. */
