@@ -134,9 +134,11 @@ test.describe('live fleet tracking', () => {
     try {
       await signIn(driver.page, 'driver', 'driver1@campusbus.test');
       await endTripIfRunning(driver.page);
-      await driver.page.getByRole('button', { name: 'Start trip and share location' }).click();
-
       await signIn(admin.page, 'admin', 'admin@campusbus.test');
+      // The browser fixes the emulated position timestamp at context creation.
+      // Supply the same stationary fix at departure, after both login flows.
+      await driver.context.setGeolocation(START);
+      await driver.page.getByRole('button', { name: 'Start trip and share location' }).click();
       await expect(busMarker(admin.page, 'CB-01').locator('.fleet-state')).toHaveText(/LIVE/, { timeout: 40_000 });
 
       // The device keeps its GPS fix but cannot reach the server: every telemetry send fails.
