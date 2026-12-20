@@ -93,10 +93,11 @@ describe('migrations', () => {
         FROM campus_tenant.trips CROSS JOIN generate_series(0, 2) n WHERE id = $1
       `, [trip.id]);
       const live = await client.query(`
-        INSERT INTO public.bus_live (bus_id, route_id, trip_id, trip_active, source, recorded_at, received_at)
-        SELECT bus_id, route_id, id, true, 'production', NOW(), NOW() FROM public.trips WHERE id = $1
+        INSERT INTO public.bus_live (bus_id, route_id, trip_id, trip_active, source, lat, lng, recorded_at, received_at)
+        SELECT bus_id, route_id, id, true, 'production', 28.6, 77.4, NOW(), NOW() FROM public.trips WHERE id = $1
         ON CONFLICT (bus_id) DO UPDATE SET route_id = EXCLUDED.route_id, trip_id = EXCLUDED.trip_id,
-          trip_active = true, source = 'production', recorded_at = NOW(), received_at = NOW()
+          trip_active = true, source = 'production', lat = EXCLUDED.lat, lng = EXCLUDED.lng,
+          recorded_at = NOW(), received_at = NOW()
         RETURNING bus_id
       `, [trip.id]);
       const [bus] = live.rows;
