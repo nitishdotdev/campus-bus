@@ -14,6 +14,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  RELEASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/gps-release-6cc7e16' && github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -32,6 +35,17 @@ jobs:
       E2E_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/campusbus_e2e
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: ${{ env.RELEASE_SHA != github.sha && '0' || '1' }}
+
+      - name: Verify exact review head and base ancestry
+        if: env.RELEASE_SHA != github.sha
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD
 
       - uses: actions/setup-node@v4
         with:
@@ -64,18 +78,18 @@ jobs:
       - name: Production build
         run: |
           npm run build
-          test "$(cat server/dist/release-revision)" = "$GITHUB_SHA"
+          test "$(cat server/dist/release-revision)" = "$RELEASE_SHA"
 
       - name: Verify Vercel production build and source-map policy
         env:
           VERCEL_ENV: production
           VITE_SOCKET_URL: https://campus-bus-klef.onrender.com
-          VITE_RELEASE_REVISION: ${{ github.sha }}
+          VITE_RELEASE_REVISION: ${{ env.RELEASE_SHA }}
         run: |
           npm run build:web
           test -z "$(find client/dist -name '*.map' -print -quit)"
           grep -F 'wss://campus-bus-klef.onrender.com' client/dist/index.html
-          grep -F "name=\"campusbus-revision\" content=\"$GITHUB_SHA\"" client/dist/index.html
+          grep -F "name=\"campusbus-revision\" content=\"$RELEASE_SHA\"" client/dist/index.html
       - name: SEO audit of the production client build
         run: npm run seo:audit
 
@@ -204,6 +218,17 @@ jobs:
         browser: [firefox, webkit]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: ${{ env.RELEASE_SHA != github.sha && '0' || '1' }}
+
+      - name: Verify exact review head and base ancestry
+        if: env.RELEASE_SHA != github.sha
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD
 
       - uses: actions/setup-node@v4
         with:
