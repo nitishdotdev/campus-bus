@@ -41,26 +41,45 @@ async function startSimulatedTrip(browser: Browser): Promise<Session> {
 }
 
 /**
- * Sets the viewport height from the measured marker, so the marker's centre sits MARKER_FROM_BOTTOM_PX above the
- * bottom edge, then asserts the geometry that makes the defect possible. Returns the marker's box after resizing.
+ * Place the pointer over the near-edge bus only after Leaflet's viewport resize
+ * has settled. The real mouse-down/up remains separate so we can measure scroll
+ * while the button is held.
  */
-async function placeMarkerNearBottomEdge(page: Page, marker: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+async function moveToMarkerNearBottomEdge(page: Page, marker: Locator): Promise<number> {
   await expect(marker).toHaveCount(1, { timeout: MARKER_WAIT_MS });
   const measured = await marker.boundingBox();
   if (!measured) throw new Error('The bus marker has no layout box.');
   // Leave space for subpixel layout rounding while keeping the same edge and scroll assertions.
   const height = Math.floor(measured.y + measured.height / 2 + MARKER_FROM_BOTTOM_PX - 4);
   await page.setViewportSize({ width: 1280, height });
-  const innerHeight = await page.evaluate(() => window.innerHeight);
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  const box = await marker.boundingBox();
-  if (!box) throw new Error('The bus marker has no layout box after resizing.');
-  const centreY = box.y + box.height / 2;
-  expect(centreY).toBeLessThan(innerHeight);
-  expect(centreY).toBeGreaterThan(innerHeight - MARKER_FROM_BOTTOM_PX);
-  const mapBottom = await page.locator('.live-map').evaluate((el) => el.getBoundingClientRect().bottom);
-  expect(mapBottom).toBeGreaterThan(innerHeight);
-  return box;
+
+  const result: { ready?: { scrollY: number; y: number; viewportHeight: number; mapBottom: number } } = {};
+  await expect.poll(async () => {
+    const point = await marker.evaluate(async (el) => {
+      const before = el.getBoundingClientRect();
+      // Both the viewport and Leaflet's ResizeObserver can schedule layout work.
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const after = el.getBoundingClientRect();
+      if (before.x !== after.x || before.y !== after.y || before.width !== after.width || before.height !== after.height) return null;
+      return { x: after.x + after.width / 2, y: after.y + after.height / 2 };
+    });
+    if (!point) return false;
+    await page.mouse.move(point.x, point.y);
+    result.ready = await marker.evaluate((el, p) => {
+      const current = el.getBoundingClientRect();
+      if (p.x !== current.x + current.width / 2 || p.y !== current.y + current.height / 2 ||
+          !el.hasAttribute('data-bus-id') || document.elementFromPoint(p.x, p.y)?.closest('[data-bus-id]') !== el) return undefined;
+      return { scrollY, y: p.y, viewportHeight: innerHeight, mapBottom: el.closest('.live-map')!.getBoundingClientRect().bottom };
+    }, point);
+    return result.ready !== undefined;
+  }, { message: 'the real pointer must target the settled CB-01 marker' }).toBe(true);
+  const { ready } = result;
+  if (!ready) throw new Error('The bus marker is not the current pointer target.');
+  expect(ready.scrollY).toBe(0);
+  expect(ready.y).toBeLessThan(ready.viewportHeight);
+  expect(ready.y).toBeGreaterThan(ready.viewportHeight - MARKER_FROM_BOTTOM_PX);
+  expect(ready.mapBottom).toBeGreaterThan(ready.viewportHeight);
+  return ready.scrollY;
 }
 
 test('student map: pressing a bus selects it and the page does not scroll under the pointer', async ({ browser }) => {
@@ -73,10 +92,7 @@ test('student map: pressing a bus selects it and the page does not scroll under 
     await signIn(page, 'student', 'student@campusbus.test');
     await page.waitForURL(/\/student$/);
     const marker = busMarker(page, 'CB-01');
-    const box = await placeMarkerNearBottomEdge(page, marker);
-
-    const scrollBefore = await page.evaluate(() => window.scrollY);
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const scrollBefore = await moveToMarkerNearBottomEdge(page, marker);
     await page.mouse.down();
     const duringPress = await page.evaluate(() => window.scrollY);
     await page.mouse.up();
@@ -86,6 +102,13 @@ test('student map: pressing a bus selects it and the page does not scroll under 
     expect(duringPress, `scroll during press: ${trail}`).toBe(scrollBefore);
     expect(afterRelease, `scroll after release: ${trail}`).toBe(scrollBefore);
     await expect(marker.locator('.bus-marker'), trail).toHaveClass(/bus-selected/, { timeout: 15_000 });
+    await page.getByRole('button', { name: 'Choose another bus', exact: true }).click();
+    await expect(marker.locator('.bus-marker')).not.toHaveClass(/bus-selected/);
+    await marker.evaluate(el => (el as HTMLElement).focus({ preventScroll: true }));
+    await expect(marker).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(marker.locator('.bus-marker')).toHaveClass(/bus-selected/);
+    await expect(marker).toBeFocused();
   } finally {
     await context.close();
     await endActiveTripByApi(driver);
@@ -100,10 +123,7 @@ test('driver map: pressing a bus does not scroll the page under the pointer', as
     await driver.page.setViewportSize({ width: 1280, height: 860 });
     await driver.page.goto('/driver');
     const marker = busMarker(driver.page, 'CB-01');
-    const box = await placeMarkerNearBottomEdge(driver.page, marker);
-
-    const scrollBefore = await driver.page.evaluate(() => window.scrollY);
-    await driver.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const scrollBefore = await moveToMarkerNearBottomEdge(driver.page, marker);
     await driver.page.mouse.down();
     const duringPress = await driver.page.evaluate(() => window.scrollY);
     await driver.page.mouse.up();
