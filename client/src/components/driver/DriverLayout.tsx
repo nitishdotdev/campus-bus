@@ -167,13 +167,16 @@ export function DriverRoot() {
     const signal = readSignal(leaseSignal, 8000);
     try {
       const result = await api<DriverAssignmentData>('GET', '/api/driver/assignment', undefined, signal);
+      if (leaseSignal.aborted) return null;
       if (result.activeTrip?.id === tripId) return result.activeTrip.lastSeq ?? 0;
-      invalidate();
+      // A later failed refresh must not leave a closed trip on screen.
+      // clearTrip also invalidates any older assignment read still in flight.
+      clearTrip(tripId);
       return null;
     } catch (err) {
       if (leaseSignal.aborted) return null;
       if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
-        invalidate();
+        clearTrip(tripId);
         return null;
       }
       // The normal telemetry ordering and bounded recovery remain available
@@ -182,7 +185,7 @@ export function DriverRoot() {
     } finally {
       releaseReadSignal(signal);
     }
-  }, [invalidate]);
+  }, [clearTrip]);
   const telemetry = useDriverTelemetry({
     trip,
     stops,

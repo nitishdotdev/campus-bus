@@ -2,7 +2,7 @@ import { DEFAULT_THRESHOLDS, TELEMETRY_LIMITS, haversineMeters, type BusLive, ty
 
 type Sample = LatLng & { time: number; speed: number | null; accuracy: number };
 export const MOTION_WINDOW_MS = 15_000;
-type SegmentHistory = { count: number; seconds: number; running: number | null; spread: number };
+type SegmentHistory = { basis: 'running' | 'arrival'; count: number; seconds: number; spread: number };
 type Projection = {
   state: ForecastState;
   forecast: NonNullable<BusLive['forecast']> | null;
@@ -10,6 +10,7 @@ type Projection = {
 };
 
 export type PredictionInputs = {
+  source?: BusLive['source'];
   previous?: (LatLng & { departed: boolean }) | null;
   upcoming?: (LatLng & { position: number; history?: SegmentHistory | null })[];
   recent?: Sample[];
@@ -207,17 +208,19 @@ export function projectArrivals(
     // Subsequent arrival-to-arrival intervals include boarding time. The
     // first leg has already left its origin, so use only observed running
     // time there. Never subtract an assumed dwell from historical data.
-    const history = stop.history;
-    const seconds = index === 0 ? history?.running : history?.seconds;
+    const history = inputs.source === 'production' ? stop.history : null;
     const fraction = index === 0 && length > 0 ? segmentM / length : 1;
     const current = segmentM / (index === 0 ? closing : cruise);
     // The fallback keeps the existing nominal boarding allowance, distinct
     // from measured dwell. It contributes no historical confidence.
     let duration = current + (index === 0 ? 0 : 20);
-    if (history && seconds && seconds > 0 && history.count >= 3 &&
-        seconds >= length / TELEMETRY_LIMITS.maxSpeedMps &&
+    if (history && history.basis === (index === 0 ? 'running' : 'arrival') &&
+        Number.isInteger(history.count) && history.count >= 3 &&
+        Number.isFinite(history.seconds) && history.seconds > 0 && history.seconds <= 3600 &&
+        history.spread >= 0 && history.spread < history.seconds &&
+        history.seconds >= length / TELEMETRY_LIMITS.maxSpeedMps &&
         (index > 0 || (inputs.previous?.departed && length > 0 && fraction <= 1 && leg.deviation === 0))) {
-      const historical = seconds * fraction;
+      const historical = history.seconds * fraction;
       const dispersion = history.spread / history.seconds;
       // Prefer current congestion on this leg, route-specific medians on
       // later legs. A slow crawl now should not extrapolate across town.

@@ -1,5 +1,5 @@
 import { StudentLocation, useStudentLocation } from './StudentLocation';
-import { arrivalRange, atStop, forecastDetail, serviceRank, stopArrival, suggestedService } from './studentArrival';
+import { arrivalRange, forecastDetail, serviceRank, stopArrival, suggestedService } from './studentArrival';
 import { JourneyPickup } from './JourneyPickup';
 import { JourneyArt } from '../../components/student/JourneyArt';
 import { arrivalLabel } from '../../lib/currentForecast';
@@ -367,7 +367,7 @@ function LiveRoutePanel({
           <Icon name="pin" />
           <h2 id="live-heading">Live Bus Tracking</h2>
           <span className={`nb-conn ${live.connected ? 'on' : 'off'}`} role="status">
-            {live.connected ? isDemo ? 'Simulated' : 'Connected' : !isDemo && !live.network ? 'Offline' : 'Reconnecting…'}
+            {live.connected ? isDemo ? 'Simulated' : 'Connected' : !isDemo && !live.network ? 'Offline · Reconnecting when online' : 'Reconnecting…'}
           </span>
         </header>
         <div className="nb-map-toolbar">

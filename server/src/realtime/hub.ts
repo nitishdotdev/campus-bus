@@ -101,11 +101,15 @@ export function attachRealtime(
     }
   });
 
+  // A driver may be released while either of the subscription reads is
+  // awaiting PostgreSQL, before a room exists to remove the socket from.
+  const pendingDriverJoins = new WeakMap<Socket, Map<string, symbol>>();
   io.on('connection', (socket: Socket) => {
     const me = socket.data as unknown as SocketData;
     // Discard an in-flight join when the user navigates away or sends a newer request.
     // Only keep entries for pending requests, never for every room a socket has visited.
     const joining = new Map<string, symbol>();
+    if (me.scope === 'college' && me.role === 'driver') pendingDriverJoins.set(socket, joining);
     const leave = (room: string) => {
       joining.delete(room);
       void socket.leave(room);
@@ -333,17 +337,21 @@ export function attachRealtime(
     const connected = [...io.sockets.sockets.values()].filter((s) => (s.data as SocketData).scope === 'college');
     if (!connected.length) return;
     try {
-      const hashes = connected.map((socket) => (socket.data as SocketData).sessionHash);
-      const { rows } = await deps.db.query<{ token_hash: string }>(
-        `SELECT s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id
+      const hashes = [...new Set(connected.map((socket) => (socket.data as SocketData).sessionHash))];
+      const { rows } = await deps.db.query<{ token_hash: string; user_id: number; college_id: number; role: string }>(
+        `SELECT s.token_hash, u.id AS user_id, u.college_id, u.role FROM sessions s JOIN users u ON u.id = s.user_id
          JOIN colleges c ON c.id = u.college_id AND c.status = 'active'
          WHERE s.scope = 'college' AND s.token_hash = ANY($1::text[]) AND s.revoked_at IS NULL AND s.expires_at > now()
            AND u.status = 'active' AND NOT u.must_change_password`,
         [hashes]
       );
-      const valid = new Set(rows.map(({ token_hash }) => token_hash));
+      const valid = new Map(rows.map(row => [row.token_hash, row]));
       for (const socket of connected) {
-        if (!valid.has((socket.data as SocketData).sessionHash)) socket.disconnect(true);
+        const me = socket.data as SocketData;
+        const current = valid.get(me.sessionHash);
+        if (!current || current.user_id !== me.userId || current.college_id !== me.collegeId || current.role !== me.role) {
+          socket.disconnect(true);
+        }
       }
     } catch {
       for (const socket of connected) socket.disconnect(true);
@@ -431,8 +439,13 @@ export function attachRealtime(
      * driver route room so no later protected update can reach it through that room.
      */
     releaseDriverRoute(userId: number, routeId: number): void {
+      const room = driverRoom(userId, routeId);
+      for (const id of io.sockets.adapter.rooms.get(`user:${userId}`) ?? []) {
+        const socket = io.sockets.sockets.get(id);
+        if (socket) pendingDriverJoins.get(socket)?.delete(room);
+      }
       notifyUser(userId, 'assignment:released', { routeId });
-      io.in(`user:${userId}`).socketsLeave(driverRoom(userId, routeId));
+      io.in(`user:${userId}`).socketsLeave(room);
     },
     publishBus(bus: BusLive, collegeId: number, _driverId?: number, previousRouteId?: number | null): void {
       const rooms = [`college:${collegeId}:fleet`];

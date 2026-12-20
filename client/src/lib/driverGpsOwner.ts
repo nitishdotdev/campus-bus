@@ -31,7 +31,10 @@ export function startDriverGpsLease(
     const delayed = setTimeout(() => setLease({ id: tripId, status: 'standby' }), 500);
     signal.addEventListener('abort', () => clearTimeout(delayed), { once: true });
 
-    void locks.request(key, { signal }, async () => {
+    let acquired = false;
+    // Older engines can throw synchronously instead of rejecting the request.
+    const request = async () => locks.request(key, { signal }, async () => {
+      acquired = true;
       clearTimeout(delayed);
       if (signal.aborted) return;
       setLease({ id: tripId, status: 'checking' });
@@ -40,9 +43,16 @@ export function startDriverGpsLease(
       const lastSeq = await getSequence(tripId, signal);
       if (signal.aborted || lastSeq === null) return;
       setLease({ id: tripId, status: 'owner', lastSeq, signal });
-      await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
-    }).catch(() => {
+      if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+    });
+    void request().catch(() => {
       clearTimeout(delayed);
+      // A rejection *inside* the lock callback releases the lock. Never
+      // promote that tab to an unprotected owner alongside the next waiter.
+      if (acquired) {
+        if (!signal.aborted) stop();
+        return;
+      }
       // Unsupported/private contexts retain the existing non-lock path;
       // server authorization and ordering still apply.
       if (!signal.aborted) setLease({ id: tripId, status: 'owner', signal });
@@ -67,7 +77,9 @@ export function useDriverGpsOwner(
   const [lease, setLease] = useState<Lease | null>(null);
   useEffect(() => {
     if (tripId === null) return;
-    const driverLease = startDriverGpsLease(navigator.locks, tripId, () => !document.hidden, setLease, getSequence);
+    let locks: LockManager | undefined;
+    try { locks = navigator.locks; } catch { /* Some private contexts deny access to this property. */ }
+    const driverLease = startDriverGpsLease(locks, tripId, () => !document.hidden, setLease, getSequence);
     driverLease.resume();
     window.addEventListener('campusbus:driver-revoked', driverLease.stop);
     window.addEventListener('pagehide', driverLease.pagehide);

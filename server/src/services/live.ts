@@ -52,23 +52,34 @@ const liveSelect = (platform: boolean, includeAudience = false) => `
            (SELECT json_agg(json_build_object(
                      'lat', s.lat, 'lng', s.lng, 'position', s.position,
                      'history', CASE WHEN bl.source = 'production' AND origin.id IS NOT NULL THEN (
-                       -- One indexed, bounded sample per ordered edge. Do not expose
-                       -- trips, timestamps or individual observations to viewers.
+                       -- Limit candidate reads before checking parent trips. A bad
+                       -- run reduces support instead of forcing a scan of old data.
+                       -- Current-leg statistics use measured running time only;
+                       -- later legs include boarding at the origin. All three
+                       -- statistics must describe precisely the same population.
                        SELECT json_build_object(
+                         'basis', CASE WHEN s.position = bl.next_stop_index THEN 'running' ELSE 'arrival' END,
                          'count', count(*),
-                         'seconds', percentile_cont(0.5) WITHIN GROUP (ORDER BY segment_seconds),
-                         'running', CASE WHEN count(previous_dwell_seconds) >= 3 THEN
-                           percentile_cont(0.5) WITHIN GROUP (ORDER BY segment_seconds - previous_dwell_seconds) END,
-                         'spread', percentile_cont(0.75) WITHIN GROUP (ORDER BY segment_seconds)
-                                 - percentile_cont(0.25) WITHIN GROUP (ORDER BY segment_seconds))
+                         'seconds', percentile_cont(0.5) WITHIN GROUP (ORDER BY evidence.duration),
+                         'spread', percentile_cont(0.75) WITHIN GROUP (ORDER BY evidence.duration)
+                                 - percentile_cont(0.25) WITHIN GROUP (ORDER BY evidence.duration))
                          FROM (
-                           SELECT segment_seconds, previous_dwell_seconds
+                           SELECT h.trip_id,
+                                  CASE WHEN s.position = bl.next_stop_index
+                                    THEN h.segment_seconds - h.previous_dwell_seconds
+                                    ELSE h.segment_seconds END AS duration
                              FROM trip_stop_arrivals h
                             WHERE h.route_id = s.route_id AND h.stop_id = s.id AND h.previous_stop_id = origin.id
                               AND h.arrived_at BETWEEN bl.recorded_at - interval '60 days' AND bl.recorded_at
                               AND h.segment_seconds > 0 AND h.trip_id <> bl.trip_id
                             ORDER BY h.arrived_at DESC LIMIT 12
                          ) evidence
+                         JOIN trips prior ON prior.id = evidence.trip_id AND prior.route_id = s.route_id
+                        WHERE evidence.duration > 0
+                          AND prior.source = 'production' AND prior.status = 'ended'
+                          AND prior.end_reason = 'completed' AND prior.all_stops_confirmed
+                          AND prior.ended_at <= bl.recorded_at
+                          AND NOT EXISTS (SELECT 1 FROM incidents i WHERE i.trip_id = prior.id)
                         HAVING count(*) >= 3
                      ) END) ORDER BY s.position)
               FROM stops s

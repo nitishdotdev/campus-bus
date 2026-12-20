@@ -47,7 +47,7 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 
 function popupRows(bus: BusLive, status: TrackingStatus, nowMs: number, demo: boolean) {
   const p = bus.position;
-  const eta = bus.completed ? 'Route complete' : bus.tripActive ? etaText(bus.etaToNextStopS, bus.etaUncertaintyS, bus.forecast?.confidence) : 'No active trip';
+  const eta = bus.completed ? 'Route complete' : !demo && bus.tripActive && status !== 'LIVE' ? 'Unavailable' : bus.tripActive ? etaText(bus.etaToNextStopS, bus.etaUncertaintyS, bus.forecast?.confidence) : 'No active trip';
   const speed = p?.speedMps !== null && p?.speedMps !== undefined ? `${Math.round(p.speedMps * 3.6)} km/h` : 'Not reported';
   const fixTime = p ? (demo ? Date.parse(p.receivedAt) : Math.min(Date.parse(p.receivedAt), Date.parse(p.recordedAt))) : 0;
   const age = p ? `${Math.max(0, Math.round((nowMs - fixTime) / 1000))} s ago` : 'No accepted fix';
@@ -61,7 +61,7 @@ function popupRows(bus: BusLive, status: TrackingStatus, nowMs: number, demo: bo
     ['ETA', eta],
     ['Tracking', status],
     ['Last accepted fix', p ? `${formatKolkataDateTime(p.receivedAt)} · captured ${age}` : 'No accepted fix yet'],
-    ['GPS accuracy', p ? `±${Math.round(p.accuracyM)} m, device-reported` : 'Unavailable'],
+    ['GPS accuracy', p && p.accuracyM > 0 ? `±${Math.ceil(p.accuracyM)} m, device-reported` : 'Unavailable'],
     ['Speed', status === 'LIVE' ? speed : 'Unavailable']
   ];
   if (demo) return [
@@ -96,6 +96,9 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
   const selectedBus = buses.find(bus => bus.busId === selectedId);
   const [localFollow, setLocalFollow] = useState<number | null>(null);
   const follow = controlledFollow ?? (localFollow !== null && selectedBus?.tripId === localFollow && selectedBus.tripActive);
+  useEffect(() => {
+    if (localFollow !== null && (!selectedBus?.tripActive || selectedBus.tripId !== localFollow)) setLocalFollow(null);
+  }, [localFollow, selectedBus?.tripId, selectedBus?.tripActive]);
   const pause = () => {
     setLocalFollow(null);
     onPauseFollow?.();
@@ -236,7 +239,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     if (demo && overviewRef.current) fittedRef.current = false;
   }, [demo, routesKey]);
 
-  const visibleBuses = useFleetClusters(mapRef, mapReady && !demo && buses.length >= 30, buses, selectedId, onSelect, describeBus);
+  const visibleBuses = useFleetClusters(mapRef, !demo && buses.length >= 30, buses, selectedId, onSelect, describeBus);
 
   // Bus markers: create, move, restyle in place or remove. Existing marker elements are kept so pointer targets survive updates.
   useEffect(() => {
@@ -261,7 +264,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       const latlng: [number, number] = [bus.position.lat, bus.position.lng];
       if (entry) {
         if (!entry.marker.getLatLng().equals(latlng, 0)) {
-          if (demo) entry.marker.setLatLng(latlng);
+          if (demo || status !== 'LIVE') entry.marker.setLatLng(latlng);
           else movePointer(entry.marker, latlng, map);
         }
         if (entry.signature !== signature) {
@@ -302,7 +305,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     const firstFix = !demo && !seenFix.current && buses.some(bus =>
       bus.position && isValidPoint(bus.position.lat, bus.position.lng));
     if (firstFix) seenFix.current = true;
-    if (firstFix || !fittedRef.current) {
+    if ((firstFix && overviewRef.current) || !fittedRef.current) {
       fittedRef.current = fitAll(map, buses, routes);
       overviewRef.current = true;
     }
@@ -356,6 +359,10 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         handlersRef.current.onOpenDetails(bus.busId);
       };
     } else {
+      if (!demo) {
+        const title = popup.getElement()?.querySelector('.fleet-pop-title');
+        if (title && title.textContent !== `Bus ${bus.busCode}`) title.textContent = `Bus ${bus.busCode}`;
+      }
       popup.getElement()?.querySelectorAll('.fleet-pop-row dd').forEach((dd, index) => {
         const text = rows[index]?.[1];
         if (text !== undefined && text !== dd.textContent) dd.textContent = text;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { TelemetrySource } from '@campusbus/shared';
+import { isValidLatLng, type TelemetrySource } from '@campusbus/shared';
 import { ApiError, api, isDemoTransportActive, isNetworkError } from './api';
 import { readSignal, releaseReadSignal } from './requestTimeout';
 import { useDriverGpsOwner } from './driverGpsOwner';
@@ -97,6 +97,9 @@ export function useDriverTelemetry({
   const source = trip?.source ?? null;
   const simulatedStops = source === 'simulated' ? stops : null;
   const simulatedInterval = source === 'simulated' ? intervalMs : 0;
+  // Reading config must not restart an active sender or reset its retry budget.
+  const cadencePolicy = useRef({ intervalMs, poorAccuracyM });
+  useEffect(() => { cadencePolicy.current = { intervalMs, poorAccuracyM }; }, [intervalMs, poorAccuracyM]);
   const lastSeq = Math.max(trip?.lastSeq ?? 0, ownership.lastSeq ?? 0);
 
   // A different trip (or no trip) starts a fresh session: sequence, pending sample and fix state reset.
@@ -234,14 +237,18 @@ export function useDriverTelemetry({
       watchId = undefined;
     };
     if (leaseSignal?.aborted) return;
+    let receivedCallback = false;
     const success = (pos: GeolocationPosition) => {
+        receivedCallback = true;
         const f = fromPosition(pos);
         if (!watching || leaseSignal?.aborted || !Number.isFinite(f.timestampMs) || f.timestampMs <= (latestRef.current?.timestampMs ?? 0)) return;
-        if (!Number.isFinite(f.lat) || Math.abs(f.lat) > 90 || !Number.isFinite(f.lng) || Math.abs(f.lng) > 180
+        if (!isValidLatLng(f)
           || !Number.isFinite(f.accuracyM) || f.accuracyM < 0 || f.accuracyM > 10000
-          || f.timestampMs > Date.now() + 5000) {
+          || f.timestampMs > Date.now() + 5000 || Date.now() - f.timestampMs > FIX_STALE_S * 1000) {
           setGpsFault('unavailable');
-          setGpsNotice('Invalid GPS reading. Check the device clock and location settings.');
+          setGpsNotice(Date.now() - f.timestampMs > FIX_STALE_S * 1000 && Number.isFinite(f.accuracyM)
+            ? `Stale GPS reading (±${Math.round(f.accuracyM)} m). Waiting for a fresh fix.`
+            : 'Invalid GPS reading. Check the device clock and location settings.');
           return;
         }
         setGpsNotice(null);
@@ -254,6 +261,7 @@ export function useDriverTelemetry({
     };
     const failure = (err: GeolocationPositionError) => {
         if (!watching) return;
+        receivedCallback = true;
         // Each code gets its own state. The browser keeps watching after a timeout or an outage.
         if (err.code === err.PERMISSION_DENIED) {
           clear();
@@ -287,10 +295,14 @@ export function useDriverTelemetry({
     // a genuinely fresh capture when quiet, never re-stamp the last point.
     // A one-shot read cannot be cancelled, so its callbacks share the lease.
     let pendingCapture = false;
+    let nextCapture = 0;
     const quiet = window.setInterval(() => {
-      if (!watching || pendingCapture || document.hidden || !latestRef.current ||
-          Date.now() - latestRef.current.timestampMs < 8_000) return;
+      // A timeout or invalid first fix must also be recoverable. Do not
+      // issue a second permission request while the first prompt is open.
+      if (!watching || pendingCapture || document.hidden || !receivedCallback || Date.now() < nextCapture ||
+          Date.now() - (latestRef.current?.timestampMs ?? 0) < 8_000) return;
       pendingCapture = true;
+      nextCapture = Date.now() + 8_000;
       try {
         navigator.geolocation.getCurrentPosition(pos => {
           pendingCapture = false;
@@ -355,7 +367,7 @@ export function useDriverTelemetry({
         const f = latestRef.current;
         if (!f || f.timestampMs <= sentFixRef.current || isStale(f.timestampMs)) return;
         if (adaptive) {
-          const policy = driverCadence(f, previous, budget(), intervalMs, poorAccuracyM);
+          const policy = driverCadence(f, previous, budget(), cadencePolicy.current.intervalMs, cadencePolicy.current.poorAccuracyM);
           if (policy.delay === null) {
             setNotice(policy.reason);
             setCadence('Waiting for GPS');
@@ -474,7 +486,7 @@ export function useDriverTelemetry({
       resume();
     };
     window.addEventListener('online', reconnect);
-    const id = adaptive ? undefined : setInterval(resume, intervalMs);
+    const id = adaptive ? undefined : setInterval(resume, simulatedInterval);
     if (adaptive) {
       wake.current = resume;
       resume();
@@ -487,7 +499,7 @@ export function useDriverTelemetry({
       abort();
       if (id !== undefined) clearInterval(id);
     };
-  }, [tripId, source, intervalMs, refreshAssignment, leaseSignal, poorAccuracyM]);
+  }, [tripId, source, simulatedInterval, refreshAssignment, leaseSignal]);
 
   const ageS = lastSuccess ? Math.max(0, Math.round((now - lastSuccess) / 1000)) : null;
   const fixAgeS = lastFixAt ? Math.max(0, Math.round((now - lastFixAt) / 1000)) : null;

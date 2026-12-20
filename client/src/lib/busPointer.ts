@@ -10,6 +10,8 @@ function paint(root: HTMLElement, label: string, status: TrackingStatus, selecte
   const compass = pin.querySelector<HTMLElement>('.cb-bearing')!;
   const classes = `cb-pin bus-marker bus-${status.toLowerCase()}${selected ? ' bus-selected is-selected' : ''}`;
   if (classes !== pin.className) pin.className = classes;
+  const state = pin.querySelector<HTMLElement>('.fleet-state')!;
+  if (state.textContent !== status) state.textContent = status;
   if (code.textContent !== label) code.textContent = label;
   const show = status === 'LIVE' && heading != null && Number.isFinite(heading);
   compass.hidden = !show;
@@ -28,7 +30,7 @@ export function busPointer(label: string, status: TrackingStatus, selected: bool
       <path d="M11 22v2m10-2v2" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
       <circle cx="12" cy="19.5" r="1.4" fill="white"/><circle cx="20" cy="19.5" r="1.4" fill="white"/>
     </svg>
-    <i class="cb-bearing"></i><span class="fleet-code"></span></div>`;
+    <i class="cb-bearing"></i><span class="fleet-code"></span><span class="fleet-state"></span></div>`;
   paint(node, label, status, selected, heading);
   return L.divIcon({
     className: 'cb-vehicle bus-marker-wrap fleet-marker-wrap',
@@ -37,7 +39,7 @@ export function busPointer(label: string, status: TrackingStatus, selected: bool
 }
 
 export function stylePointer(marker: L.Marker, label: string, status: TrackingStatus, selected: boolean, heading?: number | null) {
-  const title = `${label}, ${STATUS_LABEL[status]}`;
+  const title = `Bus ${label}, ${STATUS_LABEL[status]}`;
   marker.options.title = title;
   const root = marker.getElement();
   if (!root) return;

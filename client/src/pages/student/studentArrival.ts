@@ -23,7 +23,7 @@ export function stopArrival(bus: BusLive, status: TrackingStatus, position = bus
   if (atStop(bus, status, position)) return 'At stop';
   if (position < bus.nextStopIndex) return 'Already passed';
   if (bus.completed) return 'Route complete';
-  if (status === 'OFFLINE') return 'Offline · ETA unavailable';
+  if (status === 'OFFLINE') return 'Offline · No reliable ETA';
   if (status === 'STALE' || bus.forecastState === 'stale') return 'Last known GPS · ETA unavailable';
   if (status === 'DEGRADED' || bus.forecastState === 'poor-accuracy') return 'Weak GPS · ETA unavailable';
   if (status !== 'LIVE' || !bus.position) return 'Waiting for bus GPS';
@@ -52,9 +52,10 @@ export function suggestedService(
   let chosen: BusLive | null = null;
   let best = Infinity;
   for (const bus of buses) {
-    if (!bus.tripActive || bus.completed || bus.busStatus === 'disabled') continue;
+    if (!bus.tripActive || bus.busStatus === 'disabled') continue;
     const status = statusOf(bus);
     if (boarding != null && atStop(bus, status, boarding)) return bus;
+    if (bus.completed) continue;
     const eta = bus.forecast?.stops.find(stop => stop.position === boarding)?.etaS;
     const rank = boarding != null && bus.nextStopIndex > boarding ? 10 : 0;
     const score = rank + (eta != null && status === 'LIVE' ? eta / (1 + eta) : 1 + serviceRank(bus, status));

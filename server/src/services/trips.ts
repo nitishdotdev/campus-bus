@@ -443,7 +443,24 @@ export async function endTrip(deps: TripServiceDeps, driverId: number, tripId: n
   const result = await withTransaction(deps.db, async (c) => {
     const t = await ownTripForUpdate(c, driverId, tripId);
     if (t.status === 'ended') return { trip: t, changed: false };
-    const updated = await c.query<TripRow>("UPDATE trips SET status = 'ended', ended_at = now(), end_reason = 'completed' WHERE id = $1 RETURNING *", [t.id]);
+    // The driver can end early. Only admit a run to segment history if the
+    // original ordered route was observed in full, without missing legs.
+    // A later route edit cannot turn a short run into a complete one.
+    const updated = await c.query<TripRow>(
+      `UPDATE trips t
+          SET status = 'ended', ended_at = now(), end_reason = 'completed',
+              all_stops_confirmed = t.source = 'production' AND t.next_stop_index > 0 AND (
+                SELECT count(*) = t.next_stop_index
+                   AND count(a.stop_id) = t.next_stop_index
+                   AND count(a.segment_seconds) = t.next_stop_index - 1
+                  FROM stops s
+                  LEFT JOIN trip_stop_arrivals a
+                    ON a.trip_id = t.id AND a.position = s.position AND a.stop_id = s.id
+                 WHERE s.route_id = t.route_id
+              )
+        WHERE t.id = $1 RETURNING t.*`,
+      [t.id]
+    );
     await c.query(
       `UPDATE bus_live SET trip_active = false, version = version + 1, updated_at = now()
         WHERE bus_id = $1 AND trip_id = $2`,

@@ -36,6 +36,8 @@ function chooseMember(map: L.Map, group: Group, describe: (bus: BusLive) => stri
     if (offset + 8 < group.members.length) button('Next', () => render(offset + 8));
     if (!popup.isOpen()) popup.openOn(map);
     else popup.update();
+    const scroller = panel.closest('.leaflet-popup-content');
+    if (scroller) scroller.scrollTop = 0;
     panel.querySelector('button')?.focus({ preventScroll: true });
   }
   render(0);
@@ -51,7 +53,7 @@ export function useFleetClusters(
   const clusters = useRef(new Map<string, Cluster>());
   const handlers = useRef({ onSelect, describeBus });
   handlers.current = { onSelect, describeBus };
-  const picker = useRef<L.Popup | null>(null);
+  const picker = useRef<{ popup: L.Popup; ids: Set<number> } | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!enabled || !map) return;
@@ -65,7 +67,8 @@ export function useFleetClusters(
     map.on('moveend resize', measure);
     return () => {
       map.off('moveend resize', measure);
-      picker.current?.remove();
+      picker.current?.popup.remove();
+      picker.current = null;
       for (const entry of entries.values()) entry.marker.remove();
       entries.clear();
     };
@@ -100,6 +103,15 @@ export function useFleetClusters(
   useEffect(() => {
     const map = mapRef.current;
     if (!enabled || !map || map !== viewport?.map) return;
+    // The picker represents a snapshot at click time. GPS can move a
+    // member while the user is reading it, but filters and revocation
+    // must immediately remove choices outside the current fleet scope.
+    if (picker.current) {
+      const visibleIds = new Set(buses.map(bus => bus.busId));
+      for (const id of picker.current.ids) {
+        if (!visibleIds.has(id)) { picker.current.popup.remove(); break; }
+      }
+    }
     const entries = clusters.current;
     for (const [key, entry] of entries) {
       if (!groups.has(key)) { entry.marker.remove(); entries.delete(key); }
@@ -120,8 +132,10 @@ export function useFleetClusters(
           if (zoom > map.getZoom() && !current.bounds.getNorthEast().equals(current.bounds.getSouthWest())) {
             map.fitBounds(current.bounds, { padding: [40, 40], animate: false });
           } else {
-            picker.current = chooseMember(map, current, bus => handlers.current.describeBus?.(bus) ?? bus.busCode,
+            const popup = chooseMember(map, current, bus => handlers.current.describeBus?.(bus) ?? bus.busCode,
               id => handlers.current.onSelect(id));
+            picker.current = { popup, ids: new Set(current.members.map(bus => bus.busId)) };
+            popup.once('remove', () => { if (picker.current?.popup === popup) picker.current = null; });
           }
         };
         marker.on('click', expand).addTo(map);
@@ -139,6 +153,6 @@ export function useFleetClusters(
         element.setAttribute('aria-label', title);
       }
     }
-  }, [enabled, groups, mapRef, viewport]);
+  }, [enabled, groups, mapRef, viewport, buses]);
   return singles;
 }

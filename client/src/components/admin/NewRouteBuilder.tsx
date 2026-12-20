@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { StopSurvey } from './StopSurvey';
+import { useIsDemo } from '../../lib/rolePath';
 import { checkStops, type StopDraft, type PositionedStop } from '../../lib/routeStops';
 import { api } from '../../lib/api';
 import { isValidPoint } from '../../lib/mapGeometry';
@@ -20,6 +22,7 @@ function StopEntry({ stop, label, disabled, autoLookup, update, intermediate, pi
   intermediate?: { remove: () => void; up?: () => void; down?: () => void };
 }) {
   const id = useId();
+  const demo = useIsDemo();
   const nameInput = useRef<HTMLInputElement>(null);
   const [manual, setManual] = useState(false);
   const lookup = usePlaceLookup(stop.name, disabled, autoLookup ? near : undefined);
@@ -64,6 +67,13 @@ function StopEntry({ stop, label, disabled, autoLookup, update, intermediate, pi
     }} />
     {stop.selectedPlace && <p role="status">Selected: {stop.selectedPlace} ({stop.lat}, {stop.lng}).</p>}
     {stop.address && <p role="status">{stop.address}</p>}
+    {import.meta.env.VITE_FIELD_SURVEY === 'true' && !demo && !disabled && (
+      <StopSurvey key={JSON.stringify([stop.key, stop.name, stop.lat, stop.lng])} confirm={(lat, lng) => {
+        clearSearch();
+        setManual(true);
+        update({ key: stop.key, name: stop.name, lat, lng });
+      }} />
+    )}
     <button type="button" className="admin-btn" onClick={() => { clearSearch(); pin(); }}>Choose on map</button>
     {!manual && !stop.address && !stop.selectedPlace && stop.lat && stop.lng && <p>Manually entered coordinates: {stop.lat}, {stop.lng}.</p>}
     <button className="admin-btn" type="button" aria-expanded={manual} aria-controls={`${id}-coords`} onClick={() => { clearSearch(); setManual(!manual); }}>

@@ -362,9 +362,15 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
   const selectedBus = buses.find((bus) => bus.id === cameraBusId);
   const followLat = selectedBus?.lat;
   const followLng = selectedBus?.lng;
-  const following = follow && Boolean(selectedBus);
+  // Follow belongs to one selected trip. A later assignment or suggestion
+  // must not silently inherit the previous driver's camera.
+  const [followedTrip, setFollowedTrip] = useState<number>();
+  const following = follow && Boolean(selectedBus) && (!operational || followedTrip === selectedBus?.tracking?.tripId);
   useEffect(() => {
-    if (follow && followLat !== undefined && followLng !== undefined) {
+    if (operational && follow && !following) setFollow(false);
+  }, [operational, follow, following]);
+  useEffect(() => {
+    if (following && followLat !== undefined && followLng !== undefined && isValidPoint(followLat, followLng)) {
       const map = mapRef.current;
       if (!map) return;
       const target: L.LatLngTuple = [followLat, followLng];
@@ -372,7 +378,7 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
         !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       map.panTo(target, { animate: smooth, duration: 0.32 });
     }
-  }, [follow, followLat, followLng, cameraBusId]);
+  }, [following, followLat, followLng, cameraBusId, operational]);
 
   useEffect(() => {
     if (!trackingControls) return;
@@ -420,6 +426,7 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
             }} disabled={operational ? !stops.some(s => isValidPoint(s.lat, s.lng)) && !road : !hasMapData}>Fit route</button>
             <button type="button" aria-pressed={operational ? following : follow} disabled={!selectedBus} onClick={() => {
               if (operational) manualView.current = true;
+              setFollowedTrip(selectedBus?.tracking?.tripId);
               setFollow(!(operational ? following : follow));
             }}>Follow bus</button>
             {typeof document !== 'undefined' && (operational || document.fullscreenEnabled) && (

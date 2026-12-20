@@ -8,7 +8,11 @@ export function currentForecast<T extends BusLive>(bus: T, status: TrackingStatu
   }
   if (!forecast && bus.etaToNextStopS === null && bus.etaUncertaintyS === null) return bus;
   if (!bus.tripActive || bus.completed || status !== 'LIVE' || !forecast || !(Date.parse(forecast.expiresAt) > now)) {
-    return { ...bus, forecast: null, etaToNextStopS: null, etaUncertaintyS: null };
+    // Expiry is exclusive. A location can still be labelled live on the
+    // exact boundary, but a prediction is no longer valid at that instant.
+    const expired = forecast && bus.tripActive && !bus.completed && Date.parse(forecast.expiresAt) <= now;
+    return { ...bus, ...(expired && bus.forecastState === 'moving' ? { forecastState: 'stale' as const } : {}),
+      forecast: null, etaToNextStopS: null, etaUncertaintyS: null };
   }
   const stops = forecast.stops.map(stop => ({
     ...stop, etaS: Math.max(0, Math.ceil((Date.parse(stop.arrivalAt) - now) / 1000))

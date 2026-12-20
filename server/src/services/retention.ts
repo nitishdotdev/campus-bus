@@ -12,7 +12,19 @@ export async function purgeExpired(db: Db, retentionDays: number): Promise<{ tel
   // Stop timing evidence is trip-linked. Keep it no longer than raw
   // observations, even if operators configure an extended raw retention.
   await db.query(
-    "DELETE FROM public.trip_stop_arrivals WHERE arrived_at < now() - (LEAST($1::int, 60) * interval '1 day')",
+    // A retained duration also reveals its origin time by subtraction.
+    // Clear the crossing edge when its origin falls outside the window.
+    `WITH cutoff AS (SELECT now() - LEAST($1::int, 60) * interval '1 day' AS at),
+          expired AS (
+            DELETE FROM public.trip_stop_arrivals
+             WHERE arrived_at < (SELECT at FROM cutoff)
+             RETURNING trip_id, position
+          )
+     UPDATE public.trip_stop_arrivals a
+        SET previous_stop_id = NULL, segment_seconds = NULL, previous_dwell_seconds = NULL
+       FROM expired e
+      WHERE a.trip_id = e.trip_id AND a.position = e.position + 1
+        AND a.arrived_at >= (SELECT at FROM cutoff) AND a.previous_stop_id IS NOT NULL`,
     [retentionDays]
   );
   const sessions = await db.query(

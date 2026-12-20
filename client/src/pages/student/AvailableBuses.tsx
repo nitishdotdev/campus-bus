@@ -1,5 +1,6 @@
 import { useSavedBuses } from './useSavedBuses';
 import { useAuth } from '../../lib/auth';
+import { atStop, stopArrival } from './studentArrival';
 import { arrivalLabel } from '../../lib/currentForecast';
 import { useServiceNotices } from '../../components/ServiceNotices';
 import { useId, useMemo, useState } from 'react';
@@ -171,6 +172,7 @@ export function AvailableBusesPage() {
               bus={b}
               stops={stopList}
               boarding={boarding}
+              destination={destination}
               isSaved={isSaved}
               busSaved={savedBuses.ids.has(b.busId)}
               onToggleBus={() => savedBuses.toggle(b.busId)}
@@ -185,10 +187,11 @@ export function AvailableBusesPage() {
   );
 }
 
-function BusCard({ bus: b, stops, boarding, isSaved, busSaved, onToggleBus, savesReady, saving, onToggleSaved }: {
+function BusCard({ bus: b, stops, boarding, destination, isSaved, busSaved, onToggleBus, savesReady, saving, onToggleSaved }: {
   bus: FleetBus;
   stops: StopLike[];
   boarding: string;
+  destination: string;
   isSaved: boolean;
   busSaved: boolean;
   onToggleBus: () => void;
@@ -202,7 +205,12 @@ function BusCard({ bus: b, stops, boarding, isSaved, busSaved, onToggleBus, save
   // Only an active, unfinished trip has a next stop. Only that one stop is highlighted.
   const nextName = b.tripActive && !b.completed ? b.nextStopName ?? null : null;
   const nextIndex = b.tripActive && !b.completed ? b.nextStopIndex : -1;
-  const pickup = boarding ? stops.find(stop => stop.name === boarding) : undefined;
+  // Loop routes can call at the same named stop twice. Prefer a current
+  // dwell, then the next occurrence that still reaches the destination.
+  const pickups = boarding ? stops.filter(stop => stop.name === boarding && (isDemo || !destination ||
+    stops.some(end => end.position > stop.position && end.name === destination))) : [];
+  const pickup = isDemo ? pickups[0] : pickups.find(stop => atStop(b, b.status, stop.position))
+    ?? pickups.find(stop => !b.tripActive || stop.position >= b.nextStopIndex) ?? pickups.at(-1);
   const prediction = b.forecast?.stops.find(stop => stop.position === pickup?.position);
   const speed = b.status === 'LIVE' && b.position?.speedMps != null ? `${Math.round(b.position.speedMps * 3.6)} km/h` : 'Unavailable';
   const tripState = b.tripActive ? (b.completed ? 'Route complete' : 'In progress') : 'Not on a trip';
@@ -225,7 +233,7 @@ function BusCard({ bus: b, stops, boarding, isSaved, busSaved, onToggleBus, save
         {nextName && <span className="nb-bus-eta"> · ETA {etaLabel(b, b.status)}</span>}
       </p>
       {pickup && <p className="nb-pickup"><strong>{pickup.name}</strong>
-        {pickup.position < nextIndex || b.completed ? 'Already passed' : prediction
+        {!isDemo ? stopArrival(b, b.status, pickup.position) : pickup.position < nextIndex || b.completed ? 'Already passed' : prediction
           ? arrivalLabel(prediction.etaS, prediction.uncertaintyS) : 'No reliable ETA yet'}</p>}
       {b.routeId !== null && (
         <Link className="nb-btn nb-btn-yellow nb-track-bus" to={p(`/student?route=${b.routeId}&bus=${b.busId}#live-panel`)}>
@@ -257,11 +265,13 @@ function BusCard({ bus: b, stops, boarding, isSaved, busSaved, onToggleBus, save
       {stops.length > 0 && (
         <ol className="nb-trip-route" aria-label={`Stops for ${b.busCode}`}>
           {stops.map((stop) => {
+            const here = !isDemo && atStop(b, b.status, stop.position);
             const isNext = stop.position === nextIndex;
             return (
               <li key={stop.position} className={isNext ? 'is-next' : undefined} aria-current={isNext ? 'step' : undefined}>
                 {stop.name}
-                {stop.position < nextIndex && <span className="nb-stop-tag">Passed</span>}
+                {here ? <span className="nb-stop-tag">At stop</span> :
+                  (stop.position < nextIndex || (!isDemo && b.tripActive && b.completed)) && <span className="nb-stop-tag">Passed</span>}
                 {isNext && <span className="nb-stop-tag">Next</span>}
               </li>
             );

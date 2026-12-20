@@ -44,6 +44,7 @@ export function FleetSection() {
   const [routeError, setRouteError] = useState('');
   const [revision, refreshCatalog] = useState(0);
   const [focusToken, setFocusToken] = useState(0);
+  const fittedRoute = useRef('');
   const mapSection = useRef<HTMLElement>(null);
   const updateCatalog = useCallback(() => refreshCatalog(n => n + 1), []);
   useOperationUpdates('transport', updateCatalog, true);
@@ -111,16 +112,23 @@ export function FleetSection() {
   // Fetch only one route, through the existing platform-authorized endpoint.
   useEffect(() => {
     setRouteError('');
-    setRoute(null);
-    if (!targetRoute) return;
+    if (routeId !== fittedRoute.current) fittedRoute.current = '';
+    if (!targetRoute) { setRoute(null); return; }
     const controller = new AbortController();
     void api<{ route: PlatformRoute }>('GET', `/api/super-admin/routes/${targetRoute}`, undefined, controller.signal)
       .then(result => {
         if (controller.signal.aborted) return;
         setRoute(result.route);
-        if (routeId) setFitToken(n => n + 1);
+        // A background catalog refresh must not reset a panned or following map.
+        if (routeId && fittedRoute.current !== routeId) {
+          fittedRoute.current = routeId;
+          setFitToken(n => n + 1);
+        }
       }).catch((err: unknown) => {
-        if (!controller.signal.aborted && !reportError(err)) setRouteError('Route stops could not be loaded.');
+        if (!controller.signal.aborted) {
+          setRoute(null);
+          if (!reportError(err)) setRouteError('Route stops could not be loaded.');
+        }
       });
     return () => controller.abort();
   }, [targetRoute, routeId, reportError, revision]);
@@ -190,7 +198,7 @@ export function FleetSection() {
             </p>
             <button type="button" className="btn" onClick={() => setDetailsId(selected.busId)}>Inspect bus</button>
           </div>}
-          <button type="button" className="btn" disabled={!mapped.length && !overlay.length} onClick={() => setFitToken((value) => value + 1)}>Fit buses on map</button>
+          <button type="button" className="btn" disabled={!mapped.length && !overlay.length} onClick={() => { setSelectedId(null); setFitToken((value) => value + 1); }}>Fit buses on map</button>
           <Suspense fallback={<p role="status">Loading map…</p>}>
             <FleetMap buses={mapped} statusOf={tracking} routes={overlay} nowMs={nowMs} focusToken={focusToken} selectedId={selected?.busId ?? null} onSelect={setSelectedId}
               describeBus={(bus) => `${bus.busCode} · ${collegeOf(bus)?.name ?? `Bus ID ${bus.busId}`}`}

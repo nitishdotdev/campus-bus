@@ -15,9 +15,10 @@ type Device = Navigator & {
 export function driverPowerBudget() {
   const device = navigator as Device;
   let battery: Battery | undefined;
-  if (device.getBattery) {
-    void device.getBattery().then(value => { battery = value; }).catch(() => { /* optional capability */ });
-  }
+  // The optional battery API may be blocked synchronously by policy.
+  void Promise.resolve().then(() => device.getBattery?.()).then(value => {
+    battery = value;
+  }).catch(() => { /* No battery hint. */ });
   return () => {
     const link = device.connection;
     if (battery && !battery.charging && battery.level <= 0.2) return 'Low battery';

@@ -29,15 +29,16 @@ export function SchedulesPage() {
   const { routes, routesError, savedRoutes, savedRoutesError } = useStudent();
   const fleet = useAccessibleFleet(routes);
   const linked = useApiData<{ trips: LinkedTrip[] }>('/api/scheduled-trips');
+  const { reload: reloadLinked, invalidate: invalidateLinked } = linked;
   useEffect(() => {
     const reloadIfVisible = () => {
-      if (document.visibilityState === 'visible') linked.reload();
+      if (document.visibilityState === 'visible') reloadLinked();
     };
     const poll = window.setInterval(reloadIfVisible, 15_000);
     let wasVisible = document.visibilityState === 'visible';
     const handleVisibilityChange = () => {
       const visible = document.visibilityState === 'visible';
-      if (visible && !wasVisible) linked.invalidate();
+      if (visible && !wasVisible) invalidateLinked();
       wasVisible = visible;
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -45,7 +46,7 @@ export function SchedulesPage() {
       window.clearInterval(poll);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [linked.reload, linked.invalidate]);
+  }, [reloadLinked, invalidateLinked]);
   const [period, setPeriod] = useState('weekly');
   const [query, setQuery] = useState('');
   const [routeFilter, setRouteFilter] = useState('');

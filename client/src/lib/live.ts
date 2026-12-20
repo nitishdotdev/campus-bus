@@ -39,6 +39,7 @@ interface Subscriber {
   onRemove?: (busId: number, routeId: number, version: number) => void;
   /** The college fleet changed; subscribers that show fleet-wide data should refetch it. */
   onFleetInvalidated?: () => void;
+  onRouteReleased?: () => void;
   onChatChange?: (tripId: number) => void;
   onConnection: (connected: boolean) => void;
   onAuthError: (message: string) => void;
@@ -158,7 +159,14 @@ class LiveConnection {
       window.dispatchEvent(new Event('campusbus:driver-revoked'));
       assignmentChanged();
     };
-    socket.on('assignment:released', revoke);
+    socket.on('assignment:released', ({ routeId }: { routeId: number }) => {
+      const room = `route:${routeId}`;
+      this.pendingJoins.delete(room);
+      for (const subscriber of this.subscribers) {
+        if (subscriber.room === room) subscriber.onRouteReleased?.();
+      }
+      revoke();
+    });
     socket.on('assignment:assigned', assignmentChanged);
     socket.on('assignment:updated', assignmentChanged);
     socket.on('assignment:acknowledged', assignmentChanged);
@@ -453,6 +461,13 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
         show(true);
       },
       onFleetInvalidated: scope.kind === 'platformFleet' ? () => load() : undefined,
+      onRouteReleased: () => {
+        // The server has left the room. Invalidate both the previous socket
+        // acknowledgement and any HTTP snapshot already in flight.
+        subscriptionGeneration += 1;
+        subscriptionPending = false;
+        denyScope(++nextSnapshot, 'Your route assignment has changed.');
+      },
       // Archive/restore can remove or add a bus without a bus:update payload.
       // Refetch the college admin fleet using the existing tenant-scoped transport signal.
       onOperation: (change) => {

@@ -21,6 +21,7 @@ function useLocalFix(enabled: boolean) {
     let watcher: number | undefined;
     let expiry: number | undefined;
     let generation = 0;
+    let denied = false;
     let lastTimestamp = 0;
     function clear(message: string) {
       window.clearTimeout(expiry);
@@ -33,7 +34,12 @@ function useLocalFix(enabled: boolean) {
       watcher = undefined;
       window.clearTimeout(expiry);
     }
+    function pause() {
+      stop();
+      if (!denied) clear('Location paused while this page is hidden.');
+    }
     function start() {
+      if (denied) return;
       stop();
       if (document.hidden) return clear('Location paused while this page is hidden.');
       const id = generation;
@@ -54,21 +60,31 @@ function useLocalFix(enabled: boolean) {
         }, error => {
           if (id !== generation) return;
           if (error.code === 1) {
+            denied = true;
             stop();
             clear('Location blocked. Allow it in browser settings and turn location on again. Bus tracking still works.');
           } else {
             clear(error.code === 3 ? 'Location timed out. Waiting for GPS…' : 'Location unavailable. Waiting for GPS…');
           }
         }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15_000 });
+        // Some embedded browsers report denial before returning the ID.
+        if (id !== generation) stop();
       } catch {
         clear('Location unavailable. Check your browser permissions.');
       }
     }
     start();
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted && watcher === undefined) start();
+    };
+    window.addEventListener('pagehide', pause);
+    window.addEventListener('pageshow', restore);
     document.addEventListener('visibilitychange', start);
     return () => {
       stop();
       document.removeEventListener('visibilitychange', start);
+      window.removeEventListener('pagehide', pause);
+      window.removeEventListener('pageshow', restore);
       setFix(null);
       setMessage('');
     };
@@ -111,7 +127,9 @@ export function useStudentLocation(allowed: boolean, bus: BusLive | null, status
   const [enabled, setEnabled] = useState(false);
   const [radius, setRadius] = useState(100);
   const { fix, message } = useLocalFix(allowed && enabled);
-  const tracked = bus?.tripActive && !bus.completed && status === 'LIVE' && bus.position && isValidLatLng(bus.position)
+  const tracked = bus?.tripActive && bus.tripId !== null && (!bus.completed || bus.atStopPosition != null) && status === 'LIVE'
+    && bus.position && isValidLatLng(bus.position) && Number.isFinite(bus.position.accuracyM)
+    && bus.position.accuracyM >= 0 && bus.position.accuracyM <= MAX_ACCURACY_M
     ? bus : null;
   const nearby = useNearby(fix, tracked, radius);
   return { enabled, setEnabled, radius, setRadius, fix, message, tracked, nearby };
