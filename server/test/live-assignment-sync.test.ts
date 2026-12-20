@@ -73,9 +73,9 @@ async function ticketFor(session: Session): Promise<string> {
   return r.body.ticket as string;
 }
 
-function connectSocket(ticket: string): Promise<Socket> {
+function connectSocket(ticket: string, perMessageDeflate = true): Promise<Socket> {
   const socket = ioClient(base, {
-    path: '/socket.io', auth: { ticket }, extraHeaders: { origin: ORIGIN }, reconnection: false, transports: ['websocket']
+    path: '/socket.io', auth: { ticket }, extraHeaders: { origin: ORIGIN }, reconnection: false, transports: ['websocket'], perMessageDeflate
   });
   return new Promise((resolve, reject) => {
     socket.once('connect', () => resolve(socket));
@@ -175,6 +175,7 @@ describe('live route synchronization after assignment changes', () => {
   let north: College;
   let studentA: Socket;
   let studentB: Socket;
+  let uncompressedStudentA: Socket;
   let studentAEvents: { event: string; payload: any }[];
   let studentBEvents: { event: string; payload: any }[];
   let otherCollegeEvents: { event: string; payload: any }[];
@@ -192,17 +193,19 @@ describe('live route synchronization after assignment changes', () => {
     // Both students of the south college watch different routes; the north student watches nothing in south.
     studentA = await connectSocket(await ticketFor(south.student.session));
     studentB = await connectSocket(await ticketFor(south.student.session));
+    uncompressedStudentA = await connectSocket(await ticketFor(south.student.session), false);
     const otherStudent = await connectSocket(await ticketFor(north.student.session));
     studentAEvents = record(studentA);
     studentBEvents = record(studentB);
     otherCollegeEvents = record(otherStudent);
     expect((await ack(studentA, 'route:subscribe', { routeId: south.routeA })).ok).toBe(true);
+    expect((await ack(uncompressedStudentA, 'route:subscribe', { routeId: south.routeA })).ok).toBe(true);
     expect((await ack(studentB, 'route:subscribe', { routeId: south.routeB })).ok).toBe(true);
     expect((await ack(otherStudent, 'route:subscribe', { routeId: north.routeA })).ok).toBe(true);
   });
 
   afterAll(() => {
-    for (const s of [studentA, studentB]) s?.close();
+    for (const s of [studentA, studentB, uncompressedStudentA]) s?.close();
   });
 
   it('assigning a bus to Route A publishes it to Route A subscribers only, and invalidates students', async () => {
@@ -225,12 +228,20 @@ describe('live route synchronization after assignment changes', () => {
     const started = await call('POST', '/api/driver/trips', { body: {}, session: south.driver1.session });
     expect(started.status).toBe(201);
     tripId = started.body.trip.id;
+    const from = (socket: Socket) => {
+      const transport = socket.io.engine.transport as unknown as { ws: { extensions: string } };
+      return transport.ws.extensions;
+    };
+    expect(from(studentA)).toBe('permessage-deflate');
+    expect(from(uncompressedStudentA)).toBe('');
+    const uncompressedEvents = record(uncompressedStudentA);
     const sent = await telemetry(south.driver1.session, tripId, 1);
     expect(sent.body.accepted).toBe(true);
     await wait(300);
     const latest = busUpdatesFor(studentAEvents, south.bus1, south.routeA).at(-1)!;
     expect(latest.payload.tripActive).toBe(true);
     expect(latest.payload.position).toBeTruthy();
+    expect(busUpdatesFor(uncompressedEvents, south.bus1, south.routeA).at(-1)?.payload).toEqual(latest.payload);
   });
 
   it('revoking the assignment ends the active trip, removes the bus from Route A and rejects later GPS', async () => {

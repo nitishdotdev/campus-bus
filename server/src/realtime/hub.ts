@@ -77,6 +77,17 @@ export function attachRealtime(
       const origin = req.headers.origin;
       callback(null, origin !== undefined && allowed.has(origin));
     },
+    // Keep the wire schema unchanged for mixed-version clients. Compress
+    // substantial snapshots and GPS/ETA updates, not tiny control messages.
+    // Each message gets its own dictionary and window; bound zlib work.
+    perMessageDeflate: {
+      serverNoContextTakeover: true,
+      clientNoContextTakeover: true,
+      serverMaxWindowBits: 12,
+      concurrencyLimit: 4,
+      threshold: 512,
+      zlibDeflateOptions: { level: 1, memLevel: 4 },
+    },
     maxHttpBufferSize: 16 * 1024,
     pingInterval: 20_000,
     pingTimeout: 20_000
