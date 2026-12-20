@@ -156,7 +156,8 @@ CREATE FUNCTION campus_tenant.live_bus_projection_cached(
             FROM campus_tenant.stops prev WHERE prev.route_id = bl.route_id AND prev.position = bl.next_stop_index - 1)
          END AS previous,
          CASE WHEN bl.trip_active AND bl.received_at IS NOT NULL THEN
-           (SELECT json_agg(json_build_array(s.lat, s.lng, s.position, CASE WHEN NOT history_cache.hit AND bl.source = 'production' AND origin.id IS NOT NULL THEN (
+           (SELECT json_agg(json_build_array(s.lat, s.lng, s.position, CASE WHEN (NOT history_cache.hit OR (bl.next_stop_index > hint_stop AND s.position = bl.next_stop_index))
+                      AND bl.source = 'production' AND origin.id IS NOT NULL THEN (
                        -- Limit candidate reads before checking parent trips. A bad
                        -- run reduces support instead of forcing a scan of old data.
                        -- Current-leg statistics use measured running time only;
@@ -201,8 +202,8 @@ CREATE FUNCTION campus_tenant.live_bus_projection_cached(
               FROM campus_tenant.stops s
               LEFT JOIN LATERAL (
                 SELECT id FROM campus_tenant.stops
-                 WHERE NOT history_cache.hit AND bl.source = 'production'
-                   AND route_id = s.route_id AND position = s.position - 1
+                 WHERE (NOT history_cache.hit OR (bl.next_stop_index > hint_stop AND s.position = bl.next_stop_index))
+                   AND bl.source = 'production' AND route_id = s.route_id AND position = s.position - 1
                  LIMIT 1
               ) origin ON true
              WHERE s.route_id = bl.route_id AND s.position >= bl.next_stop_index)
@@ -239,7 +240,7 @@ CREATE FUNCTION campus_tenant.live_bus_projection_cached(
     CROSS JOIN LATERAL (SELECT COALESCE(e.epoch, '00000000-0000-0000-0000-000000000000'::uuid) AS epoch) revision
     CROSS JOIN LATERAL (SELECT (
       bl.trip_active AND bl.source = 'production'
-      AND bl.route_id = hint_route AND bl.trip_id = hint_trip AND bl.next_stop_index = hint_stop
+      AND bl.route_id = hint_route AND bl.trip_id = hint_trip AND bl.next_stop_index >= hint_stop
       AND revision.epoch = hint_epoch AND bl.recorded_at >= hint_from AND bl.recorded_at < hint_until
     ) IS TRUE AS hit) history_cache
     WHERE b.id = target_bus

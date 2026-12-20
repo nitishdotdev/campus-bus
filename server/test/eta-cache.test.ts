@@ -23,12 +23,12 @@ let tripId: number;
 let driverId: number;
 let historyTrips: number[];
 
-async function read(hint?: Snapshot, tenant = 1) {
+async function read(hint?: Snapshot, tenant = 1, hintStop = 1) {
   const scoped = collegeDb(db, tenant);
   const result = await scoped.query<Snapshot>(
     `SELECT (p.payload).upcoming, p.history_epoch, p.history_from, p.history_until, p.history_hit
        FROM campus_tenant.live_bus_projection_cached($1,$2,$3,$4,$5,$6,$7) p`,
-    [busId, routeId, tripId, 1, hint?.history_epoch ?? null, hint?.history_from ?? null, hint?.history_until ?? null]
+    [busId, routeId, tripId, hintStop, hint?.history_epoch ?? null, hint?.history_from ?? null, hint?.history_until ?? null]
   );
   return result.rows[0];
 }
@@ -92,6 +92,18 @@ describe('transactional historical ETA cache', () => {
     await changeTime(-5_000);
     expect((await read(cold))?.history_hit).toBe(false);
     await changeTime(0);
+  });
+
+  it('recomputes the new running leg on advance and refuses reuse after a backward cursor', async () => {
+    const cold = (await read())!;
+    await db.query('UPDATE bus_live SET next_stop_index = 2 WHERE bus_id = $1', [busId]);
+    const advanced = (await read(cold))!;
+    const exact = (await read())!;
+    expect(advanced.history_hit).toBe(true);
+    expect(advanced.upcoming).toEqual(exact.upcoming);
+    expect(advanced.upcoming.map(stop => stop[3]?.[0])).toEqual(['running']);
+    await db.query('UPDATE bus_live SET next_stop_index = 1 WHERE bus_id = $1', [busId]);
+    expect((await read(exact, 1, 2))?.history_hit).toBe(false);
   });
 
   it('invalidates on incident changes after the raw top-12 selection', async () => {

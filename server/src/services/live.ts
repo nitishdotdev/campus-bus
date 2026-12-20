@@ -234,10 +234,22 @@ export async function getBusLive(db: Queryable, busId: number, thresholds?: Fres
         previous?.epoch ?? null, previous?.from ?? null, previous?.until ?? null]
     );
     if (current?.history_hit && previous) {
-      current.upcoming = current.upcoming?.map(([lat, lng, position]) =>
-        [lat, lng, position, previous.history.get(position) ?? null]) ?? null;
-      // Do not promote a superseded observation from a concurrent request.
-      if (cache.entries.get(key) === previous) storeHistory(cache, key, previous);
+      const advanced = current.next_stop_index > previous.stop;
+      current.upcoming = current.upcoming?.map(([lat, lng, position, stats]) =>
+        [lat, lng, position,
+         advanced && position === current.next_stop_index ? stats : previous.history.get(position) ?? null]) ?? null;
+      // A forward cursor changes only the basis at the new current leg.
+      // SQL derives that leg under the same verified epoch; later legs still
+      // use arrival-basis evidence. Backward cursors fall back to a full read.
+      if (cache.entries.get(key) === previous) {
+        if (!advanced) storeHistory(cache, key, previous);
+        else {
+          const history: ForecastHistory = new Map();
+          for (const [, , position, stats] of current.upcoming ?? []) if (stats) history.set(position, stats);
+          storeHistory(cache, key, { ...previous, stop: current.next_stop_index, history,
+            bytes: 384 + history.size * 128 });
+        }
+      }
     } else if (cache.entries.get(key) === previous && current?.history_from && current.history_until && current.route_id !== null &&
                current.trip_id !== null && (current.upcoming?.length ?? 0) <= MAX_CACHED_STOPS) {
       const history: ForecastHistory = new Map();
