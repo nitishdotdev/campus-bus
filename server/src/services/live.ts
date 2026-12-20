@@ -1,6 +1,18 @@
 import { MOTION_WINDOW_MS, projectArrivals, type PredictionInputs } from './arrivals.js';
 import { DEFAULT_THRESHOLDS, TELEMETRY_LIMITS, type BusLive, type BusPosition, type FreshnessThresholds } from '@campusbus/shared';
-import type { Queryable } from '../db.js';
+import { isCollegeDb, type Queryable } from '../db.js';
+
+// Pack only the internal PostgreSQL representation. The public ETA contract
+// still uses the existing named fields and numeric values.
+type History = NonNullable<NonNullable<PredictionInputs['upcoming']>[number]['history']>;
+type PackedHistory = [History['basis'], number, number, number];
+type PackedStop = [number, number, number, PackedHistory | null];
+type PackedSample = [number, number, number | null, number, number];
+type WireLiveRow = Omit<LiveRow, 'upcoming' | 'recent'> & {
+  upcoming: PackedStop[] | null;
+  recent: PackedSample[] | null;
+};
+
 
 /** Row shape of the live-bus query. Timestamps arrive as Date objects from pg. */
 export interface LiveRow extends PredictionInputs {
@@ -49,21 +61,20 @@ const liveSelect = (platform: boolean, includeAudience = false) => `
             FROM stops prev WHERE prev.route_id = bl.route_id AND prev.position = bl.next_stop_index - 1)
          END AS previous,
          CASE WHEN bl.trip_active AND bl.received_at IS NOT NULL THEN
-           (SELECT json_agg(json_build_object(
-                     'lat', s.lat, 'lng', s.lng, 'position', s.position,
-                     'history', CASE WHEN bl.source = 'production' AND origin.id IS NOT NULL THEN (
+           (SELECT json_agg(json_build_array(s.lat, s.lng, s.position, CASE WHEN bl.source = 'production' AND origin.id IS NOT NULL THEN (
                        -- Limit candidate reads before checking parent trips. A bad
                        -- run reduces support instead of forcing a scan of old data.
                        -- Current-leg statistics use measured running time only;
                        -- later legs include boarding at the origin. All three
                        -- statistics must describe precisely the same population.
-                       SELECT json_build_object(
-                         'basis', CASE WHEN s.position = bl.next_stop_index THEN 'running' ELSE 'arrival' END,
-                         'count', count(*),
-                         'seconds', percentile_cont(0.5) WITHIN GROUP (ORDER BY evidence.duration),
-                         'spread', percentile_cont(0.75) WITHIN GROUP (ORDER BY evidence.duration)
-                                 - percentile_cont(0.25) WITHIN GROUP (ORDER BY evidence.duration))
+                       SELECT json_build_array(
+                         CASE WHEN s.position = bl.next_stop_index THEN 'running' ELSE 'arrival' END,
+                         stats.n, stats.quantiles[2], stats.quantiles[3] - stats.quantiles[1])
                          FROM (
+                           SELECT count(*) AS n,
+                                  percentile_cont(ARRAY[0.25, 0.5, 0.75]::double precision[])
+                                    WITHIN GROUP (ORDER BY evidence.duration) AS quantiles
+                           FROM (
                            SELECT h.trip_id,
                                   CASE WHEN s.position = bl.next_stop_index
                                     THEN h.segment_seconds - h.previous_dwell_seconds
@@ -80,14 +91,15 @@ const liveSelect = (platform: boolean, includeAudience = false) => `
                           AND prior.end_reason = 'completed' AND prior.all_stops_confirmed
                           AND prior.ended_at <= bl.recorded_at
                           AND NOT EXISTS (SELECT 1 FROM incidents i WHERE i.trip_id = prior.id)
-                        HAVING count(*) >= 3
+                           HAVING count(*) >= 3
+                         ) stats
                      ) END) ORDER BY s.position)
               FROM stops s
               LEFT JOIN stops origin ON origin.route_id = s.route_id AND origin.position = s.position - 1
              WHERE s.route_id = bl.route_id AND s.position >= bl.next_stop_index)
          END AS upcoming,
          CASE WHEN bl.trip_active AND bl.received_at IS NOT NULL THEN
-           (SELECT json_agg(sample ORDER BY sample.time DESC) FROM (
+           (SELECT json_agg(json_build_array(sample.lat, sample.lng, sample.speed, sample.accuracy, sample.time) ORDER BY sample.time DESC) FROM (
               SELECT lat, lng, speed_mps AS speed, accuracy_m AS accuracy, extract(epoch FROM recorded_at)*1000 AS time
               FROM telemetry_samples WHERE trip_id = bl.trip_id ORDER BY seq DESC LIMIT 16
            ) sample WHERE sample.time >= extract(epoch FROM bl.recorded_at)*1000 - ${MOTION_WINDOW_MS})
@@ -97,14 +109,28 @@ const liveSelect = (platform: boolean, includeAudience = false) => `
     ${platform ? 'LEFT JOIN' : 'JOIN'} bus_live bl ON bl.bus_id = b.id
     LEFT JOIN trips t ON t.id = bl.trip_id
     LEFT JOIN routes r ON r.id = bl.route_id
-    LEFT JOIN stops ns ON ns.route_id = bl.route_id AND ns.position = bl.next_stop_index`;
+    LEFT JOIN stops ns ON ns.route_id = bl.route_id AND ns.position = bl.next_stop_index`
+    // The server sends this static SQL on every parameterized live read.
+    // The only comments are full-line, and literals contain no repeated whitespace.
+    .replace(/^\s*--[^\n]*$/gm, '').replace(/\s+/g, ' ').trim();
+
+function unpackLiveRow(row: WireLiveRow): LiveRow {
+  return {
+    ...row,
+    upcoming: row.upcoming?.map(([lat, lng, position, history]) => ({
+      lat, lng, position,
+      history: history && { basis: history[0], count: history[1], seconds: history[2], spread: history[3] }
+    })),
+    recent: row.recent?.map(([lat, lng, speed, accuracy, time]) => ({ lat, lng, speed, accuracy, time }))
+  };
+}
 
 export const LIVE_SELECT = liveSelect(false);
 
 export async function platformFleetSnapshot(db: Queryable, thresholds?: FreshnessThresholds) {
-  const { rows } = await db.query<LiveRow>(`${liveSelect(true)} ORDER BY b.code, b.id`);
+  const { rows } = await db.query<WireLiveRow>(`${liveSelect(true)} ORDER BY b.code, b.id`);
   const now = Date.now();
-  return { buses: rows.map((row) => toBusLive(row, now, thresholds)), serverTime: new Date(now).toISOString() };
+  return { buses: rows.map((row) => toBusLive(unpackLiveRow(row), now, thresholds)), serverTime: new Date(now).toISOString() };
 }
 
 export function toBusLive(row: LiveRow, nowMs: number = Date.now(), thresholds?: FreshnessThresholds): BusLive {
@@ -164,10 +190,12 @@ export function assignedRecipient(bus: BusLive): number | undefined {
 }
 
 export async function getBusLive(db: Queryable, busId: number, thresholds?: FreshnessThresholds): Promise<BusLive | null> {
-  const { rows } = await db.query<LiveRow & { audience_driver_id: number | null }>(`${liveSelect(false, true)} WHERE b.id = $1`, [busId]);
+  const { rows } = await db.query<WireLiveRow & { audience_driver_id: number | null }>(isCollegeDb(db)
+    ? 'SELECT * FROM campus_tenant.live_bus_projection_v1 WHERE bus_id = $1'
+    : `${liveSelect(false, true)} WHERE b.id = $1`, [busId]);
   const row = rows[0];
   if (!row) return null;
-  const bus = toBusLive(row, undefined, thresholds);
+  const bus = toBusLive(unpackLiveRow(row), undefined, thresholds);
   if (row.audience_driver_id != null) audience.set(bus, row.audience_driver_id);
   return bus;
 }
@@ -175,17 +203,17 @@ export async function getBusLive(db: Queryable, busId: number, thresholds?: Fres
 /** Latest state of every bus on a route, for the first paint and for resubscription. Administrators only: it includes
  * disabled buses. Student views use studentRouteSnapshot. */
 export async function routeSnapshot(db: Queryable, routeId: number, thresholds?: FreshnessThresholds): Promise<BusLive[]> {
-  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE bl.route_id = $1 ORDER BY b.code`, [routeId]);
-  return rows.map((r) => toBusLive(r, undefined, thresholds));
+  const { rows } = await db.query<WireLiveRow>(`${LIVE_SELECT} WHERE bl.route_id = $1 ORDER BY b.code`, [routeId]);
+  return rows.map((r) => toBusLive(unpackLiveRow(r), undefined, thresholds));
 }
 
 /** A driver can observe live data only for the bus on their own active assignment. */
 export async function driverRouteSnapshot(db: Queryable, routeId: number, driverId: number, thresholds?: FreshnessThresholds): Promise<BusLive[] | null> {
-  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT}
+  const { rows } = await db.query<WireLiveRow>(`${LIVE_SELECT}
     WHERE bl.route_id = $1 AND r.status = 'active' AND EXISTS (
       SELECT 1 FROM assignments a WHERE a.bus_id = b.id AND a.route_id = $1 AND a.driver_id = $2 AND a.active
     )`, [routeId, driverId]);
-  return rows.length ? rows.map((row) => toBusLive(row, undefined, thresholds)) : null;
+  return rows.length ? rows.map((row) => toBusLive(unpackLiveRow(row), undefined, thresholds)) : null;
 }
 
 /**
@@ -203,22 +231,22 @@ const STUDENT_AVAILABILITY = `
     )`;
 
 export async function studentFleetRows(db: Queryable): Promise<LiveRow[]> {
-  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} WHERE ${STUDENT_AVAILABILITY} ORDER BY b.code`);
-  return rows;
+  const { rows } = await db.query<WireLiveRow>(`${LIVE_SELECT} WHERE ${STUDENT_AVAILABILITY} ORDER BY b.code`);
+  return rows.map(unpackLiveRow);
 }
 
 /** Buses a student may see on one route. Same availability rule as the fleet list, scoped to the route. */
 export async function studentRouteSnapshot(db: Queryable, routeId: number, thresholds?: FreshnessThresholds): Promise<BusLive[]> {
-  const { rows } = await db.query<LiveRow>(
+  const { rows } = await db.query<WireLiveRow>(
     `${LIVE_SELECT} WHERE bl.route_id = $1 AND ${STUDENT_AVAILABILITY} ORDER BY b.code`,
     [routeId]
   );
-  return rows.map((r) => toBusLive(r, undefined, thresholds));
+  return rows.map((r) => toBusLive(unpackLiveRow(r), undefined, thresholds));
 }
 
 export async function fleetRows(db: Queryable): Promise<LiveRow[]> {
-  const { rows } = await db.query<LiveRow>(`${LIVE_SELECT} ORDER BY b.code`);
-  return rows;
+  const { rows } = await db.query<WireLiveRow>(`${LIVE_SELECT} ORDER BY b.code`);
+  return rows.map(unpackLiveRow);
 }
 
 export interface FleetSetupSummary {
