@@ -18,7 +18,7 @@ it('fails before forwarding credentials when a preview inherits the production o
   expect(upstream).not.toHaveBeenCalled();
 });
 
-it('allows the isolated socket only on the two exact isolated preview aliases', async () => {
+it('allows the isolated socket only on the three exact isolated preview aliases', async () => {
   const { readFile } = await import('node:fs/promises');
   type HostMatch = { type: string; value: string };
   type RoutePolicy = {
@@ -36,7 +36,8 @@ it('allows the isolated socket only on the two exact isolated preview aliases', 
   };
   const previews = [
     'campus-bus-yjtp-git-integration-re-abab9c-nitishsolves-projects.vercel.app',
-    'campus-bus-yjtp-git-feature-campus-ddbe58-nitishsolves-projects.vercel.app'
+    'campus-bus-yjtp-git-feature-campus-ddbe58-nitishsolves-projects.vercel.app',
+    'campus-bus-yjtp-git-review-gps-rel-4f37b8-nitishsolves-projects.vercel.app'
   ];
   const isolated = 'wss://campus-bus-isolated-release-preview.onrender.com';
   const production = 'wss://campus-bus-klef.onrender.com';
