@@ -34,22 +34,26 @@ WITH (security_barrier = true, security_invoker = true) AS
                                   percentile_cont(ARRAY[0.25, 0.5, 0.75]::double precision[])
                                     WITHIN GROUP (ORDER BY evidence.duration) AS quantiles
                            FROM (
-                           SELECT h.trip_id,
-                                  CASE WHEN s.position = bl.next_stop_index
-                                    THEN h.segment_seconds - h.previous_dwell_seconds
-                                    ELSE h.segment_seconds END AS duration
-                             FROM campus_tenant.trip_stop_arrivals h
-                            WHERE h.route_id = s.route_id AND h.stop_id = s.id AND h.previous_stop_id = origin.id
-                              AND h.arrived_at BETWEEN bl.recorded_at - interval '60 days' AND bl.recorded_at
-                              AND h.segment_seconds > 0 AND h.trip_id <> bl.trip_id
-                            ORDER BY h.arrived_at DESC LIMIT 12
-                         ) evidence
-                         JOIN campus_tenant.trips prior ON prior.id = evidence.trip_id AND prior.route_id = s.route_id
-                        WHERE evidence.duration > 0
-                          AND prior.source = 'production' AND prior.status = 'ended'
-                          AND prior.end_reason = 'completed' AND prior.all_stops_confirmed
-                          AND prior.ended_at <= bl.recorded_at
-                          AND NOT EXISTS (SELECT 1 FROM campus_tenant.incidents i WHERE i.trip_id = prior.id)
+                             SELECT h.trip_id, prior.status, prior.end_reason,
+                                    prior.all_stops_confirmed, prior.ended_at,
+                                    CASE WHEN s.position = bl.next_stop_index
+                                      THEN h.segment_seconds - h.previous_dwell_seconds
+                                      ELSE h.segment_seconds END AS duration
+                               FROM public.trip_stop_arrivals h
+                               -- Match the eligibility boundary of the arrival view before
+                               -- LIMIT, but retrieve the scoped prior trip only once.
+                               JOIN campus_tenant.trips prior ON prior.id = h.trip_id
+                                 AND prior.route_id = h.route_id AND prior.source = 'production'
+                              WHERE h.route_id = s.route_id AND h.stop_id = s.id
+                                AND h.previous_stop_id = origin.id
+                                AND h.arrived_at BETWEEN bl.recorded_at - interval '60 days' AND bl.recorded_at
+                                AND h.segment_seconds > 0 AND h.trip_id <> bl.trip_id
+                              ORDER BY h.arrived_at DESC LIMIT 12
+                           ) evidence
+                          WHERE evidence.duration > 0 AND evidence.status = 'ended'
+                            AND evidence.end_reason = 'completed' AND evidence.all_stops_confirmed
+                            AND evidence.ended_at <= bl.recorded_at
+                            AND NOT EXISTS (SELECT 1 FROM campus_tenant.incidents i WHERE i.trip_id = evidence.trip_id)
                            HAVING count(*) >= 3
                          ) stats
                      ) END) ORDER BY s.position)
