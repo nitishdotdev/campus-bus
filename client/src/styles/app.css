@@ -107,20 +107,6 @@ textarea { min-height: 80px; resize: vertical; }
 .bus-marker-wrap { background: transparent; border: 0; }
 .bus-marker { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border: 2px solid var(--color-border); border-radius: 999px; box-shadow: var(--shadow-1); font: 700 12px/1 var(--font); white-space: nowrap; }
 .bus-marker svg { flex: none; }
-/* The tip is the GPS coordinate. Scope this to authenticated tracking maps. */
-.bus-tracking-pointer { display: flex; justify-content: center; }
-.nb .bus-tracking-pointer .bus-marker {
-  position: relative; align-self: flex-start; height: 34px; background: #b9f2c9;
-  box-shadow: 0 3px 7px #14140e66; font-size: 12px; border-radius: 10px; overflow: visible;
-}
-.nb .bus-tracking-pointer .bus-marker::after {
-  content: ''; position: absolute; width: 12px; height: 12px; background: inherit;
-  border: solid #12120e; border-width: 0 3px 3px 0;
-  left: 50%; bottom: -8px; transform: translateX(-50%) rotate(45deg);
-}
-.nb .bus-tracking-pointer .bus-marker.bus-degraded { background: #ffe27a; }
-.nb .bus-tracking-pointer .bus-marker.bus-stale { background: #fff; }
-.nb .bus-tracking-pointer .bus-marker:is(.bus-offline, .bus-unknown) { background: #d9d9d9; }
 .bus-live { background: #b9f2c9; color: #0d4d22; }
 .bus-degraded { background: #ffe27a; color: #4d3300; }
 .bus-stale { background: #ffd0c2; color: #6e210e; }
@@ -158,7 +144,7 @@ textarea { min-height: 80px; resize: vertical; }
   --shadow-2: 4px 4px 0 #0b0b0c;
 }
 
-[data-theme='dark'] :is(.btn-primary, .alert-warn, .alert-error, .skip-link, .bus-marker) {
+[data-theme='dark'] :is(.btn-primary, .alert-warn, .alert-error, .skip-link, .bus-marker, .sa-badge, .sa-tab-active, .sa-status-active, .sa-status-suspended, .sa-status-archived) {
   color: var(--lp-ink);
 }
 [data-theme='dark'] .landing { background: var(--color-page); color: var(--color-text); }
@@ -227,7 +213,7 @@ textarea { min-height: 80px; resize: vertical; }
 .sa-tab-active { background: var(--color-raised); }
 .sa-main { padding: var(--space-6); display: grid; gap: var(--space-6); }
 .sa-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.sa-section-head h2 { margin: 0; }
+.sa-section-head :is(h1, h2) { margin: 0; }
 .sa-tiles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 .sa-tile { display: grid; gap: var(--space-1); }
 .sa-platform-fleet .sa-tiles {
@@ -266,7 +252,7 @@ textarea { min-height: 80px; resize: vertical; }
 .sa-enroll { border: 2px dashed var(--color-border); border-radius: var(--radius-sm); padding: var(--space-4); margin-bottom: var(--space-4); }
 .sa-secret { display: inline-block; word-break: break-all; padding: var(--space-2) var(--space-3); border: 2px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); }
 .sa-codes { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); padding-left: var(--space-6); }
-.sa-modal-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: var(--space-4); background: rgb(0 0 0 / 0.45); }
+.sa-modal-backdrop { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: var(--space-4); background: rgb(0 0 0 / 0.45); }
 .sa-modal { width: min(720px, 100%); max-height: 90dvh; overflow-y: auto; display: grid; gap: var(--space-3); }
 .sa-modal-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .sa-modal-head h2 { margin: 0; font-size: 20px; }

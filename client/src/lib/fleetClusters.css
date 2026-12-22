@@ -3,7 +3,7 @@
   place-items: center;
   border-radius: 50%;
   background: var(--color-raised);
-  color: var(--color-text);
+  color: var(--lp-ink);
   border: 3px solid var(--color-border);
   box-shadow: 2px 3px var(--color-border);
   font: 800 1rem/1 system-ui, sans-serif;

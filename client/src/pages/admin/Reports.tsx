@@ -234,7 +234,7 @@ export function ReportsPage() {
               Departure times are stored, but actual departures and arrivals are not compared with them yet, so no on-time figure is shown.
             </Unsupported>
             <Unsupported title="Passenger occupancy and boardings">
-              Boardings and occupancy are not recorded, so no figure is shown.
+              Historical boarding and occupancy reporting is not yet recorded, so no figure is shown.
             </Unsupported>
             <Unsupported title="ETA accuracy">
               Estimated arrival times are not compared with actual arrivals, so their accuracy is not measured.

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../../lib/api';
+import { pushDialog } from '../../lib/dialogStack';
 import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
 import { useAnnouncements, useReadAnnouncements, useRoutes, type AnnouncementDto, type RouteDto } from '../../lib/studentData';
@@ -118,22 +119,25 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
   const location = useLocation();
   useEffect(() => { setMenuOpen(false); setProfileOpen(false); }, [location.key]);
   useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1025px)');
+    const resize = () => { if (desktop.matches) setMenuOpen(false); };
+    desktop.addEventListener('change', resize);
+    return () => desktop.removeEventListener('change', resize);
+  }, []);
+  useEffect(() => {
     if (!menuOpen) return;
-    const close = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setMenuOpen(false);
-      menuTrigger.current?.focus();
-    };
+    const panel = sidebar.current;
+    if (!panel) return;
+    const release = pushDialog({ backdrop: panel, panel, close: () => setMenuOpen(false) });
     const outside = (event: PointerEvent) => {
       if (!(event.target instanceof Node)) return;
-      if (sidebar.current?.contains(event.target) || menuTrigger.current?.contains(event.target)) return;
+      if (panel.contains(event.target) || menuTrigger.current?.contains(event.target)) return;
       setMenuOpen(false);
     };
-    document.addEventListener('keydown', close);
     document.addEventListener('pointerdown', outside);
     return () => {
-      document.removeEventListener('keydown', close);
       document.removeEventListener('pointerdown', outside);
+      release();
     };
   }, [menuOpen]);
   const profileButton = useRef<HTMLButtonElement>(null);
@@ -242,7 +246,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
       </header>
 
       <div className="nb-body">
-        <aside id="nb-sidebar" ref={sidebar} className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Student navigation">
+        <aside id="nb-sidebar" ref={sidebar} tabIndex={-1} className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Student navigation">
           <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <img className="nb-sidebar-portrait" alt="" src={studentIllustration} />

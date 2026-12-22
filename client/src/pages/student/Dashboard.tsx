@@ -538,7 +538,7 @@ function TrackedBusPanel({
               <dt><Icon name="check" size={18} /> Last update</dt>
               <dd>
                 {selected.position
-                  ? `${formatKolkataTime(selected.position.recordedAt)} (${Math.max(0, Math.round((nowMs - Date.parse(selected.position.recordedAt)) / 1000))}s ago)`
+                  ? `${formatKolkataTime(selected.position.recordedAt)} (${Math.max(0, Math.round((nowMs - Math.min(Date.parse(selected.position.recordedAt), Date.parse(selected.position.receivedAt))) / 1000))}s ago)`
                   : 'No location reported yet'}
               </dd>
             </div>
@@ -557,11 +557,11 @@ function TrackedBusPanel({
           <ol className="nb-trip-route">
             {route.stops.map((stop) => {
               const here = currentStop?.position === stop.position;
-              const passed = !here && selected.tripId !== null && stop.position < selected.nextStopIndex;
+              const passed = !here && selected.tripActive && selected.tripId !== null && stop.position < selected.nextStopIndex;
               const approaching = !passed && selected.tripActive && stop.position === selected.nextStopIndex
                 && statusOf(selected) === 'LIVE' && selected.position
                 && (isDemo ? haversineMeters(stop, selected.position) <= 500 : (selected.forecast?.stops[0]?.remainingM ?? Infinity) <= 500);
-              const prediction = selected.forecast?.stops[stop.position - selected.nextStopIndex];
+              const prediction = selected.forecast?.stops.find((s) => s.position === stop.position);
               return <li key={stop.position} aria-current={currentStop ? here ? 'step' : undefined : selected.tripActive && stop.position === selected.nextStopIndex ? 'step' : undefined}
                 className={passed ? 'nb-passed' : undefined}>
                 <div>{stop.name}{stop.id === boardingStopId && <strong className="nb-boarding-label">Your boarding stop</strong>}</div>

@@ -207,11 +207,11 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
       mappedRoute?.stops.some(stop => matches(stop.name));
   }) : live.buses;
   const visible = view === 'all' ? candidates : candidates.filter(bus => {
-    if ((reviewing || view === 'running') && !bus.tripActive) return false;
+    if ((reviewing || view === 'running' || view === 'live') && !bus.tripActive) return false;
     if (view === 'assigned' && (!bus.driverName || bus.routeId === null)) return false;
     if (view === 'enabled' && bus.busStatus !== 'active') return false;
     if (view === 'disabled' && bus.busStatus !== 'disabled') return false;
-    if (view === 'live' && live.statusOf(bus) !== 'LIVE') return false;
+    if (view === 'live' && (demo || live.connected) && live.statusOf(bus) !== 'LIVE') return false;
     if (view === 'idle' && bus.tripActive) return false;
     if (view === 'unassigned' && bus.driverName) return false;
     if (reviewing) {
@@ -328,7 +328,7 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
         </label>
         {filtered && <button type="button" className="admin-btn" onClick={() => { setRouteFilter(''); changeFilter('all', ''); }}>Reset</button>}
       </div>
-      {filtered && live.loaded && (!demo && reviewing && !live.connected ? (
+      {filtered && live.loaded && (!demo && (reviewing || view === 'live') && !live.connected ? (
         <p className="admin-match-count" role="status">GPS filters will resume with live updates.</p>
       ) : (
         <p className="admin-match-count" role="status">

@@ -85,7 +85,7 @@ export function DriverBusPage() {
             <div className="nb-panel-body">
               <dl className="nb-kv-grid">
                 <div><dt>Bus number</dt><dd>{a.busCode}</dd></div>
-                {!demo && <div><dt>Registration</dt><dd>{NOT_AVAILABLE}</dd></div>}
+                {!demo && <div><dt>Registration</dt><dd>{ownBus?.registrationNumber ?? a.registrationNumber ?? NOT_AVAILABLE}</dd></div>}
                 {!demo && <div><dt>Vehicle type</dt><dd>{NOT_AVAILABLE}</dd></div>}
                 <div><dt>Seating capacity</dt><dd>{bus ? `${bus.capacity} seats` : NOT_AVAILABLE}</dd></div>
                 <div><dt>Assigned driver</dt><dd>{(demo ? ownBus?.driverName : null) ?? user?.fullName ?? NOT_AVAILABLE}</dd></div>

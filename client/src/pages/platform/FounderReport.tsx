@@ -8,24 +8,24 @@ type ScheduledReport =
   | { status: 'available'; scheduledAt: string; snapshot: FounderAnalytics };
 
 export function FounderReport({ data }: { data: FounderAnalytics }) {
-  const [copyStatus, setCopyStatus] = useState('');
+  const [copyStatus, setCopyStatus] = useState<{ text: string; error?: boolean } | null>(null);
   const [scheduled, setScheduled] = useState<ScheduledReport>();
-  const [scheduledMessage, setScheduledMessage] = useState('');
+  const [scheduledMessage, setScheduledMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
   const report = formatFounderReport(data);
 
   async function loadScheduled() {
     setLoading(true);
     setScheduled(undefined);
-    setScheduledMessage('');
+    setScheduledMessage(null);
     try {
       const result = await api<ScheduledReport>('GET', '/api/super-admin/analytics/scheduled-report');
       setScheduled(result);
-      if (result.status === 'off') setScheduledMessage('Private report scheduling is off.');
-      if (result.status === 'pending') setScheduledMessage('No scheduled window yet.');
-      if (result.status === 'unavailable') setScheduledMessage('Scheduling needs verified test-account exclusions.');
+      if (result.status === 'off') setScheduledMessage({ text: 'Private report scheduling is off.' });
+      if (result.status === 'pending') setScheduledMessage({ text: 'No scheduled window yet.' });
+      if (result.status === 'unavailable') setScheduledMessage({ text: 'Scheduling needs verified test-account exclusions.' });
     } catch {
-      setScheduledMessage('Could not load the scheduled report. Try again.');
+      setScheduledMessage({ text: 'Could not load the scheduled report. Try again.', error: true });
     } finally {
       setLoading(false);
     }
@@ -34,9 +34,9 @@ export function FounderReport({ data }: { data: FounderAnalytics }) {
   async function copyReport() {
     try {
       await navigator.clipboard.writeText(report);
-      setCopyStatus('Private report copied.');
+      setCopyStatus({ text: 'Private report copied.' });
     } catch {
-      setCopyStatus('Could not copy automatically. Select and copy the report text below.');
+      setCopyStatus({ text: 'Could not copy automatically. Select and copy the report text below.', error: true });
     }
   }
 
@@ -50,7 +50,7 @@ export function FounderReport({ data }: { data: FounderAnalytics }) {
         <textarea readOnly rows={9} value={report} />
       </label>
       <button className="btn" type="button" onClick={() => void copyReport()}>Copy private report</button>
-      <p role="status">{copyStatus}</p>
+      {copyStatus && <p className={copyStatus.error ? 'alert alert-error' : undefined} role="status">{copyStatus.text}</p>}
     </details>
     <details>
       <summary>Scheduled report</summary>
@@ -58,7 +58,7 @@ export function FounderReport({ data }: { data: FounderAnalytics }) {
       <button className="btn" type="button" disabled={loading} onClick={() => void loadScheduled()}>
         {loading ? 'Loading report…' : 'Load latest scheduled report'}
       </button>
-      {scheduledMessage && <p role="status">{scheduledMessage}</p>}
+      {scheduledMessage && <p className={scheduledMessage.error ? 'alert alert-error' : undefined} role="status">{scheduledMessage.text}</p>}
       {scheduled?.status === 'available' && <>
         <p>Closed through {scheduled.snapshot.range.end} IST. Recalculated at request time.</p>
         <label className="field">

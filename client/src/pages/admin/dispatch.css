@@ -55,17 +55,17 @@
   width: 32px;
   height: 25px;
   transform: skewX(-18deg);
-  background: repeating-linear-gradient(90deg, #111 0 6px, transparent 6px 11px);
+  background: repeating-linear-gradient(90deg, var(--a-ink) 0 6px, transparent 6px 11px);
 }
 .admin-overview .admin-live .admin-panel-title svg { display: none; }
 .admin-overview .admin-live .admin-live-pill {
-  color: #111;
-  background: #fff;
+  color: var(--lp-ink);
+  background: var(--lp-paper);
   min-height: 32px;
   padding: 6px 12px;
-  border: 2px solid #111;
+  border: 2px solid var(--a-ink);
 }
-.admin-overview .admin-live .admin-live-pill.is-live { background: #a2f6bb; }
+.admin-overview .admin-live .admin-live-pill.is-live { background: var(--lp-green); }
 .admin-overview .admin-fleet-tools { margin: 12px 16px; }
 .admin-overview .admin-fleet-tools label:last-of-type { flex: 0 1 200px; }
 .dispatch-signal { margin-inline-end: auto; font-weight: 650; }
@@ -97,8 +97,8 @@
 .dispatch-map .fleet-legend { padding-block-start: 10px; max-height: 90px; overflow-y: auto; overflow-wrap: anywhere; }
 .dispatch-map .fleet-legend-note { margin-block-end: 10px; color: var(--a-muted); font-size: 13px; }
 .dispatch-map .fleet-notice { margin: 0; border: 0; border-bottom: var(--seam); border-radius: 0; }
-.dispatch-map .fleet-marker:is(.fleet-offline, .fleet-unknown) .fleet-state { color: #111; }
-.dispatch-map .fleet-marker.is-selected .fleet-code { background: #101010; color: #fff; }
+.dispatch-map .fleet-marker:is(.fleet-offline, .fleet-unknown) .fleet-state { color: var(--lp-ink); }
+.dispatch-map .fleet-marker.is-selected .fleet-code { background: var(--lp-ink); color: var(--lp-paper); }
 .admin-overview .dispatch-follow { max-width: 220px; overflow-wrap: anywhere; }
 .admin-overview .dispatch-follow[aria-pressed=true] { background: var(--a-green); color: var(--a-text); }
 .dispatch-rail {

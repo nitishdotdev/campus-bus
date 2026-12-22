@@ -6,7 +6,7 @@
   color: var(--nb-ink);
   border-block: 2px solid var(--nb-ink);
   margin-bottom: 12px;
-  font-size: .875rem;
+  font-size: 1rem;
 }
 .nb .nb-pickup-line {
   display: grid;
@@ -45,7 +45,7 @@
   display: grid;
   gap: 8px;
   padding: 12px 16px;
-  font-size: .875rem;
+  font-size: 1rem;
   border-top: 2px solid var(--nb-ink);
   background: var(--nb-paper);
 }

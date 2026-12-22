@@ -443,7 +443,7 @@ function QuickActions() {
   return (
     <section className="nb-panel nb-driver-actions" aria-labelledby="actions-heading">
       <PanelHead tone="yellow" icon="zap" title="Quick Actions" id="actions-heading" />
-      <div className="nb-tiles nb-tiles-3">
+      <div className="nb-tiles nb-tiles-2">
         <Link to={p('/driver/live-location')} className="nb-tile">
           <Icon name="navigate" size={26} />
           <span>Share Live Location</span>

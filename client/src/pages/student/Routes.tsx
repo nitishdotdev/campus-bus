@@ -21,7 +21,7 @@ export function StudentRoutesPage() {
       <p className="nb-muted">Save routes to find their stops, departures and live buses.</p>
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>}
       {routes === null && !routesError && <p className="nb-loading-line" role="status">Loading routes…</p>}
-      {savedRoutesError && <p role="alert">{savedRoutesError}</p>}
+      {savedRoutesError && <p className="nb-alert nb-alert-error" role="alert">{savedRoutesError}</p>}
       {savedRoutes === null && !savedRoutesError && <p role="status">Loading saved routes…</p>}
       {savedRoutes && visible?.length === 0 && <p className="nb-empty">No active saved routes. Open a route from <Link to={p('/student/buses')}>Available Buses</Link> to save it.</p>}
       <ul className="nb-card-grid" aria-label="Routes">

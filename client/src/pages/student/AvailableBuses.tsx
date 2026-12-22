@@ -13,7 +13,11 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { demoBusName } from '../../demo/fixtures';
 
-type TripFilter = 'all' | 'live' | 'active' | 'scheduled' | 'inactive';
+const TRIP_FILTERS = ['all', 'live', 'active', 'scheduled', 'inactive'] as const;
+type TripFilter = (typeof TRIP_FILTERS)[number];
+function parseTripFilter(raw: string | null): TripFilter {
+  return TRIP_FILTERS.includes(raw as TripFilter) ? (raw as TripFilter) : 'all';
+}
 type FleetBus = ReturnType<typeof useAccessibleFleet>['buses'][number];
 type StopLike = { name: string; position: number };
 
@@ -29,7 +33,7 @@ export function AvailableBusesPage() {
   const { user } = useAuth();
   const savedBuses = useSavedBuses(isDemo ? undefined : user?.id);
   const savedBusesOnly = !isDemo && params.get('saved') === 'buses';
-  const trip = (params.get('trip') ?? 'all') as TripFilter;
+  const trip = parseTripFilter(params.get('trip'));
   const [sort, setSort] = useState('bus');
   const [savedOnly, setSavedOnly] = useState(false);
   const [boarding, setBoarding] = useState('');
@@ -233,7 +237,7 @@ function BusCard({ bus: b, stops, boarding, destination, isSaved, busSaved, onTo
         {nextName && <span className="nb-bus-eta"> · ETA {etaLabel(b, b.status)}</span>}
       </p>
       {pickup && <p className="nb-pickup"><strong>{pickup.name}</strong>
-        {!isDemo ? stopArrival(b, b.status, pickup.position) : pickup.position < nextIndex || b.completed ? 'Already passed' : prediction
+        {!isDemo ? stopArrival(b, b.status, pickup.position) : pickup.position < nextIndex || (b.tripActive && b.completed) ? 'Already passed' : prediction
           ? arrivalLabel(prediction.etaS, prediction.uncertaintyS) : 'No reliable ETA yet'}</p>}
       {b.routeId !== null && (
         <Link className="nb-btn nb-btn-yellow nb-track-bus" to={p(`/student?route=${b.routeId}&bus=${b.busId}#live-panel`)}>
@@ -266,12 +270,13 @@ function BusCard({ bus: b, stops, boarding, destination, isSaved, busSaved, onTo
         <ol className="nb-trip-route" aria-label={`Stops for ${b.busCode}`}>
           {stops.map((stop) => {
             const here = !isDemo && atStop(b, b.status, stop.position);
+            const maybeAtStop = !isDemo && b.tripActive && !b.completed && b.status !== 'LIVE' && stop.position === b.nextStopIndex - 1;
+            const passed = !here && !maybeAtStop && (stop.position < nextIndex || (!isDemo && b.tripActive && b.completed));
             const isNext = stop.position === nextIndex;
             return (
               <li key={stop.position} className={isNext ? 'is-next' : undefined} aria-current={isNext ? 'step' : undefined}>
                 {stop.name}
-                {here ? <span className="nb-stop-tag">At stop</span> :
-                  (stop.position < nextIndex || (!isDemo && b.tripActive && b.completed)) && <span className="nb-stop-tag">Passed</span>}
+                {here ? <span className="nb-stop-tag">At stop</span> : passed && <span className="nb-stop-tag">Passed</span>}
                 {isNext && <span className="nb-stop-tag">Next</span>}
               </li>
             );

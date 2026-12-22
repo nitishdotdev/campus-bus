@@ -33,10 +33,13 @@ export function BusChat() {
   const tripId = Number(params.get('trip')) || null;
   const rooms = listed.data?.rooms ?? [];
   const selected = rooms.find((room) => room.tripId === tripId);
+  const { reload: reloadRooms } = listed;
   useEffect(() => {
-    const timer = setInterval(listed.reload, 10_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') reloadRooms();
+    }, 10_000);
     return () => clearInterval(timer);
-  }, [listed.reload]);
+  }, [reloadRooms]);
 
   return (
     <section className="nb-page">
@@ -89,6 +92,7 @@ function TripChat({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => 
   const [busy, setBusy] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const [readError, setReadError] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [report, setReport] = useState<number | null>(null);
   const [reason, setReason] = useState('');
@@ -103,7 +107,9 @@ function TripChat({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => 
   const nextBefore = cursor === undefined ? history.data?.nextBefore : cursor;
   const messages = new Map([...older, ...(history.data?.messages ?? [])].map((m) => [m.id, m]));
   const handleRead = useCallback((through: number) =>
-    api('PUT', `/api/chat/${room.tripId}/read`, { through }).then(roomsChanged).catch(() => undefined),
+    api('PUT', `/api/chat/${room.tripId}/read`, { through })
+      .then(() => { setReadError(false); roomsChanged(); })
+      .catch(() => { setReadError(true); }),
   [room.tripId, roomsChanged]);
   useEffect(() => {
     if (newest && !document.hidden) void handleRead(newest);
@@ -117,6 +123,7 @@ function TripChat({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => 
       <h2 id="trip-chat-title" ref={heading} tabIndex={-1}>{room.busCode} trip chat</h2>
       <p className="nb-muted">{room.routeName} · {room.driverName}</p>
       <p role="status">{connected ? 'Live message updates' : 'Reconnecting. Messages refresh periodically.'}</p>
+      {readError && <p className="nb-muted" role="status">Could not update read status.</p>}
       {history.error && <p role="alert">{history.error} <button className="nb-btn" type="button" onClick={history.reload}>Retry</button></p>}
       {!history.data && !history.error && <p role="status">Loading messages…</p>}
       {history.data && !messages.size && <p>No messages yet.</p>}

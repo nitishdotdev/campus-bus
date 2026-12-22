@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../../lib/api';
 import {
   platformApi,
@@ -12,6 +12,7 @@ import { usePlatformAuth } from '../../lib/platformAuth';
 import { Modal } from '../../components/platform/Modal';
 import { ReauthDialog } from '../../components/platform/ReauthDialog';
 import { useGuard, type Pending } from '../../lib/platformGuard';
+import { actionLabel } from './PlatformAccounts';
 
 const PAGE_SIZE = 20;
 const STATUS_LABEL: Record<CollegeStatus, string> = { active: 'Active', suspended: 'Suspended', archived: 'Archived' };
@@ -72,7 +73,7 @@ export function CollegesSection() {
   return (
     <section aria-labelledby="sa-colleges-title" className="sa-colleges">
       <div className="sa-section-head">
-        <h2 id="sa-colleges-title">Colleges</h2>
+        <h1 id="sa-colleges-title">Colleges</h1>
         <button type="button" className="btn btn-primary" onClick={() => setCreating((v) => !v)} aria-expanded={creating}>
           {creating ? 'Close new college' : 'New college'}
         </button>
@@ -203,6 +204,7 @@ function CollegeDialog({
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const { reportError } = usePlatformAuth();
   const [detail, setDetail] = useState<CollegeDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -213,15 +215,16 @@ function CollegeDialog({
   const [ackIncidents, setAckIncidents] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    const d = await platformApi.college(collegeId);
-    setDetail(d);
-    return d;
-  }, [collegeId]);
-
   useEffect(() => {
-    load().catch((err: unknown) => setError(err instanceof ApiError ? err.message : 'College details could not be loaded.'));
-  }, [load]);
+    let active = true;
+    platformApi.college(collegeId)
+      .then((d) => { if (active) setDetail(d); })
+      .catch((err: unknown) => {
+        if (!active || reportError(err)) return;
+        setError(err instanceof ApiError ? err.message : 'College details could not be loaded.');
+      });
+    return () => { active = false; };
+  }, [collegeId, reportError]);
 
   async function run(action: LifecycleAction) {
     const body: LifecycleBody = { action };
@@ -367,7 +370,7 @@ function CollegeDialog({
             <ol className="sa-history">
               {detail.history.map((h, i) => (
                 <li key={`${h.at}-${i}`}>
-                  <code>{h.action}</code> <span className="muted">{new Date(h.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>
+                  <strong>{actionLabel(h.action)}</strong> <span className="muted">{new Date(h.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>
                   {h.reason && <span> · {h.reason}</span>}
                 </li>
               ))}

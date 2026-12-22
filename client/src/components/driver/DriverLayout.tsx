@@ -1,8 +1,9 @@
 import { useIsDemo, usePath } from '../../lib/rolePath';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { DEFAULT_THRESHOLDS, type FreshnessThresholds, type TelemetrySource } from '@campusbus/shared';
 import { useAuth } from '../../lib/auth';
+import { pushDialog } from '../../lib/dialogStack';
 import { readSignal, releaseReadSignal } from '../../lib/requestTimeout';
 import { ApiError, api } from '../../lib/api';
 import { ASSIGNMENT_CHANGED_EVENT, useAssignmentEvents, useLiveBuses } from '../../lib/live';
@@ -19,7 +20,7 @@ import './driver.css';
 import { DriverPortrait } from './DriverPortrait';
 import { DriverDialogs } from './DriverDialogs';
 
-export type DialogKind = 'end' | 'status' | 'issue' | 'update';
+export type DialogKind = 'end' | 'status' | 'issue';
 
 export interface ActiveTrip {
   id: number;
@@ -30,7 +31,7 @@ export interface ActiveTrip {
 }
 
 export interface DriverAssignmentData {
-  assignment: { id: number; acknowledgedAt: string | null; busId: number; busCode: string; routeId: number; routeCode: string; routeName: string } | null;
+  assignment: { id: number; acknowledgedAt: string | null; busId: number; busCode: string; registrationNumber?: string | null; routeId: number; routeCode: string; routeName: string } | null;
   bus: { capacity: number; status: string } | null;
   route: RouteDto | null;
   activeTrip: ActiveTrip | null;
@@ -313,13 +314,33 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
   const profileRef = useRef<HTMLDivElement>(null);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
 
-  function dismissMenuOnEscape(event: ReactKeyboardEvent<HTMLElement>) {
-    if (!menuOpen || event.key !== 'Escape') return;
-    event.stopPropagation();
-    setMenuOpen(false);
-    menuButtonRef.current?.focus();
-  }
+  useEffect(() => { setMenuOpen(false); setProfileOpen(false); }, [location.key]);
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1025px)');
+    const resize = () => { if (desktop.matches) setMenuOpen(false); };
+    desktop.addEventListener('change', resize);
+    return () => desktop.removeEventListener('change', resize);
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const panel = sidebarRef.current;
+    if (!panel) return;
+    const release = pushDialog({ backdrop: panel, panel, close: () => setMenuOpen(false) });
+    const outside = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return;
+      if (panel.contains(event.target) || menuButtonRef.current?.contains(event.target)) return;
+      setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      release();
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -384,7 +405,6 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
             aria-expanded={menuOpen}
             aria-controls="nb-driver-sidebar"
             onClick={() => setMenuOpen((open) => !open)}
-            onKeyDown={dismissMenuOnEscape}
           >
             <Icon name={menuOpen ? 'close' : 'menu'} size={20} />
             <span>{menuOpen ? 'Close menu' : 'Menu'}</span>
@@ -426,11 +446,11 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
         <NavLink to={p('/driver')} end><Icon name="home" />Duty</NavLink>
         <NavLink to={p('/driver/trips')}><Icon name="calendar" />Schedule</NavLink>
         <NavLink to={p('/driver/live-location')}><Icon name="navigate" />GPS</NavLink>
-        <NavLink to={p('/driver/announcements')}><Icon name="bell" />News {unreadCount > 0 && <span>{unreadCount}</span>}</NavLink>
+        <NavLink to={p('/driver/announcements')}><Icon name="bell" />News {unreadCount > 0 && <span>{unreadCount}<span className="sr-only"> unread</span></span>}</NavLink>
       </nav>}
 
       <div className="nb-body">
-        <aside id="nb-driver-sidebar" className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Driver navigation" onKeyDown={dismissMenuOnEscape}>
+        <aside id="nb-driver-sidebar" ref={sidebarRef} tabIndex={-1} className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Driver navigation">
           <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <DriverPortrait className="nb-sidebar-portrait" />

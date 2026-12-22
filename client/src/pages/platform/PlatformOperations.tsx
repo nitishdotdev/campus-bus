@@ -60,6 +60,7 @@ export function OperationsSection({ view }: { view: OperationsView }) {
   const [creating, setCreating] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [reason, setReason] = useState('');
+  const [opBusy, setOpBusy] = useState(false);
   const guard = useGuard(setPending);
   const reload = useCallback(() => setRefresh((n) => n + 1), []);
   useOperationUpdates(view === 'announcements' || view === 'incidents' ? view : view === 'audit' ? 'all' : 'transport', reload, true);
@@ -120,21 +121,26 @@ export function OperationsSection({ view }: { view: OperationsView }) {
   const waitingForPage = !!page && page.offset !== offset;
   const shownPage = waitingForPage ? null : page;
 
-  function execute(event: FormEvent) {
+  async function execute(event: FormEvent) {
     event.preventDefault();
-    if (!operation) return;
+    if (!operation || opBusy) return;
+    setOpBusy(true);
     setActionError('');
-    void guard(async () => {
-      await api(operation.method, `/api/super-admin${operation.path}`,
-        operation.method === 'PATCH' ? { published: operation.published } : { reason: reason.trim() });
-      setOperation(null);
-      reload();
-    }, setActionError);
+    try {
+      await guard(async () => {
+        await api(operation.method, `/api/super-admin${operation.path}`,
+          operation.method === 'PATCH' ? { published: operation.published } : { reason: reason.trim() });
+        setOperation(null);
+        reload();
+      }, setActionError);
+    } finally {
+      setOpBusy(false);
+    }
   }
 
   return <section className="sa-platform-fleet" aria-labelledby="platform-operations-title">
     <div className="sa-section-head">
-      <h2 id="platform-operations-title">{display.label}</h2>
+      <h1 id="platform-operations-title">{display.label}</h1>
       <div className="sa-actions">
         <button className="btn" onClick={reload}>Refresh</button>
         {view === 'announcements' && <button className="btn btn-primary" onClick={() => setCreating(true)}>New announcement</button>}
@@ -205,11 +211,11 @@ export function OperationsSection({ view }: { view: OperationsView }) {
       </nav>}
     {routeId !== null && <RouteDetails routeId={routeId} guard={guard} onSave={reload} onClose={() => setRouteId(null)} />}
     {operation && <Modal title={operation.label} onClose={() => setOperation(null)}>
-      <form className="sa-lifecycle" onSubmit={execute}>
+      <form className="sa-lifecycle" onSubmit={(e) => void execute(e)}>
         <p><strong>{operation.target}</strong></p>
         {operation.method === 'POST' && <label className="field">Reason<input minLength={3} maxLength={280} required value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
         {actionError && <p className="alert alert-error" role="alert">{actionError}</p>}
-        <button className="btn btn-primary">Confirm {operation.label.toLowerCase()}</button>
+        <button className="btn btn-primary" disabled={opBusy}>{opBusy ? 'Working…' : `Confirm ${operation.label.toLowerCase()}`}</button>
       </form>
     </Modal>}
     {creating && (view === 'routes' || view === 'assignments') && <NewTransportRecord kind={view} colleges={colleges.filter((college) => college.status === 'active')}
@@ -237,12 +243,14 @@ function RouteDetails({ routeId, guard, onSave, onClose }: {
     let active = true;
     void api<RouteDetailsResponse>('GET', `/api/super-admin/routes/${routeId}`)
       .then((result) => { if (active) setData(result); })
-      .catch((err: unknown) => { if (active && !reportError(err)) setError('Route details could not be loaded.'); });
+      .catch((err: unknown) => {
+        if (active && !reportError(err)) setError(err instanceof ApiError ? err.message : 'Route details could not be loaded.');
+      });
     return () => { active = false; };
   }, [routeId, reportError]);
   return <>
   <Modal title={data?.route.name ?? 'Route details'} onClose={onClose}>
-    {error && <p role="alert">{error}</p>}
+    {error && <p className="alert alert-error" role="alert">{error}</p>}
     {!error && !data && <p role="status">Loading route details…</p>}
     {data && <>
       <div className="sa-actions">
@@ -269,21 +277,29 @@ function CreateAnnouncement({ colleges, guard, onClose, onSave }: {
 }) {
   const [selected, setSelected] = useState<number[]>([]);
   const [error, setError] = useState('');
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const form = new FormData(event.currentTarget);
     const expires = String(form.get('expires') ?? '');
     const expiresAt = expires ? new Date(expires.replace(' ', 'T') + '+05:30') : undefined;
     if (expiresAt && !Number.isFinite(expiresAt.valueOf())) { setError('Choose a valid expiry date.'); return; }
-    void guard(async () => {
-      await api('POST', '/api/super-admin/announcements', {
-        collegeIds: selected, title: form.get('title'), body: form.get('body'), severity: form.get('severity'), expiresAt: expiresAt?.toISOString()
-      });
-      onSave();
-    }, setError);
+    setBusy(true);
+    setError('');
+    try {
+      await guard(async () => {
+        await api('POST', '/api/super-admin/announcements', {
+          collegeIds: selected, title: form.get('title'), body: form.get('body'), severity: form.get('severity'), expiresAt: expiresAt?.toISOString()
+        });
+        onSave();
+      }, setError);
+    } finally {
+      setBusy(false);
+    }
   }
   return <Modal title="New announcement" onClose={onClose}>
-    <form className="sa-lifecycle" onSubmit={submit}>
+    <form className="sa-lifecycle" onSubmit={(e) => void submit(e)}>
       <label className="field">Title<input name="title" required maxLength={120} /></label>
       <label className="field">Message<textarea name="body" required maxLength={2000} /></label>
       <label className="field">Severity<select name="severity"><option value="info">Information</option><option value="alert">Alert</option></select></label>
@@ -296,7 +312,7 @@ function CreateAnnouncement({ colleges, guard, onClose, onSave }: {
           onChange={(e) => setSelected(e.target.checked ? [...selected, college.id] : selected.filter((id) => id !== college.id))} /> {college.name}</label>)}
       </fieldset>
       {error && <p className="alert alert-error" role="alert">{error}</p>}
-      <button className="btn btn-primary" disabled={!selected.length}>Publish announcement</button>
+      <button className="btn btn-primary" disabled={busy || !selected.length}>{busy ? 'Publishing…' : 'Publish announcement'}</button>
     </form>
   </Modal>;
 }

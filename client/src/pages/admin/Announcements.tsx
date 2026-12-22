@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useEmptyPageRecovery, AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, failureText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
@@ -37,6 +37,8 @@ export function AnnouncementsPage() {
 
   const [expiry, setExpiry] = useState('');
   const [posting, setPosting] = useState(false);
+  const [rowBusy, setRowBusy] = useState<number | null>(null);
+  const rowBusyRef = useRef(false);
   const post = async (e: FormEvent) => {
     e.preventDefault();
     if (posting) return;
@@ -66,6 +68,9 @@ export function AnnouncementsPage() {
   };
 
   const togglePublish = async (a: AnnouncementRow) => {
+    if (rowBusyRef.current) return;
+    rowBusyRef.current = true;
+    setRowBusy(a.id);
     setMsg(null);
     try {
       await api('PATCH', `/api/admin/announcements/${a.id}`, { published: !a.published });
@@ -73,10 +78,16 @@ export function AnnouncementsPage() {
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      rowBusyRef.current = false;
+      setRowBusy(null);
     }
   };
 
   const archiveAnnouncement = async (a: AnnouncementRow) => {
+    if (rowBusyRef.current) return;
+    rowBusyRef.current = true;
+    setRowBusy(a.id);
     setMsg(null);
     try {
       await api('DELETE', `/api/admin/announcements/${a.id}`);
@@ -84,10 +95,16 @@ export function AnnouncementsPage() {
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      rowBusyRef.current = false;
+      setRowBusy(null);
     }
   };
 
   const restoreAnnouncement = async (a: AnnouncementRow) => {
+    if (rowBusyRef.current) return;
+    rowBusyRef.current = true;
+    setRowBusy(a.id);
     setMsg(null);
     try {
       await api('POST', `/api/admin/announcements/${a.id}/restore`);
@@ -95,6 +112,9 @@ export function AnnouncementsPage() {
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      rowBusyRef.current = false;
+      setRowBusy(null);
     }
   };
 
@@ -144,7 +164,7 @@ export function AnnouncementsPage() {
         error={list.error}
         empty={list.data !== null && list.data.items.length === 0}
       >
-        No announcements yet. Post the first one above.
+        {showArchived ? 'No deleted announcements.' : 'No announcements yet. Post the first one above.'}
       </AsyncStatus>
 
       {list.data && list.data.items.length > 0 && (
@@ -177,15 +197,15 @@ export function AnnouncementsPage() {
                     {a.platformIssued ? (
                       <span className="admin-muted">Managed by the platform team</span>
                     ) : showArchived ? (
-                      <button className="admin-btn" type="button" onClick={() => void restoreAnnouncement(a)}>
+                      <button className="admin-btn" type="button" disabled={rowBusy !== null} onClick={() => void restoreAnnouncement(a)}>
                         Restore<span className="sr-only"> {a.title}</span>
                       </button>
                     ) : (
                       <>
-                        {(!a.expiresAt || Date.parse(a.expiresAt) > Date.now()) && <button className="admin-btn" type="button" onClick={() => void togglePublish(a)}>
+                        {(!a.expiresAt || Date.parse(a.expiresAt) > Date.now()) && <button className="admin-btn" type="button" disabled={rowBusy !== null} onClick={() => void togglePublish(a)}>
                           {a.published ? 'Hide' : 'Publish'}<span className="sr-only"> {a.title}</span>
                         </button>}
-                        <button className="admin-btn admin-btn-danger" type="button" onClick={() => setPendingArchive(a)}>
+                        <button className="admin-btn admin-btn-danger" type="button" disabled={rowBusy !== null} onClick={() => setPendingArchive(a)}>
                           Delete<span className="sr-only"> {a.title}</span>
                         </button>
                       </>

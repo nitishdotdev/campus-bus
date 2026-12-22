@@ -31,11 +31,10 @@
   --nb-paper: #1b1a16;
   --nb-cream: #23211b;
   --nb-muted: #d6d2c6;
-  --nb-ink: #ffffff;
+  --nb-ink: #f5f2e8;
   color: #f5f2e8;
   background: #14130f;
 }
-[data-theme='dark'] .nb { --nb-ink: #f5f2e8; }
 [data-theme='dark'] .nb :is(.nb-yellow, .nb-sky, .nb-pink, .nb-tone-yellow, .nb-tone-blue, .nb-tone-green, .nb-tone-pink, .nb-btn-yellow, .nb-tag-yellow) { color: #000; }
 
 .nb :is(h1, h2, h3) { font-family: var(--nb-heading); letter-spacing: -0.01em; }
@@ -193,13 +192,14 @@
 [data-theme='dark'] .nb .nb-profile-btn, [data-theme='dark'] .nb .nb-bell { color: #f5f2e8; }
 [data-theme='dark'] .nb .nb-profile-menu { background: #23211b; color: #f5f2e8; }
 [data-theme='dark'] .nb .nb-profile-menu a, [data-theme='dark'] .nb .nb-profile-menu button { color: #f5f2e8; background: #23211b; }
+[data-theme='dark'] .nb .nb-profile-menu :is(a, button):hover { background: var(--nb-light-yellow); color: var(--lp-ink); }
 [data-theme='dark'] .nb .nb-count { color: #fff; }
 [data-theme='dark'] .nb .nb-navlink { color: #f5f2e8; }
 [data-theme='dark'] .nb .nb-navlink:hover { background: #fff; color: #000; }
 [data-theme='dark'] .nb .nb-navlink.active { background: var(--nb-yellow); color: #000; }
 [data-theme='dark'] .nb .nb-link-btn { color: #f5f2e8; }
 [data-theme='dark'] .nb .nb-card-alert { color: #000; }
-[data-theme='dark'] .nb .nb-profile-menu .nb-muted, [data-theme='dark'] .nb .nb-menu-who .nb-muted { color: #3d3a34; }
+[data-theme='dark'] .nb .nb-profile-menu .nb-muted, [data-theme='dark'] .nb .nb-menu-who .nb-muted { color: var(--nb-muted); }
 .nb-card { padding: 16px; display: flex; flex-direction: column; gap: 8px; }
 .nb-card-title { margin: 0; font-size: 19px; }
 .nb-card-alert { background: #ffd0d4; }
@@ -215,9 +215,9 @@
 
 /* Map toolbar and legend, shared by student and driver maps. The legend is the single schematic-route caption. */
 .nb .map-legend { margin: 10px 16px 0; font-size: 13px; font-weight: 700; color: var(--nb-muted); }
-.nb .live-map-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 16px 0; }
+.nb .live-map-options { margin: 12px 16px 0; }
 .nb .live-map-options button {
-  min-height: 40px; padding: 6px 12px; background: #fff; color: #000; border: var(--nb-border); border-radius: 6px;
+  min-height: 44px; padding: 6px 12px; background: #fff; color: #000; border: var(--nb-border); border-radius: 6px;
   font: inherit; font-weight: 800; cursor: pointer; box-shadow: 3px 3px 0 var(--nb-ink);
 }
 .nb .live-map-options button[aria-pressed='true'] { background: var(--nb-yellow); }
@@ -244,7 +244,7 @@
 .nb-bus-next { margin: 0; font-weight: 800; overflow-wrap: anywhere; }
 .nb-bus-eta { font-weight: 700; color: var(--nb-muted); }
 .nb-bus-meta { margin: 0; font-size: 13px; font-weight: 700; color: var(--nb-muted); overflow-wrap: anywhere; }
-.nb-stop-tag { display: inline-block; margin-left: 8px; padding: 0 6px; border: 2px solid var(--nb-ink); border-radius: 4px; background: #fff; font-size: 12px; font-weight: 800; line-height: 1.5; }
+.nb-stop-tag { display: inline-block; margin-left: 8px; padding: 0 6px; border: 2px solid var(--nb-ink); border-radius: 4px; background: #fff; color: var(--lp-ink); font-size: 12px; font-weight: 800; line-height: 1.5; }
 .nb-empty-state { display: grid; justify-items: start; gap: 10px; }
 .nb .nb-card-actions .nb-btn[aria-pressed='true'] { background: var(--nb-yellow); }
 .nb-tag { display: inline-block; padding: 2px 10px; border: 2px solid var(--nb-ink); border-radius: 999px; font-size: 12px; font-weight: 800; background: #fff; color: #000; }
@@ -311,7 +311,7 @@
 .nb .live-map { height: min(60vh, 520px); min-height: 320px; margin: 0; border: var(--nb-border); border-radius: 6px; box-shadow: 4px 4px 0 var(--nb-ink); }
 .nb .live-map-recenter {
   /* Bottom-left keeps it clear of the zoom controls (top-left) and the attribution (bottom-right). Top-right crowded the zoom controls on narrow screens. */
-  position: absolute; left: 12px; bottom: 12px; z-index: 500; min-height: 40px; padding: 6px 12px;
+  position: absolute; left: 12px; bottom: 12px; z-index: 500; min-height: 44px; padding: 6px 12px;
   background: #fff; color: #000; border: var(--nb-border); border-radius: 6px; box-shadow: 3px 3px 0 var(--nb-ink);
   font: inherit; font-weight: 800; cursor: pointer;
 }

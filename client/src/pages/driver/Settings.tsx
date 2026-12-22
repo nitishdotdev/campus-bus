@@ -95,7 +95,7 @@ export function DriverSettingsPage() {
       {!isDemo && <>
       <FeatureUnavailable
         title="Notification preferences"
-        reason="CampusBus does not store notification preferences yet, so they cannot be changed here."
+        reason="CampusBus does not store driver notification preferences yet, so they cannot be changed here."
       />
 
       <section className="nb-panel" aria-labelledby="security-heading">

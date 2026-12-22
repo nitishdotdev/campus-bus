@@ -83,7 +83,7 @@ export function AnalyticsExclusions({ onChanged }: { onChanged: () => void }) {
     <div id="sa-exclusions-rules" hidden={!open}>
       {open && rules === undefined && <p role="status">Loading exclusion rules…</p>}
       {open && rules === null && <div>
-        <p role="status">Exclusion rules are unavailable. No changes can be made.</p>
+        <p className="alert alert-error" role="status">Exclusion rules are unavailable. No changes can be made.</p>
         <button type="button" className="btn" onClick={() => setRevision((value) => value + 1)}>Retry loading rules</button>
       </div>}
       {open && rules && <>
@@ -114,7 +114,7 @@ export function AnalyticsExclusions({ onChanged }: { onChanged: () => void }) {
           <button className="btn" type="submit">Review exclusion</button>
         </form>
       </>}
-      {open && error && <p role="alert">{error}</p>}
+      {open && error && <p className="alert alert-error" role="alert">{error}</p>}
       {open && success && <p role="status">{success}</p>}
     </div>
     {pending && <ReauthDialog onCancel={() => setPending(null)} onConfirmed={() => apply(pending)}>

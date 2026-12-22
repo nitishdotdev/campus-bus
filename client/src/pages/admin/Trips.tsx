@@ -17,6 +17,7 @@ interface TripRow {
   endedAt: string | null;
   nextStopIndex: number;
   lastSeq: number | null;
+  busId?: number;
   busCode: string;
   routeCode: string;
   driverName: string;
@@ -56,6 +57,7 @@ export function TripsPage() {
   useEmptyPageRecovery(ongoing.data?.items.length, ongoing.loading, ongoing.error, activeOffset, setActiveOffset);
   const [recentOffset, setRecentOffset] = useState(0);
   const recent = useApiData<{ items: TripRow[]; total: number }>(`/api/admin/trips?status=ended&limit=${PAGE_SIZE}&offset=${recentOffset}`);
+  useEmptyPageRecovery(recent.data?.items.length, recent.loading, recent.error, recentOffset, setRecentOffset);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedSnapshot, setSelectedSnapshot] = useState<TripRow | null>(null);
@@ -69,9 +71,17 @@ export function TripsPage() {
   const detail = [...(ongoing.data?.items ?? []), ...(recent.data?.items ?? [])].find((t) => t.id === selectedId) ?? (selectedSnapshot?.status === 'ended' ? selectedSnapshot : null);
 
   const options = useApiData<AssignmentOptions>('/api/admin/assignment-options');
-  const [driverId, setDriverId] = useState(searchParams.get('driver') ?? '');
-  const [busId, setBusId] = useState(searchParams.get('bus') ?? '');
-  const [routeId, setRouteId] = useState(searchParams.get('route') ?? '');
+  const paramDriver = searchParams.get('driver') ?? '';
+  const paramBus = searchParams.get('bus') ?? '';
+  const paramRoute = searchParams.get('route') ?? '';
+  const [driverId, setDriverId] = useState(paramDriver);
+  const [busId, setBusId] = useState(paramBus);
+  const [routeId, setRouteId] = useState(paramRoute);
+  useEffect(() => {
+    setDriverId(paramDriver);
+    setBusId(paramBus);
+    setRouteId(paramRoute);
+  }, [paramDriver, paramBus, paramRoute]);
   const [replacement, setReplacement] = useState<AssignmentRow | null>(null);
   const [saving, setSaving] = useState<'assign' | 'end' | null>(null);
 
@@ -113,6 +123,7 @@ export function TripsPage() {
 
   const [assignOffset, setAssignOffset] = useState(0);
   const assignments = useApiData<{ items: AssignmentRow[]; total: number }>(`/api/admin/assignments?limit=${PAGE_SIZE}&offset=${assignOffset}`);
+  useEmptyPageRecovery(assignments.data?.items.length, assignments.loading, assignments.error, assignOffset, setAssignOffset);
   const invalidateAssignments = assignments.invalidate;
   const invalidateOngoing = ongoing.invalidate;
   const invalidateRecent = recent.invalidate;
@@ -124,7 +135,8 @@ export function TripsPage() {
   const [pendingEnd, setPendingEnd] = useState<AssignmentRow | null>(null);
   const cancelEnd = useCallback(() => setPendingEnd(null), []);
 
-  const liveByCode = new Map(live.buses.map((b) => [b.busCode, b] as const));
+  const liveById = new Map(live.buses.map((b) => [b.busId, b] as const));
+  const liveByTripId = new Map(live.buses.filter((b) => b.tripId !== null).map((b) => [b.tripId!, b] as const));
 
   const assign = async (e: FormEvent) => {
     e.preventDefault();
@@ -177,7 +189,7 @@ export function TripsPage() {
   };
 
   const liveCells = (t: TripRow) => {
-    const lb = liveByCode.get(t.busCode);
+    const lb = liveByTripId.get(t.id) ?? (t.busId !== undefined ? liveById.get(t.busId) : undefined);
     return {
       nextStop: lb?.nextStopName ?? '—',
       eta: lb ? etaText(lb.etaToNextStopS, lb.etaUncertaintyS, lb.forecast?.confidence) : 'Unavailable',

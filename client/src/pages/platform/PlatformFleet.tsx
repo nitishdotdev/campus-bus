@@ -150,7 +150,7 @@ export function FleetSection() {
   return (
     <section className="sa-platform-fleet" aria-labelledby="platform-fleet-title">
       <div className="sa-section-head">
-        <h2 id="platform-fleet-title">Platform fleet</h2>
+        <h1 id="platform-fleet-title">Platform fleet</h1>
         <button className="btn" type="button" onClick={() => refreshCatalog(n => n + 1)}>Refresh catalog</button>
       </div>
       {error && <p className="alert alert-error" role="alert">{error}</p>}
@@ -189,7 +189,7 @@ export function FleetSection() {
           </select></label>
         </div>
         <section className="card" ref={mapSection} tabIndex={-1} aria-labelledby="platform-fleet-map">
-          <h3 id="platform-fleet-map">Global live map</h3>
+          <h2 id="platform-fleet-map">Global live map</h2>
           <p>{mapped.length} on map · {filtered.length - mapped.length} without a valid GPS position</p>
           {routeError && <p role="alert" className="alert alert-error">{routeError}</p>}
           {selected && <div className="sa-section-head">
@@ -206,7 +206,7 @@ export function FleetSection() {
           </Suspense>
         </section>
         <section className="card" aria-labelledby="platform-bus-directory">
-          <h3 id="platform-bus-directory">Bus directory</h3>
+          <h2 id="platform-bus-directory">Bus directory</h2>
           {!filtered.length && <p>No registered buses match these filters.</p>}
           <ul className="sa-list">
             {filtered.slice(pageOffset, pageOffset + PAGE_SIZE).map((bus) => {

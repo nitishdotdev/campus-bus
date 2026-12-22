@@ -12,17 +12,17 @@ interface Report {
 
 export function ChatReports() {
   const list = useApiData<{ reports: Report[] }>('/api/admin/chat-reports');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   async function resolve(id: number, hide: boolean) {
     setBusy(true);
-    setNotice('');
+    setNotice(null);
     try {
       await api('PATCH', `/api/admin/chat-reports/${id}`, { hide });
-      setNotice(hide ? 'Message hidden.' : 'Report dismissed.');
+      setNotice({ text: hide ? 'Message hidden.' : 'Report dismissed.' });
       list.reload();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Could not resolve the report.');
+      setNotice({ text: error instanceof Error ? error.message : 'Could not resolve the report.', error: true });
     } finally {
       setBusy(false);
     }
@@ -31,7 +31,7 @@ export function ChatReports() {
     <section className="admin-page admin-management">
       <PageHeader title="Chat reports" lead="Review flagged messages before hiding them from a trip chat." />
       <AsyncStatus loading={list.loading} error={list.error} empty={list.data?.reports.length === 0}>No open reports.</AsyncStatus>
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
       <ul className="admin-incident-list" role="list">
         {list.data?.reports.map((report) => (
           <li className="admin-card" key={`${report.messageId}:${report.reporterId}`}>

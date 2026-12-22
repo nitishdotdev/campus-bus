@@ -4,7 +4,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px;
-  background: var(--a-surface, var(--paper));
+  background: var(--a-surface, var(--color-surface));
   color: var(--a-text, inherit);
 }
 .fleet-tools button {
@@ -32,7 +32,7 @@
   grid-template-rows: auto minmax(200px, 1fr);
   height: 100dvh;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  background: var(--a-surface, var(--paper, white));
+  background: var(--a-surface, var(--color-surface));
   overflow: auto;
   overscroll-behavior: contain;
 }

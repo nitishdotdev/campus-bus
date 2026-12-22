@@ -9,7 +9,7 @@ import { BrandedLoading, CampusBusLogo } from '../../components/brand/CampusBusL
 import { CollegesSection } from './PlatformColleges';
 import type { OperationsView } from './PlatformOperations';
 import { PlatformSettingsSection, SystemHealthSection } from './PlatformSystem';
-import { AccountsSection } from './PlatformAccounts';
+import { AccountsSection, actionLabel } from './PlatformAccounts';
 
 const FleetSection = lazy(() => import('./PlatformFleet').then((m) => ({ default: m.FleetSection })));
 const OperationsSection = lazy(() => import('./PlatformOperations').then((m) => ({ default: m.OperationsSection })));
@@ -195,7 +195,7 @@ function OverviewSection() {
     <div className="sa-overview">
       <section className="sa-brief" aria-label="Operations snapshot">
         <header>
-          <h2>Network operations</h2>
+          <h1>Network operations</h1>
           <button className="btn" type="button" disabled={pending} onClick={() => { setError(null); setPending(true); refresh(n => n + 1); }}>
             {pending ? 'Refreshing…' : 'Refresh totals'}
           </button>
@@ -244,7 +244,7 @@ function OverviewSection() {
             <ul className="sa-list">
               {data.recentActivity.map((a, i) => (
                 <li key={`${a.at}-${i}`}>
-                  <code>{a.action}</code> <span className="muted">{new Date(a.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>
+                  <strong>{actionLabel(a.action)}</strong> <span className="muted">{new Date(a.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>
                 </li>
               ))}
             </ul>

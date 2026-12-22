@@ -359,14 +359,14 @@ export function RoutesPage() {
               <p className="admin-muted">Use verified stop coordinates. Placeholder demo values are unverified.</p>
               <ol className="admin-stop-list">
                 {drafts.map((s, i) => (
-                  <li key={i} className="admin-stop-row">
+                  <li key={s.id != null ? `id-${s.id}` : `idx-${i}`} className="admin-stop-row">
                     <fieldset disabled={saving !== null} className="admin-stop-fields">
                       <legend>Stop {i + 1}</legend>
                       <div className="admin-field admin-stop-name">
                         <label htmlFor={`stop-name-${i}`}>Stop {i + 1} name</label>
                         <input id={`stop-name-${i}`} maxLength={120} required value={s.name} onChange={(e) => updateStop(i, 'name', e.target.value)} />
                       </div>
-                      <ExistingStopPlaceLookup key={JSON.stringify([route.id, i, s])} query={s.name}
+                      <ExistingStopPlaceLookup key={`${route.id}-${s.id != null ? `id-${s.id}` : `idx-${i}`}`} query={s.name}
                         disabled={saving !== null} label={`Stop ${i + 1}`} onSelect={(match) => {
                           // Do not change a saving form or announce a selection for a stale draft.
                           if (saving !== null || drafts[i] !== s) return;
@@ -466,16 +466,24 @@ export function RoutesPage() {
         </section>
       )}
 
-      {blocker.state === 'blocked' && (
+      {blocker.state === 'blocked' && (saving ? (
         <ConfirmDialog
-          title={saving ? 'Route save in progress' : 'Discard unsaved route changes?'}
-          message={saving ? 'Wait for the save to finish before leaving.' : 'Your unsaved changes will be lost if you leave.'}
-          confirmLabel={saving ? 'Stay on this page' : 'Discard and leave'}
-          danger={!saving}
+          title="Route save in progress"
+          message="Wait for the save to finish before leaving."
+          confirmLabel="Stay on this page"
           onCancel={blocker.reset}
-          onConfirm={saving ? blocker.reset : blocker.proceed}
+          onConfirm={blocker.reset}
         />
-      )}
+      ) : (
+        <ConfirmDialog
+          title="Discard unsaved route changes?"
+          message="Your unsaved changes will be lost if you leave."
+          confirmLabel="Discard and leave"
+          danger
+          onCancel={blocker.reset}
+          onConfirm={blocker.proceed}
+        />
+      ))}
       {switchTo && (
         <ConfirmDialog
           title="Discard unsaved route changes?"
@@ -525,25 +533,25 @@ function ServiceNoticeForm({ route }: { route: RouteRow }) {
   const [date, setDate] = useState('');
   const [status, setStatus] = useState('delayed');
   const [note, setNote] = useState('');
-  const [feedback, setFeedback] = useState('');
+  const [feedback, setFeedback] = useState<{ text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   return (
     <form className="admin-form admin-toolbar" onSubmit={async (event) => {
       event.preventDefault();
       if (busy) return;
       if (!route.schedules.some(item => String(item.id) === schedule)) {
-        setFeedback('Choose a current departure.');
+        setFeedback({ text: 'Choose a current departure.', error: true });
         return;
       }
       setBusy(true);
-      setFeedback('');
+      setFeedback(null);
       try {
         await api('PUT', `/api/admin/routes/${route.id}/service-notice`, {
           scheduleId: Number(schedule), date, status, note: note.trim() || undefined
         });
-        setFeedback(status === 'clear' ? 'Service notice cleared.' : 'Service notice published.');
+        setFeedback({ text: status === 'clear' ? 'Service notice cleared.' : 'Service notice published.' });
       } catch (error) {
-        setFeedback(failureText(error));
+        setFeedback({ text: failureText(error), error: true });
       } finally {
         setBusy(false);
       }
@@ -559,7 +567,7 @@ function ServiceNoticeForm({ route }: { route: RouteRow }) {
       </select></label>
       {status !== 'clear' && <label className="admin-field">Note to passengers <input required maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></label>}
       <button className="admin-btn" disabled={busy} type="submit">Save service notice</button>
-      {feedback && <p role="status">{feedback}</p>}
+      {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
     </form>
   );
 }
