@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RELEASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/gps-release-6cc7e16' && github.event.pull_request.head.sha || github.sha }}
+  RELEASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/gps-release-6cc7e16' || github.head_ref == 'release/campusbus-prod-readiness') && github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   verify:
