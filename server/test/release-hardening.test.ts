@@ -202,4 +202,81 @@ describe('release hardening regressions (migration 042, MFA lockout, pagination)
     const lockedOutcome = await completeWithCode(pool, key, lockedCh.token, totpAt(secret, now.getTime()), now, async () => true);
     expect(lockedOutcome).toEqual({ ok: false, reason: 'CHALLENGE_EXHAUSTED' });
   });
+
+  it('enforces tenant isolation and zero public.* grants on SECURITY DEFINER projection functions', async () => {
+    const TENANT_ROLE = 'campusbus_tenant_only_test';
+    const admin = new pg.Client({ connectionString: adminUrl.toString() });
+    await admin.connect();
+    try {
+      await admin.query(`DROP ROLE IF EXISTS ${TENANT_ROLE}`);
+      await admin.query(`CREATE ROLE ${TENANT_ROLE} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOLOGIN`);
+    } finally {
+      await admin.end();
+    }
+    const c2 = Number((await pool.query("INSERT INTO colleges (slug, name) VALUES ('hardening-b', 'Hardening College B') RETURNING id")).rows[0].id);
+    const b2 = Number((await pool.query("INSERT INTO buses (college_id, code, capacity) VALUES ($1, 'HB-1', 40) RETURNING id", [c2])).rows[0].id);
+    await pool.query('INSERT INTO bus_live (college_id, bus_id) VALUES ($1, $2)', [c2, b2]);
+
+    await pool.query(`
+      GRANT USAGE ON SCHEMA campus_tenant TO ${TENANT_ROLE};
+      GRANT SELECT ON campus_tenant.buses, campus_tenant.bus_live, campus_tenant.trips, campus_tenant.routes, campus_tenant.stops,
+                      campus_tenant.assignments, campus_tenant.users, campus_tenant.incidents, campus_tenant.telemetry_samples,
+                      campus_tenant.eta_history_epochs, campus_tenant.trip_stop_arrivals TO ${TENANT_ROLE};
+      GRANT EXECUTE ON FUNCTION campus_tenant.college_id() TO ${TENANT_ROLE};
+      GRANT EXECUTE ON FUNCTION campus_tenant.live_bus_projection_cached(bigint,bigint,bigint,integer,uuid,timestamptz,timestamptz) TO ${TENANT_ROLE};
+      GRANT EXECUTE ON FUNCTION campus_tenant.live_bus_projection_cached_v2(bigint,bigint,bigint,integer,uuid,timestamptz,timestamptz) TO ${TENANT_ROLE};
+    `);
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SET LOCAL ROLE ${TENANT_ROLE}`);
+      await client.query("SELECT set_config('search_path', 'pg_catalog, campus_tenant', true), set_config('campusbus.college_id', '1', true)");
+
+      const ownV2 = await client.query('SELECT (p.payload).bus_id FROM campus_tenant.live_bus_projection_cached_v2($1,NULL,NULL,NULL,NULL,NULL,NULL) p', [busId]);
+      expect(ownV2.rows).toEqual([{ bus_id: busId }]);
+      const ownV1 = await client.query('SELECT (p.payload).bus_id FROM campus_tenant.live_bus_projection_cached($1,NULL,NULL,NULL,NULL,NULL,NULL) p', [busId]);
+      expect(ownV1.rows).toEqual([{ bus_id: busId }]);
+
+      // Cross-tenant lookup must return 0 rows.
+      const crossV2 = await client.query('SELECT (p.payload).bus_id FROM campus_tenant.live_bus_projection_cached_v2($1,NULL,NULL,NULL,NULL,NULL,NULL) p', [b2]);
+      expect(crossV2.rows).toEqual([]);
+      const crossV1 = await client.query('SELECT (p.payload).bus_id FROM campus_tenant.live_bus_projection_cached($1,NULL,NULL,NULL,NULL,NULL,NULL) p', [b2]);
+      expect(crossV1.rows).toEqual([]);
+
+      // Unset / NULL college context must fail closed with 0 rows.
+      await client.query("SELECT set_config('campusbus.college_id', '', true)");
+      const nullV2 = await client.query('SELECT (p.payload).bus_id FROM campus_tenant.live_bus_projection_cached_v2($1,NULL,NULL,NULL,NULL,NULL,NULL) p', [busId]);
+      expect(nullV2.rows).toEqual([]);
+      const nullV1 = await client.query('SELECT (p.payload).bus_id FROM campus_tenant.live_bus_projection_cached($1,NULL,NULL,NULL,NULL,NULL,NULL) p', [busId]);
+      expect(nullV1.rows).toEqual([]);
+
+      // Direct public table reads and internal SECURITY DEFINER helpers must be denied.
+      for (const stmt of [
+        'SELECT count(*) FROM public.trip_stop_arrivals',
+        'SELECT count(*) FROM public.buses',
+        'SELECT campus_tenant.bump_eta_history_epochs(ARRAY[1::bigint])',
+        'SELECT campus_tenant.bump_all_eta_history_epochs()'
+      ]) {
+        await client.query('SAVEPOINT expect_denied');
+        await expect(client.query(stmt)).rejects.toThrow(/permission denied/i);
+        await client.query('ROLLBACK TO SAVEPOINT expect_denied');
+      }
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+      await pool.query(`
+        REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA campus_tenant FROM ${TENANT_ROLE};
+        REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA campus_tenant FROM ${TENANT_ROLE};
+        REVOKE USAGE ON SCHEMA campus_tenant FROM ${TENANT_ROLE};
+      `).catch(() => undefined);
+      const admin2 = new pg.Client({ connectionString: adminUrl.toString() });
+      await admin2.connect();
+      try {
+        await admin2.query(`DROP ROLE IF EXISTS ${TENANT_ROLE}`);
+      } finally {
+        await admin2.end();
+      }
+    }
+  });
 });

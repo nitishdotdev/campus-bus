@@ -206,7 +206,7 @@ CREATE OR REPLACE FUNCTION campus_tenant.live_bus_projection_cached(
 ) RETURNS TABLE (
   payload campus_tenant.live_bus_projection_v1,
   history_epoch uuid, history_from text, history_until text, history_hit boolean
-) LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog AS $$
+) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
   SELECT ROW(q.bus_id, q.bus_code, q.bus_status, q.capacity, q.registration_number, q.driver_name, q.audience_driver_id, q.passenger_count, q.route_id, q.route_code, q.trip_id, q.trip_active, q.source, q.lat, q.lng, q.accuracy_m, q.heading_deg, q.speed_mps, q.recorded_at, q.received_at, q.next_stop_index, q.version, q.next_stop_name, q.next_lat, q.next_lng, q.previous, q.upcoming, q.recent, q.stop_count)::campus_tenant.live_bus_projection_v1,
          q.epoch, q.valid_from::text, q.valid_until::text, q.hit
     FROM (
@@ -310,7 +310,7 @@ CREATE OR REPLACE FUNCTION campus_tenant.live_bus_projection_cached(
       AND bl.route_id = hint_route AND bl.trip_id = hint_trip AND bl.next_stop_index >= hint_stop
       AND revision.epoch = hint_epoch AND bl.recorded_at >= hint_from AND bl.recorded_at < hint_until
     ) IS TRUE AS hit) history_cache
-    WHERE b.id = target_bus
+    WHERE b.id = target_bus AND campus_tenant.college_id() IS NOT NULL AND b.college_id = campus_tenant.college_id()
     ) q
 $$;
 REVOKE ALL ON FUNCTION campus_tenant.live_bus_projection_cached(bigint,bigint,bigint,integer,uuid,timestamptz,timestamptz) FROM PUBLIC;
@@ -324,8 +324,13 @@ CREATE OR REPLACE FUNCTION campus_tenant.live_bus_projection_cached_v2(
 ) RETURNS TABLE (
   payload campus_tenant.live_bus_projection_v1,
   history_epoch uuid, history_from text, history_until text, history_hit boolean
-) LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = pg_catalog AS $$
+) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+  v_college bigint := campus_tenant.college_id();
 BEGIN
+  IF v_college IS NULL THEN
+    RETURN;
+  END IF;
   IF hint_route IS NOT NULL AND hint_trip IS NOT NULL AND hint_stop IS NOT NULL
      AND hint_epoch IS NOT NULL AND hint_from IS NOT NULL AND hint_until IS NOT NULL THEN
     RETURN QUERY
@@ -362,7 +367,7 @@ BEGIN
         LEFT JOIN campus_tenant.routes r ON r.id = bl.route_id
         LEFT JOIN campus_tenant.stops ns ON ns.route_id = bl.route_id AND ns.position = bl.next_stop_index
         LEFT JOIN campus_tenant.eta_history_epochs e ON e.route_id = r.id
-       WHERE b.id = target_bus
+       WHERE b.id = target_bus AND b.college_id = v_college
          AND (bl.trip_active AND bl.source = 'production' AND bl.received_at IS NOT NULL
               AND bl.route_id = hint_route AND bl.trip_id = hint_trip AND bl.next_stop_index = hint_stop
               AND COALESCE(e.epoch, '00000000-0000-0000-0000-000000000000'::uuid) = hint_epoch
@@ -479,7 +484,7 @@ BEGIN
         AND bl.route_id = hint_route AND bl.trip_id = hint_trip AND bl.next_stop_index >= hint_stop
         AND revision.epoch = hint_epoch AND bl.recorded_at >= hint_from AND bl.recorded_at < hint_until
       ) IS TRUE AS hit) history_cache
-      WHERE b.id = target_bus
+      WHERE b.id = target_bus AND b.college_id = v_college
       ) q;
 END
 $$;
