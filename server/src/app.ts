@@ -13,7 +13,7 @@ import { rateLimitAddress, validProxyKey } from './lib/rateLimitAddress.js';
 import { HttpError, fail } from './lib/http.js';
 import { logger } from './lib/logger.js';
 import { csrfGuard, loadSession, passwordChangeGate } from './middleware/auth.js';
-import { passwordLoginLimits } from './middleware/passwordLogin.js';
+import { passwordLoginLimits, platformLoginSessionLimit } from './middleware/passwordLogin.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { superAdminRouter } from './routes/superAdmin.js';
@@ -230,7 +230,7 @@ export function createApp(opts: AppOptions): express.Express {
       }
       const applied = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM schema_migrations');
       if ((applied.rows[0]?.n ?? 0) < expectedMigrations) {
-        res.status(503).json({ status: 'not_ready', reason: 'migrations_pending', applied: applied.rows[0]?.n ?? 0, expected: expectedMigrations });
+        res.status(503).json({ status: 'not_ready', reason: 'migrations_pending' });
         return;
       }
       if (opts.releaseRevision) {
@@ -247,7 +247,9 @@ export function createApp(opts: AppOptions): express.Express {
   app.use('/api', serviceNoticesRouter(db));
   app.use('/api', chatRouter({ db, config, hub }));
   app.use('/api/notifications', notificationsRouter(db, config));
-  app.post(['/api/auth/login', '/api/super-admin/login'], ...passwordLoginLimits(config, limits));
+  const loginLimits = passwordLoginLimits(config, limits);
+  app.post('/api/auth/login', ...loginLimits);
+  app.post('/api/super-admin/login', ...loginLimits, platformLoginSessionLimit(limits));
   app.use('/api/auth', authRouter({ db, config, hub, limits }));
   app.use('/api/super-admin', superAdminRouter({ db, config, hub, limits }));
   // Mounted after superAdminRouter: its middleware (no-store headers, idle-clock refresh on writes) runs first.

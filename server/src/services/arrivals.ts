@@ -17,7 +17,7 @@ export type PredictionInputs = {
 };
 
 function median(values: number[]): number | undefined {
-  return values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  return [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 }
 
 /**
@@ -53,7 +53,7 @@ function movingSpeed(position: BusPosition, samples: Sample[], recorded: number)
     if (observed === undefined && samples.some(s => recorded - s.time >= 5000)) return undefined;
     return observed ?? reported;
   }
-  if (speeds.length === 2 && reported > speeds[0]! * 2) return observed;
+  if (speeds.length === 2 && reported > Math.min(speeds[0]!, speeds[1]!) * 2) return observed;
   if (observed !== undefined && (reported > observed * 2 || observed > reported * 2)) return observed;
   // On a sustained speed change the full-window median lags behind the
   // vehicle. Blend two robust windows only when the recent observations
@@ -102,7 +102,10 @@ function approachSpeed(position: BusPosition, samples: Sample[], next: LatLng, r
       const moved = haversineMeters(sample, position);
       if (moved > Math.max(20, noise * 2) && moved <= TELEMETRY_LIMITS.maxSpeedMps * elapsed) {
         const gain = haversineMeters(sample, next) - remaining;
-        rates.push(gain <= noise ? 0 : gain / elapsed);
+        // Lateral motion (cos >= ~81 deg) yields tiny positive chord gain that mimics closing;
+        // treat near-perpendicular or receding motion as 0 while preserving curved approaches inside noise.
+        if (gain <= 0 || gain < moved * 0.15) rates.push(0);
+        else if (gain > noise) rates.push(gain / elapsed);
       }
     }
     if (sample.speed !== null && sample.speed < 0.5) break;

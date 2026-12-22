@@ -33,6 +33,10 @@ services:
         value: https://mycampusbus.vercel.app
       - key: API_PROXY_SECRET
         sync: false
+      - key: PASSWORD_RECOVERY_KEY
+        sync: false
+      - key: DATABASE_POOL_MAX
+        value: "10"
       - key: ALLOW_SIMULATED_GPS
         value: "false"
       - key: SESSION_TTL_HOURS

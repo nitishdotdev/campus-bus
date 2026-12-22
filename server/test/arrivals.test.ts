@@ -140,3 +140,16 @@ it('uses measured closing speed on the current segment without slowing later leg
   expect(forecast.stops[0]!.etaS).toBeGreaterThan(150);
   expect(forecast.stops[1]!.etaS - forecast.stops[0]!.etaS).toBeCloseTo(131, -1);
 });
+
+it('does not falsely suppress ETA on a curved 75-degree approach inside chord noise', () => {
+  // Moving smoothly at ~5.5 m/s angled 75 degrees toward stop due north with 11 m GPS accuracy.
+  const rad = (75 * Math.PI) / 180;
+  const curved = [0, 5, 10, 15].map(seconds => ({
+    lat: fix.lat - seconds * 5.5 * Math.cos(rad) / 111_195,
+    lng: fix.lng - seconds * 5.5 * Math.sin(rad) / 104_500,
+    time: now - seconds * 1000, accuracy: 11, speed: 5.5
+  }));
+  const forecast = predictArrivals({ ...fix, accuracyM: 11, speedMps: 5.5 }, { upcoming, recent: curved }, now);
+  expect(forecast).not.toBeNull();
+  expect(forecast!.stops[0]!.etaS).toBeGreaterThan(0);
+});

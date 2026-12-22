@@ -38,6 +38,7 @@ jobs:
         with:
           ref: ${{ env.RELEASE_SHA }}
           fetch-depth: ${{ env.RELEASE_SHA != github.sha && '0' || '1' }}
+          persist-credentials: false
 
       - name: Verify exact review head and base ancestry
         if: env.RELEASE_SHA != github.sha
@@ -221,6 +222,7 @@ jobs:
         with:
           ref: ${{ env.RELEASE_SHA }}
           fetch-depth: ${{ env.RELEASE_SHA != github.sha && '0' || '1' }}
+          persist-credentials: false
 
       - name: Verify exact review head and base ancestry
         if: env.RELEASE_SHA != github.sha

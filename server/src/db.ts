@@ -1,5 +1,6 @@
 import pg from 'pg';
 import type { Config } from './config.js';
+import { logger } from './lib/logger.js';
 
 // BIGINT ids and sequence numbers fit safely in JS numbers (< 2^53) for this app.
 pg.types.setTypeParser(20, (v) => Number(v));
@@ -44,13 +45,20 @@ export async function openListenerClient(config: Pick<Config, 'databaseUrl' | 'd
   const client = new pg.Client({
     connectionString: url.toString(),
     ssl: config.databaseSsl ? { rejectUnauthorized: true } : undefined,
-    application_name: 'campusbus-revocations'
+    application_name: 'campusbus-revocations',
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 15_000,
+    connectionTimeoutMillis: 5_000,
+    statement_timeout: 10_000
   });
   await client.connect();
   return { client, close: () => void client.end().catch(() => undefined) };
 }
 
-export function createPool(config: Pick<Config, 'databaseUrl' | 'databaseSsl'>): pg.Pool {
+export function createPool(
+  config: Pick<Config, 'databaseUrl' | 'databaseSsl'> & { databasePoolMax?: number },
+  opts?: { statementTimeoutMs?: number }
+): pg.Pool {
   const url = new URL(config.databaseUrl);
   if (config.databaseSsl) {
     // Connection-string SSL options can override node-postgres's explicit TLS settings.
@@ -58,14 +66,19 @@ export function createPool(config: Pick<Config, 'databaseUrl' | 'databaseSsl'>):
       url.searchParams.delete(option);
     }
   }
-  return new pg.Pool({
+  const pool = new pg.Pool({
     connectionString: url.toString(),
     ssl: config.databaseSsl ? { rejectUnauthorized: true } : undefined,
-    max: 10,
+    max: config.databasePoolMax ?? 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
-    statement_timeout: 10_000
+    statement_timeout: opts?.statementTimeoutMs ?? 10_000,
+    idle_in_transaction_session_timeout: 15_000
   });
+  pool.on('error', (err) => {
+    logger.warn({ err: String(err) }, 'idle database client error');
+  });
+  return pool;
 }
 
 /** Runs fn inside BEGIN/COMMIT, rolling back on any thrown error. */
@@ -77,8 +90,10 @@ export async function withTransaction<T>(db: Db, fn: (client: pg.PoolClient) => 
   try {
     await client.query('BEGIN');
     if (scope) {
-      await client.query("SET LOCAL search_path = pg_catalog, campus_tenant");
-      await client.query("SELECT set_config('campusbus.college_id', $1, true)", [String(scope.collegeId)]);
+      await client.query(
+        "SELECT set_config('search_path', 'pg_catalog, campus_tenant', true), set_config('campusbus.college_id', $1, true)",
+        [String(scope.collegeId)]
+      );
     }
     const result = await fn(client);
     // PostgreSQL ends an aborted transaction with a successful ROLLBACK command tag.

@@ -4,21 +4,45 @@ import type { Db } from '../db.js';
  * Deletes raw telemetry older than the retention window and expired or revoked
  * sessions. Trips, incidents and audit events are kept. Returns the rows removed.
  */
+async function deleteBatched(db: Db, sql: string, params: unknown[] = [], maxBatches = 10): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < maxBatches; i++) {
+    const res = await db.query(sql, params);
+    const removed = res.rowCount ?? 0;
+    total += removed;
+    if (removed < 5_000) break;
+  }
+  return total;
+}
+
 export async function purgeExpired(db: Db, retentionDays: number): Promise<{ telemetry: number; sessions: number }> {
-  const telemetry = await db.query(
-    "DELETE FROM telemetry_samples WHERE received_at < now() - ($1::int * interval '1 day')",
+  const telemetry = await deleteBatched(
+    db,
+    `DELETE FROM telemetry_samples
+      WHERE (trip_id, seq) IN (
+        SELECT trip_id, seq FROM telemetry_samples
+         WHERE received_at < now() - ($1::int * interval '1 day')
+         ORDER BY received_at LIMIT 5000
+      )`,
     [retentionDays]
   );
   // Stop timing evidence is trip-linked. Keep it no longer than raw
   // observations, even if operators configure an extended raw retention.
-  await db.query(
+  await deleteBatched(
+    db,
     // A retained duration also reveals its origin time by subtraction.
     // Clear the crossing edge when its origin falls outside the window.
     `WITH cutoff AS (SELECT now() - LEAST($1::int, 60) * interval '1 day' AS at),
-          expired AS (
-            DELETE FROM public.trip_stop_arrivals
+          batch AS (
+            SELECT trip_id, position FROM public.trip_stop_arrivals
              WHERE arrived_at < (SELECT at FROM cutoff)
-             RETURNING trip_id, position
+             ORDER BY arrived_at LIMIT 5000
+          ),
+          expired AS (
+            DELETE FROM public.trip_stop_arrivals a
+             USING batch b
+             WHERE a.trip_id = b.trip_id AND a.position = b.position
+             RETURNING a.trip_id, a.position
           )
      UPDATE public.trip_stop_arrivals a
         SET previous_stop_id = NULL, segment_seconds = NULL, previous_dwell_seconds = NULL
@@ -27,11 +51,24 @@ export async function purgeExpired(db: Db, retentionDays: number): Promise<{ tel
         AND a.arrived_at >= (SELECT at FROM cutoff) AND a.previous_stop_id IS NOT NULL`,
     [retentionDays]
   );
-  const sessions = await db.query(
-    'DELETE FROM sessions WHERE expires_at < now() - interval \'1 day\' OR (revoked_at IS NOT NULL AND revoked_at < now() - interval \'1 day\')'
+  const sessions = await deleteBatched(
+    db,
+    `DELETE FROM sessions
+      WHERE token_hash IN (
+        SELECT token_hash FROM sessions
+         WHERE expires_at < now() - interval '1 day'
+            OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '1 day')
+         LIMIT 5000
+      )`
   );
-  await db.query(
-    "DELETE FROM chat_messages m USING colleges c WHERE c.id = m.college_id AND m.created_at < now() - c.chat_retention_days * interval '1 day'"
+  await deleteBatched(
+    db,
+    `DELETE FROM chat_messages
+      WHERE id IN (
+        SELECT m.id FROM chat_messages m JOIN colleges c ON c.id = m.college_id
+         WHERE m.created_at < now() - c.chat_retention_days * interval '1 day'
+         LIMIT 5000
+      )`
   );
   await db.query('DELETE FROM student_invitations WHERE expires_at <= now()');
   await db.query('DELETE FROM socket_tickets WHERE expires_at <= now()');
@@ -59,5 +96,5 @@ export async function purgeExpired(db: Db, retentionDays: number): Promise<{ tel
       WHERE first_seen_on < (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date - 29
       ORDER BY first_seen_on LIMIT 1000
     )`);
-  return { telemetry: telemetry.rowCount ?? 0, sessions: sessions.rowCount ?? 0 };
+  return { telemetry, sessions };
 }

@@ -42,10 +42,12 @@ const schema = z.object({
   // Read only by the development seed. There is no default: an unset value makes the seed refuse to run.
   // An empty value (as in .env.example) means unset.
   DEMO_PASSWORD: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(10).optional()),
+  DATABASE_POOL_MAX: z.coerce.number().int().min(2).max(50).default(10),
   // Runtime secret that encrypts platform TOTP secrets and keys recovery-code hashes. Never stored in the database.
   ACCOUNT_MAIL_API_KEY: z.preprocess((v) => v === '' ? undefined : v, z.string().min(1).optional()),
   ACCOUNT_MAIL_FROM: z.preprocess((v) => v === '' ? undefined : v, z.email().optional()),
   ACCOUNT_MAIL_ORIGIN: z.preprocess((v) => v === '' ? undefined : v, z.url().optional()),
+  PASSWORD_RECOVERY_KEY: z.preprocess((v) => v === '' ? undefined : v, z.string().min(32).optional()),
   PLATFORM_MFA_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional())
 });
 
@@ -55,6 +57,7 @@ export interface Config {
   databaseUrl: string;
   databaseSsl: boolean;
   databaseDirectUrl?: string;
+  databasePoolMax: number;
   appOrigins: string[];
   publicSiteOrigin?: string;
   serveClient: boolean;
@@ -72,6 +75,8 @@ export interface Config {
   demoPassword: string | undefined;
   /** 32-byte key for platform MFA. Undefined means platform sign-in is refused with a configuration error. */
   platformMfaKey: Buffer | undefined;
+  /** Dedicated HMAC key for student/driver password recovery OTPs. Never reuses proxy or mail keys. */
+  passwordRecoveryKey?: string;
   routeBuilder?: { photonOrigin?: string; geocoderOrigin?: string; routerOrigin?: string };
   accountMail?: { apiKey: string; from: string; origin: string };
   /** undefined: not configured; null: invalid; neither state affects the core app. */
@@ -182,6 +187,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl: e.DATABASE_URL,
     databaseSsl,
     databaseDirectUrl: e.DATABASE_DIRECT_URL,
+    databasePoolMax: e.DATABASE_POOL_MAX,
     appOrigins,
     publicSiteOrigin: production ? publicSiteOrigin : undefined,
     serveClient: e.SERVE_CLIENT,
@@ -203,6 +209,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     simulatedGpsAllowed: !production && e.ALLOW_SIMULATED_GPS,
     demoPassword: e.DEMO_PASSWORD,
     platformMfaKey: parseMfaKey(e.PLATFORM_MFA_KEY),
+    passwordRecoveryKey: e.PASSWORD_RECOVERY_KEY,
     routeBuilder: {
       photonOrigin: routeProviderOrigin(e.ROUTE_BUILDER_PHOTON_ORIGIN, 'ROUTE_BUILDER_PHOTON_ORIGIN', production),
       geocoderOrigin: routeProviderOrigin(e.ROUTE_BUILDER_GEOCODER_ORIGIN, 'ROUTE_BUILDER_GEOCODER_ORIGIN', production),

@@ -15,10 +15,11 @@ export async function migrate(
   log = console.log,
   dir: string = migrationsDir
 ): Promise<string[]> {
-  const pool = createPool({ databaseUrl, databaseSsl });
+  const pool = createPool({ databaseUrl, databaseSsl }, { statementTimeoutMs: 0 });
   const applied: string[] = [];
   const client = await pool.connect();
   try {
+    await client.query("SET lock_timeout = '5s'");
     // Serialise concurrent migrators (e.g. two Render instances starting at once).
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
     await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (

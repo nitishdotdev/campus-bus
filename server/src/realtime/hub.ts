@@ -125,6 +125,17 @@ export function attachRealtime(
       joining.delete(room);
       void socket.leave(room);
     };
+    // Per-socket token bucket stops authenticated subscription floods from exhausting the DB pool.
+    let subTokens = 20;
+    let lastRefill = Date.now();
+    const allowSubscribe = () => {
+      const now = Date.now();
+      subTokens = Math.min(20, subTokens + ((now - lastRefill) / 1000) * 5);
+      lastRefill = now;
+      if (subTokens < 1) return false;
+      subTokens -= 1;
+      return true;
+    };
 
     if (me.scope === 'platform') {
       void socket.join([`platform:user:${me.userId}`, `session:${me.sessionHash}`, 'platform:sessions']);
@@ -135,26 +146,31 @@ export function attachRealtime(
       socket.on('platform:operations:unsubscribe', () => leave(PLATFORM_OPERATIONS));
       socket.on('platform:operations:subscribe', async (_payload: unknown, ack?: (result: { ok: boolean }) => void) => {
         if (typeof ack !== 'function') return;
+        if (!allowSubscribe()) return ack({ ok: false });
         const request = Symbol();
         joining.set(PLATFORM_OPERATIONS, request);
         try {
           if (!(await authorizedPlatform([socket])).length || joining.get(PLATFORM_OPERATIONS) !== request) return;
           await socket.join(PLATFORM_OPERATIONS);
-          if (joining.get(PLATFORM_OPERATIONS) === request) ack({ ok: true });
+          if (joining.get(PLATFORM_OPERATIONS) !== request) { void socket.leave(PLATFORM_OPERATIONS); return; }
+          ack({ ok: true });
         } finally {
           if (joining.get(PLATFORM_OPERATIONS) === request) joining.delete(PLATFORM_OPERATIONS);
         }
       });
       socket.on('platform:fleet:subscribe', async (_payload: unknown, ack?: Ack) => {
         if (typeof ack !== 'function') return;
+        if (!allowSubscribe()) return ack({ ok: false, error: { code: 'RATE_LIMITED', message: 'Too many subscription requests.' } });
         const request = Symbol();
         joining.set(PLATFORM_FLEET, request);
         const current = () => socket.connected && joining.get(PLATFORM_FLEET) === request;
         try {
           if (!(await authorizedPlatform([socket])).length || !current()) return;
           await socket.join(PLATFORM_FLEET);
+          if (!current()) { void socket.leave(PLATFORM_FLEET); return; }
           const snapshot = await platformFleetSnapshot(deps.db, deps.thresholds);
-          if (current() && (await authorizedPlatform([socket])).length && current()) ack({ ok: true, ...snapshot });
+          if (!current()) { void socket.leave(PLATFORM_FLEET); return; }
+          if ((await authorizedPlatform([socket])).length && current()) ack({ ok: true, ...snapshot });
         } catch {
           if (!current()) return;
           leave(PLATFORM_FLEET);
@@ -186,6 +202,7 @@ export function attachRealtime(
       : routeRoom(me.collegeId, routeId, me.role);
     socket.on('route:subscribe', async (payload: unknown, ack?: Ack) => {
       if (typeof ack !== 'function') return;
+      if (!allowSubscribe()) return ack({ ok: false, error: { code: 'RATE_LIMITED', message: 'Too many subscription requests.' } });
       const parsed = routeIdSchema.safeParse(payload);
       if (!parsed.success) return ack({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'Invalid route.' } });
       const { routeId } = parsed.data;
@@ -207,12 +224,13 @@ export function attachRealtime(
         if (!current()) return;
         if (!rows.length) return denied();
         await socket.join(room);
+        if (!current()) { void socket.leave(room); return; }
         const buses = me.role === 'driver'
           ? await driverRouteSnapshot(db, routeId, me.userId, deps.thresholds)
           : me.role === 'admin'
             ? await routeSnapshot(db, routeId, deps.thresholds)
             : await studentRouteSnapshot(db, routeId, deps.thresholds);
-        if (!current()) return;
+        if (!current()) { void socket.leave(room); return; }
         if (!buses) return denied();
         ack({ ok: true, buses, serverTime: new Date().toISOString() });
       } catch {
@@ -231,6 +249,7 @@ export function attachRealtime(
 
     socket.on('chat:subscribe', async (payload: unknown, ack?: (result: { ok: boolean }) => void) => {
       if (typeof ack !== 'function') return;
+      if (!allowSubscribe()) return ack({ ok: false });
       const parsed = chatSchema.safeParse(payload);
       if (!parsed.success || me.role !== 'student') return ack({ ok: false });
       const { tripId } = parsed.data;
@@ -240,8 +259,10 @@ export function attachRealtime(
       try {
         const authorized = await isChatMember(db, tripId, me.userId);
         if (!socket.connected || joining.get(room) !== request) return;
-        if (authorized) await socket.join(room);
-        else leave(room);
+        if (authorized) {
+          await socket.join(room);
+          if (!socket.connected || joining.get(room) !== request) { void socket.leave(room); return; }
+        } else leave(room);
         ack({ ok: authorized });
       } catch {
         if (joining.get(room) === request) leave(room);
@@ -260,6 +281,7 @@ export function attachRealtime(
     socket.on('fleet:unsubscribe', () => leave(fleetRoom));
     socket.on('fleet:subscribe', async (_payload: unknown, ack?: Ack) => {
       if (typeof ack !== 'function') return;
+      if (!allowSubscribe()) return ack({ ok: false, error: { code: 'RATE_LIMITED', message: 'Too many subscription requests.' } });
       if (me.role !== 'admin') {
         return ack?.({ ok: false, error: { code: 'FORBIDDEN', message: 'Admins only.' } });
       }
@@ -269,8 +291,9 @@ export function attachRealtime(
       try {
         // Join first, then read: see route:subscribe for why the order matters.
         await socket.join(fleetRoom);
+        if (!current()) { void socket.leave(fleetRoom); return; }
         const rows = await fleetRows(db);
-        if (!current()) return;
+        if (!current()) { void socket.leave(fleetRoom); return; }
         const now = Date.now();
         ack?.({ ok: true, buses: rows.map((r) => toBusLive(r, now, deps.thresholds)), serverTime: new Date(now).toISOString() });
       } catch {
@@ -344,9 +367,14 @@ export function attachRealtime(
   platformSweep.unref();
 
   // Also catch revocations from another process or database maintenance.
+  let consecutiveSweepFailures = 0;
+  let recheckTimer: ReturnType<typeof setTimeout> | undefined;
   async function revalidateSockets() {
     const connected = [...io.sockets.sockets.values()].filter((s) => (s.data as SocketData).scope === 'college');
-    if (!connected.length) return;
+    if (!connected.length) {
+      consecutiveSweepFailures = 0;
+      return;
+    }
     try {
       const hashes = [...new Set(connected.map((socket) => (socket.data as SocketData).sessionHash))];
       const { rows } = await deps.db.query<{ token_hash: string; user_id: number; college_id: number; role: string }>(
@@ -356,6 +384,9 @@ export function attachRealtime(
            AND u.status = 'active' AND NOT u.must_change_password`,
         [hashes]
       );
+      consecutiveSweepFailures = 0;
+      clearTimeout(recheckTimer);
+      recheckTimer = undefined;
       const valid = new Map(rows.map(row => [row.token_hash, row]));
       for (const socket of connected) {
         const me = socket.data as SocketData;
@@ -365,7 +396,18 @@ export function attachRealtime(
         }
       }
     } catch {
-      for (const socket of connected) socket.disconnect(true);
+      consecutiveSweepFailures += 1;
+      // Tolerate one transient DB blip (rechecking in 5s) to prevent mass-disconnect storms;
+      // fail closed on the second consecutive failure.
+      if (consecutiveSweepFailures >= 2) {
+        for (const socket of connected) socket.disconnect(true);
+      } else if (!closed && !recheckTimer) {
+        recheckTimer = setTimeout(() => {
+          recheckTimer = undefined;
+          void revalidateSockets();
+        }, 5_000);
+        recheckTimer.unref();
+      }
     }
   }
 
@@ -375,6 +417,8 @@ export function attachRealtime(
   // Revocations from any process or instance arrive here through LISTEN/NOTIFY and close the
   // matching sockets at once. The periodic sweep above remains the fallback for a missed message.
   let listener: ListenerHandle | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  let reconnectDelay = 1_000;
   let closed = false;
   const onRevocation = (message: { channel: string; payload?: string }) => {
     if (message.channel !== REVOCATION_CHANNEL || !message.payload) return;
@@ -418,6 +462,7 @@ export function attachRealtime(
       handle.client.on('error', () => reconnect());
       handle.client.on('end', () => reconnect());
       await handle.client.query(`LISTEN ${REVOCATION_CHANNEL}`);
+      reconnectDelay = 1_000;
     } catch {
       reconnect();
     }
@@ -425,8 +470,15 @@ export function attachRealtime(
   const reconnect = () => {
     if (closed) return;
     dropListener();
+    if (reconnectTimer) return;
+    const waitMs = Math.round(reconnectDelay * (0.8 + Math.random() * 0.4));
+    reconnectDelay = Math.min(reconnectDelay * 2, 30_000);
     // Sockets may have missed revocations while the listener was down; the sweep covers that gap.
-    setTimeout(() => void listen(), 1_000).unref();
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = undefined;
+      void listen();
+    }, waitMs);
+    reconnectTimer.unref();
   };
   void listen();
 
@@ -498,6 +550,8 @@ export function attachRealtime(
     async close(): Promise<void> {
       closed = true;
       clearTimeout(delivery);
+      clearTimeout(reconnectTimer);
+      clearTimeout(recheckTimer);
       pendingFleet.clear();
       clearInterval(sweep);
       clearInterval(platformSweep);

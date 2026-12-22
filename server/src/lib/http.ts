@@ -39,8 +39,10 @@ export function idParam(raw: unknown): number {
 }
 
 export function pagination(query: Record<string, unknown>, max = 100): { limit: number; offset: number } {
-  const limit = Math.min(max, Math.max(1, Number(query.limit ?? 50) || 50));
-  const offset = Math.max(0, Number(query.offset ?? 0) || 0);
+  const rawLimit = Number(query.limit ?? 50);
+  const rawOffset = Number(query.offset ?? 0);
+  const limit = Number.isFinite(rawLimit) ? Math.min(max, Math.max(1, Math.trunc(rawLimit) || 50)) : 50;
+  const offset = Number.isFinite(rawOffset) ? Math.min(1_000_000, Math.max(0, Math.trunc(rawOffset) || 0)) : 0;
   return { limit, offset };
 }
 

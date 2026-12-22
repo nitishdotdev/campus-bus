@@ -75,22 +75,26 @@ const liveSelect = (platform: boolean, includeAudience = false) => `
                                   percentile_cont(ARRAY[0.25, 0.5, 0.75]::double precision[])
                                     WITHIN GROUP (ORDER BY evidence.duration) AS quantiles
                            FROM (
-                           SELECT h.trip_id,
+                           SELECT h.trip_id, prior.status, prior.end_reason,
+                                  prior.all_stops_confirmed, prior.ended_at,
                                   CASE WHEN s.position = bl.next_stop_index
                                     THEN h.segment_seconds - h.previous_dwell_seconds
                                     ELSE h.segment_seconds END AS duration
                              FROM trip_stop_arrivals h
+                             JOIN LATERAL (
+                               SELECT id, college_id, route_id, source, status, end_reason, all_stops_confirmed, ended_at
+                                 FROM public.trips WHERE id = h.trip_id OFFSET 0
+                             ) prior ON prior.college_id = ${platform ? 'r.college_id' : 'campus_tenant.college_id()'}
+                               AND prior.route_id = h.route_id AND prior.source = 'production'
                             WHERE h.route_id = s.route_id AND h.stop_id = s.id AND h.previous_stop_id = origin.id
-                              AND h.arrived_at BETWEEN bl.recorded_at - interval '60 days' AND bl.recorded_at
+                              AND h.arrived_at BETWEEN bl.recorded_at - interval '1440 hours' AND bl.recorded_at
                               AND h.segment_seconds > 0 AND h.trip_id <> bl.trip_id
                             ORDER BY h.arrived_at DESC, h.trip_id DESC, h.position DESC LIMIT 12
                          ) evidence
-                         JOIN trips prior ON prior.id = evidence.trip_id AND prior.route_id = s.route_id
                         WHERE evidence.duration > 0
-                          AND prior.source = 'production' AND prior.status = 'ended'
-                          AND prior.end_reason = 'completed' AND prior.all_stops_confirmed
-                          AND prior.ended_at <= bl.recorded_at
-                          AND NOT EXISTS (SELECT 1 FROM incidents i WHERE i.trip_id = prior.id)
+                          AND evidence.status = 'ended' AND evidence.end_reason = 'completed' AND evidence.all_stops_confirmed
+                          AND evidence.ended_at <= bl.recorded_at
+                          AND NOT EXISTS (SELECT 1 FROM incidents i WHERE i.trip_id = evidence.trip_id)
                            HAVING count(*) >= 3
                          ) stats
                      ) END) ORDER BY s.position)
@@ -190,9 +194,14 @@ export function assignedRecipient(bus: BusLive): number | undefined {
 }
 
 type ForecastHistory = Map<number, PackedHistory>;
+type CachedStop = [number, number, number];
 type HistoryCacheEntry = {
   route: number; trip: number; stop: number; epoch: string;
-  from: string; until: string; history: ForecastHistory; bytes: number;
+  from: string; until: string;
+  stops: CachedStop[];
+  stopCount: number;
+  history: ForecastHistory;
+  bytes: number;
 };
 type CachedLiveRow = WireLiveRow & {
   audience_driver_id: number | null;
@@ -203,8 +212,8 @@ type CachedLiveRow = WireLiveRow & {
 // A WeakMap isolates independent pools; one LRU per pool bounds all tenant/bus
 // entries together, so a burst of tenants cannot grow memory without limit.
 const forecastCaches = new WeakMap<Db, { entries: Map<string, HistoryCacheEntry>; bytes: number }>();
-const MAX_HISTORY_BYTES = 512 * 1024;
-const MAX_HISTORY_ENTRIES = 128;
+const MAX_HISTORY_BYTES = 1024 * 1024;
+const MAX_HISTORY_ENTRIES = 256;
 const MAX_CACHED_STOPS = 256;
 function storeHistory(cache: { entries: Map<string, HistoryCacheEntry>; bytes: number }, key: string, entry?: HistoryCacheEntry) {
   const previous = cache.entries.get(key);
@@ -219,48 +228,135 @@ function storeHistory(cache: { entries: Map<string, HistoryCacheEntry>; bytes: n
   }
 }
 
+function getCache(pool: Db) {
+  let cache = forecastCaches.get(pool);
+  if (!cache) { cache = { bytes: 0, entries: new Map() }; forecastCaches.set(pool, cache); }
+  return cache;
+}
+
+function mergeCachedRow(
+  cache: { entries: Map<string, HistoryCacheEntry>; bytes: number },
+  key: string,
+  previous: HistoryCacheEntry | undefined,
+  current: CachedLiveRow
+) {
+  if (current.history_hit && previous) {
+    const advanced = current.next_stop_index > previous.stop;
+    const newRunning = advanced
+      ? current.upcoming?.find((s) => s[2] === current.next_stop_index)?.[3] ?? null
+      : null;
+    const stops = advanced
+      ? previous.stops.filter((s) => s[2] >= current.next_stop_index)
+      : previous.stops;
+    current.upcoming = stops.length
+      ? stops.map(([lat, lng, position]): PackedStop => [
+          lat, lng, position,
+          advanced && position === current.next_stop_index
+            ? newRunning
+            : previous.history.get(position) ?? null
+        ])
+      : null;
+    current.stop_count = previous.stopCount;
+    if (cache.entries.get(key) === previous) {
+      if (!advanced) storeHistory(cache, key, previous);
+      else {
+        const history: ForecastHistory = new Map();
+        for (const [, , position, stats] of current.upcoming ?? []) if (stats) history.set(position, stats);
+        storeHistory(cache, key, {
+          ...previous,
+          stop: current.next_stop_index,
+          stops,
+          history,
+          bytes: 384 + stops.length * 48 + history.size * 128
+        });
+      }
+    }
+  } else if (cache.entries.get(key) === previous && current.history_from && current.history_until && current.route_id !== null &&
+             current.trip_id !== null && (current.upcoming?.length ?? 0) <= MAX_CACHED_STOPS) {
+    const history: ForecastHistory = new Map();
+    const stops: CachedStop[] = [];
+    for (const [lat, lng, position, stats] of current.upcoming ?? []) {
+      stops.push([lat, lng, position]);
+      if (stats) history.set(position, stats);
+    }
+    // Conservative byte accounting for JS objects/map slots, not wire size.
+    storeHistory(cache, key, {
+      route: current.route_id, trip: current.trip_id, stop: current.next_stop_index,
+      epoch: current.history_epoch, from: current.history_from, until: current.history_until,
+      stops, stopCount: current.stop_count ?? 0, history,
+      bytes: 384 + stops.length * 48 + history.size * 128
+    });
+  } else if (cache.entries.get(key) === previous) {
+    storeHistory(cache, key);
+  }
+}
+
+async function queryCachedRows(db: Queryable, whereSql: string, params: unknown[] = []): Promise<LiveRow[]> {
+  const scope = collegeDbScope(db);
+  if (!scope) {
+    const { rows } = await db.query<WireLiveRow>(`${LIVE_SELECT} ${whereSql} ORDER BY b.code`, params);
+    return rows.map(unpackLiveRow);
+  }
+  const cache = getCache(scope.pool);
+  const prefix = `${scope.collegeId}:`;
+  const hBus: number[] = [];
+  const hRoute: number[] = [];
+  const hTrip: number[] = [];
+  const hStop: number[] = [];
+  const hEpoch: string[] = [];
+  const hFrom: string[] = [];
+  const hUntil: string[] = [];
+  const prevByBus = new Map<number, HistoryCacheEntry>();
+  for (const [key, entry] of cache.entries) {
+    if (!key.startsWith(prefix)) continue;
+    const busId = Number(key.slice(prefix.length));
+    prevByBus.set(busId, entry);
+    hBus.push(busId);
+    hRoute.push(entry.route);
+    hTrip.push(entry.trip);
+    hStop.push(entry.stop);
+    hEpoch.push(entry.epoch);
+    hFrom.push(entry.from);
+    hUntil.push(entry.until);
+  }
+  const offset = params.length;
+  const { rows } = await db.query<CachedLiveRow>(
+    `SELECT (x.payload).*, x.history_epoch, x.history_from, x.history_until, x.history_hit
+       FROM (
+         SELECT b.id, row_number() OVER (ORDER BY b.code) AS ord
+           FROM buses b
+           JOIN bus_live bl ON bl.bus_id = b.id
+           LEFT JOIN routes r ON r.id = bl.route_id
+          ${whereSql ? `${whereSql} AND` : 'WHERE'} b.archived_at IS NULL
+       ) target
+       LEFT JOIN unnest(
+         $${offset + 1}::bigint[], $${offset + 2}::bigint[], $${offset + 3}::bigint[],
+         $${offset + 4}::int[], $${offset + 5}::uuid[], $${offset + 6}::timestamptz[], $${offset + 7}::timestamptz[]
+       ) AS h(bus_id, route_id, trip_id, stop_idx, epoch, valid_from, valid_until) ON h.bus_id = target.id
+       CROSS JOIN LATERAL campus_tenant.live_bus_projection_cached_v2(
+         target.id, h.route_id, h.trip_id, h.stop_idx, h.epoch, h.valid_from, h.valid_until
+       ) x
+      ORDER BY target.ord`,
+    [...params, hBus, hRoute, hTrip, hStop, hEpoch, hFrom, hUntil]
+  );
+  for (const row of rows) mergeCachedRow(cache, `${scope.collegeId}:${row.bus_id}`, prevByBus.get(row.bus_id), row);
+  return rows.map(unpackLiveRow);
+}
+
 export async function getBusLive(db: Queryable, busId: number, thresholds?: FreshnessThresholds): Promise<BusLive | null> {
   const scope = collegeDbScope(db);
   let row: (WireLiveRow & { audience_driver_id: number | null }) | undefined;
   if (scope) {
-    let cache = forecastCaches.get(scope.pool);
-    if (!cache) { cache = { bytes: 0, entries: new Map() }; forecastCaches.set(scope.pool, cache); }
+    const cache = getCache(scope.pool);
     const key = `${scope.collegeId}:${busId}`;
     const previous = cache.entries.get(key);
     const { rows: [current] } = await db.query<CachedLiveRow>(
       `SELECT (x.payload).*, x.history_epoch, x.history_from, x.history_until, x.history_hit
-         FROM campus_tenant.live_bus_projection_cached($1,$2,$3,$4,$5,$6,$7) x`,
+         FROM campus_tenant.live_bus_projection_cached_v2($1,$2,$3,$4,$5,$6,$7) x`,
       [busId, previous?.route ?? null, previous?.trip ?? null, previous?.stop ?? null,
         previous?.epoch ?? null, previous?.from ?? null, previous?.until ?? null]
     );
-    if (current?.history_hit && previous) {
-      const advanced = current.next_stop_index > previous.stop;
-      current.upcoming = current.upcoming?.map(([lat, lng, position, stats]) =>
-        [lat, lng, position,
-         advanced && position === current.next_stop_index ? stats : previous.history.get(position) ?? null]) ?? null;
-      // A forward cursor changes only the basis at the new current leg.
-      // SQL derives that leg under the same verified epoch; later legs still
-      // use arrival-basis evidence. Backward cursors fall back to a full read.
-      if (cache.entries.get(key) === previous) {
-        if (!advanced) storeHistory(cache, key, previous);
-        else {
-          const history: ForecastHistory = new Map();
-          for (const [, , position, stats] of current.upcoming ?? []) if (stats) history.set(position, stats);
-          storeHistory(cache, key, { ...previous, stop: current.next_stop_index, history,
-            bytes: 384 + history.size * 128 });
-        }
-      }
-    } else if (cache.entries.get(key) === previous && current?.history_from && current.history_until && current.route_id !== null &&
-               current.trip_id !== null && (current.upcoming?.length ?? 0) <= MAX_CACHED_STOPS) {
-      const history: ForecastHistory = new Map();
-      for (const [, , position, stats] of current.upcoming ?? []) if (stats) history.set(position, stats);
-      // Conservative byte accounting for JS objects/map slots, not wire size.
-      storeHistory(cache, key, { route: current.route_id, trip: current.trip_id, stop: current.next_stop_index,
-        epoch: current.history_epoch, from: current.history_from, until: current.history_until,
-        history, bytes: 384 + history.size * 128 });
-    } else if (cache.entries.get(key) === previous) {
-      storeHistory(cache, key);
-    }
+    if (current) mergeCachedRow(cache, key, previous, current);
     row = current;
   } else {
     const result = await db.query<WireLiveRow & { audience_driver_id: number | null }>(
@@ -276,17 +372,16 @@ export async function getBusLive(db: Queryable, busId: number, thresholds?: Fres
 /** Latest state of every bus on a route, for the first paint and for resubscription. Administrators only: it includes
  * disabled buses. Student views use studentRouteSnapshot. */
 export async function routeSnapshot(db: Queryable, routeId: number, thresholds?: FreshnessThresholds): Promise<BusLive[]> {
-  const { rows } = await db.query<WireLiveRow>(`${LIVE_SELECT} WHERE bl.route_id = $1 ORDER BY b.code`, [routeId]);
-  return rows.map((r) => toBusLive(unpackLiveRow(r), undefined, thresholds));
+  const rows = await queryCachedRows(db, 'WHERE bl.route_id = $1', [routeId]);
+  return rows.map((r) => toBusLive(r, undefined, thresholds));
 }
 
 /** A driver can observe live data only for the bus on their own active assignment. */
 export async function driverRouteSnapshot(db: Queryable, routeId: number, driverId: number, thresholds?: FreshnessThresholds): Promise<BusLive[] | null> {
-  const { rows } = await db.query<WireLiveRow>(`${LIVE_SELECT}
-    WHERE bl.route_id = $1 AND r.status = 'active' AND EXISTS (
+  const rows = await queryCachedRows(db, `WHERE bl.route_id = $1 AND r.status = 'active' AND EXISTS (
       SELECT 1 FROM assignments a WHERE a.bus_id = b.id AND a.route_id = $1 AND a.driver_id = $2 AND a.active
     )`, [routeId, driverId]);
-  return rows.length ? rows.map((row) => toBusLive(unpackLiveRow(row), undefined, thresholds)) : null;
+  return rows.length ? rows.map((row) => toBusLive(row, undefined, thresholds)) : null;
 }
 
 /**
@@ -304,22 +399,17 @@ const STUDENT_AVAILABILITY = `
     )`;
 
 export async function studentFleetRows(db: Queryable): Promise<LiveRow[]> {
-  const { rows } = await db.query<WireLiveRow>(`${LIVE_SELECT} WHERE ${STUDENT_AVAILABILITY} ORDER BY b.code`);
-  return rows.map(unpackLiveRow);
+  return queryCachedRows(db, `WHERE ${STUDENT_AVAILABILITY}`);
 }
 
 /** Buses a student may see on one route. Same availability rule as the fleet list, scoped to the route. */
 export async function studentRouteSnapshot(db: Queryable, routeId: number, thresholds?: FreshnessThresholds): Promise<BusLive[]> {
-  const { rows } = await db.query<WireLiveRow>(
-    `${LIVE_SELECT} WHERE bl.route_id = $1 AND ${STUDENT_AVAILABILITY} ORDER BY b.code`,
-    [routeId]
-  );
-  return rows.map((r) => toBusLive(unpackLiveRow(r), undefined, thresholds));
+  const rows = await queryCachedRows(db, `WHERE bl.route_id = $1 AND ${STUDENT_AVAILABILITY}`, [routeId]);
+  return rows.map((r) => toBusLive(r, undefined, thresholds));
 }
 
 export async function fleetRows(db: Queryable): Promise<LiveRow[]> {
-  const { rows } = await db.query<WireLiveRow>(`${LIVE_SELECT} ORDER BY b.code`);
-  return rows.map(unpackLiveRow);
+  return queryCachedRows(db, '');
 }
 
 export interface FleetSetupSummary {
@@ -328,7 +418,7 @@ export interface FleetSetupSummary {
   studentVisibleBuses: number;
 }
 
-/** College-scoped setup counts, using the exact student fleet selection. */
+/** College-scoped setup counts, using the exact student fleet selection without computing ETAs. */
 export async function fleetSetupSummary(db: Queryable): Promise<FleetSetupSummary> {
   const { rows: [counts] } = await db.query<FleetSetupSummary>(
     `SELECT
@@ -338,7 +428,10 @@ export async function fleetSetupSummary(db: Queryable): Promise<FleetSetupSummar
           WHERE b.status = 'active' AND b.archived_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.bus_id = b.id AND a.active)
         ) AS "enabledBusesWithoutAssignment",
-        (SELECT count(*)::int FROM (${LIVE_SELECT} WHERE ${STUDENT_AVAILABILITY}) visible
+        (SELECT count(*)::int FROM buses b
+           JOIN bus_live bl ON bl.bus_id = b.id
+           JOIN routes r ON r.id = bl.route_id
+          WHERE b.archived_at IS NULL AND ${STUDENT_AVAILABILITY}
         ) AS "studentVisibleBuses"`
   );
   return counts!;

@@ -99,6 +99,19 @@ async function enrollmentAuthorized(client: Queryable, userId: number, token: st
  * A verified authenticator is never replaced here. Starting a new enrollment needs an operator-issued code
  * bound to this account. A password alone cannot start one, so a stolen password is not enough.
  */
+const ACCOUNT_MFA_MAX_FAILURES = 10;
+const ACCOUNT_MFA_WINDOW_INTERVAL = '15 minutes';
+
+async function isAccountMfaLocked(client: Queryable, userId: number): Promise<boolean> {
+  const { rows: [row] } = await client.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM audit_events
+      WHERE actor_id = $1 AND action = 'platform.mfa_failed'
+        AND created_at > clock_timestamp() - $2::interval`,
+    [userId, ACCOUNT_MFA_WINDOW_INTERVAL]
+  );
+  return (row?.n ?? 0) >= ACCOUNT_MFA_MAX_FAILURES;
+}
+
 export async function beginChallenge(
   client: Queryable,
   key: Buffer,
@@ -111,6 +124,8 @@ export async function beginChallenge(
     [user.id]
   );
   if (factor?.verified) {
+    // Supersede any earlier unconsumed verify challenges so an attacker cannot run parallel challenges.
+    await client.query("DELETE FROM platform_mfa_challenges WHERE user_id = $1 AND purpose = 'verify' AND consumed_at IS NULL", [user.id]);
     const challenge = await createChallenge(client, user.id, 'verify', now);
     return { ...challenge, purpose: 'verify' };
   }
@@ -159,7 +174,7 @@ async function lockChallenge(client: Queryable, tokenHash: string): Promise<{ ch
     [tokenHash]
   );
   if (!ch || ch.consumed_at !== null || ch.expires_at.getTime() <= ch.now.getTime()) return { reason: 'CHALLENGE_INVALID' };
-  if (ch.attempts >= CHALLENGE_MAX_ATTEMPTS) {
+  if (ch.attempts >= CHALLENGE_MAX_ATTEMPTS || await isAccountMfaLocked(client, ch.user_id)) {
     await client.query('UPDATE platform_mfa_challenges SET consumed_at = now() WHERE token_hash = $1', [tokenHash]);
     return { reason: 'CHALLENGE_EXHAUSTED' };
   }

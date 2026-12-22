@@ -60,11 +60,17 @@ export async function start(): Promise<void> {
     }
   });
 
-  const retention = setInterval(() => {
-    purgeExpired(db, config.telemetryRetentionDays).catch((err: unknown) => logger.error({ err: String(err) }, 'retention failed'));
-  }, 60 * 60_000);
+  let purging = false;
+  const runRetention = () => {
+    if (purging) return;
+    purging = true;
+    void purgeExpired(db, config.telemetryRetentionDays)
+      .catch((err: unknown) => logger.error({ err: String(err) }, 'retention failed'))
+      .finally(() => { purging = false; });
+  };
+  const retention = setInterval(runRetention, 60 * 60_000);
   retention.unref();
-  purgeExpired(db, config.telemetryRetentionDays).catch(() => undefined);
+  runRetention();
 
   let founderReportTimer: ReturnType<typeof setInterval> | undefined;
   if (config.founderReportScheduleEnabled && config.analyticsExcludedAccountIds?.length) {

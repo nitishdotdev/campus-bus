@@ -79,7 +79,8 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
     router.get(`/${resource}`, async (req, res) => {
       const params = resource === 'audit' ? parseBody(auditList, req.query) : parseBody(list, req.query);
       const { collegeId, filter, offset } = params;
-      const values: unknown[] = [collegeId ?? null, `%${filter}%`, PAGE_SIZE + 1, offset];
+      const escaped = filter.replace(/[\\%_]/g, (c) => `\\${c}`);
+      const values: unknown[] = [collegeId ?? null, `%${escaped}%`, PAGE_SIZE + 1, offset];
       if (resource === 'audit') values.push('outcome' in params ? params.outcome ?? null : null);
       const result = await db.query(`${query} LIMIT $3 OFFSET $4`, values);
       const items = result.rows.slice(0, PAGE_SIZE).map(({ meta, ...row }) =>
