@@ -34,15 +34,23 @@ Date: 2026-12-22. Reopened from draft PR #92 (`1da19bb5f7e83fa2046aebe9aacf75a0c
 - **Production backend (`https://campus-bus-klef.onrender.com`):** initial cold-start request timed out (>25 s) / Vercel proxy returned Render `502`. After wakeup: direct `/api/ready` HTTP `200` (`x-campusbus-revision: 2e81f4439d36d17fb407f3df0d0497e6c38d2e57`); proxied `/api/ready` HTTP `200`; proxied `/api/config` HTTP `200` (confirms live `API_PROXY_SECRET` parity without reading values); direct `/api/config` without proxy key HTTP `503 BACKEND_UNAVAILABLE`.
 - **Isolated preview backend (`https://campus-bus-isolated-release-preview.onrender.com/api/ready`):** HTTP `502` with `x-render-routing: no-deploy` (no active deploy).
 - **Vercel env var names (no values read):** Production has `API_PROXY_SECRET`, `CAMPUSBUS_BACKEND_ORIGIN`, `VITE_SOCKET_URL`. PR #92 branch (`release/campusbus-prod-readiness`) has no branch-scoped preview env vars yet.
-- **GitHub CodeQL default setup (`dynamic/github-code-scanning/codeql`, id `451964964`):** `configured` & `active` for `actions`, `javascript`, `javascript-typescript`, `typescript`; passed on PR #90 (`50518262481`) and PR #91 (`50580269088`) and `main` (`50752542698`). Did not emit a check on initial PR #92 push `1da19bb`; `code-scanning/alerts` API returned HTTP `403` for this integration token.
+- **GitHub CodeQL default setup (`dynamic/github-code-scanning/codeql`, id `451964964`):** `configured` & `active` for `actions`, `javascript`, `javascript-typescript`, `typescript`; passed on PR #90 (`50518262481`), PR #91 (`50580269088`), `main` (`50752542698`), and PR #92 commit `027efcd` (run [51006492732](https://github.com/nitishdotdev/campus-bus/actions/runs/51006492732): `Analyze (actions)`, `Analyze (javascript-typescript)`, `CodeQL` all `success`). `code-scanning/alerts` API returned HTTP `403` for this integration token.
+
+### CI `51006503970` (`027efcd`) root-cause fix (`hub.ts` subscribe/unsubscribe race)
+
+- **Symptom:** on `027efcd`, Firefox passed (244/244) while Chromium (`verify`) failed `e2e/campusbus.spec.ts:195` (plus cascading `:247` and `fleet-tracking.spec.ts:59`) and WebKit failed `e2e/campusbus.spec.ts:90` (plus the same cascade) with student badge stuck on `Location unknown` despite `telemetryReplies: ["200 accepted=true reason=-"]`.
+- **Root cause (confirmed from Playwright `trace.zip` WebSocket frames):** React StrictMode (or rapid route navigation in production) emitted `route:subscribe` (`#0`) → `route:unsubscribe` → `route:subscribe` (`#1`) within 7 ms. Request `#1` joined the room and ACKed `{ ok: true }`, then the stale request `#0` woke from its snapshot query and unconditionally called `void socket.leave(room)` in `server/src/realtime/hub.ts`, silently evicting the active `#1` subscription so the student never received `bus:update` while the driver received all 3 updates.
+- **Fix:** replaced the pending-only `joining` map with `roomOwners` (tracking active + in-flight room tokens per socket, cleared on `leave` / denial / error / `releaseDriverRoute`) and added `leaveIfUnowned(room)` so superseded handlers across all 5 subscribe paths (`platform:operations:subscribe`, `platform:fleet:subscribe`, `route:subscribe`, `chat:subscribe`, `fleet:subscribe`) only leave a room when no active/newer owner holds it. Also guarded `chat:subscribe` catch and added error handling to `platform:operations:subscribe`.
+- **Regression tests:** added `server/test/hub-subscribe-race.test.ts` (2/2 passed: proves superseded slow subscribe does not evict a newer fast resubscribe, and pure unsubscribe still leaves). Re-ran `live-assignment-sync.test.ts` (10/10), `tenant-isolation.test.ts` (33/33), `driver-revocation.test.ts` (4/4), `revocation-events.test.ts` (4/4), and `release-hardening.test.ts` (5/5).
 
 ### Local gates run on this revision
 
 - `npm run lint`: pass (0 errors, 0 warnings); `npm run typecheck`: pass; `npm run build`: pass (`index-*.js` 438.02 kB / 137.18 kB gzip).
-- `server/test/release-hardening.test.ts`: 5/5 passed (new zero-`public.*`-grant test); `eta-cache.test.ts` (5/5), `migrations.test.ts` (4/4), `rollback-compatibility.test.ts` (10/10) passed prior to the `SAVEPOINT` teardown-only edit.
+- `server/test/hub-subscribe-race.test.ts`: 2/2 passed; `server/test/release-hardening.test.ts`: 5/5 passed (new zero-`public.*`-grant test); `live-assignment-sync.test.ts` (10/10), `tenant-isolation.test.ts` (33/33), `driver-revocation.test.ts` (4/4), `revocation-events.test.ts` (4/4) passed; `eta-cache.test.ts` (5/5), `migrations.test.ts` (4/4), `rollback-compatibility.test.ts` (10/10) passed prior to the `SAVEPOINT` teardown-only edit.
 - `scripts/*.test.mjs`: 40/40 passed. `client/src/` unit tests: 8 files / 51 passed.
 - `npm run verify:recovery`: pass (44/44 tables match in row count and content fingerprint; tamper rollback + repeat restore OK).
 - `npm run audit` and `npm audit`: 0 vulnerabilities.
+
 
 ## Production-readiness release candidate (`release/campusbus-prod-readiness`, based on PR #91 `1f80998`)
 

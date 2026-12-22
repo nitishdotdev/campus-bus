@@ -112,18 +112,20 @@ export function attachRealtime(
     }
   });
 
-  // A driver may be released while either of the subscription reads is
-  // awaiting PostgreSQL, before a room exists to remove the socket from.
-  const pendingDriverJoins = new WeakMap<Socket, Map<string, symbol>>();
+  // Tracks active and in-flight room ownership per socket so a stale subscribe
+  // handler that finishes after unsubscribe + resubscribe never evicts the newer
+  // subscription from the room, and so releaseDriverRoute cancels in-flight joins.
+  const activeSocketRooms = new WeakMap<Socket, Map<string, symbol>>();
   io.on('connection', (socket: Socket) => {
     const me = socket.data as unknown as SocketData;
-    // Discard an in-flight join when the user navigates away or sends a newer request.
-    // Only keep entries for pending requests, never for every room a socket has visited.
-    const joining = new Map<string, symbol>();
-    if (me.scope === 'college' && me.role === 'driver') pendingDriverJoins.set(socket, joining);
+    const roomOwners = new Map<string, symbol>();
+    if (me.scope === 'college' && me.role === 'driver') activeSocketRooms.set(socket, roomOwners);
     const leave = (room: string) => {
-      joining.delete(room);
+      roomOwners.delete(room);
       void socket.leave(room);
+    };
+    const leaveIfUnowned = (room: string) => {
+      if (socket.connected && !roomOwners.has(room)) void socket.leave(room);
     };
     // Per-socket token bucket stops authenticated subscription floods from exhausting the DB pool.
     let subTokens = 20;
@@ -148,35 +150,36 @@ export function attachRealtime(
         if (typeof ack !== 'function') return;
         if (!allowSubscribe()) return ack({ ok: false });
         const request = Symbol();
-        joining.set(PLATFORM_OPERATIONS, request);
+        roomOwners.set(PLATFORM_OPERATIONS, request);
+        const current = () => socket.connected && roomOwners.get(PLATFORM_OPERATIONS) === request;
         try {
-          if (!(await authorizedPlatform([socket])).length || joining.get(PLATFORM_OPERATIONS) !== request) return;
+          if (!(await authorizedPlatform([socket])).length || !current()) return;
           await socket.join(PLATFORM_OPERATIONS);
-          if (joining.get(PLATFORM_OPERATIONS) !== request) { void socket.leave(PLATFORM_OPERATIONS); return; }
+          if (!current()) { leaveIfUnowned(PLATFORM_OPERATIONS); return; }
           ack({ ok: true });
-        } finally {
-          if (joining.get(PLATFORM_OPERATIONS) === request) joining.delete(PLATFORM_OPERATIONS);
+        } catch {
+          if (!current()) return;
+          leave(PLATFORM_OPERATIONS);
+          ack({ ok: false });
         }
       });
       socket.on('platform:fleet:subscribe', async (_payload: unknown, ack?: Ack) => {
         if (typeof ack !== 'function') return;
         if (!allowSubscribe()) return ack({ ok: false, error: { code: 'RATE_LIMITED', message: 'Too many subscription requests.' } });
         const request = Symbol();
-        joining.set(PLATFORM_FLEET, request);
-        const current = () => socket.connected && joining.get(PLATFORM_FLEET) === request;
+        roomOwners.set(PLATFORM_FLEET, request);
+        const current = () => socket.connected && roomOwners.get(PLATFORM_FLEET) === request;
         try {
           if (!(await authorizedPlatform([socket])).length || !current()) return;
           await socket.join(PLATFORM_FLEET);
-          if (!current()) { void socket.leave(PLATFORM_FLEET); return; }
+          if (!current()) { leaveIfUnowned(PLATFORM_FLEET); return; }
           const snapshot = await platformFleetSnapshot(deps.db, deps.thresholds);
-          if (!current()) { void socket.leave(PLATFORM_FLEET); return; }
+          if (!current()) { leaveIfUnowned(PLATFORM_FLEET); return; }
           if ((await authorizedPlatform([socket])).length && current()) ack({ ok: true, ...snapshot });
         } catch {
           if (!current()) return;
           leave(PLATFORM_FLEET);
           ack({ ok: false, error: { code: 'LIVE_UNAVAILABLE', message: 'Live fleet is temporarily unavailable.' } });
-        } finally {
-          if (current()) joining.delete(PLATFORM_FLEET);
         }
       });
       return;
@@ -208,8 +211,8 @@ export function attachRealtime(
       const { routeId } = parsed.data;
       const room = roomFor(routeId);
       const request = Symbol();
-      joining.set(room, request);
-      const current = () => socket.connected && joining.get(room) === request;
+      roomOwners.set(room, request);
+      const current = () => socket.connected && roomOwners.get(room) === request;
       const denied = () => {
         leave(room);
         ack({ ok: false, error: { code: 'NOT_FOUND', message: 'Route not found.' } });
@@ -224,21 +227,19 @@ export function attachRealtime(
         if (!current()) return;
         if (!rows.length) return denied();
         await socket.join(room);
-        if (!current()) { void socket.leave(room); return; }
+        if (!current()) { leaveIfUnowned(room); return; }
         const buses = me.role === 'driver'
           ? await driverRouteSnapshot(db, routeId, me.userId, deps.thresholds)
           : me.role === 'admin'
             ? await routeSnapshot(db, routeId, deps.thresholds)
             : await studentRouteSnapshot(db, routeId, deps.thresholds);
-        if (!current()) { void socket.leave(room); return; }
+        if (!current()) { leaveIfUnowned(room); return; }
         if (!buses) return denied();
         ack({ ok: true, buses, serverTime: new Date().toISOString() });
       } catch {
         if (!current()) return;
         leave(room);
         ack({ ok: false, error: { code: 'LIVE_UNAVAILABLE', message: 'Live route is temporarily unavailable.' } });
-      } finally {
-        if (current()) joining.delete(room);
       }
     });
 
@@ -255,20 +256,20 @@ export function attachRealtime(
       const { tripId } = parsed.data;
       const room = chatRoom(me.collegeId, tripId);
       const request = Symbol();
-      joining.set(room, request);
+      roomOwners.set(room, request);
+      const current = () => socket.connected && roomOwners.get(room) === request;
       try {
         const authorized = await isChatMember(db, tripId, me.userId);
-        if (!socket.connected || joining.get(room) !== request) return;
+        if (!current()) return;
         if (authorized) {
           await socket.join(room);
-          if (!socket.connected || joining.get(room) !== request) { void socket.leave(room); return; }
+          if (!current()) { leaveIfUnowned(room); return; }
         } else leave(room);
         ack({ ok: authorized });
       } catch {
-        if (joining.get(room) === request) leave(room);
+        if (!current()) return;
+        leave(room);
         ack({ ok: false });
-      } finally {
-        if (joining.get(room) === request) joining.delete(room);
       }
     });
 
@@ -286,22 +287,20 @@ export function attachRealtime(
         return ack?.({ ok: false, error: { code: 'FORBIDDEN', message: 'Admins only.' } });
       }
       const request = Symbol();
-      joining.set(fleetRoom, request);
-      const current = () => socket.connected && joining.get(fleetRoom) === request;
+      roomOwners.set(fleetRoom, request);
+      const current = () => socket.connected && roomOwners.get(fleetRoom) === request;
       try {
         // Join first, then read: see route:subscribe for why the order matters.
         await socket.join(fleetRoom);
-        if (!current()) { void socket.leave(fleetRoom); return; }
+        if (!current()) { leaveIfUnowned(fleetRoom); return; }
         const rows = await fleetRows(db);
-        if (!current()) { void socket.leave(fleetRoom); return; }
+        if (!current()) { leaveIfUnowned(fleetRoom); return; }
         const now = Date.now();
         ack?.({ ok: true, buses: rows.map((r) => toBusLive(r, now, deps.thresholds)), serverTime: new Date(now).toISOString() });
       } catch {
         if (!current()) return;
         leave(fleetRoom);
         ack?.({ ok: false, error: { code: 'LIVE_UNAVAILABLE', message: 'Live fleet is temporarily unavailable.' } });
-      } finally {
-        if (current()) joining.delete(fleetRoom);
       }
     });
   });
@@ -505,7 +504,7 @@ export function attachRealtime(
       const room = driverRoom(userId, routeId);
       for (const id of io.sockets.adapter.rooms.get(`user:${userId}`) ?? []) {
         const socket = io.sockets.sockets.get(id);
-        if (socket) pendingDriverJoins.get(socket)?.delete(room);
+        if (socket) activeSocketRooms.get(socket)?.delete(room);
       }
       notifyUser(userId, 'assignment:released', { routeId });
       io.in(`user:${userId}`).socketsLeave(room);
