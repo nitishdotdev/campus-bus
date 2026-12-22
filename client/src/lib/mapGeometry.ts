@@ -25,6 +25,11 @@ export function isValidPoint(lat: number, lng: number): boolean {
   return !(lat === 0 && lng === 0);
 }
 
+/** Escapes HTML special characters before interpolating labels into Leaflet tooltips or popups. */
+export function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
 /** Content signature for a stop list, so layers are rebuilt only when the stops actually change. */
 export function stopsSignature(stops: readonly { name: string; lat: number; lng: number }[]): string {
   return stops.map((s) => `${s.lat},${s.lng},${s.name}`).join('|');

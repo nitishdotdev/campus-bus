@@ -14,7 +14,7 @@ import 'leaflet/dist/leaflet.css';
 import '../../styles/admin.css';
 import { formatKolkataDateTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { etaText } from './adminShared';
-import { SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, routeColorMap, stopsSignature } from '../../lib/mapGeometry';
+import { SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, escapeHtml, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, routeColorMap, stopsSignature } from '../../lib/mapGeometry';
 
 export interface FleetRouteStops {
   routeId: number;
@@ -43,7 +43,16 @@ export interface FleetMapProps {
   label: string;
 }
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+function popupLiftPx(map: L.Map, popup: L.Popup | null): number {
+  const height = popup?.getElement()?.offsetHeight ?? 0;
+  if (!height) return 0;
+  return Math.max(0, Math.min(map.getSize().y / 2 - 40, height / 2 + 20));
+}
+
+function liftedCenter(map: L.Map, point: L.LatLngExpression, popup: L.Popup | null, zoom = map.getZoom()): L.LatLng {
+  const lift = popupLiftPx(map, popup);
+  return lift ? map.unproject(map.project(point, zoom).subtract([0, lift]), zoom) : L.latLng(point);
+}
 
 function popupRows(bus: BusLive, status: TrackingStatus, nowMs: number, demo: boolean) {
   const p = bus.position;
@@ -61,7 +70,7 @@ function popupRows(bus: BusLive, status: TrackingStatus, nowMs: number, demo: bo
     ['ETA', eta],
     ['Tracking', status],
     ['Last accepted fix', p ? `${formatKolkataDateTime(p.receivedAt)} · captured ${age}` : 'No accepted fix yet'],
-    ['GPS accuracy', p && p.accuracyM > 0 ? `±${Math.ceil(p.accuracyM)} m, device-reported` : 'Unavailable'],
+    ['GPS accuracy', p && Number.isFinite(p.accuracyM) && p.accuracyM >= 0 ? `±${Math.ceil(p.accuracyM)} m, device-reported` : 'Unavailable'],
     ['Speed', status === 'LIVE' ? speed : 'Unavailable']
   ];
   if (demo) return [
@@ -95,10 +104,8 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
   const demo = useIsDemo();
   const selectedBus = buses.find(bus => bus.busId === selectedId);
   const [localFollow, setLocalFollow] = useState<number | null>(null);
-  const follow = controlledFollow ?? (localFollow !== null && selectedBus?.tripId === localFollow && selectedBus.tripActive);
-  useEffect(() => {
-    if (localFollow !== null && (!selectedBus?.tripActive || selectedBus.tripId !== localFollow)) setLocalFollow(null);
-  }, [localFollow, selectedBus?.tripId, selectedBus?.tripActive]);
+  const canFollow = Boolean(selectedBus?.tripActive && selectedBus.tripId !== null);
+  const follow = canFollow && (controlledFollow ?? (localFollow !== null && selectedBus?.tripId === localFollow));
   const pause = () => {
     setLocalFollow(null);
     onPauseFollow?.();
@@ -117,8 +124,17 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
   const fittedRef = useRef(false);
   const seenFix = useRef(false);
   const overviewRef = useRef(true);
+  const programmaticRef = useRef(false);
+  const withProgrammaticCamera = <T,>(run: () => T): T => {
+    programmaticRef.current = true;
+    try { return run(); } finally { programmaticRef.current = false; }
+  };
   const handlersRef = useRef({ onSelect, onOpenDetails, describeBus, follow, onPauseFollow });
   handlersRef.current = { onSelect, onOpenDetails, describeBus, follow, onPauseFollow: pause };
+  useEffect(() => {
+    if (localFollow !== null && (!canFollow || selectedBus?.tripId !== localFollow)) setLocalFollow(null);
+    if (controlledFollow && !canFollow) handlersRef.current.onPauseFollow?.();
+  }, [localFollow, controlledFollow, canFollow, selectedBus?.tripId]);
   const [tileState, setTileState] = useState<'ok' | 'failed'>('ok');
   const [mapReady, setMapReady] = useState(false);
   const routesRef = useRef(routes);
@@ -134,10 +150,9 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     const map = mapRef.current;
     const position = selectedBus?.position;
     if (!map || !position || !isValidPoint(position.lat, position.lng)) return;
-    map.setView([position.lat, position.lng], Math.max(15, map.getZoom()), { animate: false });
+    const zoom = Math.max(15, map.getZoom());
     // Leave room above the pointer for the selected bus's detail sheet.
-    const height = popupRef.current?.getElement()?.offsetHeight ?? 0;
-    if (height) map.panBy([0, -Math.min(map.getSize().y / 2 - 40, height / 2 + 20)], { animate: false });
+    withProgrammaticCamera(() => map.setView(liftedCenter(map, [position.lat, position.lng], popupRef.current, zoom), zoom, { animate: false }));
   };
   const colors = useMemo(() => routeColorMap(routes.map((r) => r.routeCode)), [routes]);
   const colorsRef = useRef(colors);
@@ -166,10 +181,23 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     else osmTileLayer(setTileState).addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', () => handlersRef.current.onSelect(null));
-    // Manual dragging pauses follow; programmatic auto-pans never trigger dragstart.
-    map.on('dragstart', () => {
+    // Manual camera gestures pause follow; programmatic camera moves are guarded.
+    const pauseIfFollowing = () => {
       if (handlersRef.current.follow) handlersRef.current.onPauseFollow?.();
+    };
+    const pauseOnInput = (event: Event) => {
+      if (event.type === 'click' && !(event.target instanceof Element && event.target.closest('.leaflet-control-zoom'))) return;
+      if (event instanceof KeyboardEvent && !['+', '-', '=', '_', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      pauseIfFollowing();
+    };
+    map.on('dragstart', pauseIfFollowing);
+    map.on('dblclick', pauseIfFollowing);
+    map.on('zoomstart', () => {
+      if (!programmaticRef.current) pauseIfFollowing();
     });
+    container.addEventListener('wheel', pauseOnInput, { passive: true });
+    container.addEventListener('click', pauseOnInput);
+    container.addEventListener('keydown', pauseOnInput);
     fittedRef.current = false;
     seenFix.current = false;
     overviewRef.current = true;
@@ -183,18 +211,20 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         const popup = popupRef.current;
         popup.options.maxHeight = Math.max(100, map.getSize().y - 160);
         popup.options.maxWidth = Math.max(150, Math.min(280, map.getSize().x - 65));
-        popup.options.autoPan = true;
-        popup.update();
         popup.options.autoPan = handlersRef.current.follow;
+        popup.update();
       }
       if (demo && overviewRef.current && container.clientWidth && container.clientHeight) {
-        fittedRef.current = fitAll(map, busesRef.current, routesRef.current);
+        fittedRef.current = withProgrammaticCamera(() => fitAll(map, busesRef.current, routesRef.current));
         overviewRef.current = true;
       }
     });
     observer?.observe(container);
     return () => {
       observer?.disconnect();
+      container.removeEventListener('wheel', pauseOnInput);
+      container.removeEventListener('click', pauseOnInput);
+      container.removeEventListener('keydown', pauseOnInput);
       // Stop any pan or zoom in progress, then remove markers explicitly, so no animation or marker outlives the map.
       map.stop();
       for (const entry of markers.values()) entry.marker.remove();
@@ -239,7 +269,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     if (demo && overviewRef.current) fittedRef.current = false;
   }, [demo, routesKey]);
 
-  const visibleBuses = useFleetClusters(mapRef, !demo && buses.length >= 30, buses, selectedId, onSelect, describeBus);
+  const visibleBuses = useFleetClusters(mapRef, !demo && buses.length >= 30, buses, selectedId, onSelect, describeBus, mapReady);
 
   // Bus markers: create, move, restyle in place or remove. Existing marker elements are kept so pointer targets survive updates.
   useEffect(() => {
@@ -306,7 +336,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       bus.position && isValidPoint(bus.position.lat, bus.position.lng));
     if (firstFix) seenFix.current = true;
     if ((firstFix && overviewRef.current) || !fittedRef.current) {
-      fittedRef.current = fitAll(map, buses, routes);
+      fittedRef.current = withProgrammaticCamera(() => fitAll(map, buses, routes));
       overviewRef.current = true;
     }
   }, [buses, visibleBuses, statusOf, selectedId, routes, mapReady, demo]);
@@ -343,9 +373,8 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     const changed = !popup.isOpen() || previous?.dataset.busId !== String(bus.busId);
     // Leaflet auto-pans on every content refresh by default. Pan once on selection,
     // then update values in place so the map and keyboard focus stay put.
-    popup.options.autoPan = changed || follow || refocus;
+    popup.options.autoPan = demo ? changed || follow || refocus : false;
     const point = demo ? entry.marker.getLatLng() : L.latLng(bus.position.lat, bus.position.lng);
-    if (!demo && (changed || refocus)) map.setView(point, Math.max(15, map.getZoom()), { animate: false });
     if (changed) {
       const html = popupHtml(bus, rows, demo);
       // Preserve button listeners and live values when Leaflet reflows on resize.
@@ -353,6 +382,10 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       content.innerHTML = html;
       popup.setLatLng(point).setContent(demo ? html : content);
       if (!popup.isOpen()) popup.openOn(map);
+      if (!demo) {
+        const zoom = Math.max(15, map.getZoom());
+        withProgrammaticCamera(() => map.setView(liftedCenter(map, point, popup, zoom), zoom, { animate: false }));
+      }
       const button = popup.getElement()?.querySelector<HTMLButtonElement>('.fleet-pop-details');
       if (button) button.onclick = () => {
         setExpanded(false);
@@ -367,12 +400,16 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         const text = rows[index]?.[1];
         if (text !== undefined && text !== dd.textContent) dd.textContent = text;
       });
-      if (refocus || !popup.getLatLng()?.equals(point, 0)) {
-        if (!demo && follow && !refocus) {
+      if (refocus) {
+        if (!demo) {
+          const zoom = Math.max(15, map.getZoom());
+          withProgrammaticCamera(() => map.setView(liftedCenter(map, point, popup, zoom), zoom, { animate: false }));
+        }
+        popup.setLatLng(point);
+      } else if (!popup.getLatLng()?.equals(point, 0)) {
+        if (!demo && follow) {
           popup.options.autoPan = false;
-          const height = popup.getElement()?.offsetHeight ?? 0;
-          const lift = Math.min(map.getSize().y / 2 - 40, height / 2 + 20);
-          map.panTo(map.unproject(map.project(point).subtract([0, lift])), {
+          map.panTo(liftedCenter(map, point, popup), {
             animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, duration: 0.25
           });
         }
@@ -389,7 +426,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     previousToken.current = fitToken;
     const map = mapRef.current;
     if (map) {
-      fittedRef.current = fitAll(map, busesRef.current, routesRef.current);
+      fittedRef.current = withProgrammaticCamera(() => fitAll(map, busesRef.current, routesRef.current));
       overviewRef.current = true;
     }
   }, [fitToken]);
@@ -421,7 +458,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
           {expanded && <button type="button" onClick={() => {
             pause();
             onSelect(null);
-            if (mapRef.current) fitAll(mapRef.current, buses, routes);
+            if (mapRef.current) withProgrammaticCamera(() => fitAll(mapRef.current!, buses, routes));
           }}>Fit fleet</button>}
           {selectedBus?.position && <>
             <button type="button" onClick={recenter}>Recenter {selectedBus.busCode}</button>
@@ -435,7 +472,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
           {routeToFit && routeToFit.stops.length > 0 && <button type="button" onClick={() => {
             pause();
             const map = mapRef.current;
-            if (map) fitAll(map, selectedBus ? [selectedBus] : [], [routeToFit]);
+            if (map) withProgrammaticCamera(() => fitAll(map, selectedBus ? [selectedBus] : [], [routeToFit]));
           }}>Fit route {routeToFit.routeCode}</button>}
         </div>}
         <div ref={containerRef} className="fleet-map" role="region" aria-label={label} />

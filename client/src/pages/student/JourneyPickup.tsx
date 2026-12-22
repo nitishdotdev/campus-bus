@@ -40,6 +40,7 @@ export function JourneyPickup({ route, bus, status, preferences, saving, setSavi
   const estimate = status === 'LIVE' && bus.forecast?.stops.find(item => item.position === stop?.position);
   const reached = stop && atStop(bus, status, stop.position);
   const passed = bus.tripActive && stop && stop.position < bus.nextStopIndex;
+  const lastReachedWithoutLive = Boolean(passed && !bus.completed && status !== 'LIVE' && stop && stop.position === bus.nextStopIndex - 1);
   const remaining = stop ? stop.position - bus.nextStopIndex : 0;
 
   async function save() {
@@ -73,7 +74,9 @@ export function JourneyPickup({ route, bus, status, preferences, saving, setSavi
         </div>
         <div role="status" aria-atomic="true">
           <StatusBadge status={status} />
-          {reached ? <strong>At stop</strong> : passed ? <strong>Already passed</strong>
+          {reached ? <strong>At stop</strong>
+            : lastReachedWithoutLive ? <strong>Last reached · signal unavailable</strong>
+            : passed ? <strong>Already passed</strong>
             : !bus.tripActive ? <strong>No active trip</strong>
             : bus.completed ? <strong>Route complete</strong>
             : estimate ? <>

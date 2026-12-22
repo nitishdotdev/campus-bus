@@ -50,7 +50,7 @@ function useLocalFix(enabled: boolean) {
           const point = { lat: coords.latitude, lng: coords.longitude, accuracyM: coords.accuracy, timestamp };
           const age = Date.now() - timestamp;
           if (age < -2_000 || age >= MAX_AGE_MS || !isValidLatLng(point)
-            || !Number.isFinite(point.accuracyM) || point.accuracyM <= 0) return clear('Waiting for a fresh location…');
+            || !Number.isFinite(point.accuracyM) || point.accuracyM < 0) return clear('Waiting for a fresh location…');
           lastTimestamp = timestamp;
           if (point.accuracyM > MAX_ACCURACY_M) return clear('Your location is too imprecise. Waiting for better GPS…');
           window.clearTimeout(expiry);

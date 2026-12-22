@@ -47,38 +47,54 @@ function chooseMember(map: L.Map, group: Group, describe: (bus: BusLive) => stri
 /** Group by world pixels, so a pan cannot reshuffle groups. Fit and route logic still see the entire fleet. */
 export function useFleetClusters(
   mapRef: RefObject<L.Map | null>, enabled: boolean, buses: BusLive[], selectedId: number | null,
-  onSelect: (id: number | null) => void, describeBus?: (bus: BusLive) => string
+  onSelect: (id: number | null) => void, describeBus?: (bus: BusLive) => string, ready = true
 ) {
   const [viewport, setViewport] = useState<{ map: L.Map; zoom: number; bounds: L.Bounds } | null>(null);
   const clusters = useRef(new Map<string, Cluster>());
   const handlers = useRef({ onSelect, describeBus });
   handlers.current = { onSelect, describeBus };
-  const picker = useRef<{ popup: L.Popup; ids: Set<number> } | null>(null);
+  const picker = useRef<{ popup: L.Popup; key: string; ids: Set<number> } | null>(null);
   useEffect(() => {
     const map = mapRef.current;
-    if (!enabled || !map) return;
+    if (!enabled || !ready || !map) return;
     const entries = clusters.current;
+    let frame = 0;
     const measure = () => {
       const { min, max } = map.getPixelBounds();
       if (min && max) setViewport({ map, zoom: map.getZoom(),
         bounds: L.bounds(min.subtract([CELL, CELL]), max.add([CELL, CELL])) });
     };
+    const scheduleMeasure = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    const measureNow = () => {
+      if (frame) { cancelAnimationFrame(frame); frame = 0; }
+      measure();
+    };
     measure();
-    map.on('moveend resize', measure);
+    map.on('move', scheduleMeasure);
+    map.on('moveend resize', measureNow);
     return () => {
-      map.off('moveend resize', measure);
+      if (frame) cancelAnimationFrame(frame);
+      map.off('move', scheduleMeasure);
+      map.off('moveend resize', measureNow);
       picker.current?.popup.remove();
       picker.current = null;
       for (const entry of entries.values()) entry.marker.remove();
       entries.clear();
     };
-  }, [enabled, mapRef]);
+  }, [enabled, ready, mapRef]);
 
+  const activeViewport = viewport?.map === mapRef.current ? viewport : null;
   const { singles, groups } = useMemo(() => {
     const groups = new Map<string, Group>();
     const singles: BusLive[] = [];
-    if (!enabled || !viewport) return { singles: enabled ? singles : buses, groups };
-    const { map, zoom, bounds } = viewport;
+    if (!enabled || !activeViewport) return { singles: enabled ? singles : buses, groups };
+    const { map, zoom, bounds } = activeViewport;
     for (const bus of buses) {
       const p = bus.position;
       if (!p || !isValidPoint(p.lat, p.lng)) continue;
@@ -98,19 +114,21 @@ export function useFleetClusters(
       }
     }
     return { singles, groups };
-  }, [enabled, viewport, buses, selectedId]);
+  }, [enabled, activeViewport, buses, selectedId]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!enabled || !map || map !== viewport?.map) return;
+    if (!enabled || !ready || !map || map !== activeViewport?.map) return;
     // The picker represents a snapshot at click time. GPS can move a
-    // member while the user is reading it, but filters and revocation
-    // must immediately remove choices outside the current fleet scope.
+    // member while the user is reading it, but filters, revocation,
+    // group dissolution, or selecting one of its members close it.
     if (picker.current) {
       const visibleIds = new Set(buses.map(bus => bus.busId));
-      for (const id of picker.current.ids) {
-        if (!visibleIds.has(id)) { picker.current.popup.remove(); break; }
-      }
+      const { popup, key, ids } = picker.current;
+      const shouldClose = !groups.has(key)
+        || (selectedId !== null && ids.has(selectedId))
+        || [...ids].some(id => !visibleIds.has(id));
+      if (shouldClose) popup.remove();
     }
     const entries = clusters.current;
     for (const [key, entry] of entries) {
@@ -134,7 +152,7 @@ export function useFleetClusters(
           } else {
             const popup = chooseMember(map, current, bus => handlers.current.describeBus?.(bus) ?? bus.busCode,
               id => handlers.current.onSelect(id));
-            picker.current = { popup, ids: new Set(current.members.map(bus => bus.busId)) };
+            picker.current = { popup, key, ids: new Set(current.members.map(bus => bus.busId)) };
             popup.once('remove', () => { if (picker.current?.popup === popup) picker.current = null; });
           }
         };
@@ -153,6 +171,6 @@ export function useFleetClusters(
         element.setAttribute('aria-label', title);
       }
     }
-  }, [enabled, groups, mapRef, viewport, buses]);
+  }, [enabled, ready, groups, mapRef, activeViewport, buses, selectedId]);
   return singles;
 }

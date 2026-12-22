@@ -31,7 +31,7 @@ export function driverPowerBudget() {
  * capture can be scheduled. Compare displacement to the last acknowledged
  * sample so jitter cannot induce a burst of faster transmissions. */
 export function driverCadence(fix: Fix, previous: Fix | null, constrained: string | null, baseMs: number, poorAccuracyM: number) {
-  const normal = Math.min(5000, Math.max(3000, baseMs));
+  const normal = Math.max(3000, Number.isFinite(baseMs) ? baseMs : 5000);
   const distance = previous ? haversineMeters(fix, previous) : 0;
   const elapsed = previous ? (fix.timestampMs - previous.timestampMs) / 1000 : 0;
   const noise = previous ? previous.accuracyM + fix.accuracyM : 0;
@@ -42,11 +42,16 @@ export function driverCadence(fix: Fix, previous: Fix | null, constrained: strin
   if (previous && distance > limits.maxSpeedMps * elapsed + noise) {
     return { delay: null, reason: 'GPS jumped too far. Waiting for a consistent fix.' };
   }
-  if (constrained || fix.accuracyM > poorAccuracyM) {
-    return { delay: 5000, reason: constrained ?? 'Weak GPS' };
-  }
   const speed = fix.speedMps ?? (elapsed > 0 && distance > noise ? (distance - noise) / elapsed : 0);
+  const moving = speed >= 1 || distance > noise;
+  if (constrained) {
+    const delay = moving ? Math.max(5000, normal) : Math.max(normal, Math.min(15_000, normal * 2));
+    return { delay, reason: constrained };
+  }
+  if (fix.accuracyM > poorAccuracyM) {
+    return { delay: Math.max(5000, normal), reason: 'Weak GPS' };
+  }
   if (speed >= 5) return { delay: 3000, reason: 'Moving' };
-  if (speed >= 1 || distance > noise) return { delay: 4000, reason: 'Moving' };
+  if (moving) return { delay: 4000, reason: 'Moving' };
   return { delay: normal, reason: 'Regular' };
 }

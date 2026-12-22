@@ -26,9 +26,9 @@ export function busPointer(label: string, status: TrackingStatus, selected: bool
     <svg viewBox="0 0 32 38" width="32" height="38" focusable="false">
       <path d="M16 36C13 32 2 25 2 16a14 14 0 1 1 28 0c0 9-11 16-14 20Z" fill="var(--pin)" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
       <rect x="8" y="7" width="16" height="16" rx="4" fill="currentColor"/>
-      <rect x="10" y="10" width="12" height="6" rx="1" fill="white"/>
+      <rect x="10" y="10" width="12" height="6" rx="1" fill="var(--cb-pin-window)"/>
       <path d="M11 22v2m10-2v2" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-      <circle cx="12" cy="19.5" r="1.4" fill="white"/><circle cx="20" cy="19.5" r="1.4" fill="white"/>
+      <circle cx="12" cy="19.5" r="1.4" fill="var(--cb-pin-window)"/><circle cx="20" cy="19.5" r="1.4" fill="var(--cb-pin-window)"/>
     </svg>
     <i class="cb-bearing"></i><span class="fleet-code"></span><span class="fleet-state"></span></div>`;
   paint(node, label, status, selected, heading);

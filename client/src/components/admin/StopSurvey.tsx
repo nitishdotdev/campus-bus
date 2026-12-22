@@ -23,7 +23,7 @@ export function StopSurvey({ confirm }: { confirm: (lat: string, lng: string) =>
       setPending(false);
       const { latitude, longitude, accuracy } = position.coords;
       const age = Date.now() - position.timestamp;
-      if (!isValidPoint(latitude, longitude) || !(accuracy > 0 && accuracy <= 20) || !(age >= -1000 && age <= 10000)) {
+      if (!isValidPoint(latitude, longitude) || !(Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 20) || !(age >= -1000 && age <= 10000)) {
         setMessage('Reading too old or inaccurate. Retry outdoors with accuracy within 20 m.');
         return;
       }

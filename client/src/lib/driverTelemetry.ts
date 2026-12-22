@@ -90,6 +90,10 @@ export function useDriverTelemetry({
   const seqRef = useRef(0);
   const pendingRef = useRef<{ timestampMs: number; fix: Fix; body: unknown; attempts: number } | null>(null);
 
+  const activeTripId = trip?.id ?? null;
+  const sessionTripIdRef = useRef<number | null>(null);
+  const permissionRef = useRef<GpsPermission>(permission);
+  permissionRef.current = permission;
   const ownership = useDriverGpsOwner(trip?.source === 'production' && !isDemoTransportActive() ? trip.id : null, getGpsSequence);
   const tripId = ownership.status === 'owner' ? trip?.id ?? null : null;
   const leaseSignal = ownership.signal;
@@ -103,24 +107,31 @@ export function useDriverTelemetry({
   const lastSeq = Math.max(trip?.lastSeq ?? 0, ownership.lastSeq ?? 0);
 
   // A different trip (or no trip) starts a fresh session: sequence, pending sample and fix state reset.
+  // Re-acquiring a lease for the same active trip preserves lastSuccess and confirmed stop progress.
   useEffect(() => {
-    setProgress(null);
+    const isNewTrip = sessionTripIdRef.current !== activeTripId;
+    if (isNewTrip) {
+      sessionTripIdRef.current = activeTripId;
+      setProgress(null);
+      setLastSuccess(null);
+      seqRef.current = lastSeq ?? 0;
+    } else {
+      seqRef.current = Math.max(seqRef.current, lastSeq ?? 0);
+    }
     setCadence(null);
-    seqRef.current = lastSeq ?? 0;
     sentFixRef.current = 0;
     latestRef.current = null;
     pendingRef.current = null;
     setGpsNotice(null);
     setFix(null);
     setLastFixAt(null);
-    setLastSuccess(null);
     setGpsFault(null);
     setNotice(null);
     setConnection('idle');
     setPermission('unknown');
     // lastSeq is read once per trip; the trip id is what defines a new session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tripId, leaseSignal]);
+  }, [activeTripId, tripId, leaseSignal]);
 
   // An assignment refresh can carry a newer sequence, e.g. when recovering an interrupted send.
   useEffect(() => {
@@ -226,6 +237,7 @@ export function useDriverTelemetry({
       setPermission('unsupported');
       return;
     }
+    const grantedInitially = permissionRef.current === 'granted';
     setGpsNotice(null);
     setGpsFault(null);
     setPermission('unknown');
@@ -299,8 +311,10 @@ export function useDriverTelemetry({
     const quiet = window.setInterval(() => {
       // A timeout or invalid first fix must also be recoverable. Do not
       // issue a second permission request while the first prompt is open.
-      if (!watching || pendingCapture || document.hidden || !receivedCallback || Date.now() < nextCapture ||
-          Date.now() - (latestRef.current?.timestampMs ?? 0) < 8_000) return;
+      if (!watching || pendingCapture || document.hidden
+          || (!receivedCallback && !grantedInitially && permissionRef.current !== 'granted')
+          || Date.now() < nextCapture
+          || Date.now() - (latestRef.current?.timestampMs ?? 0) < 8_000) return;
       pendingCapture = true;
       nextCapture = Date.now() + 8_000;
       try {
@@ -331,6 +345,7 @@ export function useDriverTelemetry({
     let previous: Fix | null = null;
     let sentAt = 0;
     let retryAt = 0;
+    let rateLimitedUntil = 0;
     let timer: number | undefined;
     let sending = false;
     let stopped = false;
@@ -365,7 +380,13 @@ export function useDriverTelemetry({
       }
       if (!pendingRef.current) {
         const f = latestRef.current;
-        if (!f || f.timestampMs <= sentFixRef.current || isStale(f.timestampMs)) return;
+        if (!f || f.timestampMs <= sentFixRef.current || isStale(f.timestampMs)) {
+          if (rateLimitedUntil > 0 && Date.now() >= rateLimitedUntil) {
+            rateLimitedUntil = 0;
+            setConnection('idle');
+          }
+          return;
+        }
         if (adaptive) {
           const policy = driverCadence(f, previous, budget(), cadencePolicy.current.intervalMs, cadencePolicy.current.poorAccuracyM);
           if (policy.delay === null) {
@@ -433,6 +454,7 @@ export function useDriverTelemetry({
         }
         previous = pending.fix;
         retryAt = 0;
+        rateLimitedUntil = 0;
         setConnection('idle');
         setNotice(null);
       } catch (err) {
@@ -452,9 +474,22 @@ export function useDriverTelemetry({
           setConnection('idle');
           return;
         }
-        if (isNetworkError(err) || (err instanceof ApiError && (err.status >= 500 || (adaptive && err.status === 429)))) {
+        if (adaptive && err instanceof ApiError && err.status === 429) {
+          const details = err.details as { retryAfterS?: number } | undefined;
+          const delayMs = details && typeof details.retryAfterS === 'number' && Number.isFinite(details.retryAfterS) && details.retryAfterS > 0
+            ? Math.min(60_000, details.retryAfterS * 1000)
+            : 30_000;
+          // Drop the sample so the 30s backoff never holds an expired fix; fresh fixes resume afterward.
+          pendingRef.current = null;
+          rateLimitedUntil = Date.now() + delayMs;
+          retryAt = rateLimitedUntil;
+          setConnection('retrying');
+          setNotice('Sending too fast. Waiting briefly before sending the next fresh GPS fix.');
+          return;
+        }
+        if (isNetworkError(err) || (err instanceof ApiError && err.status >= 500)) {
           pending.attempts += 1;
-          retryAt = Date.now() + (err instanceof ApiError && err.status === 429 ? 30_000 : 3000 * 2 ** (pending.attempts - 1));
+          retryAt = Date.now() + 3000 * 2 ** (pending.attempts - 1);
           if (pending.attempts >= MAX_RETRIES) {
             pendingRef.current = null;
             setConnection('offline');
@@ -474,7 +509,7 @@ export function useDriverTelemetry({
         // A callback may have arrived while the request was in flight.
         // Coalesce to one newest fix; never drain a historical queue.
         if (adaptive && !stopped && (pendingRef.current || (latestRef.current?.timestampMs ?? 0) > sentFixRef.current)) {
-          schedule(0);
+          schedule(Math.max(0, retryAt - Date.now()));
         }
       }
     };
@@ -482,6 +517,7 @@ export function useDriverTelemetry({
     const reconnect = () => {
       if (adaptive && !sending && (latestRef.current?.timestampMs ?? 0) > sentFixRef.current) {
         pendingRef.current = null;
+        if (Date.now() >= rateLimitedUntil) retryAt = 0;
       }
       resume();
     };

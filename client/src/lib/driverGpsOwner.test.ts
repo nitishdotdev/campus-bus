@@ -19,7 +19,7 @@ function fixture() {
     return result;
   });
   const locks = { request } as unknown as LockManager;
-  function tab(initiallyVisible: boolean, sequence = vi.fn(async () => 4)) {
+  function tab(initiallyVisible: boolean, sequence = vi.fn(async (): Promise<number | null> => 4)) {
     let visible = initiallyVisible;
     let lease: { status: string; lastSeq?: number; signal?: AbortSignal } | null = null;
     const driver = startDriverGpsLease(locks, 12, () => visible, current => { lease = current; }, sequence);
@@ -112,5 +112,35 @@ describe('driver GPS ownership', () => {
     expect(sequence).not.toHaveBeenCalled();
     expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'owner' }));
     lease.stop();
+  });
+
+  it('checks the server sequence when Web Locks is absent and bounds failures', async () => {
+    vi.useFakeTimers();
+    const update = vi.fn();
+    const sequence = vi.fn(async () => 18);
+    const lease = startDriverGpsLease(undefined, 12, () => true, update, sequence);
+    lease.resume();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sequence).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'owner', lastSeq: 18 }));
+    lease.stop();
+
+    const slowUpdate = vi.fn();
+    const hung = startDriverGpsLease(undefined, 12, () => true, slowUpdate, () => new Promise<number | null>(() => {}));
+    hung.resume();
+    expect(slowUpdate).toHaveBeenLastCalledWith({ id: 12, status: 'checking' });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(slowUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'owner' }));
+    hung.stop();
+  });
+
+  it('stops instead of staying in checking when getSequence returns null under a lock', async () => {
+    vi.useFakeTimers();
+    const { tab } = fixture();
+    const a = tab(true, vi.fn(async () => null));
+    a.resume();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(a.sequence).toHaveBeenCalledOnce();
+    expect(a.state()).toBeNull();
   });
 });

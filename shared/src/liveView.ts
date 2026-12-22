@@ -34,13 +34,18 @@ export class LiveBusView {
 
   /** Applies a bus update. Returns true when the visible buses changed. */
   update(bus: BusLive): boolean {
-    this.recordEvent(bus.busId);
-    if (!this.inView(bus)) return this.leave(bus.busId, bus.version);
+    if (!this.inView(bus)) {
+      const left = this.tombstones.get(bus.busId);
+      if (left !== undefined && bus.version <= left) return false;
+      this.recordEvent(bus.busId);
+      return this.leave(bus.busId, bus.version);
+    }
     const left = this.tombstones.get(bus.busId);
     if (left !== undefined && bus.version <= left) return false;
     // Every change bumps the version, so an equal or older version carries nothing new.
     const current = this.buses[bus.busId];
     if (current && bus.version <= current.version) return false;
+    this.recordEvent(bus.busId);
     this.buses = mergeBusState(this.buses, [bus]);
     return true;
   }
@@ -59,7 +64,13 @@ export class LiveBusView {
       return left === undefined || b.version > left;
     });
     const present = new Set(accepted.map((b) => b.busId));
-    const next = mergeBusState(this.buses, accepted);
+    // Every change bumps the version, so preserve existing object references for equal/older versions
+    // while keeping them in `present` so they are not pruned below.
+    const updates = accepted.filter((b) => {
+      const current = this.buses[b.busId];
+      return !current || b.version > current.version;
+    });
+    const next = mergeBusState(this.buses, updates);
     for (const id of Object.keys(next).map(Number)) {
       // An event at or before the checkpoint is reflected in the snapshot; a later one is not.
       if (!present.has(id) && (this.lastEventSeq.get(id) ?? 0) <= checkpoint) delete next[id];
@@ -67,7 +78,7 @@ export class LiveBusView {
     const before = this.buses;
     const changed = Object.keys(next).length !== Object.keys(before).length
       || Object.keys(next).some((id) => next[Number(id)] !== before[Number(id)]);
-    this.buses = next;
+    if (changed) this.buses = next;
     return changed;
   }
 

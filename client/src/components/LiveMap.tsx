@@ -10,7 +10,7 @@ import { pushDialog } from '../lib/dialogStack';
 import { keepPressOffMap } from '../lib/markerPress';
 import { chooseBusMarker, enableBusMarkerKeys } from '../lib/mapMarkerSelection';
 import { STATUS_LABEL, type BusLive, type TrackingStatus } from '@campusbus/shared';
-import { ROUTE_COLORS, SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, stopsSignature, type GeoPoint } from '../lib/mapGeometry';
+import { ROUTE_COLORS, SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, escapeHtml, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, stopsSignature, type GeoPoint } from '../lib/mapGeometry';
 
 export interface MapStop {
   position?: number;
@@ -38,8 +38,6 @@ export function confirmedMapBus(bus: BusLive | null, status: TrackingStatus): Ma
     tracking: { tripId: bus.tripId, version: bus.version }
   };
 }
-
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export interface StopPinEditor {
   target: number;
@@ -132,7 +130,8 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
     const bus = busesRef.current.find((b) => b.id === cameraBusId);
     if (map && bus && isValidPoint(bus.lat, bus.lng)) {
       if (operational) manualView.current = true;
-      if (operational) map.panTo([bus.lat, bus.lng], { animate: false });
+      if (map.getZoom() < 12) map.setView([bus.lat, bus.lng], 15, { animate: !operational });
+      else if (operational) map.panTo([bus.lat, bus.lng], { animate: false });
       else map.panTo([bus.lat, bus.lng]);
     }
   };
@@ -156,10 +155,16 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
     fittedRef.current = false;
     firstFocus.current = null;
     manualView.current = false;
-    map.on('dragstart', () => {
+    const pauseFollow = () => {
       if (operational) manualView.current = true;
       setFollow(false);
-    });
+    };
+    map.on('dragstart', pauseFollow);
+    map.on('dblclick', pauseFollow);
+    const preserveTouch = (event: TouchEvent) => {
+      if (event.touches.length >= 2) pauseFollow();
+    };
+    container.addEventListener('touchstart', preserveTouch, { passive: true });
     const preserveCamera = (event: Event) => {
       if (event.type === 'click' && !(event.target instanceof Element && event.target.closest('.leaflet-control-zoom'))) return;
       if (event instanceof KeyboardEvent && !['+', '-', '=', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
@@ -180,6 +185,7 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
     observer?.observe(container);
     return () => {
       observer?.disconnect();
+      container.removeEventListener('touchstart', preserveTouch);
       container.removeEventListener('wheel', preserveCamera);
       container.removeEventListener('click', preserveCamera);
       container.removeEventListener('keydown', preserveCamera);

@@ -21,7 +21,10 @@ export function forecastDetail(bus: BusLive, stop: StopForecast) {
 export function stopArrival(bus: BusLive, status: TrackingStatus, position = bus.nextStopIndex) {
   if (!bus.tripActive) return 'No active trip';
   if (atStop(bus, status, position)) return 'At stop';
-  if (position < bus.nextStopIndex) return 'Already passed';
+  if (position < bus.nextStopIndex) {
+    if (!bus.completed && status !== 'LIVE' && position === bus.nextStopIndex - 1) return 'Last reached · signal unavailable';
+    return 'Already passed';
+  }
   if (bus.completed) return 'Route complete';
   if (status === 'OFFLINE') return 'Offline · No reliable ETA';
   if (status === 'STALE' || bus.forecastState === 'stale') return 'Last known GPS · ETA unavailable';

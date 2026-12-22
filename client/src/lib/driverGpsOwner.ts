@@ -25,7 +25,26 @@ export function startDriverGpsLease(
     const { signal } = controller;
     if (!locks) {
       // Still cancel on hide/release in browsers without the Locks API.
-      setLease({ id: tripId, status: 'owner', signal });
+      setLease({ id: tripId, status: 'checking' });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const bounded = new Promise<'timeout'>((resolve) => {
+        timer = setTimeout(() => resolve('timeout'), 5_000);
+        signal.addEventListener('abort', () => resolve('timeout'), { once: true });
+      });
+      void Promise.race([
+        getSequence(tripId, signal).catch(() => undefined),
+        bounded
+      ]).then((lastSeq) => {
+        clearTimeout(timer);
+        if (signal.aborted) return;
+        if (lastSeq === null) {
+          stop();
+          return;
+        }
+        setLease(typeof lastSeq === 'number'
+          ? { id: tripId, status: 'owner', lastSeq, signal }
+          : { id: tripId, status: 'owner', signal });
+      });
       return;
     }
     const delayed = setTimeout(() => setLease({ id: tripId, status: 'standby' }), 500);
@@ -41,7 +60,11 @@ export function startDriverGpsLease(
       // Read the current sequence after acquiring ownership, not when joining
       // the queue. Do not send the first fix using a previous tab's snapshot.
       const lastSeq = await getSequence(tripId, signal);
-      if (signal.aborted || lastSeq === null) return;
+      if (signal.aborted) return;
+      if (lastSeq === null) {
+        stop();
+        return;
+      }
       setLease({ id: tripId, status: 'owner', lastSeq, signal });
       if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
     });
