@@ -68,7 +68,7 @@ function StopEntry({ stop, label, disabled, autoLookup, update, intermediate, pi
     {stop.selectedPlace && <p role="status">Selected: {stop.selectedPlace} ({stop.lat}, {stop.lng}).</p>}
     {stop.address && <p role="status">{stop.address}</p>}
     {import.meta.env.VITE_FIELD_SURVEY === 'true' && !demo && !disabled && (
-      <StopSurvey key={JSON.stringify([stop.key, stop.name, stop.lat, stop.lng])} confirm={(lat, lng) => {
+      <StopSurvey key={JSON.stringify([stop.key, stop.lat, stop.lng])} confirm={(lat, lng) => {
         clearSearch();
         setManual(true);
         update({ key: stop.key, name: stop.name, lat, lng });

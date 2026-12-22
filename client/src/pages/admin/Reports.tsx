@@ -82,7 +82,7 @@ export function ReportsPage() {
                 {current.fleet.gpsAvailabilityPct !== null ? `${current.fleet.gpsAvailabilityPct}%` : 'No active buses'}
               </dd>
               <dd className="admin-muted">
-                {current.fleet.activeBuses} active of {current.fleet.totalBuses} buses have a recent GPS fix right now. {current.fleet.disabledBuses} disabled.
+                {current.fleet.activeBuses} enabled of {current.fleet.totalBuses} buses ({current.fleet.disabledBuses} disabled). {current.fleet.busesWithFixInWindow} had a fix in the last {current.windowDays} days.
               </dd>
             </div>
             <div className="admin-card admin-stat">

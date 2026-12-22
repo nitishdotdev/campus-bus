@@ -15,6 +15,7 @@ export function ChatReports() {
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   async function resolve(id: number, hide: boolean) {
+    if (busy) return;
     setBusy(true);
     setNotice(null);
     try {
@@ -29,7 +30,11 @@ export function ChatReports() {
   }
   return (
     <section className="admin-page admin-management">
-      <PageHeader title="Chat reports" lead="Review flagged messages before hiding them from a trip chat." />
+      <PageHeader
+        title="Chat reports"
+        lead="Review flagged messages before hiding them from a trip chat."
+        actions={<button className="admin-btn" type="button" disabled={list.loading} onClick={() => list.reload()}>{list.loading ? 'Refreshing…' : 'Refresh'}</button>}
+      />
       <AsyncStatus loading={list.loading} error={list.error} empty={list.data?.reports.length === 0}>No open reports.</AsyncStatus>
       {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
       <ul className="admin-incident-list" role="list">

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useBeforeUnload, useBlocker, useLocation, useSearchParams } from 'react-router-dom';
 import { NewRouteBuilder } from '../../components/admin/NewRouteBuilder';
 import { ExistingStopPlaceLookup } from '../../components/admin/StopPlaceLookup';
+import { StopSurvey } from '../../components/admin/StopSurvey';
 import { RoutePreview } from '../../components/admin/RoutePreview';
 import { checkStops, type StopDraft, type PositionedStop } from '../../lib/routeStops';
 import { AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, useFocusTarget, type AdminNoticeMessage } from '../../components/admin/adminShared';
@@ -383,6 +384,17 @@ export function RoutesPage() {
                         <label htmlFor={`stop-lng-${i}`}>Longitude</label>
                         <input id={`stop-lng-${i}`} inputMode="decimal" required value={s.lng} onChange={(e) => updateStop(i, 'lng', e.target.value)} />
                       </div>
+                      {import.meta.env.VITE_FIELD_SURVEY === 'true' && saving === null && (
+                        <StopSurvey
+                          key={`${route.id}-${s.id != null ? `id-${s.id}` : `idx-${i}`}-${s.lat}-${s.lng}`}
+                          confirm={(lat, lng) => {
+                            if (saving !== null || drafts[i] !== s) return;
+                            setDrafts((previous) => previous.map((row, j) => j === i && row === s
+                              ? { ...row, lat, lng } : row));
+                            setEditorMsg({ tone: 'success', text: `Surveyed coordinates captured for stop ${i + 1}. Save stops to apply.` });
+                          }}
+                        />
+                      )}
                       <div className="admin-row-actions">
                         <button className="admin-btn" type="button" aria-pressed={pinIndex === i} onClick={() => {
                           setPin(s);
@@ -550,6 +562,9 @@ function ServiceNoticeForm({ route }: { route: RouteRow }) {
           scheduleId: Number(schedule), date, status, note: note.trim() || undefined
         });
         setFeedback({ text: status === 'clear' ? 'Service notice cleared.' : 'Service notice published.' });
+        setNote('');
+        setDate('');
+        if (status === 'clear') setStatus('delayed');
       } catch (error) {
         setFeedback({ text: failureText(error), error: true });
       } finally {
