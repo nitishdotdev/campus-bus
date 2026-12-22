@@ -1,5 +1,49 @@
 # Test report
 
+## Final release-blocker resolution pass (`release/campusbus-prod-readiness`, after `1da19bb`)
+
+Date: 2026-12-22. Reopened from draft PR #92 (`1da19bb5f7e83fa2046aebe9aacf75a0cadb46d9`, which passed GitHub Actions CI run [50997772148](https://github.com/nitishdotdev/campus-bus/actions/runs/50997772148): `verify` 59/574/40/51, 7/7 GPS mutations, `verify:recovery`, 244 Chromium, 3×7 sign-in, 0 vulns; Firefox 244; WebKit 244; Vercel Preview `dpl_3YPnknQJNaR8ZBLLTuaq8CTADTrc` `READY`).
+
+### Fixes implemented in this pass
+
+- **Migration `042` true least-privilege fix ([`042_eta_least_privilege_and_perf.sql`](server/migrations/042_eta_least_privilege_and_perf.sql)):** testing with a non-owner `cb_tenant_test` role having **zero** `public.*` table grants caught `42501: permission denied for table trip_stop_arrivals` in `SECURITY INVOKER` `live_bus_projection_cached` / `_v2`. Both functions are now `SECURITY DEFINER SET search_path = pg_catalog` with fail-closed non-null `campus_tenant.college_id()` checks and explicit `b.college_id` filtering on both fast and slow paths. Added regression test in `server/test/release-hardening.test.ts` (5/5 passed).
+- **Four-dashboard functional audit fixes:** fixed misleading GPS availability wording in `client/src/pages/admin/Reports.tsx`, removed `stop.name` from `StopSurvey`'s `key` in `NewRouteBuilder.tsx` (preventing discarded readings while typing), added measured `±X m`/age diagnostics and 5 s clock-skew tolerance in `StopSurvey.tsx`, mounted `StopSurvey` in the existing-route editor (`client/src/pages/admin/Routes.tsx`) behind `VITE_FIELD_SURVEY=true`, cleared `ServiceNoticeForm` drafts on save, added manual refresh + double-click guard to `ChatReports.tsx`, and marked `docs/ADMIN_DASHBOARD.md`'s old single-campus selector note superseded.
+- **Documentation & field-test prep:** added [`docs/BACKEND_MEMORY_AND_ARCHITECTURE.md`](docs/BACKEND_MEMORY_AND_ARCHITECTURE.md) and updated [`docs/GPS_REAL_DEVICE_TEST.md`](docs/GPS_REAL_DEVICE_TEST.md) for RKGIT Ghaziabad stop surveying, adaptive GPS cadence, multi-tab GPS standby, and the preview backend status.
+
+### New empirical measurements
+
+- **Backend memory (`node server/dist/index.js`, Node v22.23.5, PG 16.16, `DATABASE_POOL_MAX=10`):** startup **651 ms**; idle **82.99 MiB RSS** (63.56 MiB PSS); normal (12 WS + 100 REST) **148.65 MiB RSS** (129.01 MiB PSS); peak (25 WS + 300 concurrent REST, 300/300 HTTP 200 in 1,023 ms) **167.34 MiB RSS** (**147.62 MiB PSS**), 11 PG connections owned (10 pool + 1 LISTEN). **2.39× below the 400 MiB target.**
+- **Go 1.24.3 minimal HTTP/JSON probe (outside repo):** startup **23 ms**, **6.29 MiB RSS** (6 threads). Rewrite **deferred** (no memory blocker; preserves shared TS domain logic and security parity).
+- **Migration `042` locking & `SECURITY DEFINER` benchmark (50,000 `trip_stop_arrivals` / 15 MB + 10,000 `audit_events` / 2.1 MB):** total runtime **430 ms**, concurrent `SELECT` **11 ms**, concurrent `INSERT` **8 ms**, repeat migrate applied **0**, **11/11** cross-tenant / direct-helper / DDL / NULL-context checks passed (`42501` or `0 rows`).
+- **200-stop synthetic ETA benchmark after `042` `SECURITY DEFINER` update (`after-042-secdef`):**
+
+| Workload | Baseline (`1f80998`) | After `042` (`secdef`) | Delta |
+| --- | ---: | ---: | --- |
+| `cold` `getBusLive` | 60.87 ms / 12,332 B | 57.64 ms / 12,385 B | −5.3% ms |
+| `warm40_incl_update` (p50 / p95 / bytes) | 12.65 / 16.04 ms / 318,721 B | 4.22 / 7.94 ms / 92,241 B | −66.6% p50, −50.5% p95, −71.1% bytes |
+| `warm10_pure` (p50 / p95 / avg bytes) | 12.72 / 14.30 ms / 7,755 B | 3.86 / 6.10 ms / 2,093 B | −69.7% p50, −57.3% p95, −73.0% bytes |
+| `advance20_incl_update` (p50 / p95 / bytes) | 12.73 / 14.38 ms / 155,909 B | 5.57 / 11.66 ms / 48,621 B | −56.2% p50, −18.9% p95, −68.8% bytes |
+| `advance10_pure` (p50 / p95 / avg bytes) | 12.62 / 16.53 ms / 7,069 B | 5.05 / 6.13 ms / 2,128 B | −60.0% p50, −62.9% p95, −69.9% bytes |
+| `allFix40` (p50 / p95 / bytes) | 12.79 / 15.30 ms / 319,445 B | 3.62 / 5.43 ms / 106,169 B | −71.7% p50, −64.5% p95, −66.8% bytes |
+| `fleetSetupSummary20` (p50 / p95 / avg bytes) | 8.70 / 16.53 ms / 4,571 B | 3.50 / 6.89 ms / 1,383 B | −59.8% p50, −58.3% p95, −69.7% bytes |
+| `studentFleetRows10` (p50 / p95 / avg bytes) | 84.26 / 92.38 ms / 13,705 B | 4.62 / 7.75 ms / 3,020 B | −94.5% p50 (18.2×), −91.6% p95, −78.0% bytes |
+
+### Live read-only infrastructure probes (2026-12-22)
+
+- **Production frontend (`https://mycampusbus.vercel.app`):** `/` HTTP `200` (CSP, HSTS, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, `Permissions-Policy`, canonical `Link`); unknown route HTTP `404` (`404.html`, `X-Robots-Tag: noindex`). `index.html` lacks `campusbus-revision` meta (older `2e81f44` deploy).
+- **Production backend (`https://campus-bus-klef.onrender.com`):** initial cold-start request timed out (>25 s) / Vercel proxy returned Render `502`. After wakeup: direct `/api/ready` HTTP `200` (`x-campusbus-revision: 2e81f4439d36d17fb407f3df0d0497e6c38d2e57`); proxied `/api/ready` HTTP `200`; proxied `/api/config` HTTP `200` (confirms live `API_PROXY_SECRET` parity without reading values); direct `/api/config` without proxy key HTTP `503 BACKEND_UNAVAILABLE`.
+- **Isolated preview backend (`https://campus-bus-isolated-release-preview.onrender.com/api/ready`):** HTTP `502` with `x-render-routing: no-deploy` (no active deploy).
+- **Vercel env var names (no values read):** Production has `API_PROXY_SECRET`, `CAMPUSBUS_BACKEND_ORIGIN`, `VITE_SOCKET_URL`. PR #92 branch (`release/campusbus-prod-readiness`) has no branch-scoped preview env vars yet.
+- **GitHub CodeQL default setup (`dynamic/github-code-scanning/codeql`, id `451964964`):** `configured` & `active` for `actions`, `javascript`, `javascript-typescript`, `typescript`; passed on PR #90 (`50518262481`) and PR #91 (`50580269088`) and `main` (`50752542698`). Did not emit a check on initial PR #92 push `1da19bb`; `code-scanning/alerts` API returned HTTP `403` for this integration token.
+
+### Local gates run on this revision
+
+- `npm run lint`: pass (0 errors, 0 warnings); `npm run typecheck`: pass; `npm run build`: pass (`index-*.js` 438.02 kB / 137.18 kB gzip).
+- `server/test/release-hardening.test.ts`: 5/5 passed (new zero-`public.*`-grant test); `eta-cache.test.ts` (5/5), `migrations.test.ts` (4/4), `rollback-compatibility.test.ts` (10/10) passed prior to the `SAVEPOINT` teardown-only edit.
+- `scripts/*.test.mjs`: 40/40 passed. `client/src/` unit tests: 8 files / 51 passed.
+- `npm run verify:recovery`: pass (44/44 tables match in row count and content fingerprint; tamper rollback + repeat restore OK).
+- `npm run audit` and `npm audit`: 0 vulnerabilities.
+
 ## Production-readiness release candidate (`release/campusbus-prod-readiness`, based on PR #91 `1f80998`)
 
 Date: 2026-12-22. Branch builds directly on PR #91 (`1f809982a24d95d5f7f13459b626910020ac9c27`, a strict descendant of `main` `2e81f44` and PR #90 `571cecc`). All local checks ran against Node 22, PostgreSQL 16.16 (local Docker), and Playwright browsers (`chromium-1248`, `firefox-1555`, `webkit-2370`).

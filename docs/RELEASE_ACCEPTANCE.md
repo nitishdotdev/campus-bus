@@ -5,14 +5,28 @@ phases, the Super Admin parent, and the overnight release brief. Record an exact
 candidate SHA, dated receipts and the environment for every gate. A passing older
 revision is evidence, not clearance for a different revision.
 
-**Decision: NO-GO for immediate production merge (Engineering RC Ready for Draft PR Review).**
-As of 2026-12-22 (`release/campusbus-prod-readiness`, based on PR #91 `1f80998` and PR #90 `571cecc` above `main` `2e81f44`), local engineering, security hardening, migration `042_eta_least_privilege_and_perf.sql`, recovery drill (44/44 tables), 200-stop ETA/bandwidth benchmarks (all warm/advance p95 `5.73–13.19 ms`, bytes down `66.8–78.0%`), Chromium E2E, and 3× sign-in stability checks pass (see [TEST_REPORT.md](../TEST_REPORT.md)). Production merge and deployment remain **NO-GO** until:
+**Decision: NO-GO for production release (Engineering milestone on PR #92; external/architectural blockers remain).**
+As of 2026-12-22 (`release/campusbus-prod-readiness`, PR #92; incorporates PR #90 `571cecc` and PR #91 `1f80998` above `main` `2e81f44`). See [TEST_REPORT.md](../TEST_REPORT.md) and [BACKEND_MEMORY_AND_ARCHITECTURE.md](BACKEND_MEMORY_AND_ARCHITECTURE.md) for raw evidence.
 
-1. Hosted CI (`verify`, `browsers (firefox)`, `browsers (webkit)`), `CodeQL`, and Vercel Preview pass on the exact pushed release-candidate SHA.
-2. `PASSWORD_RECOVERY_KEY` (dedicated 32+ char secret) is set on Render production before cutover if transactional email is enabled (fail-closed `503 PASSWORD_RECOVERY_NOT_CONFIGURED` otherwise).
-3. Matching Render/Vercel `API_PROXY_SECRET`, Neon TLS/pooling budget (`DATABASE_POOL_MAX`), and rollback compatibility are confirmed by an operator with Render/Neon access.
-4. Physical-device mobile GPS field testing (`docs/GPS_REAL_DEVICE_TEST.md`) is completed or explicitly accepted as a post-launch pilot gate.
-5. Explicit final user approval is granted to merge and deploy to production.
+### Eight-axis release readiness verdict
+
+| Axis | Target | Measured result | Evidence | Status |
+| --- | --- | --- | --- | --- |
+| **Functional** | All 4 dashboards work end-to-end; no fake/broken controls | All routes match nav 1:1; 3 P1 & 3 P2 audit issues fixed (`Reports.tsx`, `NewRouteBuilder.tsx`, `StopSurvey.tsx`, `Routes.tsx`, `ChatReports.tsx`); 244×3 E2E passed on `1da19bb` (re-running on new SHA via CI) | `TEST_REPORT.md`, CI run `50997772148` | **PASS** |
+| **Architecture** | Single-process consolidation; Go-native feasibility assessed | 1 Node 22 process (`651 ms` startup); Go 1.24 probe (`23 ms`, `6.29 MiB`); rewrite deferred (no blocker; preserves `@campusbus/shared` TS invariants) | `docs/BACKEND_MEMORY_AND_ARCHITECTURE.md` | **PASS** |
+| **Performance** | Peak RAM ≤ 400 MiB; 200-stop ETA p95 < 20 ms; bytes ≤ baseline | Peak **167.34 MiB RSS / 147.62 MiB PSS** (2.39× below cap); all warm/advance ETA p95 **5.43–11.66 ms**; wire bytes **−66.8% to −78.0%**; `studentFleetRows` **18.2×** faster p50 | `TEST_REPORT.md`, `bench-memory.mjs`, `bench-eta.ts` | **PASS** |
+| **Security** | 0 critical/high vulns; CodeQL; MFA lockout; `PASSWORD_RECOVERY_KEY`; WS limits | 0 critical/high audit findings; `npm audit` 0 vulns; CodeQL **default setup configured/active** (passed PR #90/#91, `main`; awaiting check on PR #92 final SHA; alerts API `403` for token) | `docs/SECURITY_AUDIT.md`, `release-hardening.test.ts`, GitHub API | **PARTIAL (CodeQL alerts API 403 / awaiting PR #92 scan)** |
+| **Database** | Migration `042` lock/rollback/abuse safe; 3-tier DB roles; identity transfers | Mig `042`: **430 ms** on 50k arrivals + 10k audits (`11 ms` SELECT, `8 ms` INSERT); 11/11 `SECURITY DEFINER` + zero-`public.*`-grant checks PASS; recovery **44/44 tables**. **Gaps:** separate Neon runtime/platform credentials & global identity/campus-membership transfer schema **not implemented** | `release-hardening.test.ts`, `verify:recovery`, `BACKEND_MEMORY_AND_ARCHITECTURE.md` | **BLOCKED (3-tier Neon creds & membership transfers pending)** |
+| **Infrastructure** | Matching FE/BE SHA, TLS, `API_PROXY_SECRET`, `PASSWORD_RECOVERY_KEY`, 404, preview backend | Prod FE `mycampusbus.vercel.app` `/` 200 + unknown route **404** + headers OK. Prod BE `campus-bus-klef.onrender.com` awake on `2e81f44` (`API_PROXY_SECRET` parity confirmed via proxied `/api/config` 200; direct 503), sleeps on free tier. Preview BE `campus-bus-isolated-release-preview.onrender.com` returns `502 no-deploy`. No Render/Neon creds in VM. | Live `curl` probes, Vercel MCP | **BLOCKED (Render/Neon access, `PASSWORD_RECOVERY_KEY`, preview BE down)** |
+| **Physical GPS** | Real Android/iOS field test around RKGIT, Ghaziabad with surveyed stops | `StopSurvey` enabled in both route builders (`VITE_FIELD_SURVEY=true`), diagnostic errors + 5 s skew added; physical phones + preview backend not yet run | `docs/GPS_REAL_DEVICE_TEST.md` | **BLOCKED (physical test NOT EXECUTED)** |
+| **Production release** | All axes PASS + explicit approval | External Render/Neon, CodeQL alerts review, 3-tier DB/identity gaps, physical GPS, and user approval pending | This document | **NO-GO** |
+
+### Shortest manual actions required from operator
+
+1. **Render & Neon:** confirm `DATABASE_POOL_MAX=10`, verified TLS, pre-migration backup, and set dedicated **`PASSWORD_RECOVERY_KEY`** (32+ chars) on Render production before cutover. Confirm whether to provision separate `migration_owner` / `tenant_runtime` / `platform_runtime` Neon roles now or defer.
+2. **Protected preview for RKGIT physical testing:** deploy PR #92 SHA to an isolated Render preview service with its own Neon DB, add branch-scoped Vercel Preview env vars (`CAMPUSBUS_BACKEND_ORIGIN`, `VITE_SOCKET_URL`, `API_PROXY_SECRET`, `VITE_FIELD_SURVEY=true`), update `client/vercel.json` CSP with the branch alias, rebuild preview, and execute [`GPS_REAL_DEVICE_TEST.md`](GPS_REAL_DEVICE_TEST.md).
+3. **CodeQL alerts:** inspect GitHub Security → Code scanning (token returned HTTP `403` for alerts API) and confirm zero open high/critical alerts on PR #92's final SHA.
+4. **Release decision:** confirm whether global identity / campus-membership transfer is deferred to a post-launch epic, confirm PR #92 supersedes PR #90/#91 (do not merge #90/#91 separately), and explicitly approve any production merge/deploy.
 
 Do not use temporary integration PRs (#36) as merge vehicles.
 
@@ -28,7 +42,7 @@ Do not use temporary integration PRs (#36) as merge vehicles.
 | Dependency/security, abuse prevention, cookies and headers | Dependency audit and built source-map checks; auth/CSRF, role and socket regressions | Audit baseline PASS; complete source/history secret and targeted production configuration review remains open |
 | Integrity, migration and recovery | Additive 026–028, PostgreSQL CI and restoration drill | Isolated baseline PASS; verify backup and non-destructive rollout/recovery against the intended target before promotion |
 | Responsive UI, contrast, navigation, keyboard and touch | Existing viewport and accessibility specs, fleet selection cases | Automated baseline PASS for covered cases; wider manual viewport/device and WCAG review remains open |
-| Public routes and public error routing | Built public pages and public navigation; Vercel routes; release smoke script | Current production FAIL: unknown public routes return HTTP 200. The pre-FAQ launch draft passed true HTTP 404 in protected Preview at `5204c4b`; repeat on final candidate |
+| Public routes and public error routing | Built public pages and public navigation; Vercel routes; live read-only probe | PASS (live probe 2026-12-22): unknown public route on `mycampusbus.vercel.app` returned HTTP 404 (`404.html`, `X-Robots-Tag: noindex`) |
 | Privacy, terms, conduct and contact/grievance | Existing policies and help surface; check against runtime data inventory | BLOCKED until ownership/contact, retention, operational responsibilities and final policy wording are confirmed |
 | Cookie preferences and analytics | Inventory essential cookies and browser storage; do not load optional providers without recorded consent | Not yet verified as a complete consent/analytics gate |
 | Public discoverability and performance | Canonicals, metadata, robots and sitemap baseline; verify rendered HTML, structured data, previews and performance after functionality | Incomplete; no indexing, analytics, rich-result, or field performance claims |

@@ -26,6 +26,16 @@ Confirm that a driver's phone on a real road, in a real bus:
 - Phone settings: precise location on; battery saver off for the test; screen kept on for the trip.
 - A way to log times (a paper log or a spreadsheet).
 
+### Pre-test setup for RKGIT, Ghaziabad (protected preview)
+
+1. **Protected preview URL (PR #92):** Vercel builds `release/campusbus-prod-readiness` at its protected branch alias (`campus-bus-yjtp-git-release-campus-20ee91-nitishsolves-projects.vercel.app`, SSO-protected).
+2. **Backend blocker (verify before field day):** On 2026-12-22, `https://campus-bus-isolated-release-preview.onrender.com/api/ready` returned Render `HTTP 502` (`x-render-routing: no-deploy`), and PR #92 has no branch-scoped Vercel preview env vars yet. Before running field tests on phones, an operator must deploy the PR #92 SHA to an isolated Render preview service with its own Neon branch/database, set branch-scoped Vercel Preview variables (`CAMPUSBUS_BACKEND_ORIGIN`, `VITE_SOCKET_URL`, `API_PROXY_SECRET`, `VITE_FIELD_SURVEY=true`), add that branch alias to `client/vercel.json` CSP, and rebuild the preview. Never point a preview at production.
+3. **Isolated test accounts (one per role):** provision fresh test accounts inside the isolated preview college (Student, Driver, College Admin, Super Admin). Never use real student accounts or production data.
+4. **Replace placeholder UNVERIFIED stops with real surveyed coordinates:** with `VITE_FIELD_SURVEY=true` on the preview build, open **College Admin → Routes & Stops** (either **Create route** or the existing-route editor) on a phone standing outdoors at each RKGIT stop, tap **Capture stop GPS** (requires `≤ 20 m` accuracy and `≤ 10 s` age; displays exact `±X m` and age if rejected), inspect the map pin, tap **Confirm stop coordinates**, and tap **Save stops**.
+5. **Known mobile runtime behaviors to observe:**
+   - **Adaptive GPS cadence (`driverCadence.ts`):** sends faster while moving (down to ~5 s) and backs off up to ~15 s when stationary, on low battery, or on slow (`2g`) connections.
+   - **Single-tab GPS ownership (`driverGpsOwner.ts`):** if two tabs open for the same driver session, the second tab enters standby instead of duplicating GPS streams. Keep one foreground tab active.
+
 ## Procedure
 
 ### A. Permission and first fix
