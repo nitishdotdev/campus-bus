@@ -225,7 +225,7 @@ export async function listColleges(db: Queryable, query: CollegeListQuery) {
   params.push(query.limit, query.offset);
   const { rows } = await db.query<CollegeRow & { member_count: number; bus_count: number; active_trips: number; total: number }>(
     `SELECT c.id, c.slug, c.name, c.status, c.public_student_enrollment, c.status_reason, c.status_changed_at, c.suspended_at, c.archived_at, c.created_at,
-            (SELECT count(*)::int FROM users u WHERE u.college_id = c.id) AS member_count,
+            (SELECT count(*)::int FROM users u WHERE u.college_id = c.id AND u.membership_ended_at IS NULL) AS member_count,
             (SELECT count(*)::int FROM buses b WHERE b.college_id = c.id AND b.archived_at IS NULL) AS bus_count,
             (SELECT count(*)::int FROM trips t WHERE t.college_id = c.id AND t.status = 'active') AS active_trips,
             count(*) OVER ()::int AS total
@@ -266,10 +266,10 @@ export async function collegeDetail(db: Queryable, collegeId: number) {
   const [counts, history] = await Promise.all([
     db.query<{ members: number; admins: number; drivers: number; students: number; buses: number; routes: number; active_trips: number; open_incidents: number }>(
       `SELECT
-         (SELECT count(*)::int FROM users WHERE college_id = $1) AS members,
-         (SELECT count(*)::int FROM users WHERE college_id = $1 AND role = 'admin') AS admins,
-         (SELECT count(*)::int FROM users WHERE college_id = $1 AND role = 'driver') AS drivers,
-         (SELECT count(*)::int FROM users WHERE college_id = $1 AND role = 'student') AS students,
+         (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND college_id = $1) AS members,
+         (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND college_id = $1 AND role = 'admin') AS admins,
+         (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND college_id = $1 AND role = 'driver') AS drivers,
+         (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND college_id = $1 AND role = 'student') AS students,
          (SELECT count(*)::int FROM buses WHERE college_id = $1 AND archived_at IS NULL) AS buses,
          (SELECT count(*)::int FROM routes WHERE college_id = $1) AS routes,
          (SELECT count(*)::int FROM trips WHERE college_id = $1 AND status = 'active') AS active_trips,

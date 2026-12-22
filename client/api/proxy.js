@@ -103,7 +103,9 @@ export default async function proxy(req, res) {
     const backend = new URL(process.env.CAMPUSBUS_BACKEND_ORIGIN ?? '');
     // A preview must never inherit production's API or forward its cookies there.
     if (process.env.VERCEL_ENV === 'preview' &&
-        backend.origin !== 'https://campus-bus-isolated-release-preview.onrender.com') {
+        backend.origin !== (process.env.VERCEL_GIT_COMMIT_REF === 'release/campusbus-prod-readiness'
+        ? 'https://campusbus-pr92-ghaziabad.onrender.com'
+        : 'https://campus-bus-isolated-release-preview.onrender.com')) {
       return sendError(res, 503, 'BACKEND_UNAVAILABLE', 'The isolated preview backend is not configured.');
     }
     const secret = process.env.API_PROXY_SECRET;

@@ -7,6 +7,7 @@ import pg from 'pg';
 import { io, type Socket } from 'socket.io-client';
 import { loadConfig, type Config } from '../src/config.js';
 import { createPool } from '../src/db.js';
+import { testRuntime } from './runtimeRoles.js';
 import { createApp } from '../src/app.js';
 import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
 import { migrate } from '../src/cli/migrate.js';
@@ -34,6 +35,7 @@ const NEW_ADMIN = 'new-admin@platform.test';
 
 let config: Config;
 let db: ReturnType<typeof createPool>;
+let runtime: Awaited<ReturnType<typeof testRuntime>>;
 let hub: LiveHub;
 let server: Server;
 let base: string;
@@ -135,10 +137,11 @@ beforeAll(async () => {
   });
   db = createPool(config);
   const httpServer = createServer();
-  hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins });
+  runtime = await testRuntime(db, TEST_DB);
+  hub = attachRealtime(httpServer, { db: runtime.db, allowedOrigins: config.appOrigins });
   const app = createApp({
     config,
-    db,
+    db: runtime.db,
     hub,
     releaseRevision,
     limits: {
@@ -197,6 +200,7 @@ afterAll(async () => {
   vi.unstubAllGlobals();
   await hub.close();
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  await runtime.close();
   await db.end();
 });
 
@@ -651,6 +655,80 @@ describe('platform fleet authorization and realtime', () => {
     return socket.timeout(2000).emitWithAck('platform:fleet:subscribe', {});
   }
 
+  it('creates a fresh student membership and preserves the original campus favorites', async () => {
+    const email = 'moving-student@platform.test';
+    const [{ id }] = await sql(
+      "INSERT INTO users (email, recovery_email_verified_address, full_name, role, password_hash) VALUES ($1, $1, 'Moving student', 'student', $2) RETURNING id",
+      [email, await hashPassword(PASSWORD)]);
+    await sql("INSERT INTO saved_routes(user_id, route_id) SELECT $1, id FROM routes WHERE code='T1'", [id]);
+    const owner = await platformSession(OWNER);
+    const student = await collegeLogin(email, 'student');
+    const body = { email, collegeId: collegeIds.north, reason: 'Confirmed campus change' };
+    const url = path + '/users/' + id + '/transfer';
+    expect((await call('POST', url, { ...owner, body: { ...body, role: 'admin' } })).status).toBe(400);
+    const result = await call('POST', url, { ...owner, body });
+    expect(result.status).toBe(201);
+    expect((await call('GET', '/api/auth/me', student)).status).toBe(401);
+    const next = await collegeLogin(email, 'student');
+    expect((await call('GET', '/api/auth/me', next)).body.user.id).toBe(result.body.userId);
+    expect(await sql('SELECT user_id FROM saved_routes WHERE user_id IN ($1, $2)', [id, result.body.userId])).toEqual([{ user_id: id }]);
+    expect((await call('GET', path + '/users?q=' + email, owner)).body.items.map((user: { id: number }) => user.id))
+      .toEqual([result.body.userId]);
+  });
+
+  it('transfers a verified driver exactly once, retaining history and revoking all old access', async () => {
+    const email = 'moving-driver@platform.test';
+    const [{ id }] = await sql(
+      "INSERT INTO users (email, full_name, role, password_hash) VALUES ($1, 'Moving driver', 'driver', $2) RETURNING id",
+      [email, await hashPassword(PASSWORD)]);
+    const [{ id: bus }] = await sql("INSERT INTO buses(code, capacity) VALUES ('M-1', 40) RETURNING id");
+    const [{ id: route }] = await sql("INSERT INTO routes(code,name) VALUES ('M-1','Move') RETURNING id");
+    const [{ id: assignment }] = await sql('INSERT INTO assignments(driver_id,bus_id,route_id) VALUES ($1,$2,$3) RETURNING id', [id, bus, route]);
+    const [{ id: trip }] = await sql(
+      "INSERT INTO trips(assignment_id, driver_id,bus_id,route_id,source,status) VALUES ($1,$2,$3,$4,'simulated','active') RETURNING id",
+      [assignment, id, bus, route]);
+    await sql('INSERT INTO bus_live(bus_id,route_id,trip_id,trip_active) VALUES ($1,$2,$3,true)', [bus, route, trip]);
+    const owner = await platformSession(OWNER);
+    const driver = await collegeLogin(email, 'driver');
+    const endpoint = path + '/users/' + id + '/transfer';
+    const body = { email, collegeId: collegeIds.north, reason: 'Confirmed new campus', endActiveTrips: true };
+    const transfer = (overrides = {}) => call('POST', endpoint, { ...owner, body: { ...body, ...overrides } });
+    expect((await call('POST', endpoint, { ...driver, body })).status).toBe(403);
+    expect((await call('POST', endpoint, { ...await platformSession(OWNER, null), body })).status).toBe(403);
+    expect((await transfer()).body.error.code).toBe('VERIFICATION_REQUIRED');
+    await sql('UPDATE users SET recovery_email_verified_address=email WHERE id=$1', [id]);
+    expect((await transfer({ email: STUDENT })).body.error.code).toBe('VERIFICATION_REQUIRED');
+    expect((await transfer({ collegeId: collegeIds.paused })).body.error.code).toBe('COLLEGE_NOT_ACTIVE');
+    expect((await transfer({ endActiveTrips: false })).body.error.code).toBe('ACTIVE_TRIPS');
+    const socket = await openSocket((await call('POST', '/api/auth/socket-ticket', driver)).body.ticket);
+    try {
+      const disconnected = new Promise(resolve => socket.once('disconnect', resolve));
+      const results = await Promise.all([transfer(), transfer()]);
+      expect(results.map(r => r.status).sort()).toEqual([201, 404]);
+      const result = results.find(r => r.status === 201)!.body;
+      expect(result).toMatchObject({ endedTrips: 1, releasedAssignments: 1, revokedSessions: 1 });
+      await disconnected;
+      expect((await call('GET', '/api/auth/me', driver)).status).toBe(401);
+      expect((await call('POST', path + '/users/' + id + '/status', { ...owner, body: { status: 'active' } })).status).toBe(404);
+      expect(await sql('SELECT status, driver_id, end_reason FROM trips WHERE id=$1', [trip]))
+        .toEqual([{ status: 'ended', driver_id: id, end_reason: 'administrative' }]);
+      expect(await sql('SELECT trip_active, route_id FROM bus_live WHERE bus_id=$1', [bus]))
+        .toEqual([{ trip_active: false, route_id: null }]);
+      expect(await sql('SELECT id, identity_root_id, college_id FROM users WHERE email=$1', [email]))
+        .toEqual([{ id: result.userId, identity_root_id: id, college_id: collegeIds.north }]);
+      expect(await sql("SELECT id FROM audit_events WHERE action LIKE 'platform.membership_%' AND meta->>'previousUserId'=$1", [String(id)])).toHaveLength(2);
+      const next = await collegeLogin(email, 'driver');
+      expect((await call('GET', '/api/auth/me', next)).body.user.id).toBe(result.userId);
+      const back = await call('POST', path + '/users/' + result.userId + '/transfer', { ...owner, body: { ...body, collegeId: collegeIds.existing } });
+      expect(back.status).toBe(201);
+      expect(back.body.userId).not.toBe(id);
+      expect(await sql('SELECT identity_root_id FROM users WHERE email=$1', [email])).toEqual([{ identity_root_id: id }]);
+      expect(await sql('SELECT id FROM assignments WHERE driver_id=$1', [back.body.userId])).toEqual([]);
+    } finally {
+      socket.close();
+    }
+  });
+
   it('excludes idle platform sessions from the account directory and detail counts', async () => {
     const owner = await platformSession(OWNER);
     const idle = await platformSession(OPERATOR);
@@ -852,7 +930,7 @@ describe('platform transport operations', () => {
     await expect(sql("UPDATE audit_events SET action = action WHERE action = 'platform.incident_resolved'"))
       .rejects.toThrow('Audit events are append-only');
     expect((await call('GET', platformPath + '/system-health', owner)).body)
-      .toMatchObject({ database: 'reachable', migrationsApplied: 42 });
+      .toMatchObject({ database: 'reachable', migrationsApplied: 44 });
   });
 });
 

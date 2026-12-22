@@ -6,7 +6,8 @@ import { io as ioClient, type Socket } from 'socket.io-client';
 import pg from 'pg';
 import { ROLES, type Role } from '@campusbus/shared';
 import { loadConfig, type Config } from '../src/config.js';
-import { collegeDb, createPool } from '../src/db.js';
+import { collegeDb, collegeDbScope, createPool, openRuntimePools } from '../src/db.js';
+import { testRuntime } from './runtimeRoles.js';
 import { createApp } from '../src/app.js';
 import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
 import { migrate } from '../src/cli/migrate.js';
@@ -28,6 +29,7 @@ const PLATFORM_MFA_KEY_B64 = randomBytes(32).toString('base64');
 
 let config: Config;
 let db: ReturnType<typeof createPool>;
+let runtime: Awaited<ReturnType<typeof testRuntime>>;
 let hub: LiveHub;
 let server: Server;
 let base: string;
@@ -96,10 +98,11 @@ beforeAll(async () => {
   });
   db = createPool(config);
   const httpServer = createServer();
-  hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins });
+  runtime = await testRuntime(db, TEST_DB);
+  hub = attachRealtime(httpServer, { db: runtime.db, allowedOrigins: config.appOrigins });
   const app = createApp({
     config,
-    db,
+    db: runtime.db,
     hub,
     releaseRevision,
     limits: { loginFailuresPerAccount: 5, loginPerIp: 10_000, signupPerIp: 10_000, telemetryPerMinute: 100_000, apiPerMinuteIp: 1_000_000 }
@@ -135,7 +138,44 @@ beforeAll(async () => {
 afterAll(async () => {
   await hub.close();
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  await runtime.close();
   await db.end();
+});
+
+describe('runtime database identities', () => {
+  it('refuses unsafe production bindings before a connection is made', async () => {
+    const production = { ...config, env: 'production' as const };
+    await expect(openRuntimePools(production)).rejects.toThrow('TENANT_DATABASE_URL');
+    await expect(openRuntimePools({ ...production, tenantDatabaseUrl: TEST_DB })).rejects.toThrow('distinct');
+    const cross = new URL(TEST_DB);
+    cross.username = 'tenant_other';
+    cross.pathname = '/different';
+    await expect(openRuntimePools({ ...production, tenantDatabaseUrl: cross.href })).rejects.toThrow('same database');
+  });
+
+  it('separates logins, bounds total pools, blocks re-scoping and denies base table access', async () => {
+    const scoped = collegeDb(runtime.db, 1);
+    const pool = collegeDbScope(scoped)!.pool as pg.Pool;
+    expect(pool.options.max! + runtime.db.options.max!).toBe(10);
+    const tenant = (await scoped.query('SELECT current_user')).rows[0].current_user;
+    const platform = (await runtime.db.query('SELECT current_user')).rows[0].current_user;
+    expect(tenant).not.toBe(platform);
+    expect(() => collegeDb(scoped, 2)).toThrow('Cannot change college scope');
+    for (const statement of [
+      'SELECT * FROM public.users',
+      'SELECT password_hash FROM users',
+      'SELECT token_hash FROM sessions',
+      'SELECT * FROM public.platform_admins',
+      'UPDATE audit_events SET action = action WHERE false',
+      'DELETE FROM public.schema_migrations WHERE false'
+    ]) await expect(scoped.query(statement)).rejects.toMatchObject({ code: '42501' });
+    for (const statement of [
+      'DELETE FROM public.platform_admins WHERE false',
+      'DELETE FROM public.schema_migrations WHERE false',
+      'DELETE FROM public.audit_events WHERE false'
+    ]) await expect(runtime.db.query(statement)).rejects.toMatchObject({ code: '42501' });
+    expect((await pool.query('SELECT * FROM campus_tenant.buses')).rows).toEqual([]);
+  });
 });
 
 describe('health and public surface', () => {

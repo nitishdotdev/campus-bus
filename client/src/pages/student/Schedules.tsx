@@ -1,3 +1,4 @@
+import { formatKolkataDateTime } from '@campusbus/shared';
 import { ServiceNoticeList, useServiceNotices } from '../../components/ServiceNotices';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -26,7 +27,7 @@ export function SchedulesPage() {
   const [filtersOpen, setFiltersOpen] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches
   );
-  const { routes, routesError, savedRoutes, savedRoutesError } = useStudent();
+  const { routes, routesError, cachedAt, savedRoutes, savedRoutesError } = useStudent();
   const fleet = useAccessibleFleet(routes);
   const linked = useApiData<{ trips: LinkedTrip[] }>('/api/scheduled-trips');
   const { reload: reloadLinked, invalidate: invalidateLinked } = linked;
@@ -109,7 +110,10 @@ export function SchedulesPage() {
     <section className="nb-page" aria-labelledby="schedules-title">
       <h1 id="schedules-title" className="nb-page-title">Schedules</h1>
       <p className="nb-muted">All times in IST. Upcoming departures cover the next 14 days.</p>
-      {next && notices.data && !notices.error && <p className="nb-tag nb-tag-yellow">Next published departure · {next.route.name} · {next.offset === 0 ? 'Today' : ISO_DAY_SHORT[(today - 1 + next.offset) % 7]} at {next.schedule.departureTime}{next.offset > 0 && ` · ${dates[next.offset]}`}</p>}
+      {cachedAt !== null && <p role="status" className="nb-alert nb-alert-warn">
+        Cached timetable · Updated {formatKolkataDateTime(cachedAt)} IST. Trips and service changes may be out of date.
+      </p>}
+      {cachedAt === null && next && notices.data && !notices.error && <p className="nb-tag nb-tag-yellow">Next published departure · {next.route.name} · {next.offset === 0 ? 'Today' : ISO_DAY_SHORT[(today - 1 + next.offset) % 7]} at {next.schedule.departureTime}{next.offset > 0 && ` · ${dates[next.offset]}`}</p>}
       <ServiceNoticeList service={notices} routeId={routeFilter ? Number(routeFilter) : undefined} />
       <div className="nb-bus-search" role="search" aria-label="Filter schedules">
         <div className="nb-toolbar nb-toolbar-filters">
@@ -148,7 +152,7 @@ export function SchedulesPage() {
       </div>
       {fleet.error && <p className="nb-alert nb-alert-warn" role="status">Current bus assignments are unavailable.</p>}
       {savedRoutesError && <p className="nb-alert nb-alert-warn" role="status">Saved routes filter is unavailable: {savedRoutesError}</p>}
-      {routesError && <p className="nb-alert nb-alert-error" role="alert">Schedules could not load: {routesError}</p>}
+      {routesError && !routes && <p className="nb-alert nb-alert-error" role="alert">Schedules could not load: {routesError}</p>}
       {linked.error && <p className="nb-alert nb-alert-warn" role="status">Linked trip status is unavailable.</p>}
       {routes === null && !routesError && <p className="nb-loading-line" role="status">Loading schedules…</p>}
       {routes !== null && rows.length === 0 && <p className="nb-empty">No scheduled departures match these filters.</p>}
@@ -165,7 +169,7 @@ export function SchedulesPage() {
               <p>{route.stops[0]?.name ?? 'Origin unpublished'} → {route.stops.at(-1)?.name ?? 'Destination unpublished'}</p>
               {trips.map((trip) => (
                 <p key={trip.id}>
-                  {fleet.buses.find((bus) => bus.busId === trip.busId)?.busCode ?? 'Bus'} · {trip.status === 'active' ? 'Trip in progress' : 'Trip ended'}
+                  {fleet.buses.find((bus) => bus.busId === trip.busId)?.busCode ?? 'Bus'} · {cachedAt !== null ? 'Last reported · ' : ''}{trip.status === 'active' ? 'Trip in progress' : 'Trip ended'}
                   {trip.status === 'active' && <Link className="nb-link-btn" to={p(`/student?route=${route.id}&bus=${trip.busId}#live-panel`)}>View live map</Link>}
                 </p>
               ))}

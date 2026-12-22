@@ -1,5 +1,13 @@
 # Test report
 
+## PR 92 membership and database upgrade
+
+Local PostgreSQL 16 tests passed for 159 integration cases and 39 platform account cases using separate runtime logins. The owner applied 44 migrations. Browser tests use synthetic accounts and simulated fixes. Session caches expire on sign-out or reload.
+
+Run `node scripts/bench-eta.mjs <built-root>` from the repository with a disposable local TEST_DATABASE_URL. The historical script was unavailable. The reconstructed 200-stop, 13-trip workloads on Node 22.23.5 in development single-pool mode transferred 353,729 bytes on both 52fb9b2 and this implementation. After concurrent builds settled, warm and advancing p95 ranged from 5.61 to 14.12 ms. The cold sample took 56.51 ms. Readiness took 499 ms. With 25 subscribers, 300 concurrent requests succeeded in 1,751 ms. Peak RSS including settling reached 138.36 MiB. These measurements exclude hosted cold starts and physical GPS.
+
+Earlier results below refer to their stated revisions.
+
 ## Final release-blocker resolution pass (`release/campusbus-prod-readiness`, after `1da19bb`)
 
 Date: 2026-12-22. Reopened from draft PR #92 (`1da19bb5f7e83fa2046aebe9aacf75a0cadb46d9`, which passed GitHub Actions CI run [50997772148](https://github.com/nitishdotdev/campus-bus/actions/runs/50997772148): `verify` 59/574/40/51, 7/7 GPS mutations, `verify:recovery`, 244 Chromium, 3×7 sign-in, 0 vulns; Firefox 244; WebKit 244; Vercel Preview `dpl_3YPnknQJNaR8ZBLLTuaq8CTADTrc` `READY`).

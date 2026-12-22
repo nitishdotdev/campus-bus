@@ -83,7 +83,8 @@ function RouteDetail({ route }: { route: RouteDto }) {
   const preferences = useApiData<BoardingPreference>('/api/boarding-preference');
   const preferred = preferences.data?.preference;
   const boarding = preferred?.routeId === route.id ? route.stops.find(stop => stop.id === preferred.stopId) : undefined;
-  const live = useLiveBuses({ kind: 'route', routeId: route.id, hideDisabled: true });
+  const { routeCache } = useStudent();
+  const live = useLiveBuses({ kind: 'route', routeId: route.id, hideDisabled: true, routeCache });
   const everConnected = useEverConnected(live.connected);
   const demo = useIsDemo();
   const buses: MapBus[] = useMemo(
@@ -111,7 +112,7 @@ function RouteDetail({ route }: { route: RouteDto }) {
             <Icon name="pin" />
             <h2>Live map</h2>
           </header>
-          {everConnected && !live.connected && <p className="nb-alert nb-alert-warn" role="status">Live updates paused. Showing the last known positions.</p>}
+          {(everConnected || live.loaded && live.buses.length > 0) && !live.connected && <p className="nb-alert nb-alert-warn" role="status">Live updates paused. Showing the last known positions.</p>}
           {live.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
           <LiveMap stops={route.stops} buses={buses} label={`Live map for ${route.name}`}
             operationalTracking={!demo} trackingTargetId={buses.find(bus => bus.status === "LIVE")?.id ?? buses[0]?.id}

@@ -1,7 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { loadConfig } from '../config.js';
 import { createPool } from '../db.js';
 import { isEntrypoint } from '../lib/entry.js';
 
@@ -15,7 +14,7 @@ export async function migrate(
   log = console.log,
   dir: string = migrationsDir
 ): Promise<string[]> {
-  const pool = createPool({ databaseUrl, databaseSsl }, { statementTimeoutMs: 0 });
+  const pool = createPool({ databaseUrl, databaseSsl, databasePoolMax: 1 }, { statementTimeoutMs: 0 });
   const applied: string[] = [];
   const client = await pool.connect();
   try {
@@ -54,8 +53,25 @@ export async function migrate(
 }
 
 if (isEntrypoint(import.meta.url, process.argv[1])) {
-  const config = loadConfig();
-  migrate(config.databaseUrl, config.databaseSsl).catch((err: unknown) => {
+  // The migration job has no API, MFA, or runtime credentials. Local development
+  // may keep using the single disposable database in .env.
+  const owner = process.env.MIGRATION_DATABASE_URL;
+  const local = process.env.NODE_ENV !== 'production' && !process.env.TENANT_DATABASE_URL;
+  const databaseUrl = owner || (local && process.env.DATABASE_URL);
+  if (!databaseUrl) throw new Error('Set MIGRATION_DATABASE_URL in the separate migration job');
+  if (!URL.canParse(databaseUrl)) throw new Error('Invalid database URL');
+  const endpoint = new URL(databaseUrl);
+  if (!['postgres:', 'postgresql:'].includes(endpoint.protocol) || endpoint.searchParams.has('host')) {
+    throw new Error('Use a PostgreSQL connection URL with a single host');
+  }
+  if (endpoint.hostname.includes('-pooler.')) throw new Error('Migrations require a direct database connection');
+  const ssl = process.env.DATABASE_SSL === 'require';
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
+  if (!owner && !loopback) throw new Error('Remote migrations require MIGRATION_DATABASE_URL');
+  if (!ssl && !loopback) {
+    throw new Error('Remote migrations require DATABASE_SSL=require');
+  }
+  migrate(databaseUrl, ssl).catch((err: unknown) => {
     console.error(err instanceof Error ? err.message : err);
     process.exit(1);
   });

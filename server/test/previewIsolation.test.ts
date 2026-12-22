@@ -18,7 +18,7 @@ it('fails before forwarding credentials when a preview inherits the production o
   expect(upstream).not.toHaveBeenCalled();
 });
 
-it('allows the isolated socket only on the three exact isolated preview aliases', async () => {
+it('allows the isolated socket only on the four exact isolated preview aliases', async () => {
   const { readFile } = await import('node:fs/promises');
   type HostMatch = { type: string; value: string };
   type RoutePolicy = {
@@ -35,6 +35,7 @@ it('allows the isolated socket only on the three exact isolated preview aliases'
       .map((route) => route.headers?.['Content-Security-Policy'] ?? '');
   };
   const previews = [
+    'campus-bus-yjtp-git-release-campus-20ee91-nitishsolves-projects.vercel.app',
     'campus-bus-yjtp-git-integration-re-abab9c-nitishsolves-projects.vercel.app',
     'campus-bus-yjtp-git-feature-campus-ddbe58-nitishsolves-projects.vercel.app',
     'campus-bus-yjtp-git-review-gps-rel-4f37b8-nitishsolves-projects.vercel.app'
@@ -43,7 +44,10 @@ it('allows the isolated socket only on the three exact isolated preview aliases'
   const production = 'wss://campus-bus-klef.onrender.com';
   for (const host of previews) {
     expect(cspFor(host)).toHaveLength(1);
-    expect(cspFor(host)[0]).toContain(isolated);
+    const release = host === previews[0];
+    const candidate = 'wss://campusbus-pr92-ghaziabad.onrender.com';
+    expect(cspFor(host)[0]).toContain(release ? candidate : isolated);
+    expect(cspFor(host)[0]).not.toContain(release ? isolated : candidate);
     expect(cspFor(host)[0]).not.toContain(production);
   }
   for (const host of [
@@ -53,5 +57,6 @@ it('allows the isolated socket only on the three exact isolated preview aliases'
     expect(cspFor(host)).toHaveLength(1);
     expect(cspFor(host)[0]).toContain(production);
     expect(cspFor(host)[0]).not.toContain(isolated);
+    expect(cspFor(host)[0]).not.toContain('wss://campusbus-pr92-ghaziabad.onrender.com');
   }
 });

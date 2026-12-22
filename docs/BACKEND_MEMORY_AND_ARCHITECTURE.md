@@ -56,15 +56,16 @@ An empirical minimal HTTP/JSON probe was built with the installed `go1.24.3 linu
 
 ## 3. Database Isolation & Identity Architecture Status
 
-### Role Separation Status
+### Database roles
 
-| Role tier | Target capability | Current state in repository / Neon |
+| Login | Capability | Connections |
 | --- | --- | --- |
-| Migration Owner | Privileged DDL & migrations only (`migrate.ts`) | **Schema-compatible**, not yet provisioned as a separate Neon role in this repo. |
-| Tenant Runtime | Restricted `campus_tenant.*` CRUD + `EXECUTE` on projection functions; **zero** `public.*` grants or DDL | **Verified at DB layer** in `server/test/release-hardening.test.ts` after migration `042` made `live_bus_projection_cached` and `_v2` `SECURITY DEFINER` with strict non-null `campus_tenant.college_id()` guards. Production API still uses one `DATABASE_URL` credential. |
-| Platform Runtime | Restricted cross-college Super Admin operations | **Not yet separated** into its own `DATABASE_URL` pool/role; scoped in app middleware via `requirePlatform()` + `requireRecentAuth()` + separate `scope = 'platform'` sessions. |
+| Migration Owner | Runs the advisory-locked migration CLI and applies `server/runtime-grants.sql` in a separate job | One direct connection |
+| Tenant Runtime | Scoped views, required sequence usage and the v2 live projection. No direct public table access or DDL | Six by default |
+| Platform Runtime | Authentication, authorized platform operations, retention and analytics. Platform grants remain operator-only | Four by default plus one direct revocation listener |
 
-### Global Identity & Campus Membership Transitions Status
+The runtime pools share `DATABASE_POOL_MAX`. Production startup validates the login identities, endpoint and access boundaries. `collegeDb` selects the tenant pool and sets the authenticated college and search path transaction-locally. The server is trusted to supply the correct college. Platform transport edits use scoped views on the platform pool so the platform audit insert commits in the same transaction. See [deployment](DEPLOYMENT.md) for provisioning. Local PostgreSQL verification does not establish Neon configuration.
 
-- **Current schema:** `public.users` stores a single `college_id BIGINT NOT NULL REFERENCES colleges(id)` with a global `UNIQUE (email)` constraint.
-- **Not yet implemented:** there is no `identities` / `campus_memberships` join table or atomic college-transfer endpoint preserving historical records under the original institution while issuing a fresh destination membership. Implementing that requires an additive, multi-release schema migration (dual-write + backfill + FK/view cutover) and product approval for email uniqueness semantics and cross-campus sign-in selection. It is explicitly tracked as **INCOMPLETE / BLOCKED for multi-campus transfers** in `docs/RELEASE_ACCEPTANCE.md`.
+### Identity and membership transfers
+
+Migration 043 uses the first membership's ID as the identity root. The partial unique index allows one current membership per identity. Verified student and driver transfers retire the source login, revoke access and create a fresh row linked to that root. Existing trip and assignment foreign keys remain attached to the source membership. Each transfer writes a pair of platform audit events in the same transaction. The tenant user view excludes historical email and identity linkage.

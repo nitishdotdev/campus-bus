@@ -256,6 +256,8 @@ export const platformApi = {
       `/api/super-admin/users/${id}/password-reset`,
       body
     ),
+  transferMembership: (id: number, body: { collegeId: number; email: string; reason: string; endActiveTrips: boolean }) =>
+    api<AccountEffects & { userId: number }>('POST', `/api/super-admin/users/${id}/transfer`, body),
   revokeAccountSessions: (id: number, body: { reason?: string }) =>
     api<{ revokedSessions: number }>('POST', `/api/super-admin/users/${id}/sessions/revoke`, body)
 };

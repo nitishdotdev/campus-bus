@@ -8,7 +8,11 @@ revision is evidence, not clearance for a different revision.
 **Decision: NO-GO for production release (Engineering milestone on PR #92; external/architectural blockers remain).**
 As of 2026-12-22 (`release/campusbus-prod-readiness`, PR #92; incorporates PR #90 `571cecc` and PR #91 `1f80998` above `main` `2e81f44`). See [TEST_REPORT.md](../TEST_REPORT.md) and [BACKEND_MEMORY_AND_ARCHITECTURE.md](BACKEND_MEMORY_AND_ARCHITECTURE.md) for raw evidence.
 
-### Eight-axis release readiness verdict
+### PR 92 follow-up
+
+Migration 043 and the transfer action now retire a verified membership and create a new one while retaining history. Migration 044 and the runtime grants separate the database logins. See the latest local evidence in TEST_REPORT.md and the PR ledger for hosted checks. Require a verified isolated deployment, account provisioning, real-device journey, production backup and operator approval before release.
+
+### Historical eight-axis release readiness verdict at 52fb9b2
 
 | Axis | Target | Measured result | Evidence | Status |
 | --- | --- | --- | --- | --- |

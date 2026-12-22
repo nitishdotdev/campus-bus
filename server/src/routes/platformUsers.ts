@@ -12,7 +12,8 @@ import {
   listAccounts,
   resetAccountPassword,
   revokeAccountSessions,
-  setAccountStatus
+  setAccountStatus,
+  transferMembership
 } from '../services/platformUsers.js';
 
 /** Empty query parameters are treated as absent, so the client can send every filter field. */
@@ -34,6 +35,11 @@ const createAdminSchema = z.strictObject({
   fullName: z.string().trim().min(1).max(120)
 });
 
+const transferSchema = createAdminSchema.pick({ collegeId: true, email: true }).extend({
+  reason: reasonSchema,
+  endActiveTrips: z.boolean().optional()
+});
+
 const statusSchema = z.strictObject({
   status: z.enum(['active', 'disabled']),
   reason: reasonSchema.optional(),
@@ -45,7 +51,7 @@ const revokeSchema = z.strictObject({ reason: reasonSchema.optional() });
 
 /**
  * Account administration across every college. Reads need a platform session. Every change also needs recent
- * re-authentication (password and authenticator code, within five minutes). No route accepts a role, college
+ * re-authentication (password and authenticator code, within five minutes). Only the dedicated transfer route accepts a membership destination. No route accepts a role
  * change or platform flag from the request body.
  */
 export function platformUsersRouter(deps: { db: Db; hub: LiveHub; config: Config }): Router {
@@ -68,6 +74,14 @@ export function platformUsersRouter(deps: { db: Db; hub: LiveHub; config: Config
     const created = await createAdministrator(db, body, req.user!.id);
     await deliverAccountLink(db, mail, created.link);
     res.status(201).json({ user: created.user, emailSent: true });
+  });
+
+  router.post('/users/:id/transfer', requirePlatform(), requireRecentAuth(), async (req, res) => {
+    const body = parseBody(transferSchema, req.body);
+    const result = await transferMembership(db, hub, {
+      ...body, userId: idParam(req.params.id), actorId: req.user!.id
+    }, config.thresholds);
+    res.status(201).json(result);
   });
 
   router.post('/users/:id/status', requirePlatform(), requireRecentAuth(), async (req, res) => {

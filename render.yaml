@@ -8,8 +8,8 @@ services:
     # Starter plan or higher. Free instances sleep when idle, which stops live tracking.
     plan: starter
     buildCommand: npm ci --include=dev && npm run build:api
-    # New instances start serving only after the idempotent, locked migration finishes.
-    startCommand: npm run db:migrate && npm start
+    # Apply migrations and runtime grants from a separate owner job before rollout.
+    startCommand: npm start
     autoDeployTrigger: checksPass
     healthCheckPath: /api/ready
     envVars:
@@ -26,12 +26,16 @@ services:
         value: "1"
       - key: DATABASE_SSL
         value: require
+      - key: TENANT_DATABASE_URL
+        sync: false
       - key: DATABASE_URL
         sync: false
       # Exact Vercel frontend origin. Keep the current database binding on Render.
       - key: APP_ORIGINS
         value: https://mycampusbus.vercel.app
       - key: API_PROXY_SECRET
+        sync: false
+      - key: PLATFORM_MFA_KEY
         sync: false
       - key: PASSWORD_RECOVERY_KEY
         sync: false

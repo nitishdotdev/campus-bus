@@ -313,9 +313,9 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
         incidents_open: number;
       }>(
         `SELECT
-           (SELECT count(*)::int FROM users WHERE role = 'student') AS students,
-           (SELECT count(*)::int FROM users WHERE role = 'driver') AS drivers,
-           (SELECT count(*)::int FROM users WHERE role = 'admin') AS college_admins,
+           (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND role = 'student') AS students,
+           (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND role = 'driver') AS drivers,
+           (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND role = 'admin') AS college_admins,
            (SELECT count(*)::int FROM buses WHERE archived_at IS NULL) AS buses_total,
            (SELECT count(*)::int FROM buses WHERE status = 'active' AND archived_at IS NULL) AS buses_active,
            (SELECT count(*)::int FROM trips WHERE status = 'active') AS trips_live,

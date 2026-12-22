@@ -8,6 +8,10 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   DATABASE_SSL: z.enum(['disable', 'require']).default('disable'),
+  TENANT_DATABASE_URL: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.string().regex(/^postgres(ql)?:\/\//, 'Expected a PostgreSQL URL').optional()
+  ),
   // Optional non-pooled connection for LISTEN/NOTIFY. Unset means the listener uses the main URL
   // with the pooler suffix removed, which is how Neon exposes its direct endpoint.
   DATABASE_DIRECT_URL: z.preprocess(
@@ -55,6 +59,7 @@ export interface Config {
   env: 'development' | 'test' | 'production';
   port: number;
   databaseUrl: string;
+  tenantDatabaseUrl?: string;
   databaseSsl: boolean;
   databaseDirectUrl?: string;
   databasePoolMax: number;
@@ -185,6 +190,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     env: e.NODE_ENV,
     port: e.PORT,
     databaseUrl: e.DATABASE_URL,
+    tenantDatabaseUrl: e.TENANT_DATABASE_URL,
     databaseSsl,
     databaseDirectUrl: e.DATABASE_DIRECT_URL,
     databasePoolMax: e.DATABASE_POOL_MAX,

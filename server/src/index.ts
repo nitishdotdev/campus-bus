@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
-import { createPool } from './db.js';
+import { openRuntimePools } from './db.js';
 import { createApp } from './app.js';
 import { openListenerClient } from './db.js';
 import { attachRealtime } from './realtime/hub.js';
@@ -26,7 +26,8 @@ export async function start(): Promise<void> {
     // Without a trusted proxy every client address is the proxy's, so per-address limits are shared by all users.
     logger.warn({ trustProxy: config.trustProxy }, 'TRUST_PROXY is 0 in production; rate limits will treat all clients as one address behind a proxy');
   }
-  const db = createPool(config);
+  if (process.env.MIGRATION_DATABASE_URL) throw new Error('Never supply migration credentials to the API');
+  const { db, close } = await openRuntimePools(config);
   // Register Express first so Socket.IO can wrap the existing request listener
   // and handle its own requests without also passing them to Express.
   const httpServer = createServer((req, res) => app(req, res));
@@ -112,7 +113,7 @@ export async function start(): Promise<void> {
     deadline.unref();
     try {
       await hub.close();
-      await db.end();
+      await close();
     } catch {
       process.exitCode = 1;
       logger.error('shutdown did not complete cleanly');

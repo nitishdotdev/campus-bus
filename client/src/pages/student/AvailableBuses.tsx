@@ -25,7 +25,7 @@ export function AvailableBusesPage() {
   const isDemo = useIsDemo();
   const filterId = useId();
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const { routes, routesError, savedRoutes, savedRoutesError, savingRoute, toggleSavedRoute } = useStudent();
+  const { routes, routesError, recentSearches, rememberSearch, clearSearches, savedRoutes, savedRoutesError, savingRoute, toggleSavedRoute } = useStudent();
   const fleet = useAccessibleFleet(routes);
   const service = useServiceNotices();
   const [query, setQuery] = useState('');
@@ -78,6 +78,9 @@ export function AvailableBusesPage() {
     return chosen;
   }, [fleet.buses, fleet.nowMs, service.data, routes, query, trip, savedRoutes, savedOnly, savedBusesOnly, savedBuses.ids, boarding, destination, sort, isDemo]);
 
+  const commitSearch = () => {
+    if (visible.length) rememberSearch(query);
+  };
   const loading = routes === null && !routesError || (routes !== null && !fleet.loaded);
   const filterCount = [trip !== 'all', savedOnly, savedBusesOnly, boarding, destination, sort !== 'bus'].filter(Boolean).length;
   const filtersActive = Boolean(query || filterCount);
@@ -92,8 +95,15 @@ export function AvailableBusesPage() {
       <div className="nb-bus-search" role="search" aria-label="Filter buses">
         <label className="nb-field">
           <span>Search by bus or route</span>
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Bus number, route or stop" />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Bus number, route or stop"
+            onBlur={commitSearch} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) commitSearch(); }} />
         </label>
+        {!query && recentSearches.length > 0 && <div role="group" aria-label="Recent searches" className="nb-recent-searches">
+          <strong>Recent</strong>
+          {recentSearches.map(item => <button key={item} type="button" className="nb-btn"
+            onClick={() => { setQuery(item); rememberSearch(item); }}>{item}</button>)}
+          <button className="nb-link-btn" type="button" onClick={clearSearches}>Clear searches</button>
+        </div>}
         <div>
           <button
             type="button"

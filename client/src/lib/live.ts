@@ -2,7 +2,7 @@ import { currentForecast } from './currentForecast';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { computeTrackingStatus, LiveBusView, type BusLive, type FreshnessThresholds, type TrackingStatus } from '@campusbus/shared';
-import { api, ApiError, isDemoTransportActive, registerProductionLivePause, SOCKET_URL } from './api';
+import { api, ApiError, isDemoTransportActive, isNetworkError, registerProductionLivePause, SOCKET_URL } from './api';
 import { demoFleetSnapshot } from '../demo/adapter';
 import { useThresholds } from './config';
 import { readSignal, releaseReadSignal } from './requestTimeout';
@@ -74,7 +74,10 @@ export function sameForecastState(a: BusLive, b: BusLive): boolean {
 /** Window event fired when the server reports that this user's assignment changed. */
 export const ASSIGNMENT_CHANGED_EVENT = 'campusbus:assignment-changed';
 
-export type LiveScope = { kind: 'route'; routeId: number; hideDisabled?: boolean } | { kind: 'fleet' } | { kind: 'platformFleet' };
+/** A student session owns these last-known, server-confirmed route snapshots. */
+export type RouteCache = Map<number, Record<number, BusLive>>;
+
+export type LiveScope = { kind: 'route'; routeId: number; hideDisabled?: boolean; routeCache?: RouteCache } | { kind: 'fleet' } | { kind: 'platformFleet' };
 
 interface Snapshot {
   buses: BusLive[];
@@ -460,7 +463,9 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
       setFleet(previous => ({ ...(previous?.key === scopeKey ? previous : emptyFleet), ...patch, key: scopeKey }));
     };
     const show = (changed: boolean) => {
-      if (!authFailed && changed) update({ buses: view.state() });
+      if (!active || authFailed || !changed) return;
+      if (scope.kind === 'route') scope.routeCache?.set(scope.routeId, view.state());
+      update({ buses: view.state() });
     };
 
     const fetchSnapshot = async (controller: AbortController): Promise<Snapshot> => {
@@ -478,7 +483,9 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
       lastSnapshot = performance.now();
       denied = false;
       observeClock(serverTime);
-      show(view.snapshot(incoming, checkpoint));
+      const changed = view.snapshot(incoming, checkpoint);
+      // Even an empty first snapshot must replace any previous session-local view.
+      show(changed || scope.kind === 'route' && Boolean(scope.routeCache));
       update({ loaded: true, error: null });
     };
 
@@ -488,6 +495,7 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
       if (requestId < appliedSnapshot) return;
       appliedSnapshot = requestId;
       denied = true;
+      if (scope.kind === 'route') scope.routeCache?.delete(scope.routeId);
       subscriptionReady = false;
       view.snapshot([], view.checkpoint());
       update({ buses: {}, error: message, connected: false });
@@ -553,6 +561,7 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
       onAuthError: (message) => {
         if (!active) return;
         authFailed = true;
+        if (scope.kind === 'route') scope.routeCache?.clear();
         update({ buses: {}, connected: false, transportConnected: false, error: message });
       }
     };
@@ -594,7 +603,17 @@ export function useLiveBuses(scope: LiveScope | null, thresholdsOverride?: Fresh
           if (request.signal.aborted || !active || authFailed || requestId < appliedSnapshot) return;
           if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
             denyScope(requestId, e.message);
-          } else if (!polling || !subscriptionReady) update({ error: e.message });
+          } else if (!polling || !subscriptionReady) {
+            // Restore only after a transport failure, never after denial, a live update or
+            // an authorized empty snapshot. The disconnected projection strips all ETAs.
+            if (scope.kind === 'route' && !appliedSnapshot && !subscriptionReady && !view.checkpoint() && isNetworkError(e)) {
+              const cached = scope.routeCache?.get(scope.routeId);
+              if (cached && view.snapshot(Object.values(cached), 0)) {
+                update({ buses: view.state(), loaded: true, connected: false });
+              }
+            }
+            update({ error: e.message });
+          }
         })
         .finally(() => {
           if (reading === request) reading = undefined;

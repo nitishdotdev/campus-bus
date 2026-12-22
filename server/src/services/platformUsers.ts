@@ -27,7 +27,7 @@ export interface AccountQuery {
 /** Audit meta keys that may be shown to operators. Anything else is dropped, so secrets cannot leak through history. */
 const PLATFORM_IDLE_SQL = `interval '${PLATFORM_IDLE_MS} milliseconds'`;
 const SAFE_META_KEYS = new Set([
-  'reason', 'role', 'from', 'to', 'collegeId', 'revokedSessions', 'endedTrips', 'releasedAssignments', 'status', 'purpose', 'severity', 'published', 'count', 'code', 'driverId', 'busId', 'routeId', 'replacedBy', 'requestId', 'outcome'
+  'previousUserId', 'newUserId', 'reason', 'role', 'from', 'to', 'collegeId', 'revokedSessions', 'endedTrips', 'releasedAssignments', 'status', 'purpose', 'severity', 'published', 'count', 'code', 'driverId', 'busId', 'routeId', 'replacedBy', 'requestId', 'outcome'
 ]);
 
 type MetaValue = string | number | boolean | null;
@@ -53,7 +53,7 @@ function likePattern(q: string): string {
 
 /** Paged, filterable directory across every college. Never returns password hashes or MFA material. */
 export async function listAccounts(db: Queryable, query: AccountQuery) {
-  const where: string[] = [];
+  const where: string[] = ['u.membership_ended_at IS NULL'];
   const params: unknown[] = [];
   if (query.role) {
     params.push(query.role);
@@ -150,7 +150,7 @@ export async function accountDetail(db: Queryable, userId: number) {
     collegeStatus: string;
     platformGrantedAt: Date | null;
   }>(
-    `SELECT u.id, u.email, u.full_name AS "fullName", u.role, u.status,
+    `SELECT u.id, COALESCE(u.email, u.historical_email) AS email, u.full_name AS "fullName", u.role, u.status,
             u.must_change_password AS "mustChangePassword", u.password_changed_at AS "passwordChangedAt",
             u.created_at AS "createdAt", c.id AS "collegeId", c.slug AS "collegeSlug", c.name AS "collegeName",
             c.status AS "collegeStatus", pa.granted_at AS "platformGrantedAt"
@@ -222,7 +222,7 @@ interface LockedAccount {
 /** Locks the account row and reports whether it holds platform access. Every mutation starts here. */
 async function lockAccount(c: Queryable, userId: number): Promise<LockedAccount> {
   const { rows: [row] } = await c.query<Omit<LockedAccount, 'granted'>>(
-    'SELECT id, role, status, college_id FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    'SELECT id, role, status, college_id FROM users WHERE id = $1 AND membership_ended_at IS NULL FOR UPDATE', [userId]);
   if (!row) throw fail(404, 'NOT_FOUND', 'Account not found.');
   const grant = await c.query('SELECT 1 FROM platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
   return { ...row, granted: Boolean(grant.rowCount) };
@@ -306,6 +306,23 @@ export interface StatusInput {
  * notifies the driver and disconnects live sockets. Reactivation restores only the status. Nothing ended is restored.
  */
 export async function setAccountStatus(db: Db, hub: LiveHub, input: StatusInput, thresholds: FreshnessThresholds): Promise<StatusResult> {
+  const { endedTrips, releasedAssignments, revokedSessions } = await changeMembership(db, hub, input, thresholds);
+  return { endedTrips, releasedAssignments, revokedSessions };
+}
+
+interface Destination { collegeId: number; email: string }
+
+export async function transferMembership(
+  db: Db, hub: LiveHub,
+  input: Omit<StatusInput, 'status'> & Destination & { reason: string },
+  thresholds: FreshnessThresholds
+) {
+  return changeMembership(db, hub, { ...input, status: 'disabled' }, thresholds, input);
+}
+
+async function changeMembership(
+  db: Db, hub: LiveHub, input: StatusInput, thresholds: FreshnessThresholds, destination?: Destination
+) {
   if (input.userId === input.actorId && input.status === 'disabled') {
     throw fail(422, 'CANNOT_SUSPEND_SELF', 'You cannot suspend your own account.');
   }
@@ -321,10 +338,24 @@ export async function setAccountStatus(db: Db, hub: LiveHub, input: StatusInput,
       throw fail(409, 'INVALID_TRANSITION', `This account is already ${input.status === 'active' ? 'active' : 'suspended'}.`, { status: account.status });
     }
 
+    if (destination) {
+      if (account.role === 'admin' || account.college_id === destination.collegeId) {
+        throw fail(409, 'INVALID_TRANSFER', 'Select another college for an active student or driver.');
+      }
+      const college = await c.query("SELECT id FROM colleges WHERE id = $1 AND status = 'active' FOR SHARE", [destination.collegeId]);
+      if (!college.rowCount) throw fail(409, 'COLLEGE_NOT_ACTIVE', 'Choose an active destination college.');
+      const verified = await c.query(
+        `SELECT 1 FROM users WHERE id = $1 AND email = $2 AND recovery_email_verified_address = email
+           AND NOT must_change_password AND NOT password_setup_pending`, [input.userId, destination.email]);
+      if (!verified.rowCount) throw fail(409, 'VERIFICATION_REQUIRED', 'Confirm the verified sign-in email and finish password setup first.');
+    }
+
     let endedTrips = 0;
     let releasedAssignments = 0;
     let revokedSessions = 0;
     if (input.status === 'disabled') {
+      // Serialize the active-trip confirmation with startTrip before counting trips.
+      await c.query('SELECT id FROM assignments WHERE driver_id = $1 AND active FOR UPDATE', [input.userId]);
       const { rows: [running] } = await c.query<{ n: number }>(
         "SELECT count(*)::int AS n FROM trips WHERE driver_id = $1 AND status = 'active'",
         [input.userId]
@@ -364,6 +395,35 @@ export async function setAccountStatus(db: Db, hub: LiveHub, input: StatusInput,
       for (const cleared of await clearLiveAssignments(c, affectedBusIds)) previousByBus.set(cleared.busId, cleared.previousRouteId);
     }
 
+    if (destination) {
+      // Keep every operational FK on the old id. The materialized snapshot
+      // carries sign-in credentials only, never assignments or preferences.
+      const { rows: [created] } = await c.query<{ id: number }>(
+        `WITH original AS MATERIALIZED (
+          SELECT id, coalesce(identity_root_id, id) AS root, email, full_name, role, password_hash, password_changed_at
+          FROM users WHERE id = $1
+        ), retired AS (
+          UPDATE users SET membership_ended_at = now(), historical_email = email, email = NULL,
+            password_hash = 'retired', recovery_email_verified_address = NULL
+          WHERE id = $1 RETURNING id
+        )
+        INSERT INTO users (identity_root_id, college_id, email, full_name, role, password_hash,
+                           password_changed_at, recovery_email_verified_address)
+        SELECT root, $2, email, full_name, role, password_hash, password_changed_at, email
+          FROM original JOIN retired USING (id) RETURNING id`, [input.userId, destination.collegeId]);
+      const userId = created!.id;
+      await c.query('DELETE FROM socket_tickets WHERE session_token_hash IN (SELECT token_hash FROM sessions WHERE user_id = $1)', [input.userId]);
+      await c.query('DELETE FROM account_password_links WHERE user_id = $1', [input.userId]);
+      await c.query('DELETE FROM password_recovery WHERE user_id = $1', [input.userId]);
+      const meta = {
+        from: account.college_id, to: destination.collegeId, role: account.role, reason: input.reason!,
+        endedTrips, releasedAssignments, revokedSessions, previousUserId: input.userId, newUserId: userId
+      };
+      await auditPlatform(c, input.actorId, 'platform.membership_ended', 'user', input.userId, { ...meta, collegeId: account.college_id });
+      await auditPlatform(c, input.actorId, 'platform.membership_created', 'user', userId, { ...meta, collegeId: destination.collegeId });
+      return { userId, collegeId: account.college_id, endedTrips, releasedAssignments, revokedSessions };
+    }
+
     await auditPlatform(c, input.actorId, input.status === 'disabled' ? 'platform.user_suspended' : 'platform.user_reactivated', 'user', input.userId, {
       collegeId: account.college_id,
       role: account.role,
@@ -374,12 +434,16 @@ export async function setAccountStatus(db: Db, hub: LiveHub, input: StatusInput,
       releasedAssignments,
       revokedSessions
     });
-    return { collegeId: account.college_id, endedTrips, releasedAssignments, revokedSessions };
+    return { userId: input.userId, collegeId: account.college_id, endedTrips, releasedAssignments, revokedSessions };
   });
 
   if (input.status === 'disabled') hub.disconnectUser(input.userId);
   await publishBusChanges(db, hub, result.collegeId, affectedBusIds.map((busId) => ({ busId, previousRouteId: previousByBus.get(busId) ?? null })), thresholds);
-  return { endedTrips: result.endedTrips, releasedAssignments: result.releasedAssignments, revokedSessions: result.revokedSessions };
+  if (destination) {
+    hub.publishOperation(result.collegeId, 'transport');
+    hub.publishOperation(destination.collegeId, 'transport');
+  }
+  return { userId: result.userId, endedTrips: result.endedTrips, releasedAssignments: result.releasedAssignments, revokedSessions: result.revokedSessions };
 }
 
 /** Issues a link for the verified recovery address. A pending administrator setup can be resent. */

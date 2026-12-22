@@ -151,8 +151,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
                   AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.driver_id = u.id AND a.active)) AS unassigned_drivers,
                 (SELECT count(*)::int FROM incidents WHERE status = 'open') AS open_incidents,
                 (SELECT count(*)::int FROM routes)                         AS routes,
-                (SELECT count(*)::int FROM users WHERE role = 'driver')    AS drivers,
-                (SELECT count(*)::int FROM users)                          AS users,
+                (SELECT count(*)::int FROM users WHERE role = 'driver' AND email IS NOT NULL) AS drivers,
+                (SELECT count(*)::int FROM users WHERE email IS NOT NULL) AS users,
                 (SELECT count(*)::int FROM trips WHERE status = 'active')  AS active_trips`
       );
       return { counts: rows[0]!, fleetSetup: await fleetSetupSummary(c) };
@@ -375,7 +375,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
          LEFT JOIN assignments a ON a.driver_id = u.id AND a.active
          LEFT JOIN buses b ON b.id = a.bus_id
          LEFT JOIN routes r ON r.id = a.route_id
-        WHERE ($1::text IS NULL OR u.role = $1) AND ($2::text IS NULL OR u.status = $2)
+        WHERE u.email IS NOT NULL AND ($1::text IS NULL OR u.role = $1) AND ($2::text IS NULL OR u.status = $2)
           AND ($3::text IS NULL OR u.full_name ILIKE $3 OR u.email ILIKE $3)
         ORDER BY u.role, u.full_name, u.id LIMIT $4 OFFSET $5`,
       [role, status, pattern, limit, offset]
@@ -428,11 +428,11 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       if (body.status === 'disabled') {
         const target = await c.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [id]);
         if (!target.rowCount) throw fail(404, 'NOT_FOUND', 'User not found.');
-        const grant = await c.query('SELECT 1 FROM public.platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [id]);
+        const grant = await c.query('SELECT 1 FROM protected_accounts WHERE user_id = $1', [id]);
         if (grant.rowCount) throw fail(409, 'PLATFORM_ADMIN_PROTECTED', 'This account holds platform access and cannot be disabled from a college dashboard.');
       }
       const u = await c.query<{ id: number; email: string; full_name: string; role: string; status: string }>(
-        `UPDATE users SET status = $2, updated_at = now() WHERE id = $1
+        `UPDATE users SET status = $2, updated_at = now() WHERE id = $1 AND email IS NOT NULL
          RETURNING id, email, full_name, role, status`,
         [id, body.status]
       );
@@ -487,7 +487,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const passwordHash = await hashPassword(temporaryPassword);
     const target = await withTransaction(db, async (c) => {
       const t = await c.query<{ id: number; role: string; full_name: string }>(
-        'SELECT id, role, full_name FROM users WHERE id = $1 FOR UPDATE',
+        'SELECT id, role, full_name FROM users WHERE id = $1 AND email IS NOT NULL FOR UPDATE',
         [id]
       );
       const row = t.rows[0];

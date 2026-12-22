@@ -83,7 +83,7 @@ const liveSelect = (platform: boolean, includeAudience = false) => `
                              FROM trip_stop_arrivals h
                              JOIN LATERAL (
                                SELECT id, college_id, route_id, source, status, end_reason, all_stops_confirmed, ended_at
-                                 FROM public.trips WHERE id = h.trip_id OFFSET 0
+                                 FROM trips WHERE id = h.trip_id OFFSET 0
                              ) prior ON prior.college_id = ${platform ? 'r.college_id' : 'campus_tenant.college_id()'}
                                AND prior.route_id = h.route_id AND prior.source = 'production'
                             WHERE h.route_id = s.route_id AND h.stop_id = s.id AND h.previous_stop_id = origin.id

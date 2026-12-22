@@ -77,6 +77,7 @@ export function AccountsSection() {
   const [total, setTotal] = useState(0);
   const [colleges, setColleges] = useState<CollegeItem[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -231,8 +232,15 @@ export function AccountsSection() {
         </nav>
       )}
 
+      {receipt && <p role="status" className="alert">{receipt}</p>}
       {selected !== null && (
         <AccountDialog
+          colleges={colleges}
+          onTransferred={(message) => {
+            setReceipt(message);
+            setSelected(null);
+            setReloadKey((k) => k + 1);
+          }}
           accountId={selected}
           guard={guard}
           onClose={() => setSelected(null)}
@@ -329,11 +337,14 @@ function CreateAdministratorForm({
 }
 
 function AccountDialog({
+  colleges, onTransferred,
   accountId,
   guard,
   onClose,
   onChanged
 }: {
+  colleges: CollegeItem[];
+  onTransferred: (message: string) => void;
   accountId: number;
   guard: ReturnType<typeof useGuard>;
   onClose: () => void;
@@ -343,7 +354,7 @@ function AccountDialog({
   const [detail, setDetail] = useState<AccountDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [form, setForm] = useState<'suspend' | 'reactivate' | 'reset' | 'revoke' | null>(null);
+  const [form, setForm] = useState<'suspend' | 'reactivate' | 'reset' | 'revoke' | 'transfer' | null>(null);
   const [reason, setReason] = useState('');
   const [activeTrips, setActiveTrips] = useState(0);
   const [endTrips, setEndTrips] = useState(false);
@@ -456,9 +467,54 @@ function AccountDialog({
               ) : (
                 <button type="button" className="btn" aria-expanded={form === 'reactivate'} onClick={() => openForm('reactivate')}>Reactivate account</button>
               )}
+              {detail.account.status === 'active' && detail.account.role !== 'admin' && (
+                <button type="button" className="btn" aria-expanded={form === 'transfer'} onClick={() => openForm('transfer')}>Transfer college</button>
+              )}
               <button type="button" className="btn" aria-expanded={form === 'reset'} onClick={() => openForm('reset')}>Reset password</button>
               <button type="button" className="btn" aria-expanded={form === 'revoke'} onClick={() => openForm('revoke')}>Sign out all sessions</button>
             </div>
+          )}
+
+          {form === 'transfer' && (
+            <form className="card sa-lifecycle" aria-label="Transfer college" onSubmit={async (event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              const collegeId = Number(data.get('destination'));
+              const email = String(data.get('email')).trim();
+              const destination = colleges.find((c) => c.id === collegeId);
+              if (!destination) return;
+              setBusy(true);
+              setError(null);
+              await guard(async () => {
+                const result = await platformApi.transferMembership(accountId, {
+                  collegeId, email, reason: reason.trim(), endActiveTrips: endTrips
+                });
+                onTransferred(`${detail.account.fullName} transferred to ${destination.name}. Sessions revoked: ${result.revokedSessions}. Trips ended: ${result.endedTrips}.`);
+              }, setError);
+              setBusy(false);
+            }}>
+              <p>History stays at {detail.account.college.name}. This signs the member out and removes assignments. They keep their password.</p>
+              <div className="field">
+                <label htmlFor="destination">Destination college</label>
+                <select id="destination" name="destination" required defaultValue="">
+                  <option value="">Choose a college</option>
+                  {colleges.filter((c) => c.status === 'active' && c.id !== detail.account.college.id)
+                    .map((c) => <option key={c.id} value={c.id}>{c.name} ({c.slug})</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="transfer-email">Confirm verified email</label>
+                <input id="transfer-email" type="email" name="email" autoComplete="off" required />
+              </div>
+              <div className="field">
+                <label htmlFor="transfer-reason">Reason for transfer</label>
+                <input id="transfer-reason" required minLength={3} maxLength={280} value={reason} onChange={(e) => setReason(e.target.value)} />
+              </div>
+              {detail.account.role === 'driver' && (
+                <label><input type="checkbox" checked={endTrips} onChange={(e) => setEndTrips(e.target.checked)} /> End any active trips</label>
+              )}
+              <button className="btn btn-primary" disabled={busy || reason.trim().length < 3}>Confirm transfer</button>
+            </form>
           )}
 
           {form === 'suspend' && (

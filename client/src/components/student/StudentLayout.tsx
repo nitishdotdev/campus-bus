@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import type { RouteCache } from '../../lib/live';
 import { api } from '../../lib/api';
 import { pushDialog } from '../../lib/dialogStack';
 import { useApiData } from '../../lib/useApiData';
@@ -15,6 +16,11 @@ import './mobileNav.css';
 import { useIsDemo, usePath } from '../../lib/rolePath';
 
 interface StudentData {
+  recentSearches: string[];
+  rememberSearch: (query: string) => void;
+  clearSearches: () => void;
+  cachedAt: number | null;
+  routeCache?: RouteCache;
   routes: RouteDto[] | null;
   routesError: string | null;
   savedRoutes: number[] | null;
@@ -54,7 +60,32 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean; badge?: '
  */
 export function StudentRoot() {
   const { user } = useAuth();
+  return <StudentSession key={user?.id} />;
+}
+
+function StudentSession() {
+  const { user } = useAuth();
+  const demo = useIsDemo();
   const routes = useRoutes();
+  // Keep private journeys in this signed-in session only, never in the service worker or disk storage.
+  const [routeCache] = useState<RouteCache>(() => new Map());
+  const [recentSearches, setRecent] = useState<string[]>([]);
+  const rememberSearch = useCallback((raw: string) => {
+    const query = raw.trim();
+    if (demo || !query || query.length > 80) return;
+    setRecent(previous => [query, ...previous.filter(item => item.toLowerCase() !== query.toLowerCase())].slice(0, 4));
+  }, [demo]);
+  const clearSearches = useCallback(() => setRecent([]), []);
+  useEffect(() => {
+    for (const id of routeCache.keys()) {
+      if (!routes.routes?.some(route => route.id === id)) routeCache.delete(id);
+    }
+  }, [routes.routes, routeCache]);
+  useEffect(() => {
+    // Load the timetable view while online so navigation still works when the signal drops.
+    if (demo || !routes.routes || routes.cachedAt !== null) return;
+    void import('../../pages/student/Schedules').catch(() => { /* Retry on the next catalog refresh. */ });
+  }, [demo, routes.routes, routes.cachedAt]);
   const saved = useApiData<{ routeIds: number[] }>('/api/saved-routes');
   const { data: savedData, setData: setSavedData } = saved;
   const [savingRoute, setSavingRoute] = useState<number | null>(null);
@@ -83,6 +114,9 @@ export function StudentRoot() {
 
   const value: StudentData = useMemo(
     () => ({
+      recentSearches, rememberSearch, clearSearches,
+      cachedAt: routes.cachedAt,
+      routeCache: demo ? undefined : routeCache,
       routes: routes.routes,
       routesError: routes.error,
       savedRoutes: savedData?.routeIds ?? null,
@@ -95,7 +129,7 @@ export function StudentRoot() {
       isRead: (id: number) => reads.readIds.has(id),
       markRead: reads.markRead
     }),
-    [routes.routes, routes.error, savedData, saveError, saved.error, savingRoute, toggleSavedRoute, items, announcements.error, reads.readError, unreadCount, reads.readIds, reads.markRead]
+    [recentSearches, rememberSearch, clearSearches, routes.cachedAt, routeCache, demo, routes.routes, routes.error, savedData, saveError, saved.error, savingRoute, toggleSavedRoute, items, announcements.error, reads.readError, unreadCount, reads.readIds, reads.markRead]
   );
 
   return (

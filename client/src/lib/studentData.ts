@@ -103,25 +103,50 @@ export function etaLabel(
 
 /** Refresh the signed-in student’s route catalog alongside live bus data. */
 export function useRoutes() {
-  const [state, setState] = useState<{ routes: RouteDto[] | null; error: string | null }>({ routes: null, error: null });
+  const [state, setState] = useState<{ routes: RouteDto[] | null; error: string | null; synced: number | null }>({
+    routes: null, error: null, synced: null
+  });
+  const [offline, setOffline] = useState(() => !navigator.onLine && !isDemoTransportActive());
   const [update, setUpdate] = useState(0);
   const refresh = useCallback(() => setUpdate((n) => n + 1), []);
   useOperationUpdates('transport', refresh);
   useEffect(() => {
     let cancelled = false;
-    const load = () => api<{ routes: RouteDto[] }>('GET', '/api/routes')
-      .then((r) => !cancelled && setState({ routes: r.routes, error: null }))
-      .catch((e: Error) => !cancelled && setState((current) => ({ ...current, error: e.message })));
+    let request = 0;
+    let applied = 0;
+    const load = () => {
+      const id = ++request;
+      return api<{ routes: RouteDto[] }>('GET', '/api/routes')
+        .then((r) => {
+          if (!cancelled && id > applied) {
+            applied = id;
+            setOffline(!navigator.onLine && !isDemoTransportActive());
+            setState({ routes: r.routes, error: null, synced: Date.now() });
+          }
+        })
+        .catch((e: Error) => {
+          if (cancelled || id <= applied) return;
+          applied = id;
+          if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
+            setState({ routes: null, error: e.message, synced: null });
+          } else setState(current => ({ ...current, error: e.message }));
+        });
+    };
+    const disconnected = () => { if (!isDemoTransportActive()) setOffline(true); };
+    window.addEventListener('offline', disconnected);
+    window.addEventListener('online', load);
     void load();
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible' && navigator.onLine) void load();
     }, 30_000);
     return () => {
       cancelled = true;
+      window.removeEventListener('offline', disconnected);
+      window.removeEventListener('online', load);
       clearInterval(timer);
     };
   }, [update]);
-  return state;
+  return { ...state, cachedAt: offline || state.error ? state.synced : null };
 }
 
 /** Published announcements. Refreshed every minute so the bell and panels stay current. */

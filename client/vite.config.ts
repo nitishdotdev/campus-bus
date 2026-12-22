@@ -14,7 +14,9 @@ export default defineConfig(({ command, mode }) => {
   const socketUrl = env.VITE_SOCKET_URL;
   const preview = process.env.VERCEL_ENV === 'preview' || process.env.VERCEL_TARGET_ENV === 'preview';
   if (preview && socketUrl &&
-      socketUrl !== 'https://campus-bus-isolated-release-preview.onrender.com') {
+      socketUrl !== (process.env.VERCEL_GIT_COMMIT_REF === 'release/campusbus-prod-readiness'
+        ? 'https://campusbus-pr92-ghaziabad.onrender.com'
+        : 'https://campus-bus-isolated-release-preview.onrender.com')) {
     throw new Error('Preview sockets require the isolated CampusBus preview service.');
   }
   const releaseRevision = env.VITE_RELEASE_REVISION || (preview ? process.env.VERCEL_GIT_COMMIT_SHA : undefined);

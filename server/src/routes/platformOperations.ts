@@ -4,7 +4,7 @@ import { Router } from 'express';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import type { Config } from '../config.js';
-import { collegeDb, withTransaction, type Db } from '../db.js';
+import { collegeDb, platformCollegeDb, withTransaction, type Db } from '../db.js';
 import { auditPlatform } from '../lib/audit.js';
 import { fail, idParam, parseBody, trimmed } from '../lib/http.js';
 import { PLATFORM_ABSOLUTE_MS, PLATFORM_IDLE_MS } from '../lib/sessions.js';
@@ -110,7 +110,7 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
 
   router.post('/routes', requireRecentAuth(), async (req, res) => {
     const body = parseBody(z.strictObject({ collegeId: z.number().int().positive(), code: trimmed(1, 30), name: trimmed(1, 120) }), req.body);
-    const scoped = collegeDb(db, body.collegeId);
+    const scoped = platformCollegeDb(db, body.collegeId);
     const routeId = await withTransaction(scoped, async (c) => {
       await lockActiveCollege(c, body.collegeId);
       const { rows: [route] } = await c.query<{ id: number }>('INSERT INTO routes (code, name) VALUES ($1, $2) RETURNING id', [body.code, body.name])
@@ -130,7 +130,7 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
     const id = idParam(req.params.id);
     const body = parseBody(z.strictObject({ name: trimmed(1, 120), status: z.enum(['active', 'disabled']) }), req.body);
     const collegeId = await routeCollege(id);
-    const scoped = collegeDb(db, collegeId);
+    const scoped = platformCollegeDb(db, collegeId);
     await withTransaction(scoped, async (c) => {
       await lockActiveCollege(c, collegeId);
       const { rows: [route] } = await c.query<{ name: string; status: string }>('SELECT name, status FROM routes WHERE id = $1 FOR UPDATE', [id]);
@@ -151,7 +151,7 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
     const id = idParam(req.params.id);
     const body = parseBody(stopsReplace, req.body);
     const collegeId = await routeCollege(id);
-    const scoped = collegeDb(db, collegeId);
+    const scoped = platformCollegeDb(db, collegeId);
     await withTransaction(scoped, async (c) => {
       await lockActiveCollege(c, collegeId);
       await replaceRouteStops(c, id, body);
@@ -166,7 +166,7 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
     const id = idParam(req.params.id);
     const body = parseBody(schedulesReplace, req.body);
     const collegeId = await routeCollege(id);
-    const scoped = collegeDb(db, collegeId);
+    const scoped = platformCollegeDb(db, collegeId);
     await withTransaction(scoped, async (c) => {
       await lockActiveCollege(c, collegeId);
       await replaceRouteSchedules(c, id, body);
@@ -188,7 +188,7 @@ export function platformOperationsRouter(db: Db, hub: LiveHub, config: Config): 
 
   router.post('/assignments', requireRecentAuth(), async (req, res) => {
     const { collegeId, ...body } = parseBody(assignmentCreate.extend({ collegeId: z.number().int().positive() }), req.body);
-    const scoped = collegeDb(db, collegeId);
+    const scoped = platformCollegeDb(db, collegeId);
     const created = await withTransaction(scoped, async (c) => {
       await lockActiveCollege(c, collegeId);
       const result = await assignVehicle(c, body);
