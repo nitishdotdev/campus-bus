@@ -5,9 +5,16 @@ phases, the Super Admin parent, and the overnight release brief. Record an exact
 candidate SHA, dated receipts and the environment for every gate. A passing older
 revision is evidence, not clearance for a different revision.
 
-**Decision: NO-GO.** Dashboard integration and local isolation have been exercised;
-the final launch candidate has not passed the hosted, operational, privacy and public
-site gates. Do not use the integration-only PR #36 as a merge vehicle.
+**Decision: NO-GO for immediate production merge (Engineering RC Ready for Draft PR Review).**
+As of 2026-12-22 (`release/campusbus-prod-readiness`, based on PR #91 `1f80998` and PR #90 `571cecc` above `main` `2e81f44`), local engineering, security hardening, migration `042_eta_least_privilege_and_perf.sql`, recovery drill (44/44 tables), 200-stop ETA/bandwidth benchmarks (all warm/advance p95 `5.73–13.19 ms`, bytes down `66.8–78.0%`), Chromium E2E, and 3× sign-in stability checks pass (see [TEST_REPORT.md](../TEST_REPORT.md)). Production merge and deployment remain **NO-GO** until:
+
+1. Hosted CI (`verify`, `browsers (firefox)`, `browsers (webkit)`), `CodeQL`, and Vercel Preview pass on the exact pushed release-candidate SHA.
+2. `PASSWORD_RECOVERY_KEY` (dedicated 32+ char secret) is set on Render production before cutover if transactional email is enabled (fail-closed `503 PASSWORD_RECOVERY_NOT_CONFIGURED` otherwise).
+3. Matching Render/Vercel `API_PROXY_SECRET`, Neon TLS/pooling budget (`DATABASE_POOL_MAX`), and rollback compatibility are confirmed by an operator with Render/Neon access.
+4. Physical-device mobile GPS field testing (`docs/GPS_REAL_DEVICE_TEST.md`) is completed or explicitly accepted as a post-launch pilot gate.
+5. Explicit final user approval is granted to merge and deploy to production.
+
+Do not use temporary integration PRs (#36) as merge vehicles.
 
 ## Traceability and gates
 

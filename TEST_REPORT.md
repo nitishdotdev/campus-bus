@@ -1,5 +1,50 @@
 # Test report
 
+## Production-readiness release candidate (`release/campusbus-prod-readiness`, based on PR #91 `1f80998`)
+
+Date: 2026-12-22. Branch builds directly on PR #91 (`1f809982a24d95d5f7f13459b626910020ac9c27`, a strict descendant of `main` `2e81f44` and PR #90 `571cecc`). All local checks ran against Node 22, PostgreSQL 16.16 (local Docker), and Playwright browsers (`chromium-1248`, `firefox-1555`, `webkit-2370`).
+
+### Local verification gates
+
+- `npm run lint`: pass (0 errors, 0 warnings).
+- `npm run typecheck`: pass (updated root script `-ws` to `--ws` for npm 12 compatibility; includes `shared` build, all workspaces, and `client` E2E typecheck).
+- `npm run build` and `VERCEL_ENV=production VITE_SOCKET_URL=https://campus-bus-klef.onrender.com npm run build:web`: pass; zero `*.map` files in `client/dist`; production socket origin and revision meta tag verified. Bundle `index-*.js`: `438.06 kB` (`137.20 kB` gzip) vs baseline `438.03 kB` (`137.18 kB` gzip).
+- `npm run seo:audit` (13 public URLs), isolated preview SEO audit (`--preview`), and `node client/scripts/seo-smoke.mjs`: pass.
+- `shared`: 7 files / 59 tests passed.
+- `server`: 52 files / 574 tests passed (including new `server/test/release-hardening.test.ts` and updated `arrivals.test.ts`, `migrations.test.ts`, `platformUsers.test.ts`, and `rollback-compatibility.test.ts`). The initial run caught a real regression where calling `passwordLoginLimits` twice split the shared failure limiter across `/api/auth/login` and `/api/super-admin/login`; fixed via shared `loginLimits` + `platformLoginSessionLimit` and verified passing.
+- `scripts/*.test.mjs`: 40/40 passed.
+- `client/src/` unit tests: 8 files / 51 tests passed (up from 6 files / 42 tests).
+- `node scripts/test-reliability-mutations.mjs`: 7/7 GPS reliability mutations `KILLED`.
+- `npm run verify:recovery`: pass (all 44 tables match in row count and content fingerprint through migration `042_eta_least_privilege_and_perf.sql`; same-count content tampering detected and rolled back; migration-current and repeat restore verified).
+- `npm run audit` and `npm audit`: 0 vulnerabilities.
+- Chromium E2E + axe (244 tests across 55 files, run in 3 sequential batches due to command timeout): 239 passed, 5 failed on batch 3 due to Workstream C copy/`role="status"` regressions (`Bus.tsx`, `PlatformSearch.tsx`, `AnalyticsExclusions.tsx`, `FounderReport.tsx`). After fixing those 4 files without weakening any test assertion, `super-admin-analytics.spec.ts` and `zz-driver-release.spec.ts` passed **14/14**.
+- Sign-in stability (`e2e/live-connection.spec.ts` + `e2e/auth-session-race.spec.ts`), 3 independent runs: **7/7**, **7/7**, **7/7** passed.
+- Captured screenshots (`CAMPUSBUS_CAPTURE=1`, gitignored) visually inspected for `student`, `driver`, `admin`, and `platform` at 1280 px and 390 px, plus `route-builder` at 390 px and `growth-analytics` desktop: clean hierarchy, borders, contrast, and zero horizontal overflow.
+
+### 200-stop synthetic ETA and wire-byte benchmark (local PostgreSQL 16 + TCP byte proxy)
+
+Synthetic route with 200 stops and 13 historical production trips, measured before (`1f80998`) and after migration `042_eta_least_privilege_and_perf.sql` (`campus_tenant.live_bus_projection_cached_v2` in `LANGUAGE plpgsql`):
+
+| Workload | Baseline (`1f80998`) | After migration `042` (`plpgsql`) | Delta |
+| --- | ---: | ---: | --- |
+| `cold` `getBusLive` | 60.87 ms / 12,332 B | 54.28 ms / 12,385 B | −10.8% ms |
+| `warm40_incl_update` (p50 / p95 / bytes) | 12.65 / 16.04 ms / 318,721 B | 5.51 / 9.42 ms / 92,241 B | −56.4% p50, −41.3% p95, −71.1% bytes |
+| `warm10_pure` (p50 / p95 / avg bytes) | 12.72 / 14.30 ms / 7,755 B | 5.32 / 7.54 ms / 2,093 B | −58.2% p50, −47.3% p95, −73.0% bytes |
+| `advance20_incl_update` (p50 / p95 / bytes) | 12.73 / 14.38 ms / 155,909 B | 7.12 / 13.19 ms / 48,621 B | −44.1% p50, −8.3% p95, −68.8% bytes |
+| `advance10_pure` (p50 / p95 / avg bytes) | 12.62 / 16.53 ms / 7,069 B | 6.37 / 7.40 ms / 2,128 B | −49.5% p50, −55.2% p95, −69.9% bytes |
+| `allFix40` (p50 / p95 / bytes) | 12.79 / 15.30 ms / 319,445 B | 5.02 / 6.81 ms / 106,169 B | −60.8% p50, −55.5% p95, −66.8% bytes |
+| `fleetSetupSummary20` (p50 / p95 / avg bytes) | 8.70 / 16.53 ms / 4,571 B | 4.53 / 5.73 ms / 1,383 B | −47.9% p50, −65.3% p95, −69.7% bytes |
+| `studentFleetRows10` (p50 / p95 / avg bytes) | 84.26 / 92.38 ms / 13,705 B | 6.62 / 13.19 ms / 3,020 B | −92.1% p50 (12.7×), −85.7% p95, −78.0% bytes |
+
+Note: the target of historical ETA p95 < 20 ms on the 200-stop synthetic benchmark is met locally across every warm and advance workload (`5.73–13.19 ms` p95). An intermediate `LANGUAGE sql` version re-planned the correlated ETA query on warm hits; switching `live_bus_projection_cached_v2` to `LANGUAGE plpgsql` with a `FOUND` fast path eliminated that overhead.
+
+### Evidence boundaries and unverified gates
+
+- **Hosted CI (Chromium, Firefox, WebKit, CodeQL) and Vercel Preview:** run on the pushed draft PR branch SHA (see the PR checks for final hosted outcomes).
+- **Render and Neon live inspection:** no Render or Neon credentials are connected in this VM; live backend config, `PASSWORD_RECOVERY_KEY`, `API_PROXY_SECRET` parity, Neon pooling, and hosted staging/production smoke tests were not executed here.
+- **Physical-device GPS:** all browser GPS tests use emulated browser coordinates; real Android/iOS field testing (`docs/GPS_REAL_DEVICE_TEST.md`) remains unverified.
+- **Agent delegation note:** this environment's subagent tool supports `inherit`/`flash_lite`/`flash`/`pro` rather than named Gemini 4 Neon/Helium tiers; subagents ran with `inherit`.
+
 ## Session startup recovery after a temporary API failure
 
 Local candidate based on `2e81f44`: Node 22 typecheck (including E2E), frontend production build, and lint passed. Lint reported one existing `Schedules.tsx` hook dependency warning. Shared tests 59/59, client unit tests 34/34, and script tests 40/40 passed.

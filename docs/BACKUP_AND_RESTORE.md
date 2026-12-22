@@ -47,9 +47,10 @@ The restore step exits non-zero if the archive is damaged or is not a CampusBus 
 1. The script refuses to overwrite an existing backup file.
 2. A restore without `--yes` is refused.
 3. A file that is not an archive is rejected.
-4. The restore into an empty database reproduces the row count of every table.
-5. The restored schema is migration-current.
-6. A second restore onto a populated database also matches.
+4. The restore into an empty database reproduces the row count and content fingerprint of every table (44 tables through migration `042_eta_least_privilege_and_perf.sql`).
+5. A same-count content change is detected and rolled back.
+6. The restored schema is migration-current.
+7. A second restore onto a populated database also matches.
 
 It drops only the two databases it creates. It never reads `DATABASE_URL`. It runs in CI on every change.
 

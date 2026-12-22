@@ -172,3 +172,19 @@ See `CAMPUSBUS_AUDIT_FINDINGS.md` (O-1 to O-10).
   4. Per account sign-in attempts: 120 per 15 minutes, successes and failures both counted. Bounds how fast session rows are created for one account.
 - Residual risks: a distributed attacker using many addresses and many accounts is bounded per account and per address, not globally (O-1). A campus NAT shares the per-address budget by design; the per-session and per-account layers keep one busy device from starving others. Re-measure with the campus deployment before tightening any layer.
 - Tenant-scoped sessions, single-use college-bound socket tickets and the explicit recovery configuration are unchanged by this acceptance.
+
+## Production-readiness hardening pass (December 2026, based on PR #91 `1f80998`)
+
+Read-only review plus implemented hardening on `release/campusbus-prod-readiness`. **0 critical, 0 high** findings in the reviewed tree; **3 medium** and **3 low** findings addressed:
+
+| Finding | Fix |
+| --- | --- |
+| M1 — No persisted per-account MFA lockout or prior verify-challenge invalidation | [`platformMfa.ts`](../server/src/lib/platformMfa.ts) invalidates prior unconsumed `verify` challenges in `beginChallenge` and enforces a persisted 10-failure / 15-minute lockout across restarts using indexed `platform.mfa_failed` audit events (migration `042`). |
+| M2 — No per-socket rate limiting on DB-backed `*:subscribe` events | [`hub.ts`](../server/src/realtime/hub.ts) applies a per-socket token bucket (`burst 20`, `refill 5/s`) on every `*:subscribe` event and leaves rooms if a join is cancelled mid-flight. |
+| M3 — Password-recovery OTP HMAC reused `API_PROXY_SECRET` or `ACCOUNT_MAIL_API_KEY` | [`passwordRecovery.ts`](../server/src/routes/passwordRecovery.ts) requires dedicated `PASSWORD_RECOVERY_KEY` (32+ chars) in production (fails closed with `503 PASSWORD_RECOVERY_NOT_CONFIGURED`) and uses an isolated ephemeral CSPRNG key in non-production. |
+| L1 — Least-privilege DB role breakage in `041`/`038` triggers and missing `TRUNCATE` invalidation | Migration [`042_eta_least_privilege_and_perf.sql`](../server/migrations/042_eta_least_privilege_and_perf.sql) makes ETA invalidation/epoch trigger functions `SECURITY DEFINER` (`SET search_path = pg_catalog`), adds `AFTER TRUNCATE` triggers, revokes `PUBLIC` grants on `trip_stop_arrivals` and `invalidate_moved_stop_segments()`, and hardens `valid_until` scoping. |
+| L2 — CI checkout credential persistence | `.github/workflows/ci.yml` sets `persist-credentials: false` on `verify` and `browsers` checkouts. |
+| L3 — Readiness counts, modulo bias, pagination bounds, LIKE escaping, moderation audit, super-admin attempt cap | `/api/ready` omits `applied`/`expected` counts; `passwords.ts` lowers rejection threshold `248 → 224`; `http.ts` bounds `pagination()` `limit`/`offset` to safe ints (`offset <= 1_000_000`); `platformOperations.ts` escapes `\%_`; `chat.ts` and `feedback.ts` audit moderation actions; `/api/super-admin/login` adds [`platformLoginSessionLimit`](../server/src/middleware/passwordLogin.ts) (cap 20) while keeping `loginLimits` shared across both login portals. |
+
+**External / unverified checks remaining:** live Render/Neon configuration verification (including setting `PASSWORD_RECOVERY_KEY` before cutover), matching `API_PROXY_SECRET` values, production response headers on the release candidate, physical-device GPS verification, and independent external penetration testing.
+
