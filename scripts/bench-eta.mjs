@@ -76,7 +76,10 @@ async function benchmark() {
   const proxied = new URL(url);
   proxied.port = String(await listen(proxy));
   const pool = new pg.Pool({ connectionString: proxied.href, max: 1 });
-  const tenant = collegeDb(pool, 1);
+  const scoped = new URL(tenantURL);
+  scoped.port = proxied.port;
+  const tenantPool = new pg.Pool({ connectionString: scoped.href, max: 1 });
+  const tenant = collegeDb(tenantPool, 1);
   const result = {};
   async function measure(name, n, operation, prepare) {
     const times = [];
@@ -91,7 +94,7 @@ async function benchmark() {
     }
     times.sort((a,b) => a-b);
     const quantile = q => +times[Math.ceil(q*n)-1].toFixed(2);
-    result[name] = { p50: quantile(.5), p95: quantile(.95), bytes: total, meanBytes: total/n };
+    result[name] = { ...(process.env.ETA_SAMPLES === '1' ? { times } : {}), p50: quantile(.5), p95: quantile(.95), bytes: total, meanBytes: total/n };
   }
   let stop = 1;
   async function read() {
@@ -117,7 +120,13 @@ async function benchmark() {
   }
   try {
     await sample();
-    await update(); // exclude the startup handshake
+    await update();
+    // Both baseline and split mode exclude connection setup. Report the
+    // extra tenant handshake separately so the cold query stays comparable.
+    const before = bytes;
+    const client = await tenantPool.connect();
+    client.release();
+    console.log(JSON.stringify({ tenantConnectionBytes: bytes - before }));
     await measure('cold', 1, read);
     await measure('warm40_incl_update', 40, async () => { await update(); await read(); }, () => sample());
     await measure('warm10_pure', 10, read);
@@ -128,7 +137,7 @@ async function benchmark() {
     await measure('studentFleetRows10', 10, async () => assert.equal((await studentFleetRows(tenant)).length, 1));
     return result;
   } finally {
-    await pool.end();
+    await Promise.all([tenantPool.end(), pool.end()]);
     proxy.close();
   }
 }
@@ -146,7 +155,7 @@ async function memory(db) {
   const started = performance.now();
   const child = spawn(process.execPath, ['server/dist/index.js'], {
     cwd: root, stdio: ['ignore','ignore','inherit'],
-    env: { NODE_ENV: 'development', DATABASE_URL: url.href, PORT: String(port), APP_ORIGINS: origin,
+    env: { NODE_ENV: 'development', DATABASE_URL: platformURL.href, TENANT_DATABASE_URL: tenantURL.href, PORT: String(port), APP_ORIGINS: origin,
       DATABASE_POOL_MAX: '10', DATABASE_SSL: 'disable', SERVE_CLIENT: 'false' }
   });
   const exited = once(child, 'exit');
@@ -199,6 +208,11 @@ async function memory(db) {
   }
 }
 
+const tenantURL = new URL(url);
+const platformURL = new URL(url);
+tenantURL.username = database + '_tenant';
+platformURL.username = database + '_platform';
+const createdRoles = [];
 await admin.connect();
 try {
   await admin.query('CREATE DATABASE '+database);
@@ -207,11 +221,21 @@ try {
     const migrations = await migrate(url.href, false, () => {});
     await db.connect();
     await seed(db);
+    for (const login of [tenantURL, platformURL]) {
+      login.password = randomBytes(32).toString('hex');
+      const role = pg.escapeIdentifier(login.username);
+      await db.query(`CREATE ROLE ${role} LOGIN NOINHERIT PASSWORD ${pg.escapeLiteral(login.password)}`);
+      createdRoles.push(role);
+    }
+    await db.query(readFileSync(path.join(root, 'server/runtime-grants.sql'), 'utf8')
+      .replaceAll(':"tenant_role"', pg.escapeIdentifier(tenantURL.username))
+      .replaceAll(':"platform_role"', pg.escapeIdentifier(platformURL.username)));
     console.log(JSON.stringify({ root, migrations: migrations.length, eta: await benchmark() }));
     console.log(JSON.stringify({ root, memory: await memory(db) }));
   } finally {
     await db.end();
     await admin.query('DROP DATABASE '+database);
+    for (const role of createdRoles) await admin.query('DROP ROLE ' + role);
   }
 } finally {
   await admin.end();

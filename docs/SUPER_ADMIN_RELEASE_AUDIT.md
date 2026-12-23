@@ -1,3 +1,5 @@
+> Historical evidence only. For current instructions use [release acceptance](RELEASE_ACCEPTANCE.md).
+
 # CampusBus Super Admin release audit
 
 **Production decision — NO-GO**

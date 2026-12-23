@@ -30,7 +30,7 @@ Confirm that a driver's phone on a real road, in a real bus:
 
 1. **Protected preview URL (PR #92):** Vercel builds `release/campusbus-prod-readiness` at its protected branch alias (`campus-bus-yjtp-git-release-campus-20ee91-nitishsolves-projects.vercel.app`, SSO-protected).
 2. **Check the protected deployment.** Confirm the branch alias uses the dedicated campusbus-pr92-ghaziabad Render backend, the pr-92-release Neon branch, and the same release revision on both services. Verify /api/ready, proxy login and a live WebSocket subscription before leaving for the survey. A free service may sleep between sessions. Never point a preview at production.
-3. **Isolated test accounts (one per role):** provision fresh test accounts inside the isolated preview college (Student, Driver, College Admin, Super Admin). Never use real student accounts or production data.
+3. **Isolated test accounts (one per role):** use authorized existing accounts inside the isolated preview college (Student, Driver, College Admin, Super Admin). Never use real student accounts or production data.
 4. **Replace placeholder UNVERIFIED stops with real surveyed coordinates:** with `VITE_FIELD_SURVEY=true` on the preview build, open **College Admin → Routes & Stops** (either **Create route** or the existing-route editor) on a phone standing outdoors at each RKGIT stop, tap **Capture stop GPS** (requires `≤ 20 m` accuracy and `≤ 10 s` age; displays exact `±X m` and age if rejected), inspect the map pin, tap **Confirm stop coordinates**, and tap **Save stops**.
 5. **Known mobile runtime behaviors to observe:**
    - **Adaptive GPS cadence (`driverCadence.ts`):** sends faster while moving (down to ~5 s) and backs off up to ~15 s when stationary, on low battery, or on slow (`2g`) connections.
@@ -132,7 +132,7 @@ Automated browser tests (`client/e2e/operations.spec.ts`) replace `navigator.geo
 - **Permission.** Each browser stores the choice per site. A driver who denied location must allow it in site settings and end and restart the trip.
 - **Accuracy.** Indoor or dense-building fixes are weak (over 50 m). The server rejects fixes it considers too inaccurate for stop progress.
 
-## Manual checklist for staging (record results in TEST_REPORT.md)
+## Manual checklist for staging (record redacted results in the PR #92 ledger)
 
 Run on the staging HTTPS origin with at least two phones: one Android, one iPhone. Record device, OS, browser, date and time.
 

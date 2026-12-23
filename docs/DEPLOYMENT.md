@@ -58,34 +58,16 @@ Render sets `PORT` and `RENDER_GIT_COMMIT`. The API build stamps its checkout SH
 
 Preview deployments use Preview-scoped values with their own exact frontend origin in the isolated Render service's `APP_ORIGINS`. The proxied API requires a backend and shared secret and returns a safe unavailable response for unconfigured previews. Keep Preview deployments away from the production database, and leave the preview's socket URL unset until an isolated backend exists. Local development continues using the Vite proxy.
 
-## PR #21 staging (historical reference)
-
-Retained for cleanup/audit reference; do not route current release candidates to the PR #21 staging backend unless explicitly re-provisioned for that branch. Use the [protected branch alias](https://campus-bus-yjtp-git-feat-productio-96fea4-nitishsolves-projects.vercel.app) for browser sessions. Its hostname selects the exact staging WebSocket origin in the response CSP. The per-build CSP also permits only the configured socket origin. The immutable deployment URL is useful for revision metadata. For Socket.IO and CSRF, use the stable branch alias.
-
-| Where | Setting | Value |
-| --- | --- | --- |
-| Vercel Preview, branch `feat/production-ui-ux-refinement` only | `CAMPUSBUS_BACKEND_ORIGIN`, `VITE_SOCKET_URL` | `https://campus-bus-pr21-staging.onrender.com` |
-| Vercel Preview, same branch | `VITE_API_BASE_URL` | Unset so browser HTTP remains same-origin |
-| Vercel Preview, same branch, and staging Render only | `API_PROXY_SECRET` | Matching staging-only random secret of at least 32 characters |
-| Staging Render | `APP_ORIGINS` | `https://campus-bus-yjtp-git-feat-productio-96fea4-nitishsolves-projects.vercel.app` |
-| Staging Render | `DATABASE_URL`, `TENANT_DATABASE_URL`, `DATABASE_SSL` | Standalone Neon project **CampusBus PR 21 staging** connection string / `require` |
-| Staging Render | `NODE_ENV`, `COOKIE_SECURE`, `SERVE_CLIENT`, `TRUST_PROXY`, `ALLOW_SIMULATED_GPS` | `production`, `true`, `false`, `1`, `false` |
-| Staging Render | Node, build and start | Node 22.23.5 / `npm ci --include=dev && npm run build:api` / `npm start` |
-
-On Render, manually deploy the PR commit to **campus-bus-pr21-staging**. Vercel builds the branch Preview from Git. After changing Preview variables in Vercel, rebuild the Preview. Compare the frontend `campusbus-revision` meta tag with the `X-CampusBus-Revision` header from both the direct and proxied `/api/ready`. The staged service uses test accounts and test records. The free Render instance can sleep, so wake it and get a direct ready response before running the browser checks.
-
-To roll back staging, select a previous compatible staging API deploy and promote the matching Preview deployment to the branch alias. Keep the separate staging database and exact browser origin. Before the first paired revision is verified, leave the Preview blocked rather than routing it to the production API.
-
 ## Ordering, backups and rollback
 
-1. Confirm provider access, scoped variables, repository/project bindings and the existing production database. Verify Neon recovery is available. Take a backup with the existing `db:backup` command using the backend-only binding. Keep the encrypted backup outside Git and use a separate target for recovery tests.
+1. Confirm provider access, scoped variables, repository/project bindings and the existing production database. Verify Neon recovery is available. Take a backup with the existing `db:backup` command using the direct backup operator connection. Keep the encrypted backup outside Git and use a separate target for recovery tests.
 2. Verify the release locally and in CI. Apply migrations through `044_runtime_boundary.sql` and the runtime grants before updating the service. Ensure `PASSWORD_RECOVERY_KEY` is configured on Render before cutover if transactional email is enabled.
 3. In default native mode, enable Render's checks-gated auto-deployment. For the optional workflow-owned mode below, leave Render native deploys off. Vercel Git deploys previews and skips production `main` deploys. The GitHub workflow **Production release** (`.github/workflows/production.yml`) starts after a successful `main` CI run and only when `CAMPUSBUS_DEPLOY_ENABLED` is `true`. Before any deploy it requires that the release SHA is still the tip of `main`, that CI passed for that SHA, that the Vercel project is named `campus-bus-yjtp` and owns `mycampusbus.vercel.app`, and that Render reports the SHA ready. It then deploys to Vercel production with the Vercel CLI, checks the frontend revision meta tag and Render's `/api/ready` revision against the SHA, and runs the three-role smoke suite with every role required. Any failed gate fails the run. Keep the existing Vercel project root set to `client`. Allow files outside that root in the build so npm can resolve the shared workspace.
 
 Manual operations on `main` from the same workflow: `deploy-release` redeploys the current tip under the same gates; `verify-deployment` checks the live frontend, Render and the three roles without deploying; `diagnose-bindings` reports, without printing values, whether each smoke credential matches an active account of the expected role in the production database.
 4. Verify the frontend, proxy and direct sockets. Run the smoke command with the designated administrator, student, and driver using secure bindings. The CI integration suite covers student, driver and administrator role combinations. Validate physical-device GPS separately.
 
-If the cutover fails, restore the previous Render release with its previous origins and frontend-serving setting, and roll Vercel back to its previous deployment. Leave the additive schema migration applied. Restore production data only under the separate recovery procedure, using a verified recovery point and explicit approval for any destructive operation. See [Backup and restore](BACKUP_AND_RESTORE.md).
+If the cutover fails, first verify the prior pair supports all applied migrations and any retired memberships. Only then restore the previous Render release with its previous origins and frontend-serving setting, and roll Vercel back to its previous deployment. Keep writes paused if compatibility is uncertain. Restore production data only under the separate recovery procedure, using a verified recovery point and explicit approval for any destructive operation. See [Backup and restore](BACKUP_AND_RESTORE.md).
 
 ## Verification
 
@@ -127,7 +109,7 @@ institutions. If a college-aware rollback is unavailable, take the API offline
 and use the tested recovery procedure or a forward fix. Restoring a prior
 database snapshot requires reconciling committed data since the backup.
 
-### Release-candidate prerequisites (see `docs/RELEASE_CHECKLIST.md`)
+### Release-candidate prerequisites (see `docs/RELEASE_ACCEPTANCE.md`)
 
 - Vercel production project: `campus-bus-yjtp` holds `API_PROXY_SECRET`, `CAMPUSBUS_BACKEND_ORIGIN` and `VITE_SOCKET_URL`. Confirm it is the production project before cutover.
 - Render service `campus-bus-klef` holds `API_PROXY_SECRET`. Values must match. Verify with the post-deploy checks.

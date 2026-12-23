@@ -23,7 +23,7 @@ test('recent successful searches can be reused and cleared within the student se
 test('a student can revisit cached stops and last known GPS offline, then reconcile a trip that ended', async ({ page, browser }) => {
   const driver = await newSession(browser);
   const connections: WebSocketRoute[] = [];
-  await page.routeWebSocket(/socket\.io/, socket => { connections.push(socket); socket.connectToServer(); });
+  await page.routeWebSocket(url => url.pathname === '/socket.io/', socket => { connections.push(socket); socket.connectToServer(); });
   let tripId: number | undefined;
   try {
     await signIn(driver.page, 'driver', 'driver1@campusbus.test');

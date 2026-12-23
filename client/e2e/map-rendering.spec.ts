@@ -140,7 +140,7 @@ test.describe('map rendering', () => {
 
   test('overlapping fleet markers let users open either bus directly from the map', async ({ page }) => {
     const timestamp = new Date().toISOString();
-    await page.routeWebSocket(/socket\.io/, () => {});
+    await page.routeWebSocket(url => url.pathname === '/socket.io/', () => {});
     await page.route('**/api/admin/fleet', async (route) => {
       const response = await route.fetch();
       const { buses } = await response.json();
@@ -193,7 +193,7 @@ test.describe('map rendering', () => {
   test('a student can track either of two buses with the same map position', async ({ page }) => {
     const timestamp = new Date().toISOString();
     // REST supplies the last positions, but live status requires a socket subscription ACK.
-    await page.routeWebSocket(/socket\.io/, () => {});
+    await page.routeWebSocket(url => url.pathname === '/socket.io/', () => {});
     await signIn(page, 'student', 'student@campusbus.test');
     const response = await page.request.get('/api/routes');
     expect(response.ok()).toBe(true);

@@ -4,6 +4,12 @@ BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL search_path = pg_catalog, public;
 
+-- A portable --no-acl restore reinstates PostgreSQL's default PUBLIC
+-- EXECUTE. Restore the boundary before either runtime can use the schema.
+REVOKE ALL ON SCHEMA campus_tenant FROM PUBLIC;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA campus_tenant FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION public.invalidate_moved_stop_segments() FROM PUBLIC;
+
 GRANT USAGE ON SCHEMA campus_tenant TO :"tenant_role", :"platform_role";
 GRANT EXECUTE ON FUNCTION campus_tenant.college_id(), campus_tenant.write_college_id(),
   campus_tenant.live_bus_projection_cached_v2(bigint,bigint,bigint,integer,uuid,timestamptz,timestamptz)

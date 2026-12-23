@@ -1,3 +1,5 @@
+> Historical evidence only. For current instructions use [release acceptance](RELEASE_ACCEPTANCE.md).
+
 # Auth release handoff: student sign-up and password recovery
 
 Status as of 2026-12-12 (IST). Written for the next engineer or coding agent.

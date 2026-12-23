@@ -136,7 +136,7 @@ test('keyboard focus, both themes, persistent preference and accessible forms', 
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
     // Map tiles load from an external host; if it is unreachable the map shows its own notice, so those requests are not app errors.
-    const tile = message.location().url.includes('tile.openstreetmap.org');
+    const tile = URL.parse(message.location().url)?.hostname === 'tile.openstreetmap.org';
     if (message.type() === 'error' && !tile && !(message.location().url.endsWith('/api/auth/me') && message.text().includes('401'))) errors.push(message.text());
   });
   await page.goto('/choose-role');
