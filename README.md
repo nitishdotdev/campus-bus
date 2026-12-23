@@ -15,6 +15,7 @@
 <p align="center">
   <a href="https://mycampusbus.vercel.app"><img src="https://img.shields.io/badge/live_site-mycampusbus.vercel.app-ffcf16?style=for-the-badge&labelColor=20201f&logoColor=ffcf16" alt="Live site: mycampusbus.vercel.app"></a>
   <a href="https://github.com/nitishdotdev/campus-bus/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/nitishdotdev/campus-bus/ci.yml?style=for-the-badge&label=CI&labelColor=20201f" alt="CI status"></a>
+  <a href="https://github.com/sponsors/nitishdotdev"><img src="https://img.shields.io/badge/Sponsor-nitishdotdev-ea4aaa?style=for-the-badge&labelColor=20201f&logo=githubsponsors&logoColor=ea4aaa" alt="Sponsor on GitHub"></a>
 </p>
 
 <p align="center">
@@ -117,6 +118,10 @@ Requirements: Node.js 22 LTS and PostgreSQL 16. Demo accounts, the bootstrap com
 ## Maintainer
 
 Maintained by [@nitishdotdev](https://github.com/nitishdotdev).
+
+## Support CampusBus
+
+If CampusBus is useful to you, consider [sponsoring its maintainer on GitHub](https://github.com/sponsors/nitishdotdev). Sponsorship helps support infrastructure, testing, maintenance, and improvements to the project. Sponsorship is entirely optional and does not change the software's license or access terms.
 
 ## Map data and third-party assets
 
