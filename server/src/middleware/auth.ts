@@ -1,3 +1,4 @@
+import { parseCookie } from 'cookie';
 import type { NextFunction, Request, Response } from 'express';
 import type { Role } from '@campusbus/shared';
 import type { Db } from '../db.js';
@@ -33,7 +34,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 /** Attaches req.user when a valid, unexpired, unrevoked session cookie is present. */
 export function loadSession(db: Db) {
   return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
-    const token = req.cookies?.[SESSION_COOKIE];
+    const token = parseCookie(req.headers.cookie ?? '')[SESSION_COOKIE];
     if (typeof token !== 'string' || token.length < 20 || token.length > 200) return next();
     const s = await findSession(db, token);
     if (s && s.userStatus === 'active') {
@@ -68,6 +69,11 @@ export function csrfGuard(allowedOrigins: ReadonlySet<string>) {
       return next(fail(403, 'FORBIDDEN_ORIGIN', 'Cross-origin request blocked.'));
     }
     if (SAFE_METHODS.has(req.method)) return next();
+    // Also reject cross-site form submissions when a browser omits Origin,
+    // including unauthenticated login and recovery attempts.
+    if (req.get('sec-fetch-site') === 'cross-site') {
+      return next(fail(403, 'FORBIDDEN_ORIGIN', 'Cross-site request blocked.'));
+    }
     if (req.user && !csrfMatches(req.get('x-csrf-token'), req.csrfToken ?? '')) {
       return next(fail(403, 'CSRF_FAILED', 'Security token missing or invalid. Reload the page and try again.'));
     }

@@ -5,7 +5,6 @@ import { migrationsDir } from './cli/migrate.js';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
-import cookieParser from 'cookie-parser';
 import type { Config } from './config.js';
 import type { Db } from './db.js';
 import type { LiveHub } from './realtime/hub.js';
@@ -124,7 +123,6 @@ export function createApp(opts: AppOptions): express.Express {
   });
 
   app.use(express.json({ limit: '16kb' }));
-  app.use(cookieParser());
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     const requestPath = req.path.toLowerCase();

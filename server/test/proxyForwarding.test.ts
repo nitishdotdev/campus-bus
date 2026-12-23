@@ -71,12 +71,14 @@ describe('Vercel proxy forwarding', () => {
       'x-campusbus-client-ip': '198.51.100.99',
       'x-campusbus-proxy-key': 'attacker-chosen-key',
       cookie: 'session=abc',
+      'sec-fetch-site': 'cross-site',
       origin: 'https://campusbus.example'
     });
     const upstream = received.at(-1)!;
     expect(upstream['x-campusbus-client-ip']).toBe('203.0.113.7');
     expect(upstream['x-campusbus-proxy-key']).toBe(SECRET);
     expect(upstream.cookie).toBe('session=abc');
+    expect(upstream['sec-fetch-site']).toBe('cross-site');
   });
 
   it('drops a platform address that is not a single IP', async () => {

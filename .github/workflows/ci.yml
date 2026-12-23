@@ -246,7 +246,12 @@ jobs:
 
       - name: Install ${{ matrix.browser }} and its system dependencies
         working-directory: client
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+        run: |
+          for attempt in 1 2 3; do
+            timeout --kill-after=15s 4m npx playwright install --with-deps ${{ matrix.browser }} && exit 0
+            echo "Browser setup attempt $attempt failed"
+          done
+          exit 1
 
       - name: Browser end-to-end and accessibility tests (${{ matrix.browser }})
         working-directory: client

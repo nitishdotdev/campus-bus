@@ -1,3 +1,4 @@
+import { parseCookie } from 'cookie';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -419,7 +420,7 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
 
   // Account-level sign-out works for either scope.
   router.post('/logout', requireSession(), async (req, res) => {
-    const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
+    const token = parseCookie(req.headers.cookie ?? '')[SESSION_COOKIE];
     if (token) await revokeSessionByToken(db, token);
     hub.disconnectSession(sha256(token ?? ''));
     clearSessionCookie(res, config.cookieSecure);

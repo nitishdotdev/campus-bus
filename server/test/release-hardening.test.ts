@@ -44,6 +44,7 @@ describe('release hardening regressions (migration 042, MFA lockout, pagination)
                       campus_tenant.assignments, campus_tenant.users, campus_tenant.incidents, campus_tenant.telemetry_samples,
                       campus_tenant.eta_history_epochs, campus_tenant.trip_stop_arrivals TO ${RUNTIME_ROLE};
       GRANT EXECUTE ON FUNCTION campus_tenant.college_id() TO ${RUNTIME_ROLE};
+      GRANT EXECUTE ON FUNCTION campus_tenant.write_college_id() TO ${RUNTIME_ROLE};
       GRANT EXECUTE ON FUNCTION campus_tenant.live_bus_projection_cached_v2(bigint,bigint,bigint,integer,uuid,timestamptz,timestamptz) TO ${RUNTIME_ROLE};
       GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${RUNTIME_ROLE};
     `);

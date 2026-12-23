@@ -317,6 +317,13 @@ describe('authorization and CSRF', () => {
     expect(r.status).toBe(403);
     expect(r.body.error.code).toBe('CSRF_FAILED');
   });
+  it('rejects a cross-site login even without an Origin or existing session', async () => {
+    const response = await fetch(base + '/api/auth/login', {
+      method: 'POST', headers: { 'sec-fetch-site': 'cross-site' }
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: 'FORBIDDEN_ORIGIN' } });
+  });
   it('rejects cross-origin state-changing requests', async () => {
     const r = await call('POST', '/api/auth/logout', { cookie: student.cookie, csrf: student.csrf, origin: 'https://evil.example' });
     expect(r.status).toBe(403);

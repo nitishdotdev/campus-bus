@@ -1,3 +1,4 @@
+import { parseCookie } from 'cookie';
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -70,7 +71,7 @@ export function passwordRecoveryRouter(db: Db, config: Config, hub: LiveHub) {
   router.post('/reset', budget(20), async (req, res) => {
     const input = parseBody(reset, req.body);
     const mail = requireAccountMail(config);
-    const token: unknown = req.cookies?.[cookieName];
+    const token: unknown = parseCookie(req.headers.cookie ?? '')[cookieName];
     if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
       throw fail(400, 'INVALID_RESET_AUTHORIZATION', 'Your reset session has expired. Request a new code.');
     }
