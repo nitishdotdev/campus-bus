@@ -19,6 +19,7 @@ export function databaseTarget(raw, requireTls) {
   const env = { ...process.env };
   delete env.DATABASE_URL;
   delete env.TENANT_DATABASE_URL;
+  delete env.TENANT_DATABASE_URLS;
   delete env.MIGRATION_DATABASE_URL;
   if (url.password) env.PGPASSWORD = decodeURIComponent(url.password);
   url.password = '';

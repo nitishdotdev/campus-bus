@@ -24,6 +24,7 @@ const runId = randomBytes(8).toString('hex');
 const SRC = `campusbus_recovery_src_${runId}`;
 const DST = `campusbus_recovery_dst_${runId}`;
 const created: string[] = [];
+const createdRoles: string[] = [];
 const DEMO = 'recovery-demo-1';
 
 function dbUrl(name: string): string {
@@ -54,10 +55,11 @@ async function seedGrowthFixtures(url: string, applied: readonly string[]): Prom
   const activity = applied.includes('032_meaningful_activity.sql');
   const consent = applied.includes('033_analytics_consent.sql');
   const schedule = applied.includes('034_founder_report_schedule.sql');
+  const runtimeBinding = applied.includes('045_login_bound_tenants.sql');
   const features = applied.includes('035_analytics_feature_usage.sql');
   const attribution = applied.includes('036_analytics_campaign_attribution.sql');
   const exclusions = applied.includes('037_analytics_exclusions.sql');
-  if (!feedback && !activity && !schedule && !exclusions) return;
+  if (!feedback && !activity && !schedule && !exclusions && !runtimeBinding) return;
 
   const c = new pg.Client({ connectionString: url });
   await c.connect();
@@ -129,6 +131,16 @@ async function seedGrowthFixtures(url: string, applied: readonly string[]): Prom
       await c.query(`INSERT INTO public.founder_report_schedule (singleton, through_date) VALUES (TRUE, DATE '2020-03-01')`);
       console.log('Seeded a report cutoff, with no report snapshot.');
     }
+    if (runtimeBinding) {
+      // A non-password fixture login in the disposable local cluster gives the
+      // private binding map a nonempty owner-provisioned row to fingerprint.
+      // The recovery drill never grants this role access to either database.
+      const role = `cb_recovery_binding_${runId}`;
+      await c.query(`CREATE ROLE ${pg.escapeIdentifier(role)} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`);
+      createdRoles.push(role);
+      await c.query("SELECT campus_authz.bind_runtime($1::name,'tenant',id) FROM public.colleges WHERE slug='existing-campus'", [role]);
+      console.log('Seeded one owner-bound runtime identity fixture.');
+    }
   } finally {
     await c.end();
   }
@@ -147,11 +159,11 @@ async function snapshot(url: string, probe = false): Promise<Snapshot> {
       const changed = await c.query('UPDATE public.buses SET capacity = capacity + 1 WHERE id = (SELECT min(id) FROM public.buses)');
       if (changed.rowCount !== 1) throw new Error('Recovery probe needs a seeded bus.');
     }
-    const { rows } = await c.query<{ table_name: string }>(
-      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name"
+    const { rows } = await c.query<{ table_name: string; table_schema: string }>(
+      "SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema IN ('public','campus_authz') AND table_type = 'BASE TABLE' ORDER BY table_schema,table_name"
     );
     const result: Snapshot = new Map();
-    for (const { table_name } of rows) {
+    for (const { table_name, table_schema } of rows) {
       // Small seeded fixtures only. Sort fixed-width row hashes, retaining duplicates
       // regardless of physical row order. Neither rows nor digests go to the log.
       const r = await c.query<{ n: number; digest: string }>(`
@@ -159,9 +171,9 @@ async function snapshot(url: string, probe = false): Promise<Snapshot> {
                encode(sha256(coalesce(string_agg(h, ''::bytea ORDER BY h), ''::bytea)), 'hex') AS digest
         FROM (
           SELECT sha256(convert_to(row_to_json(t)::text, 'UTF8')) AS h
-          FROM public.${pg.escapeIdentifier(table_name)} AS t
+          FROM ${pg.escapeIdentifier(table_schema)}.${pg.escapeIdentifier(table_name)} AS t
         ) AS hashed`);
-      result.set(table_name, r.rows[0]!);
+      result.set(table_schema === 'public' ? table_name : `${table_schema}.${table_name}`, r.rows[0]!);
     }
     await c.query('ROLLBACK');
     return result;
@@ -258,7 +270,8 @@ async function main(): Promise<void> {
       ...created.map(name => admin(`DROP DATABASE IF EXISTS ${pg.escapeIdentifier(name)}`)),
       rm(workDir, { recursive: true, force: true })
     ]);
-    cleanupFailed = cleanup.some(item => item.status === 'rejected');
+    const roles = await Promise.allSettled(createdRoles.map(name => admin(`DROP ROLE ${pg.escapeIdentifier(name)}`)));
+    cleanupFailed = [...cleanup, ...roles].some(item => item.status === 'rejected');
     if (cleanupFailed) console.error('Could not remove all disposable recovery resources.');
   }
   if (cleanupFailed) throw new Error('Recovery verification completed, but cleanup failed.');

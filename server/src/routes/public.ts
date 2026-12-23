@@ -1,14 +1,14 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 import type { Config } from '../config.js';
 import { collegeDb, withTransaction, type Db } from '../db.js';
 import { fail, idParam, parseBody } from '../lib/http.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getRoute, listRoutes } from '../services/catalog.js';
-import { observeMeaningfulActivity } from '../services/meaningfulActivity.js';
+import { observeMeaningfulActivity, type ActivityFeature } from '../services/meaningfulActivity.js';
 import { driverRouteSnapshot, routeSnapshot, studentFleetRows, studentRouteSnapshot, toBusLive } from '../services/live.js';
 
-export function publicRouter(deps: { db: Db; config: Config }): Router {
+export function publicRouter(deps: { db: Db; config: Config; activity?: (req: Request, feature: ActivityFeature) => Promise<void> | undefined }): Router {
   const { db: pool, config } = deps;
   const router = Router();
 
@@ -72,7 +72,7 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
         : studentRouteSnapshot(c, id, config.thresholds);
     });
     if (!isAdmin && buses.some((bus) => bus.source === 'production' && bus.tripActive)) {
-      void observeMeaningfulActivity(pool, config, user, 'live_route_requested');
+      if (deps.activity) void deps.activity(req, 'live_route_requested'); else void observeMeaningfulActivity(pool, config, user, 'live_route_requested');
     }
     res.json({ buses, serverTime: new Date().toISOString() });
   });
@@ -114,7 +114,7 @@ export function publicRouter(deps: { db: Db; config: Config }): Router {
         [req.user!.id, id]
       );
       if (!result.rowCount) throw fail(404, 'NOT_FOUND', 'Route not found.');
-      void observeMeaningfulActivity(pool, config, req.user!, 'route_saved');
+      if (deps.activity) void deps.activity(req, 'route_saved'); else void observeMeaningfulActivity(pool, config, req.user!, 'route_saved');
     } catch (error) {
       if ((error as { code?: string }).code !== '23505') throw error;
     }

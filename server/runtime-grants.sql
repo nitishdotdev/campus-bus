@@ -1,5 +1,8 @@
 -- Apply after migrations, as the schema owner. Supply fresh, unprivileged
--- LOGINs as psql identifier variables tenant_role and platform_role.
+-- LOGINs as psql variables tenant_role, tenant_college_id and platform_role.
+-- Run once for each college's distinct login, always with the same platform
+-- login. A binding is immutable for a credential; the owner must provision
+-- a fresh role for a different college.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL search_path = pg_catalog, public;
@@ -9,6 +12,16 @@ SET LOCAL search_path = pg_catalog, public;
 REVOKE ALL ON SCHEMA campus_tenant FROM PUBLIC;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA campus_tenant FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.invalidate_moved_stop_segments() FROM PUBLIC;
+REVOKE ALL ON SCHEMA campus_authz FROM PUBLIC;
+REVOKE ALL ON TABLE campus_authz.runtime_identities FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION campus_authz.bind_runtime(name,text,bigint) FROM PUBLIC;
+SELECT campus_authz.bind_runtime(:'tenant_role'::name, 'tenant', :'tenant_college_id'::bigint);
+SELECT campus_authz.bind_runtime(:'platform_role'::name, 'platform', NULL);
+-- Disallow writable temporary relations that could shadow unqualified names
+-- on reused runtime sessions. The database owner retains implicit privilege.
+DO $$ BEGIN
+  EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
+END $$;
 
 GRANT USAGE ON SCHEMA campus_tenant TO :"tenant_role", :"platform_role";
 GRANT EXECUTE ON FUNCTION campus_tenant.college_id(), campus_tenant.write_college_id(),

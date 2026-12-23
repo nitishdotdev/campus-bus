@@ -5,12 +5,13 @@ services:
     name: campus-bus
     runtime: node
     region: singapore
-    # Starter plan or higher. Free instances sleep when idle, which stops live tracking.
-    plan: starter
+    # Preserve the existing free service and its resource/idle limitations.
+    plan: free
     buildCommand: npm ci --include=dev && npm run build:api
     # Apply migrations and runtime grants from a separate owner job before rollout.
     startCommand: npm start
-    autoDeployTrigger: checksPass
+    # Controlled release only, after owner migrations and runtime grants pass.
+    autoDeployTrigger: 'off'
     healthCheckPath: /api/ready
     envVars:
       - key: NODE_VERSION
@@ -26,7 +27,7 @@ services:
         value: "1"
       - key: DATABASE_SSL
         value: require
-      - key: TENANT_DATABASE_URL
+      - key: TENANT_DATABASE_URLS
         sync: false
       - key: DATABASE_URL
         sync: false

@@ -136,7 +136,7 @@ describe('rollback compatibility for migration 015', () => {
       '025_account_password_links.sql',
       // 026 is additive: nullable archive columns (archived_at, archived_by) and recreated tenant views.
       '026_admin_archival.sql', '027_public_student_enrollment.sql', '028_driver_assignment_acknowledgement.sql', '029_password_recovery.sql', '030_trip_stop_departure.sql', '031_feedback.sql', '032_meaningful_activity.sql', '033_analytics_consent.sql', '034_founder_report_schedule.sql', '035_analytics_feature_usage.sql', '036_analytics_campaign_attribution.sql', '037_analytics_exclusions.sql',
-      '038_trip_stop_arrivals.sql', '039_segment_eligibility.sql', '040_live_bus_projection.sql', '041_eta_history_epochs.sql', '042_eta_least_privilege_and_perf.sql', '043_membership_transfers.sql', '044_runtime_boundary.sql'
+      '038_trip_stop_arrivals.sql', '039_segment_eligibility.sql', '040_live_bus_projection.sql', '041_eta_history_epochs.sql', '042_eta_least_privilege_and_perf.sql', '043_membership_transfers.sql', '044_runtime_boundary.sql', '045_login_bound_tenants.sql'
     ]);
     // Legacy inserts and pre-027 users/colleges do not gain public enrollment or invented verification data.
     expect((await pool.query('SELECT DISTINCT public_student_enrollment FROM colleges')).rows).toEqual([{ public_student_enrollment:false }]);

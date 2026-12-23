@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import rateLimit from 'express-rate-limit';
 import { createRouteRequest, placeQuery, reverseQuery, previewRequest, RouteBuilderProvider } from '../services/routeBuilder.js';
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { ACCOUNT_STATUSES, INCIDENT_TYPES } from '@campusbus/shared';
 import type { Config } from '../config.js';
@@ -12,7 +12,7 @@ import { audit } from '../lib/audit.js';
 import { fail, idParam, page, pagination, parseBody, trimmed } from '../lib/http.js';
 import { generateTemporaryPassword, hashPassword, PASSWORD_MAX, PASSWORD_MIN } from '../lib/passwords.js';
 import { randomToken, sha256, revokeAllUserSessions, revokeUserSessions } from '../lib/sessions.js';
-import { observeMeaningfulActivity } from '../services/meaningfulActivity.js';
+import { observeMeaningfulActivity, type ActivityFeature } from '../services/meaningfulActivity.js';
 import { requireAuth } from '../middleware/auth.js';
 import { countRoutes, getRoute, listRoutes } from '../services/catalog.js';
 import { recordDriverNotification } from '../services/driverNotifications.js';
@@ -57,7 +57,7 @@ const schemas = {
   }),
 };
 
-export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Router {
+export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub; activity?: (req: Request, feature: ActivityFeature) => Promise<void> | undefined }): Router {
   const { db: pool, hub, config } = deps;
   const router = Router();
   router.use(requireAuth('admin'));
@@ -826,7 +826,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     }
     await publishBuses(req.user!.collegeId, changes);
     hub.notifyUser(body.driverId, 'assignment:assigned', { busId: body.busId, routeId: body.routeId });
-    void observeMeaningfulActivity(pool, config, req.user!, 'assignment_created');
+    if (deps.activity) void deps.activity(req, 'assignment_created'); else void observeMeaningfulActivity(pool, config, req.user!, 'assignment_created');
     res.status(201).json({ assignmentId: created.id });
   });
 

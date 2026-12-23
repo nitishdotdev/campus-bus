@@ -44,6 +44,8 @@ export interface CollegeItem {
   name: string;
   status: CollegeStatus;
   statusReason: string | null;
+  /** Returned by the isolated production platform, not supplied by clients. */
+  runtimeProvisioned?: boolean;
   publicStudentEnrollment: boolean;
   statusChangedAt: string;
   suspendedAt: string | null;
@@ -230,7 +232,7 @@ export const platformApi = {
   setPublicEnrollment: (id: number, enabled: boolean) => api<CollegeDetail>('PUT', `/api/super-admin/colleges/${id}/public-enrollment`, { enabled }),
   college: (id: number) => api<CollegeDetail>('GET', `/api/super-admin/colleges/${id}`),
   createCollege: (body: { slug: string; name: string }) =>
-    api<{ college: CollegeItem }>('POST', '/api/super-admin/colleges', body),
+    api<{ college: Pick<CollegeItem, 'id' | 'slug' | 'name' | 'status' | 'statusReason' | 'runtimeProvisioned' | 'createdAt'> }>('POST', '/api/super-admin/colleges', body),
   lifecycle: (id: number, body: LifecycleBody) =>
     api<CollegeDetail & { effects: LifecycleEffects }>('POST', `/api/super-admin/colleges/${id}/lifecycle`, body)
 ,

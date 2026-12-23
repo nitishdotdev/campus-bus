@@ -83,7 +83,7 @@ async function sql<T = any>(text: string, params: unknown[] = []): Promise<T[]> 
 beforeAll(async () => {
   const admin = new pg.Client({ connectionString: TEST_DB });
   await admin.connect();
-  await admin.query('DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await admin.query('DROP SCHEMA IF EXISTS campus_authz CASCADE; DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await admin.end();
   await migrate(TEST_DB, false, () => undefined);
 
@@ -156,7 +156,9 @@ describe('runtime database identities', () => {
   it('separates logins, bounds total pools, blocks re-scoping and denies base table access', async () => {
     const scoped = collegeDb(runtime.db, 1);
     const pool = collegeDbScope(scoped)!.pool as pg.Pool;
-    expect(pool.options.max! + runtime.db.options.max!).toBe(10);
+    // Three one-connection slots are reserved for synthetic colleges created
+    // later in this suite; every registration must remain within total 10.
+    expect(pool.options.max! + runtime.db.options.max!).toBe(7);
     const tenant = (await scoped.query('SELECT current_user')).rows[0].current_user;
     const platform = (await runtime.db.query('SELECT current_user')).rows[0].current_user;
     expect(tenant).not.toBe(platform);
@@ -174,7 +176,18 @@ describe('runtime database identities', () => {
       'DELETE FROM public.schema_migrations WHERE false',
       'DELETE FROM public.audit_events WHERE false'
     ]) await expect(runtime.db.query(statement)).rejects.toMatchObject({ code: '42501' });
-    expect((await pool.query('SELECT * FROM campus_tenant.buses')).rows).toEqual([]);
+    expect((await pool.query('SELECT college_id FROM campus_tenant.buses')).rows.every(row => Number(row.college_id) === 1)).toBe(true);
+    // An authenticated tenant's database login remains bound without a GUC;
+    // conflicting context is denied even through raw SQL, independent of HTTP.
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('campusbus.college_id','2',true)");
+      await expect(c.query('SELECT * FROM campus_tenant.buses')).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await c.query('ROLLBACK');
+      c.release();
+    }
   });
 });
 
@@ -1560,6 +1573,7 @@ describe('college boundaries', () => {
   it('binds a single-use enrollment to its institution and scopes reads, writes and sockets', async () => {
     const college = await db.query("INSERT INTO colleges (slug, name) VALUES ('second-test', 'Second test college') RETURNING id");
     const collegeId = Number(college.rows[0].id);
+    await runtime.provisionCollege(collegeId);
     const second = collegeDb(db, collegeId);
     await second.query("INSERT INTO users (email, full_name, role, password_hash) VALUES ('other-admin@t.test', 'Second Admin', 'admin', $1)", [await hashPassword(PASSWORD)]);
     const otherAdmin = await login('other-admin@t.test', 'admin');
@@ -2336,6 +2350,7 @@ describe('college lifecycle (Priority 2)', () => {
     const created = await call('POST', '/api/super-admin/colleges', { body: { slug: SLUG, name: 'Lifecycle college' }, cookie: platformSessionCookie, csrf: platformSessionCsrf });
     expect(created.status).toBe(201);
     collegeId = created.body.college.id;
+    await runtime.provisionCollege(collegeId);
     xaId = (await sql<{ id: number }>(
       'INSERT INTO users (email, full_name, role, password_hash, college_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
       [XA, 'LC admin', 'admin', hash, collegeId]

@@ -112,7 +112,7 @@ function claimFor(email: string) {
 beforeAll(async () => {
   const admin = new pg.Client({ connectionString: TEST_DB });
   await admin.connect();
-  await admin.query('DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await admin.query('DROP SCHEMA IF EXISTS campus_authz CASCADE; DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await admin.end();
   await migrate(TEST_DB, false, () => undefined);
 
@@ -174,6 +174,7 @@ beforeAll(async () => {
   await insert(STUDENT, 'Target Student', 'student', existing);
   const driverId = await insert(DRIVER, 'Target Driver', 'driver', existing);
   const north = await createCollege(db, { slug: 'north-campus', name: 'North Campus' }, ownerId);
+  await runtime.provisionCollege(north.id);
   await insert(NORTH_STUDENT, 'North student', 'student', north.id);
   const paused = await createCollege(db, { slug: 'paused-campus', name: 'Paused Campus' }, ownerId);
   await transitionCollege(db, paused.id, 'suspend', ownerId, { reason: 'Test fixture' });
@@ -930,7 +931,7 @@ describe('platform transport operations', () => {
     await expect(sql("UPDATE audit_events SET action = action WHERE action = 'platform.incident_resolved'"))
       .rejects.toThrow('Audit events are append-only');
     expect((await call('GET', platformPath + '/system-health', owner)).body)
-      .toMatchObject({ database: 'reachable', migrationsApplied: 44 });
+      .toMatchObject({ database: 'reachable', migrationsApplied: 45 });
   });
 });
 
@@ -945,6 +946,7 @@ describe('Phase 5 public student enrollment (synthetic colleges)', () => {
   beforeAll(async () => {
     actor = await userIdOf(OWNER);
     id = (await createCollege(db, {slug,name:'Directory Fixture College'},actor)).id;
+    await runtime.provisionCollege(id);
     owner = await platformSession(OWNER);
   });
 

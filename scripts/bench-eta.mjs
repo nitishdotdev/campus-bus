@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, realpathSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -16,7 +16,7 @@ import { io } from 'socket.io-client';
 const root = path.resolve(process.argv[2] ?? '.');
 const backend = file => import(pathToFileURL(path.join(root, 'server/dist', file)));
 const { migrate } = await backend('cli/migrate.js');
-const { collegeDb } = await backend('db.js');
+const { openBoundTenantRuntime } = await backend('db.js');
 const { getBusLive, studentFleetRows, fleetSetupSummary } = await backend('services/live.js');
 const { createSession, SESSION_COOKIE } = await backend('lib/sessions.js');
 const host = '127.0.0.1';
@@ -78,8 +78,8 @@ async function benchmark() {
   const pool = new pg.Pool({ connectionString: proxied.href, max: 1 });
   const scoped = new URL(tenantURL);
   scoped.port = proxied.port;
-  const tenantPool = new pg.Pool({ connectionString: scoped.href, max: 1 });
-  const tenant = collegeDb(tenantPool, 1);
+  let tenantRuntime;
+  let tenant;
   const result = {};
   async function measure(name, n, operation, prepare) {
     const times = [];
@@ -121,12 +121,16 @@ async function benchmark() {
   try {
     await sample();
     await update();
-    // Both baseline and split mode exclude connection setup. Report the
-    // extra tenant handshake separately so the cold query stays comparable.
+    // Measure exact production login-bound query path. The previous manually
+    // wrapped pg.Pool used the legacy mutable college setting, even though its
+    // real PostgreSQL login was restricted. Connection and role attestation
+    // traffic is separate from the comparable per-workload byte measurements.
     const before = bytes;
-    const client = await tenantPool.connect();
-    client.release();
-    console.log(JSON.stringify({ tenantConnectionBytes: bytes - before }));
+    tenantRuntime = await openBoundTenantRuntime({
+      databaseUrl: scoped.href, databaseSsl:false, databasePoolMax:1
+    }, 1);
+    tenant = tenantRuntime.db;
+    console.log(JSON.stringify({ tenantConnectionAndAttestationBytes: bytes - before }));
     await measure('cold', 1, read);
     await measure('warm40_incl_update', 40, async () => { await update(); await read(); }, () => sample());
     await measure('warm10_pure', 10, read);
@@ -137,7 +141,7 @@ async function benchmark() {
     await measure('studentFleetRows10', 10, async () => assert.equal((await studentFleetRows(tenant)).length, 1));
     return result;
   } finally {
-    await Promise.all([tenantPool.end(), pool.end()]);
+    await Promise.all([tenantRuntime?.close(), pool.end()]);
     proxy.close();
   }
 }
@@ -149,32 +153,82 @@ async function memory(db) {
   const origin = 'http://localhost:5173';
   const base = 'http://' + host + ':' + port;
   const session = await createSession(db, 2, 600000);
-  const headers = { cookie: SESSION_COOKIE+'='+session.token, origin, 'x-csrf-token': session.csrfToken };
+  const proxySecret = randomBytes(32).toString('hex');
+  const headers = { cookie: SESSION_COOKIE+'='+session.token, origin, 'x-csrf-token': session.csrfToken,
+    'x-campusbus-proxy-key': proxySecret, 'x-campusbus-client-ip': host };
   const sockets = [];
   const result = {};
   const started = performance.now();
-  const child = spawn(process.execPath, ['server/dist/index.js'], {
-    cwd: root, stdio: ['ignore','ignore','inherit'],
-    env: { NODE_ENV: 'development', DATABASE_URL: platformURL.href, TENANT_DATABASE_URL: tenantURL.href, PORT: String(port), APP_ORIGINS: origin,
-      DATABASE_POOL_MAX: '10', DATABASE_SSL: 'disable', SERVE_CLIENT: 'false' }
+  // Launch the real production start command, including npm wrapper and supervisor.
+  const child = spawn('npm', ['start'], {
+    cwd: root, detached: true, stdio: ['ignore','ignore','inherit'],
+    env: { PATH: process.env.PATH, NODE_ENV: 'production', DATABASE_URL: platformURL.href,
+      TENANT_DATABASE_URLS: JSON.stringify({1: tenantURL.href}), PORT: String(port), APP_ORIGINS: origin,
+      DATABASE_POOL_MAX: '10', DATABASE_SSL: 'disable', SERVE_CLIENT: 'false', COOKIE_SECURE:'true',
+      API_PROXY_SECRET:proxySecret, PLATFORM_MFA_KEY: randomBytes(32).toString('base64'),
+      PASSWORD_RECOVERY_KEY: randomBytes(32).toString('hex'), ALLOW_SIMULATED_GPS:'false' }
   });
   const exited = once(child, 'exit');
-  function sample() {
-    const status = readFileSync('/proc/'+child.pid+'/status','utf8');
-    const rollup = readFileSync('/proc/'+child.pid+'/smaps_rollup','utf8');
-    const mib = kb => +(Number(kb)/1024).toFixed(2);
-    return { rssMiB: mib(status.match(/VmRSS:\s+(\d+)/)[1]), peakMiB: mib(status.match(/VmHWM:\s+(\d+)/)[1]),
-      pssMiB: mib(rollup.match(/Pss:\s+(\d+)/)[1]) };
+  const highs = new Map();
+  let peakAggregateRSS = 0;
+  const mib = kb => +(Number(kb)/1024).toFixed(2);
+  function sample(includePss=false) {
+    // Root-visible procfs includes nested namespaces: traverse PPid rather than
+    // sampling only the supervisor or the first worker.
+    const procs = new Map();
+    for (const pid of readdirSync('/proc').filter(name => /^\d+$/.test(name))) {
+      try {
+        const status = readFileSync('/proc/'+pid+'/status','utf8');
+        procs.set(Number(pid), { ppid:Number(status.match(/PPid:\s+(\d+)/)?.[1]),
+          comm:status.match(/^Name:\s+(.*)$/m)?.[1] ?? "unknown", rss:Number(status.match(/VmRSS:\s+(\d+)/)?.[1] ?? 0),
+          hwm:Number(status.match(/VmHWM:\s+(\d+)/)?.[1] ?? 0) });
+      } catch { /* Process exited during the snapshot. */ }
+    }
+    const descendants = new Set([child.pid]);
+    let previous = 0;
+    while (previous !== descendants.size) {
+      previous = descendants.size;
+      for (const [pid,p] of procs) if (descendants.has(p.ppid)) descendants.add(pid);
+    }
+    let rss=0,pss=0,readable=0;
+    const processes=[];
+    for (const pid of descendants) {
+      const p = procs.get(pid);
+      if (!p) continue;
+      rss += p.rss;
+      highs.set(pid,Math.max(highs.get(pid) ?? 0,p.hwm));
+      if (includePss) {
+        try {
+          const rollup = readFileSync('/proc/'+pid+'/smaps_rollup','utf8');
+          const privatePss=Number(rollup.match(/^Pss:\s+(\d+)/m)?.[1] ?? 0);
+          pss+=privatePss;
+          // Only record role labels, PID and memory from this synthetic process tree.
+          const args=readFileSync('/proc/'+pid+'/cmdline','utf8').split('\0');
+          let role=p.comm;
+          if (args.includes('gateway') || args.includes('platform') || args.includes('tenant')) role=args.findLast(x=>['gateway','platform','tenant'].includes(x)) ?? role;
+          else if(args.some(x=>x.endsWith('dist/index.js'))) role='supervisor';
+          processes.push({pid,role,rssMiB:mib(p.rss),hwmMiB:mib(p.hwm),pssMiB:mib(privatePss)});
+          readable++;
+        } catch { /* Report complete coverage only. */ }
+      }
+    }
+    peakAggregateRSS=Math.max(peakAggregateRSS,rss);
+    return { processCount:descendants.size, rssMiB:mib(rss), peakAggregateRSSMiB:mib(peakAggregateRSS),
+      conservativeSumOfProcessHighWaterMiB:mib([...highs.values()].reduce((a,b)=>a+b,0)),
+      ...(includePss ? { processes } : {}),
+      ...(includePss && readable===descendants.size ? { pssMiB:mib(pss) } : {}) };
   }
+  const sampler=setInterval(()=>sample(),100);
+  sampler.unref();
   try {
     while (true) {
-      assert(child.exitCode === null && performance.now()-started < 20000, 'API failed to become ready');
-      const ready = await fetch(base+'/api/ready').catch(() => null);
+      assert(child.exitCode === null && performance.now()-started < 90000, 'API failed to become ready');
+      const ready = await fetch(base+'/api/ready', {signal:AbortSignal.timeout(2000)}).catch(() => null);
       if (ready?.ok) break;
       await sleep(25);
     }
     result.startupMs = Math.round(performance.now()-started);
-    result.idle = sample();
+    result.idle = sample(true);
     for (const [name, connections, requests] of [['normal',12,100],['peak',25,300]]) {
       while (sockets.length < connections) {
         const response = await fetch(base+'/api/auth/socket-ticket', { method: 'POST', headers });
@@ -195,16 +249,23 @@ async function memory(db) {
         assert.equal((await response.json()).buses.length,1);
       }));
       assert(sockets.every(s => s.connected));
-      result[name] = { connections, requests, elapsedMs: Math.round(performance.now()-t), ...sample() };
+      result[name] = { connections, requests, elapsedMs: Math.round(performance.now()-t), ...sample(true) };
     }
     sockets.forEach(s => s.close());
     await sleep(1500);
-    result.settled = sample();
+    result.settled = sample(true);
+    assert(result.settled.processCount >= 3, 'Production runtime descendant topology was not observed');
+    result.peakAggregateRSSMiB = mib(peakAggregateRSS);
+    result.conservativeSumOfProcessHighWaterMiB=mib([...highs.values()].reduce((a,b)=>a+b,0));
+    result.memoryGate = result.peakAggregateRSSMiB <= 400 && result.conservativeSumOfProcessHighWaterMiB <= 400;
     return result;
   } finally {
     sockets.forEach(s => s.close());
-    child.kill();
-    await exited;
+    clearInterval(sampler);
+    // Signal exact spawned process group, not an unrelated server.
+    try { process.kill(-child.pid,'SIGTERM'); } catch { /* Process group already stopped. */ }
+    await Promise.race([exited,sleep(30000,undefined,{ref:false})]);
+    try { process.kill(-child.pid,'SIGKILL'); } catch { /* Process group already stopped. */ }
   }
 }
 
@@ -215,6 +276,16 @@ platformURL.username = database + '_platform';
 const createdRoles = [];
 await admin.connect();
 try {
+  // A localhost TCP endpoint alone could be a production tunnel. Only a
+  // freshly initialized disposable cluster whose data directory and marker
+  // match the caller's local filesystem may be modified by this harness.
+  const clusterDir=realpathSync(process.env.CB_TEST_PG_DATA_DIR ?? '/no-disposable-cluster');
+  const marker=process.env.CB_TEST_PG_MARKER ?? '';
+  assert(/^[a-f0-9]{64}$/.test(marker));
+  assert.equal(readFileSync(path.join(clusterDir,'.campusbus-disposable-marker'),'utf8').trim(),marker);
+  assert.equal(realpathSync((await admin.query('SHOW data_directory')).rows[0].data_directory),clusterDir);
+  const names=(await admin.query("SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY datname")).rows.map(r=>r.datname);
+  assert.deepEqual(names,['postgres'],'Expected a fresh cluster with no application database');
   await admin.query('CREATE DATABASE '+database);
   const db = new pg.Client({ connectionString: url.href });
   try {
@@ -229,7 +300,10 @@ try {
     }
     await db.query(readFileSync(path.join(root, 'server/runtime-grants.sql'), 'utf8')
       .replaceAll(':"tenant_role"', pg.escapeIdentifier(tenantURL.username))
-      .replaceAll(':"platform_role"', pg.escapeIdentifier(platformURL.username)));
+      .replaceAll(':"platform_role"', pg.escapeIdentifier(platformURL.username))
+      .replaceAll(":'tenant_role'", pg.escapeLiteral(tenantURL.username))
+      .replaceAll(":'platform_role'", pg.escapeLiteral(platformURL.username))
+      .replaceAll(":'tenant_college_id'", '1'));
     console.log(JSON.stringify({ root, migrations: migrations.length, eta: await benchmark() }));
     console.log(JSON.stringify({ root, memory: await memory(db) }));
   } finally {

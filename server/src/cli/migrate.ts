@@ -19,7 +19,7 @@ export async function migrate(
   const client = await pool.connect();
   try {
     await client.query("SET lock_timeout = '5s'");
-    // Serialise concurrent migrators (e.g. two Render instances starting at once).
+    // Serialize concurrent, separately authorized owner migration jobs.
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
     await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
       version TEXT PRIMARY KEY,
@@ -53,10 +53,11 @@ export async function migrate(
 }
 
 if (isEntrypoint(import.meta.url, process.argv[1])) {
+  if (process.env.RENDER === 'true') throw new Error('Never run database migrations on the Render API service');
   // The migration job has no API, MFA, or runtime credentials. Local development
   // may keep using the single disposable database in .env.
   const owner = process.env.MIGRATION_DATABASE_URL;
-  const local = process.env.NODE_ENV !== 'production' && !process.env.TENANT_DATABASE_URL;
+  const local = process.env.NODE_ENV !== 'production' && !process.env.TENANT_DATABASE_URL && !process.env.TENANT_DATABASE_URLS;
   const databaseUrl = owner || (local && process.env.DATABASE_URL);
   if (!databaseUrl) throw new Error('Set MIGRATION_DATABASE_URL in the separate migration job');
   if (!URL.canParse(databaseUrl)) throw new Error('Invalid database URL');

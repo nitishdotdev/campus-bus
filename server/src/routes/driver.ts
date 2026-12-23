@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { INCIDENT_TYPES, TELEMETRY_SOURCES } from '@campusbus/shared';
@@ -12,7 +12,7 @@ import { getBusLive } from '../services/live.js';
 import { getRoute } from '../services/catalog.js';
 import { listDriverNotifications, markAllDriverNotificationsRead, markDriverNotificationRead } from '../services/driverNotifications.js';
 import { endTrip, recordTelemetry, startTrip, toTripSummary, type TripRow } from '../services/trips.js';
-import { observeMeaningfulActivity } from '../services/meaningfulActivity.js';
+import { observeMeaningfulActivity, type ActivityFeature } from '../services/meaningfulActivity.js';
 import type { RateLimits } from '../app.js';
 
 const sourceSchema = z.enum(TELEMETRY_SOURCES);
@@ -34,7 +34,7 @@ const incidentSchema = z.strictObject({
   note: z.string().trim().max(500).optional()
 });
 
-export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limits: RateLimits }): Router {
+export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limits: RateLimits; activity?: (req: Request, feature: ActivityFeature) => Promise<void> | undefined }): Router {
   const { db: pool, config, hub, limits } = deps;
   const router = Router();
   router.use(requireAuth('driver'));
@@ -205,7 +205,9 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
       assignmentId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
     }), req.body ?? {});
     const trip = await startTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, body.source, body.scheduleId, body.assignmentId);
-    if (trip.source === 'production') void observeMeaningfulActivity(pool, config, req.user!, 'production_trip_started');
+    if (trip.source === 'production') {
+      if (deps.activity) void deps.activity(req, 'production_trip_started'); else void observeMeaningfulActivity(pool, config, req.user!, 'production_trip_started');
+    }
     hub.publishOperation(req.user!.collegeId, 'transport');
     res.status(201).json({ trip });
   });

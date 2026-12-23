@@ -1,6 +1,7 @@
 import { MOTION_WINDOW_MS, projectArrivals, type PredictionInputs } from './arrivals.js';
 import { DEFAULT_THRESHOLDS, TELEMETRY_LIMITS, type BusLive, type BusPosition, type FreshnessThresholds } from '@campusbus/shared';
 import { collegeDbScope, type Db, type Queryable } from '../db.js';
+import { recordAssignedRecipient } from './liveAudience.js';
 
 // Pack only the internal PostgreSQL representation. The public ETA contract
 // still uses the existing named fields and numeric values.
@@ -137,6 +138,23 @@ export async function platformFleetSnapshot(db: Queryable, thresholds?: Freshnes
   return { buses: rows.map((row) => toBusLive(unpackLiveRow(row), now, thresholds)), serverTime: new Date(now).toISOString() };
 }
 
+/**
+ * Re-read a bounded set of platform live bus states from authoritative rows.
+ * Both bus and college must match; a tenant event is only an invalidation hint,
+ * never trusted as a canonical platform payload.
+ */
+export async function platformBusProjection(db: Queryable, keys: readonly {collegeId:number;busId:number}[], thresholds?: FreshnessThresholds) {
+  if (!keys.length || keys.length>64 || keys.some(k=>!Number.isSafeInteger(k.collegeId)||k.collegeId<1||!Number.isSafeInteger(k.busId)||k.busId<1)) {
+    throw new Error('Invalid platform live projection keys');
+  }
+  const { rows } = await db.query<WireLiveRow>(
+    `${liveSelect(true)} WHERE (b.college_id,b.id) IN (
+      SELECT requested.college_id,requested.bus_id FROM unnest($1::bigint[],$2::bigint[]) AS requested(college_id,bus_id)
+    ) ORDER BY b.id`, [keys.map(k=>k.collegeId),keys.map(k=>k.busId)]);
+  const now=Date.now();
+  return rows.map(row=>toBusLive(unpackLiveRow(row),now,thresholds));
+}
+
 export function toBusLive(row: LiveRow, nowMs: number = Date.now(), thresholds?: FreshnessThresholds): BusLive {
   const position: BusPosition | null =
     row.lat !== null && row.lng !== null && row.received_at
@@ -186,12 +204,7 @@ export function toBusLive(row: LiveRow, nowMs: number = Date.now(), thresholds?:
   };
 }
 
-// The assignment may have changed since the triggering transaction. Resolve the recipient
-// from the very same SQL snapshot as the payload. Keep IDs outside serialized BusLive data.
-const audience = new WeakMap<BusLive, number>();
-export function assignedRecipient(bus: BusLive): number | undefined {
-  return audience.get(bus);
-}
+export { assignedRecipient } from './liveAudience.js';
 
 type ForecastHistory = Map<number, PackedHistory>;
 type CachedStop = [number, number, number];
@@ -365,7 +378,7 @@ export async function getBusLive(db: Queryable, busId: number, thresholds?: Fres
   }
   if (!row) return null;
   const bus = toBusLive(unpackLiveRow(row), undefined, thresholds);
-  if (row.audience_driver_id != null) audience.set(bus, row.audience_driver_id);
+  if (row.audience_driver_id != null) recordAssignedRecipient(bus, row.audience_driver_id);
   return bus;
 }
 
