@@ -20,6 +20,12 @@ export type GatewayOptions = {
 
 const HOP = new Set(['connection','keep-alive','proxy-authenticate','proxy-authorization','te','trailer','transfer-encoding','upgrade']);
 const TRUSTED_FORWARD = new Set(['accept','accept-language','content-type','cookie','origin','referer','sec-fetch-site','user-agent','x-csrf-token','x-campusbus-client-ip']);
+// Reject unknown namespaces before session lookup. Tenant routers still
+// validate each method, subpath and account permission.
+const tenantRoots = new Set([
+  'admin','announcement-reads','announcements','boarding-preference','buses','campus','chat',
+  'client-events','driver','notifications','routes','saved-routes','scheduled-trips','service-notices'
+]);
 const safeMethod = new Set(['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS']);
 const equal = (a: string, b: string) => Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -142,7 +148,7 @@ export function createRuntimeGateway(opts: GatewayOptions) {
       let collegeId:number|undefined;
       if (path === '/config' || path === '/super-admin' || path.startsWith('/super-admin/') || isTenantBrokerRoute(method,path)) {
         target = opts.platform;
-      } else if (path.startsWith('/auth/') || path === '/auth') {
+      } else if (!tenantRoots.has(path.split('/')[1] ?? '')) {
         error(res,404,'NOT_FOUND','Not found.'); return;
       } else {
         const token = parseCookie(req.headers.cookie ?? '').cb_session;
