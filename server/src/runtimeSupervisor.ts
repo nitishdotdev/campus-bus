@@ -19,8 +19,10 @@ const platformNames = ['DATABASE_DIRECT_URL','PLATFORM_MFA_KEY','PASSWORD_RECOVE
   'SEARCH_GOOGLE_CLIENT_ID','SEARCH_GOOGLE_CLIENT_SECRET','SEARCH_GOOGLE_REFRESH_TOKEN','RENDER'];
 const select = (names: readonly string[]) => Object.fromEntries(names.flatMap(name => process.env[name] ? [[name,process.env[name]!]] : []));
 type Reservation = { port:number; server:Server };
-async function reserve():Promise<Reservation> {
-  const server=createServer();
+export async function reserveWorkerPort():Promise<Reservation> {
+  // A port probe may arrive before handoff. A net.Server without a
+  // connection listener leaves the socket open and close() waits forever.
+  const server=createServer(socket=>socket.destroy());
   await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   const addr=server.address();
   if (!addr || typeof addr==='string') throw new Error('Private port allocation failed');
@@ -92,7 +94,7 @@ export async function startIsolatedRuntime():Promise<void> {
   const repositoryRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
   const children=new Set<ChildProcess>(),retiring=new Set<ChildProcess>();
   const reservations:Reservation[]=[];
-  let stopping=false;
+  let stopping=false,gatewayReady=false;
   const stop=async(code:number)=>{
     if(stopping)return;stopping=true;
     for(const r of reservations) if(r.server.listening)r.server.close();
@@ -103,8 +105,9 @@ export async function startIsolatedRuntime():Promise<void> {
     clearTimeout(timer);process.exit(code);
   };
   process.once('SIGTERM',()=>void stop(0));process.once('SIGINT',()=>void stop(0));
-  const allocation=async()=>{const r=await reserve();reservations.push(r);return r;};
+  const allocation=async()=>{const r=await reserveWorkerPort();reservations.push(r);return r;};
   const launch=async(plane:RuntimePlane,env:Record<string,string>,ports:Reservation[],expected:number,workerUid:number)=>{
+    if(!gatewayReady)console.log(`CampusBus preparing ${plane} worker`);
     for(const r of ports)if(r.server.listening)await release(r);
     if(stopping)throw new Error('Runtime stopping');
     const result=await startIsolatedWorker({plane,repositoryRoot,env,workerUid}).catch(error=>{
@@ -162,6 +165,7 @@ export async function startIsolatedRuntime():Promise<void> {
       CB_TENANT_SOCKET_WORKERS:JSON.stringify(Object.fromEntries(workers.map(t=>[t.id,{port:t.socketPort.port,secret:t.socket}]))),
       CB_GATEWAY_HUB_PORT:String(hub.port),CB_GATEWAY_HUB_PLATFORM_KEY:platformHub,CB_GATEWAY_HUB_TENANT_KEYS:privateKeys('hub'),
       TRACKING_LIVE_MAX_AGE_S:String(config.thresholds.liveMaxAgeS),TRACKING_STALE_AFTER_S:String(config.thresholds.staleAfterS)},[hub],config.port,20001);
+    gatewayReady=true;
     serveTenantLeases(gateway,slots.lease,new Set(workers.map(t=>t.id)));
     setInterval(()=>void slots.sweep().catch(()=>stop(1)),15000).unref();
     console.log('CampusBus isolated production runtime ready');
