@@ -30,10 +30,11 @@ async function main() {
   if(!/^[a-f0-9]{40}$/.test(releaseRevision))throw new Error('Invalid release revision');
   const plane=process.argv[2];
   if(plane==='gateway'){
+    const { gatewayTenantLeases }=await import('./runtimeTenantSlots.js');
     const { createRuntimeGatewayWithRealtime }=await import('./runtimeGateway.js');
     const auth=runtimeAuthBrokerClient(port('CB_AUTH_BROKER_PORT'),required('CB_AUTH_BROKER_KEY'));
     const {server,hub,ingress}=createRuntimeGatewayWithRealtime({
-      publicProxySecret:required('API_PROXY_SECRET'),platform:JSON.parse(required('CB_PLATFORM_WORKER')) as Target,
+      leaseTenant:gatewayTenantLeases(),publicProxySecret:required('API_PROXY_SECRET'),platform:JSON.parse(required('CB_PLATFORM_WORKER')) as Target,
       tenants:map<Target>('CB_TENANT_WORKERS'),releaseRevision,routeSession:auth.route,
       allowedOrigins:required('APP_ORIGINS').split(','),
       thresholds:{liveMaxAgeS:threshold('TRACKING_LIVE_MAX_AGE_S'),staleAfterS:threshold('TRACKING_STALE_AFTER_S'),poorAccuracyM:50},

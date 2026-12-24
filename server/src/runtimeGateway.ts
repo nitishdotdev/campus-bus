@@ -10,6 +10,7 @@ import { createRuntimeHubIngress, createRuntimeSocketAuthority, type PrivateEndp
 type Target = Readonly<{ port: number; proxySecret: string }>;
 type Route = { scope: 'college' | 'platform'; collegeId: number };
 export type GatewayOptions = {
+  leaseTenant?: import('./runtimeTenantSlots.js').LeaseTenant;
   publicProxySecret: string;
   platform: Target;
   tenants: ReadonlyMap<number, Target>;
@@ -99,6 +100,7 @@ export function createRuntimeGateway(opts: GatewayOptions) {
   if (!opts.tenants.size || !/^[a-f0-9]{40}$/.test(opts.releaseRevision) || secrets.some(s => s.length < 32) || new Set(secrets).size !== secrets.length ||
       new Set(targets.map(t=>t.port)).size !== targets.length || targets.some(t => !Number.isInteger(t.port) || t.port < 1 || t.port > 65535) ||
       [...opts.tenants.keys()].some(c => !Number.isSafeInteger(c) || c < 1)) throw new Error('Invalid private worker map');
+  const collegeIds = [...opts.tenants.keys()];
   let probes = 0;
   const acquire = admission();
   return createServer({headersTimeout: 5_000, requestTimeout: 15_000}, async (req,res) => {
@@ -111,9 +113,14 @@ export function createRuntimeGateway(opts: GatewayOptions) {
       if (probes >= 4) { error(res,503,'BACKEND_UNAVAILABLE','CampusBus is temporarily unavailable.'); return; }
       probes++;
       try {
-        const ready = await Promise.all(targets.map(async target => {
-          const r=await loopbackIpc({port:target.port,path:'/api/ready',method:'GET',timeoutMs:3000,maxResponseBytes:1024});
-          return r.headers['x-campusbus-revision']===opts.releaseRevision;
+        const ready = await Promise.all(targets.map(async (target,index) => {
+          // A probe must never revive an idle college or race its eviction.
+          const release=index && opts.leaseTenant ? await opts.leaseTenant(collegeIds[index-1]!,true) : undefined;
+          if(index && opts.leaseTenant && !release)return true;
+          try {
+            const r=await loopbackIpc({port:target.port,path:'/api/ready',method:'GET',timeoutMs:3000,maxResponseBytes:1024});
+            return r.headers['x-campusbus-revision']===opts.releaseRevision;
+          } finally { release?.(); }
         }));
         if (!ready.every(Boolean)) { error(res,503,'BACKEND_UNAVAILABLE','CampusBus is temporarily unavailable.'); return; }
         res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-CampusBus-Revision':opts.releaseRevision}).end('{"status":"ready"}');
@@ -132,6 +139,7 @@ export function createRuntimeGateway(opts: GatewayOptions) {
     res.once('close',release); res.once('finish',release);
     try {
       let target: Target | undefined;
+      let collegeId:number|undefined;
       if (path === '/config' || path === '/super-admin' || path.startsWith('/super-admin/') || isTenantBrokerRoute(method,path)) {
         target = opts.platform;
       } else if (path.startsWith('/auth/') || path === '/auth') {
@@ -142,10 +150,17 @@ export function createRuntimeGateway(opts: GatewayOptions) {
         const identity = await opts.routeSession(token);
         if (!identity) { error(res,401,'UNAUTHENTICATED','Sign in to continue.');return; }
         if (identity.scope !== 'college') { error(res,403,'FORBIDDEN_SCOPE','Use the college dashboard for this action.');return; }
-        target = opts.tenants.get(identity.collegeId);
+        collegeId = identity.collegeId;
+        target = opts.tenants.get(collegeId);
       }
       if (!target) { error(res,503,'BACKEND_UNAVAILABLE','CampusBus is temporarily unavailable.');return; }
       const data = await readBody(req);
+      if(collegeId && opts.leaseTenant){
+        const unpin=await opts.leaseTenant(collegeId);
+        if(!unpin)throw new Error('Tenant unavailable');
+        if(res.destroyed){unpin();return;}
+        res.once('close',unpin);
+      }
       const headers: OutgoingHttpHeaders = {};
       for (const [name,value] of Object.entries(req.headers)) if (TRUSTED_FORWARD.has(name) && value !== undefined) headers[name]=value;
       headers['x-campusbus-proxy-key'] = target.proxySecret;
@@ -191,7 +206,7 @@ export function createRuntimeGatewayWithRealtime(opts: GatewayOptions & {
     ...[...opts.tenantSockets.values()].map(t => t.secret), ...opts.hubTenantSecrets.values()];
   if (new Set(keys).size !== keys.length) throw new Error('Gateway capabilities require distinct credentials');
   const server = createRuntimeGateway(opts);
-  const authority = createRuntimeSocketAuthority(opts.platformSocket, opts.tenantSockets);
+  const authority = createRuntimeSocketAuthority(opts.platformSocket, opts.tenantSockets, opts.leaseTenant);
   const hub = attachRealtimeWithAuthority(server, { authority, allowedOrigins:opts.allowedOrigins, thresholds:opts.thresholds });
   const ingress = createRuntimeHubIngress(hub,opts.hubPlatformSecret,opts.hubTenantSecrets);
   return { server, hub, ingress };

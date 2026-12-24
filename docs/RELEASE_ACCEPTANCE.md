@@ -16,7 +16,7 @@
 
 ## Hosted capability and field verification
 
-Before production cutover, verify the actual Render runtime supports the exact isolated worker mount and user/PID/mount namespace contract. The synthetic host capability proof does not need access to a database or application login. Never infer a hosted pass from local bubblewrap availability. If the provider cannot enforce the boundary, stop the rollout rather than fall back to a shared process.
+Verify the Docker image isolation probe and Render readiness before cutover. Startup must reject missing privilege separation. Keep all secrets in runtime environment variables and exclude secret files.
 
 After the approved cutover, verify designated existing accounts at the actual production frontend and platform sign-in. Use separate browser profiles or devices for concurrent roles. Verify the campus, bus, route, assignment and any existing trip before starting. Never interrupt another driver's trip. Have a passenger record evidence while the driver stays focused on the road. Keep signed URLs, credentials, coordinates and personal data out of PR comments. Physical GPS remains a separate mandatory acceptance gate.
 
@@ -62,10 +62,10 @@ Combined warm and advancing p95 values were 2.98–8.10 ms, and each individual 
 
 The full local suite passed 59 shared, 648 backend, 42 script and 51 client unit tests without failures or skips. Lint and typecheck passed. The 45-table synthetic recovery drill verified restore, same-count data-change detection, replay-current migrations and repeat restoration. On the isolated rehearsal, migration 045 and restricted runtime grants were verified without modifying pre-existing application table contents.
 
-Run the Linux namespace canary after building the API:
+Build the Docker image to exercise the same UID isolation check as the runtime. Run the workflow fixture in a disposable Node 22 container with the compiled checkout at /app and PostgreSQL on loopback.
 
 ```sh
-node scripts/verify-runtime-isolation.mjs
+docker build --build-arg RENDER_GIT_COMMIT="$(git rev-parse HEAD)" -t campusbus-api .
 node scripts/verify-runtime-workflows.mjs
 ```
 

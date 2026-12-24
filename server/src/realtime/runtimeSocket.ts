@@ -71,19 +71,25 @@ export function fixedServer(secret:string, paths:ReadonlySet<string>, dispatch:D
 }
 
 /** Gateway client. No database URL or SQL transport; worker selection derives only from ticket claims. */
-export function createRuntimeSocketAuthority(platform:PrivateEndpoint,tenants:ReadonlyMap<number,PrivateEndpoint>):RealtimeAuthority {
+export function createRuntimeSocketAuthority(platform:PrivateEndpoint,tenants:ReadonlyMap<number,PrivateEndpoint>,lease?:import('../runtimeTenantSlots.js').LeaseTenant):RealtimeAuthority {
   endpoint(platform);for(const ep of tenants.values())endpoint(ep);
   if(new Set([platform.secret,...Array.from(tenants.values(),v=>v.secret)]).size!==tenants.size+1)throw new Error('Realtime endpoints need unique secrets');
   const tenant=(me:SocketData)=>{if(me.scope!=='college'||me.expiresAt<=Date.now())throw new Error('Invalid college socket claim');const ep=tenants.get(me.collegeId);if(!ep)throw new Error('No bound college worker');return ep;};
+  const tenantCall=async(me:SocketData,path:string,payload:unknown)=>{
+    const ep=tenant(me);
+    const release=await lease?.(me.collegeId);
+    if(lease&&!release)throw new Error('Tenant unavailable');
+    try{return await call(ep,path,payload);}finally{release?.();}
+  };
   const chunks=async<T>(hashes:string[],path:string,schema:z.ZodType<T[]>)=>{
     const valid:T[]=[];for(let i=0;i<hashes.length;i+=128)valid.push(...schema.parse(await call(platform,path,hashes.slice(i,i+128))));return valid;
   };
   return {
     async consume(t,o){return claim.nullable().parse(await call(platform,'/v1/ticket',{ticket:t,origin:o}))??undefined;},
-    async authorizeRoute(me,routeId){return z.boolean().parse(await call(tenant(me),'/v1/route-authorize',{me,routeId}));},
-    async routeSnapshot(me,routeId){return z.array(busSchema).max(10000).nullable().parse(await call(tenant(me),'/v1/route-snapshot',{me,routeId}));},
-    async authorizeChat(me,tripId){return z.boolean().parse(await call(tenant(me),'/v1/chat-authorize',{me,tripId}));},
-    async fleetSnapshot(me){return fleetResult.parse(await call(tenant(me),'/v1/fleet',{me}));},
+    async authorizeRoute(me,routeId){return z.boolean().parse(await tenantCall(me,'/v1/route-authorize',{me,routeId}));},
+    async routeSnapshot(me,routeId){return z.array(busSchema).max(10000).nullable().parse(await tenantCall(me,'/v1/route-snapshot',{me,routeId}));},
+    async authorizeChat(me,tripId){return z.boolean().parse(await tenantCall(me,'/v1/chat-authorize',{me,tripId}));},
+    async fleetSnapshot(me){return fleetResult.parse(await tenantCall(me,'/v1/fleet',{me}));},
     async platformFleetSnapshot(){return fleetResult.parse(await call(platform,'/v1/platform-fleet',{}));},
     async platformBusSnapshots(keys){return z.array(busSchema).max(64).parse(await call(platform,'/v1/platform-live',projectionKeys.parse(keys)));},
     async validPlatform(hashes){return new Set(await chunks(hashes,'/v1/platform-valid',z.array(hash)));},
@@ -135,9 +141,16 @@ export function createRuntimeHubIngress(hub:LiveHub,platformSecret:string,tenant
 
 /** Worker event publisher. Preserve versioned bus audience from the SQL snapshot, not old driver arguments. */
 export function createRuntimeHubClient(ep:PrivateEndpoint,onFailure:()=>void=()=>undefined):LiveHub {
-  endpoint(ep);let running=false,closed=false;const queue:Message[]=[];
-  const flush=async()=>{if(running||closed)return;running=true;try{while(queue.length&&!closed){const item=queue.shift()!;try{await call(ep,'/v1/event',item,false);}catch{onFailure();}}}finally{running=false;}};
-  const publish=(item:Message)=>{if(closed)return;if(queue.length>=256){onFailure();return;}queue.push(item);void flush();};
+  endpoint(ep);let running:Promise<void>|undefined,closed=false;const queue:Message[]=[];
+  const flush=async()=>{
+    try{
+      while(queue.length){
+        const item=queue.shift()!;
+        try{await call(ep,'/v1/event',item,false);}catch{onFailure();}
+      }
+    }finally{running=undefined;}
+  };
+  const publish=(item:Message)=>{if(closed)return;if(queue.length>=256){onFailure();return;}queue.push(item);running??=flush();};
   return {
     publishOperation:(collegeId,change)=>publish({kind:'operation',collegeIds:Array.isArray(collegeId)?collegeId:[collegeId],change}),
     publishBus:(bus:BusLive,collegeId,_driverId,previousRouteId)=>publish({kind:'bus',bus,collegeId,previousRouteId,recipient:assignedRecipient(bus)}),
@@ -149,7 +162,9 @@ export function createRuntimeHubClient(ep:PrivateEndpoint,onFailure:()=>void=()=
     disconnectSession:sessionHash=>publish({kind:'disconnect-session',sessionHash}),
     revokeCollege:collegeId=>publish({kind:'revoke-college',collegeId}),
     revalidateSessions:()=>publish({kind:'revalidate'}),
-    async close(){closed=true;queue.length=0;}
+    // Retirement can follow the HTTP response immediately. Drain committed
+    // updates before exiting (worker shutdown has its own hard deadline).
+    async close(){closed=true;await running;}
   };
 }
 

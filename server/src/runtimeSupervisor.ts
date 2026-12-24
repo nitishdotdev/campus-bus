@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { startIsolatedWorker, type RuntimePlane } from './runtimeProcessIsolation.js';
 import type { ChildProcess } from 'node:child_process';
 
+import { serveTenantLeases, tenantSlots } from './runtimeTenantSlots.js';
+
 const key = () => randomBytes(32).toString('hex');
 const sharedNames = ['NODE_ENV','DATABASE_SSL','APP_ORIGINS','PUBLIC_SITE_ORIGIN','COOKIE_SECURE','SERVE_CLIENT','TRUST_PROXY','ALLOW_SIMULATED_GPS',
   'SESSION_TTL_HOURS','TRACKING_LIVE_MAX_AGE_S','TRACKING_STALE_AFTER_S','GEOFENCE_RADIUS_M','GEOFENCE_DWELL_MS','GEOFENCE_MAX_ACCURACY_M',
@@ -88,7 +90,7 @@ export async function startIsolatedRuntime():Promise<void> {
   if(!/^[a-f0-9]{40}$/.test(revision)) throw new Error('The API build is missing a valid release revision.');
   const tenants=Object.entries(config.tenantDatabaseUrls).map(([id,url])=>({id:Number(id),url,proxy:key(),auth:key(),socket:key(),hub:key()}));
   const repositoryRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
-  const seenPidNamespaces=new Set<string>(),seenMountNamespaces=new Set<string>(),children:ChildProcess[]=[];
+  const children=new Set<ChildProcess>(),retiring=new Set<ChildProcess>();
   const reservations:Reservation[]=[];
   let stopping=false;
   const stop=async(code:number)=>{
@@ -97,18 +99,23 @@ export async function startIsolatedRuntime():Promise<void> {
     for(const c of children)c.kill('SIGTERM');
     const timer=setTimeout(()=>{for(const c of children)c.kill('SIGKILL');process.exit(code);},5000);
     timer.unref();
-    await Promise.all(children.map(c=>c.exitCode!==null||c.signalCode!==null?Promise.resolve():new Promise<void>(resolve=>c.once('exit',()=>resolve()))));
+    await Promise.all([...children].map(c=>c.exitCode!==null||c.signalCode!==null?Promise.resolve():new Promise<void>(resolve=>c.once('exit',()=>resolve()))));
     clearTimeout(timer);process.exit(code);
   };
   process.once('SIGTERM',()=>void stop(0));process.once('SIGINT',()=>void stop(0));
   const allocation=async()=>{const r=await reserve();reservations.push(r);return r;};
-  const launch=async(plane:RuntimePlane,env:Record<string,string>,ports:Reservation[],expected:number)=>{
-    for(const r of ports)await release(r);
+  const launch=async(plane:RuntimePlane,env:Record<string,string>,ports:Reservation[],expected:number,workerUid:number)=>{
+    for(const r of ports)if(r.server.listening)await release(r);
     if(stopping)throw new Error('Runtime stopping');
-    const result=await startIsolatedWorker({plane,repositoryRoot,env,seenPidNamespaces,seenMountNamespaces});
-    children.push(result.child);
-    result.child.once('exit',()=>{if(!stopping)void stop(1);});
+    const result=await startIsolatedWorker({plane,repositoryRoot,env,workerUid});
+    children.add(result.child);
+    result.child.once('exit',()=>{
+      children.delete(result.child);
+      if(!retiring.delete(result.child)&&!stopping)void stop(1);
+    });
+    if(stopping)result.child.kill('SIGTERM');
     if(result.ready.port!==expected||result.child.exitCode!==null||result.child.signalCode!==null)throw new Error('Worker failed runtime readiness');
+    return result.child;
   };
   try{
     const platformHttp=await allocation(),auth=await allocation(),platformSocket=await allocation(),hub=await allocation();
@@ -116,28 +123,44 @@ export async function startIsolatedRuntime():Promise<void> {
     const privateKeys=(field:'auth'|'hub')=>JSON.stringify(Object.fromEntries(workers.map(t=>[t.id,t[field]])));
     const platformProxy=key(),gatewayAuth=key(),gatewaySocket=key(),platformHub=key();
     const base={...select(sharedNames),NODE_ENV:'production',SERVE_CLIENT:'false',CB_RUNTIME_REVISION:revision,CB_GATEWAY_HUB_PORT:String(hub.port)};
-    const platformBudget=Math.max(2,Math.min(Math.floor(config.databasePoolMax/3),config.databasePoolMax-2*workers.length));
+    const platformBudget=Math.max(2,Math.min(Math.floor(config.databasePoolMax/3),config.databasePoolMax-2));
     const tenantBudget=config.databasePoolMax-platformBudget;
-    if(tenantBudget<2*tenants.length)throw new Error('Insufficient tenant pool capacity');
+    if(tenantBudget<2)throw new Error('Insufficient tenant pool capacity');
     await launch('platform',{...base,...select(platformNames),PORT:String(platformHttp.port),DATABASE_URL:config.databaseUrl,
       DATABASE_POOL_MAX:String(platformBudget),API_PROXY_SECRET:platformProxy,CB_AUTH_BROKER_PORT:String(auth.port),CB_AUTH_GATEWAY_KEY:gatewayAuth,
       CB_AUTH_TENANT_KEYS:privateKeys('auth'),CB_EXPECTED_COLLEGES:JSON.stringify(workers.map(t=>t.id)),
       CB_SOCKET_AUTHORITY_PORT:String(platformSocket.port),CB_SOCKET_GATEWAY_KEY:gatewaySocket,CB_GATEWAY_HUB_KEY:platformHub},
-      [platformHttp,auth,platformSocket],platformHttp.port);
-    for(const [i,t] of workers.entries()) {
-      await launch('tenant',{...base,PORT:String(t.http.port),DATABASE_URL:t.url,
-        DATABASE_POOL_MAX:String(Math.floor(tenantBudget/workers.length)+(i<tenantBudget%workers.length?1:0)),
+      [platformHttp,auth,platformSocket],platformHttp.port,20002);
+    const slots=tenantSlots(async id=>{
+      const i=workers.findIndex(t=>t.id===id);
+      const t=workers[i];
+      if(!t)throw new Error('Unknown college binding');
+      const child=await launch('tenant',{...base,PORT:String(t.http.port),DATABASE_URL:t.url,
+        DATABASE_POOL_MAX:String(tenantBudget),
         API_PROXY_SECRET:t.proxy,CB_COLLEGE_ID:String(t.id),CB_AUTH_BROKER_PORT:String(auth.port),CB_AUTH_BROKER_KEY:t.auth,
-        CB_TENANT_SOCKET_PORT:String(t.socketPort.port),CB_TENANT_SOCKET_KEY:t.socket,CB_GATEWAY_HUB_KEY:t.hub},[t.http,t.socketPort],t.http.port);
-    }
-    await launch('gateway',{NODE_ENV:'production',PORT:String(config.port),APP_ORIGINS:config.appOrigins.join(','),API_PROXY_SECRET:config.apiProxySecret,
+        CB_TENANT_SOCKET_PORT:String(t.socketPort.port),CB_TENANT_SOCKET_KEY:t.socket,CB_GATEWAY_HUB_KEY:t.hub},[t.http,t.socketPort],t.http.port,20003+i);
+      return async()=>{
+        retiring.add(child);
+        await new Promise<void>(resolve=>{
+          const timer=setTimeout(()=>child.kill('SIGKILL'),5000);
+          child.once('exit',()=>{clearTimeout(timer);resolve();});
+          child.kill('SIGTERM');
+        });
+      };
+    });
+    // Authenticate every binding before exposing the gateway. Never leave
+    // more processes resident than the same bound used during traffic.
+    for(const {id} of workers)(await slots.lease(id))!();
+    const gateway=await launch('gateway',{NODE_ENV:'production',PORT:String(config.port),APP_ORIGINS:config.appOrigins.join(','),API_PROXY_SECRET:config.apiProxySecret,
       CB_RUNTIME_REVISION:revision,CB_AUTH_BROKER_PORT:String(auth.port),CB_AUTH_BROKER_KEY:gatewayAuth,
       CB_PLATFORM_WORKER:JSON.stringify({port:platformHttp.port,proxySecret:platformProxy}),
       CB_TENANT_WORKERS:JSON.stringify(Object.fromEntries(workers.map(t=>[t.id,{port:t.http.port,proxySecret:t.proxy}]))),
       CB_PLATFORM_SOCKET_PORT:String(platformSocket.port),CB_PLATFORM_SOCKET_KEY:gatewaySocket,
       CB_TENANT_SOCKET_WORKERS:JSON.stringify(Object.fromEntries(workers.map(t=>[t.id,{port:t.socketPort.port,secret:t.socket}]))),
       CB_GATEWAY_HUB_PORT:String(hub.port),CB_GATEWAY_HUB_PLATFORM_KEY:platformHub,CB_GATEWAY_HUB_TENANT_KEYS:privateKeys('hub'),
-      TRACKING_LIVE_MAX_AGE_S:String(config.thresholds.liveMaxAgeS),TRACKING_STALE_AFTER_S:String(config.thresholds.staleAfterS)},[hub],config.port);
+      TRACKING_LIVE_MAX_AGE_S:String(config.thresholds.liveMaxAgeS),TRACKING_STALE_AFTER_S:String(config.thresholds.staleAfterS)},[hub],config.port,20001);
+    serveTenantLeases(gateway,slots.lease,new Set(workers.map(t=>t.id)));
+    setInterval(()=>void slots.sweep().catch(()=>stop(1)),15000).unref();
     console.log('CampusBus isolated production runtime ready');
   }catch{
     console.error('CampusBus isolated production runtime refused startup');

@@ -1134,3 +1134,9 @@ Base `1357d0a`. All tests used synthetic local accounts, loopback PostgreSQL and
 - Chromium exercised real MFA-backed test college creation, admin setup, GPS, socket interruption, stop advancement, trip termination, suspension, reactivation and audit history. Local Firefox could not open its profile and WebKit lacked native libraries. Hosted CI is required.
 - Estimates follow ordered stop chords using recent accepted speeds or displacement, with 20 seconds per intermediate stop. Uncertainty is heuristic. No road geometry, measured historical error or external traffic data is implied. Receding, stationary and stale traces suppress estimates. Missed stops require confirmation and are never skipped automatically.
 - Field GPS, background OS behavior, budget handset performance, external delivery and production were not tested. No public or authentication screen changes.
+
+## PR 92 Docker runtime revision
+
+Local Docker, Node 22.23.5 and disposable PostgreSQL 16. The synthetic isolation canary blocked sibling and supervisor environment, memory, file descriptor and signal access and checked immutable code. The two-college production entrypoint fixture passed through migration 045, all four role logins, MFA, tenant denial, WebSocket delivery and revocation. The single-college 25-socket, 300-read workload reached 343.32 MiB aggregate RSS and 365.27 MiB summed high-water. A separate two-college interleaving experiment reached 341.05 MiB aggregate RSS. Its cumulative historical high-water sum exceeded 400 MiB because it includes exited workers. One college process can be resident at a time. Alternating colleges pay process startup latency.
+
+Local suite during implementation passed 59 shared, 653 backend, 42 script and 51 client tests. The final queue change passed 32 targeted tests. Build, typecheck, lint, both audits and the 45-table local recovery drill passed. Hosted and physical-device checks remain separate.

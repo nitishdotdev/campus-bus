@@ -3,16 +3,18 @@
 services:
   - type: web
     name: campus-bus
-    runtime: node
+    branch: main
+    runtime: docker
     region: singapore
     # Preserve the existing free service and its resource/idle limitations.
     plan: free
-    buildCommand: npm ci --include=dev && npm run build:api
+    dockerfilePath: ./Dockerfile
     # Apply migrations and runtime grants from a separate owner job before rollout.
-    startCommand: npm start
+    dockerCommand: npm start
     # Controlled release only, after owner migrations and runtime grants pass.
     autoDeployTrigger: 'off'
     healthCheckPath: /api/ready
+    # Existing manually managed secrets, including both runtime URL settings, stay outside Blueprint sync.
     envVars:
       - key: NODE_VERSION
         value: 22.23.5
@@ -27,19 +29,9 @@ services:
         value: "1"
       - key: DATABASE_SSL
         value: require
-      - key: TENANT_DATABASE_URLS
-        sync: false
-      - key: DATABASE_URL
-        sync: false
       # Exact Vercel frontend origin. Keep the current database binding on Render.
       - key: APP_ORIGINS
         value: https://mycampusbus.vercel.app
-      - key: API_PROXY_SECRET
-        sync: false
-      - key: PLATFORM_MFA_KEY
-        sync: false
-      - key: PASSWORD_RECOVERY_KEY
-        sync: false
       - key: DATABASE_POOL_MAX
         value: "10"
       - key: ALLOW_SIMULATED_GPS

@@ -162,7 +162,7 @@ async function memory(db) {
   // Launch the real production start command, including npm wrapper and supervisor.
   const child = spawn('npm', ['start'], {
     cwd: root, detached: true, stdio: ['ignore','ignore','inherit'],
-    env: { PATH: process.env.PATH, NODE_ENV: 'production', DATABASE_URL: platformURL.href,
+    env: { PATH: process.env.PATH, NODE_OPTIONS: '--max-old-space-size=32 --max-semi-space-size=1', NODE_ENV: 'production', DATABASE_URL: platformURL.href,
       TENANT_DATABASE_URLS: JSON.stringify({1: tenantURL.href}), PORT: String(port), APP_ORIGINS: origin,
       DATABASE_POOL_MAX: '10', DATABASE_SSL: 'disable', SERVE_CLIENT: 'false', COOKIE_SECURE:'true',
       API_PROXY_SECRET:proxySecret, PLATFORM_MFA_KEY: randomBytes(32).toString('base64'),
