@@ -86,7 +86,7 @@ describe('platform analytics on migrated PostgreSQL', () => {
   beforeAll(async () => {
     const dbAdmin = new pg.Client({ connectionString: TEST_DB });
     await dbAdmin.connect();
-    await dbAdmin.query('DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await dbAdmin.query('DROP SCHEMA IF EXISTS campus_authz CASCADE; DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
     await dbAdmin.end();
     await migrate(TEST_DB, false, () => undefined);
 

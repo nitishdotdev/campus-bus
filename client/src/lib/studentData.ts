@@ -1,9 +1,10 @@
 import { arrivalLabel, currentForecast } from './currentForecast';
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { computeTrackingStatus, type BusLive, type TrackingStatus } from '@campusbus/shared';
-import { api } from './api';
-import { listenForFleetInvalidation, useOperationUpdates } from './live';
+import { api, ApiError, isDemoTransportActive } from './api';
+import { createClockObserver, listenForFleetInvalidation, sameForecastState, useOperationUpdates } from './live';
 import { useThresholds } from './config';
+import { createStudentFleetRefresh } from './studentFleetRefresh';
 
 /** Route shape returned by GET /api/routes (students only receive active routes). */
 export interface RouteStop {
@@ -92,33 +93,60 @@ export function daysLabel(days: number[]): string {
  * so a stale or offline position shows that the estimate is unavailable instead of a number.
  */
 export function etaLabel(
-  bus: { tripActive: boolean; etaToNextStopS: number | null; etaUncertaintyS: number | null },
+  bus: { tripActive: boolean; etaToNextStopS: number | null; etaUncertaintyS: number | null; forecast?: { confidence: 'low' | 'medium' } | null },
   status: TrackingStatus
 ): string {
   if (!bus.tripActive) return 'Available when a trip starts';
   if (status !== 'LIVE' && status !== 'DEGRADED') return 'Not available: location is not current';
-  return arrivalLabel(bus.etaToNextStopS, bus.etaUncertaintyS);
+  return arrivalLabel(bus.etaToNextStopS, bus.etaUncertaintyS, bus.forecast?.confidence);
 }
 
 /** Refresh the signed-in student’s route catalog alongside live bus data. */
 export function useRoutes() {
-  const [state, setState] = useState<{ routes: RouteDto[] | null; error: string | null }>({ routes: null, error: null });
+  const [state, setState] = useState<{ routes: RouteDto[] | null; error: string | null; synced: number | null }>({
+    routes: null, error: null, synced: null
+  });
+  const [offline, setOffline] = useState(() => !navigator.onLine && !isDemoTransportActive());
   const [update, setUpdate] = useState(0);
   const refresh = useCallback(() => setUpdate((n) => n + 1), []);
   useOperationUpdates('transport', refresh);
   useEffect(() => {
     let cancelled = false;
-    const load = () => api<{ routes: RouteDto[] }>('GET', '/api/routes')
-      .then((r) => !cancelled && setState({ routes: r.routes, error: null }))
-      .catch((e: Error) => !cancelled && setState((current) => ({ ...current, error: e.message })));
+    let request = 0;
+    let applied = 0;
+    const load = () => {
+      const id = ++request;
+      return api<{ routes: RouteDto[] }>('GET', '/api/routes')
+        .then((r) => {
+          if (!cancelled && id > applied) {
+            applied = id;
+            setOffline(!navigator.onLine && !isDemoTransportActive());
+            setState({ routes: r.routes, error: null, synced: Date.now() });
+          }
+        })
+        .catch((e: Error) => {
+          if (cancelled || id <= applied) return;
+          applied = id;
+          if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
+            setState({ routes: null, error: e.message, synced: null });
+          } else setState(current => ({ ...current, error: e.message }));
+        });
+    };
+    const disconnected = () => { if (!isDemoTransportActive()) setOffline(true); };
+    window.addEventListener('offline', disconnected);
+    window.addEventListener('online', load);
     void load();
-    const timer = setInterval(load, 30_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void load();
+    }, 30_000);
     return () => {
       cancelled = true;
+      window.removeEventListener('offline', disconnected);
+      window.removeEventListener('online', load);
       clearInterval(timer);
     };
   }, [update]);
-  return state;
+  return { ...state, cachedAt: offline || state.error ? state.synced : null };
 }
 
 /** Published announcements. Refreshed every minute so the bell and panels stay current. */
@@ -134,7 +162,9 @@ export function useAnnouncements() {
         .then((r) => !cancelled && setState({ items: r.items, error: null }))
         .catch((e: Error) => !cancelled && setState((prev) => ({ items: prev.items, error: e.message })));
     void load();
-    const timer = setInterval(load, 60_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void load();
+    }, 60_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -159,7 +189,9 @@ export function useReadAnnouncements(userId: number | undefined) {
       }
     };
     void load();
-    const timer = setInterval(() => void load(), 20_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void load();
+    }, 20_000);
     return () => { active = false; clearInterval(timer); };
   }, [userId]);
 
@@ -190,57 +222,71 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
     error: null
   });
   const serverOffset = useRef(0);
+  const fleetCacheRef = useRef<Map<number, { source: BusLive; routeName: string; status: TrackingStatus; projected: FleetBus }>>(new Map());
+  const prevBusesRef = useRef<FleetBus[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    const tick = setInterval(() => setNowMs(Date.now() + serverOffset.current), 1000);
+    const tick = setInterval(() => {
+      if (!document.hidden || isDemoTransportActive()) setNowMs(Date.now() + serverOffset.current);
+    }, 1000);
     return () => clearInterval(tick);
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    let issued = 0;
-    let applied = 0;
-    const load = () => {
-      const id = ++issued;
-      // Fleet invalidations and the regular poll can overlap. A late earlier success must
-      // never turn a newer failure into a "live" fleet (or resurrect a removed bus).
-      const current = () => !controller.signal.aborted && id >= applied;
-      return api<{ buses: BusLive[]; serverTime: string }>('GET', '/api/buses', undefined, controller.signal)
-        .then((result) => {
-          if (!current()) return;
-          applied = id;
-          const serverTime = Date.parse(result.serverTime);
-          if (Number.isFinite(serverTime)) {
-            serverOffset.current = serverTime - Date.now();
-            setNowMs(serverTime);
-          }
-          setSnapshot({ buses: result.buses, ok: true, loaded: true, error: null });
-        })
-        .catch((e: Error) => {
-          if (!current()) return;
-          applied = id;
-          setSnapshot((prev) => ({ ...prev, ok: false, loaded: true, error: e.message }));
-        });
+    const clock = createClockObserver();
+    const fleet = createStudentFleetRefresh(
+      (signal) => api<{ buses: BusLive[]; serverTime: string }>('GET', '/api/buses', undefined, signal),
+      (result) => {
+        const local = Date.now();
+        const offset = clock.observe(result.serverTime, local);
+        if (offset !== null) {
+          serverOffset.current = offset;
+          setNowMs(local + offset);
+        }
+        setSnapshot({ buses: result.buses, ok: true, loaded: true, error: null });
+      },
+      (error) => setSnapshot((prev) => ({
+        // A refresh loss may retain last-known data, but losing access may not.
+        buses: error instanceof ApiError && [401, 403, 404].includes(error.status) ? [] : prev.buses,
+        ok: false,
+        loaded: true,
+        error: error.message
+      }))
+    );
+    fleet.refresh();
+    // Coalesce assignment events without blocking the ordinary recovery poll.
+    const stopListening = listenForFleetInvalidation(fleet.invalidate);
+    const poll = setInterval(() => {
+      if (isDemoTransportActive() || (document.visibilityState === 'visible' && navigator.onLine)) fleet.refresh();
+    }, POLL_MS);
+    const resume = () => {
+      if (document.hidden || isDemoTransportActive()) return;
+      setNowMs(Date.now() + serverOffset.current);
+      if (navigator.onLine) fleet.refresh();
+      else setSnapshot(prev => ({ ...prev, ok: false }));
     };
-    void load();
-    // The server signals fleet changes (assignments, bus or route changes). Refetch at once; polling stays as recovery.
-    const stopListening = listenForFleetInvalidation(() => void load());
-    const poll = setInterval(load, POLL_MS);
+    window.addEventListener('online', resume);
+    window.addEventListener('offline', resume);
+    document.addEventListener('visibilitychange', resume);
     return () => {
-      controller.abort();
+      window.removeEventListener('online', resume);
+      window.removeEventListener('offline', resume);
+      document.removeEventListener('visibilitychange', resume);
       clearInterval(poll);
       stopListening();
+      fleet.stop();
     };
   }, []);
 
   const buses: FleetBus[] = useMemo(() => {
     const names = new Map((routes ?? []).map((r) => [r.id, r.name]));
-    return snapshot.buses
-      .map((b) => ({
-        ...b,
-        routeName: b.routeId !== null ? names.get(b.routeId) ?? b.routeCode ?? 'Unassigned' : 'Unassigned',
-        status: computeTrackingStatus({
+    const prevCache = fleetCacheRef.current;
+    const nextCache = new Map<number, { source: BusLive; routeName: string; status: TrackingStatus; projected: FleetBus }>();
+    const next = snapshot.buses
+      .map((b) => {
+        const routeName = b.routeId !== null ? names.get(b.routeId) ?? b.routeCode ?? 'Unassigned' : 'Unassigned';
+        const status = computeTrackingStatus({
           tripActive: b.tripActive,
           viewerConnected: snapshot.ok,
           lastAcceptedAtMs: b.position ? Date.parse(b.position.receivedAt) : null,
@@ -248,10 +294,21 @@ export function useAccessibleFleet(routes: RouteDto[] | null) {
           accuracyM: b.position?.accuracyM ?? null,
           nowMs,
           thresholds
-        })
-      }))
-      .map(bus => currentForecast(bus, bus.status, nowMs))
+        });
+        const candidate = currentForecast({ ...b, routeName, status }, status, nowMs);
+        const cached = prevCache.get(b.busId);
+        const value = cached && cached.source === b && cached.routeName === routeName && cached.status === status && sameForecastState(cached.projected, candidate)
+          ? cached.projected
+          : candidate;
+        nextCache.set(b.busId, { source: b, routeName, status, projected: value });
+        return value;
+      })
       .sort((a, b) => a.busCode.localeCompare(b.busCode));
+    fleetCacheRef.current = nextCache;
+    const prev = prevBusesRef.current;
+    if (prev.length === next.length && next.every((bus, i) => bus === prev[i])) return prev;
+    prevBusesRef.current = next;
+    return next;
   }, [snapshot, routes, nowMs, thresholds]);
 
   return { buses, nowMs, loaded: snapshot.loaded, ok: snapshot.ok, error: snapshot.error };

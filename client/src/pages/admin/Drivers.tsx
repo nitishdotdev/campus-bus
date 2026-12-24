@@ -1,5 +1,5 @@
 import { useOperationUpdates } from '../../lib/live';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
@@ -58,6 +58,8 @@ export function DriversPage() {
   const liveById = new Map(live.buses.map((b) => [b.busId, b] as const));
 
   const [creating, setCreating] = useState(false);
+  const [rowBusy, setRowBusy] = useState<number | null>(null);
+  const rowBusyRef = useRef(false);
   const create = async (e: FormEvent) => {
     e.preventDefault();
     if (creating) return;
@@ -78,6 +80,9 @@ export function DriversPage() {
   };
 
   const setStatus = async (d: DriverRow, next: 'active' | 'disabled') => {
+    if (rowBusyRef.current) return;
+    rowBusyRef.current = true;
+    setRowBusy(d.id);
     setMsg(null);
     try {
       await api('PATCH', `/api/admin/users/${d.id}`, { status: next });
@@ -85,10 +90,16 @@ export function DriversPage() {
       drivers.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      rowBusyRef.current = false;
+      setRowBusy(null);
     }
   };
 
   const issuePassword = async (d: DriverRow) => {
+    if (rowBusyRef.current) return;
+    rowBusyRef.current = true;
+    setRowBusy(d.id);
     setMsg(null);
     try {
       const r = await api<{ temporaryPassword: string }>('POST', `/api/admin/users/${d.id}/temporary-password`, {});
@@ -96,6 +107,9 @@ export function DriversPage() {
       drivers.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      rowBusyRef.current = false;
+      setRowBusy(null);
     }
   };
 
@@ -186,15 +200,15 @@ export function DriversPage() {
                   <td>{tripCell(d)}</td>
                   <td className="admin-row-actions">
                     {d.status === 'active' ? (
-                      <button className="admin-btn admin-btn-danger" type="button" aria-label={`Disable ${d.fullName}`} onClick={() => setPendingDisable(d)}>
+                      <button className="admin-btn admin-btn-danger" type="button" disabled={rowBusy !== null} aria-label={`Disable ${d.fullName}`} onClick={() => setPendingDisable(d)}>
                         Disable
                       </button>
                     ) : (
-                      <button className="admin-btn" type="button" aria-label={`Enable ${d.fullName}`} onClick={() => void setStatus(d, 'active')}>
+                      <button className="admin-btn" type="button" disabled={rowBusy !== null} aria-label={`Enable ${d.fullName}`} onClick={() => void setStatus(d, 'active')}>
                         Enable
                       </button>
                     )}
-                        {!demo && <button className="admin-btn" type="button" aria-label={`Issue temporary password for ${d.fullName}`} onClick={() => setPendingPassword(d)}>
+                        {!demo && <button className="admin-btn" type="button" disabled={rowBusy !== null} aria-label={`Issue temporary password for ${d.fullName}`} onClick={() => setPendingPassword(d)}>
                       Temporary password
                     </button>}
                     {d.status === 'active' && <Link className="admin-btn" to={path(`/admin/trips?driver=${d.id}#assign`)}>

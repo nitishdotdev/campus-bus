@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useCallback, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useCallback, useRef, useState, type FormEvent } from 'react';
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { demoBusName } from '../../demo/fixtures';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -77,6 +77,8 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
   const rows = list.data?.items ?? [];
 
   const [creating, setCreating] = useState(false);
+  const [rowBusy, setRowBusy] = useState<number | null>(null);
+  const rowBusyRef = useRef(false);
   const create = async (e: FormEvent) => {
     e.preventDefault();
     if (creating) return;
@@ -103,6 +105,9 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
 
   const saveEdit = async (e: FormEvent, b: BusRow) => {
     e.preventDefault();
+    if (rowBusyRef.current) return;
+    rowBusyRef.current = true;
+    setRowBusy(b.id);
     setEditError(null);
     const nextCode = draft.code.trim();
     try {
@@ -112,10 +117,16 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
       list.reload();
     } catch (err) {
       setEditError(failureText(err));
+    } finally {
+      rowBusyRef.current = false;
+      setRowBusy(null);
     }
   };
 
   const setBusStatus = async (b: BusRow, next: 'active' | 'disabled') => {
+    if (rowBusyRef.current) return;
+    rowBusyRef.current = true;
+    setRowBusy(b.id);
     setMsg(null);
     try {
       await api('PATCH', `/api/admin/buses/${b.id}`, { status: next });
@@ -123,10 +134,16 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      rowBusyRef.current = false;
+      setRowBusy(null);
     }
   };
 
   const archiveBus = async (b: BusRow) => {
+    if (rowBusyRef.current) return;
+    rowBusyRef.current = true;
+    setRowBusy(b.id);
     setMsg(null);
     try {
       await api('DELETE', `/api/admin/buses/${b.id}`);
@@ -134,10 +151,16 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      rowBusyRef.current = false;
+      setRowBusy(null);
     }
   };
 
   const restoreBus = async (b: BusRow) => {
+    if (rowBusyRef.current) return;
+    rowBusyRef.current = true;
+    setRowBusy(b.id);
     setMsg(null);
     try {
       await api('POST', `/api/admin/buses/${b.id}/restore`);
@@ -145,6 +168,9 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      rowBusyRef.current = false;
+      setRowBusy(null);
     }
   };
 
@@ -254,24 +280,24 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
                     <td>{lastFixCell(b)}</td>
                     <td className="admin-row-actions">
                       {showArchived ? (
-                        <button className="admin-btn" type="button" aria-label={`Restore bus ${b.code}`} onClick={() => void restoreBus(b)}>
+                        <button className="admin-btn" type="button" disabled={rowBusy !== null} aria-label={`Restore bus ${b.code}`} onClick={() => void restoreBus(b)}>
                           Restore
                         </button>
                       ) : (
                         <>
-                          <button className="admin-btn" type="button" aria-label={`Edit bus ${b.code}`} aria-expanded={editingId === b.id} onClick={() => startEdit(b)}>
+                          <button className="admin-btn" type="button" disabled={rowBusy !== null} aria-label={`Edit bus ${b.code}`} aria-expanded={editingId === b.id} onClick={() => startEdit(b)}>
                             Edit
                           </button>
                           {b.status === 'active' ? (
-                            <button className="admin-btn admin-btn-danger" type="button" aria-label={`Disable bus ${b.code}`} onClick={() => setPendingDisable(b)}>
+                            <button className="admin-btn admin-btn-danger" type="button" disabled={rowBusy !== null} aria-label={`Disable bus ${b.code}`} onClick={() => setPendingDisable(b)}>
                               Disable
                             </button>
                           ) : (
-                            <button className="admin-btn" type="button" aria-label={`Enable bus ${b.code}`} onClick={() => void setBusStatus(b, 'active')}>
+                            <button className="admin-btn" type="button" disabled={rowBusy !== null} aria-label={`Enable bus ${b.code}`} onClick={() => void setBusStatus(b, 'active')}>
                               Enable
                             </button>
                           )}
-                          <button className="admin-btn admin-btn-danger" type="button" aria-label={`Delete bus ${b.code}`} onClick={() => setPendingArchive(b)}>
+                          <button className="admin-btn admin-btn-danger" type="button" disabled={rowBusy !== null} aria-label={`Delete bus ${b.code}`} onClick={() => setPendingArchive(b)}>
                             Delete
                           </button>
                         </>
@@ -284,12 +310,13 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
                         <form className="admin-form admin-toolbar" aria-label={`Edit bus ${b.code}`} onSubmit={(e) => saveEdit(e, b)}>
                           <div className="admin-field">
                             <label htmlFor={`edit-code-${b.id}`}>Bus code</label>
-                            <input id={`edit-code-${b.id}`} required maxLength={30} value={draft.code} onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value }))} />
+                            <input id={`edit-code-${b.id}`} disabled={rowBusy !== null} required maxLength={30} value={draft.code} onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value }))} />
                           </div>
                           <div className="admin-field">
                             <label htmlFor={`edit-capacity-${b.id}`}>Capacity (1 to 200 seats)</label>
                             <input
                               id={`edit-capacity-${b.id}`}
+                              disabled={rowBusy !== null}
                               type="number"
                               min={1}
                               max={200}
@@ -300,11 +327,11 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
                           </div>
                           <div className="admin-field">
                             <label htmlFor={`edit-registration-${b.id}`}>Registration number</label>
-                            <input id={`edit-registration-${b.id}`} maxLength={32} value={draft.registration} onChange={(e) => setDraft((d) => ({ ...d, registration: e.target.value }))} />
+                            <input id={`edit-registration-${b.id}`} disabled={rowBusy !== null} maxLength={32} value={draft.registration} onChange={(e) => setDraft((d) => ({ ...d, registration: e.target.value }))} />
                           </div>
                           <div className="admin-row-actions">
-                            <button className="admin-btn admin-btn-primary" type="submit">Save changes</button>
-                            <button className="admin-btn" type="button" onClick={() => setEditingId(null)}>Cancel edit</button>
+                            <button className="admin-btn admin-btn-primary" type="submit" disabled={rowBusy !== null}>{rowBusy === b.id ? 'Saving…' : 'Save changes'}</button>
+                            <button className="admin-btn" type="button" disabled={rowBusy !== null} onClick={() => setEditingId(null)}>Cancel edit</button>
                           </div>
                           {editError && <Notice tone="error">{editError}</Notice>}
                         </form>

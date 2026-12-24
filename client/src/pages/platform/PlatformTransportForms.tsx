@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../../lib/api';
 import type { CollegeItem } from '../../lib/platform';
 import type { useGuard } from '../../lib/platformGuard';
+import { usePlatformAuth } from '../../lib/platformAuth';
 import { Modal } from '../../components/platform/Modal';
 
 type Guard = ReturnType<typeof useGuard>;
@@ -25,31 +26,41 @@ function CollegeSelect({ colleges, value, onChange }: { colleges: CollegeItem[];
 export function NewTransportRecord({ kind, colleges, guard, onClose, onSaved }: {
   kind: 'routes' | 'assignments'; colleges: CollegeItem[]; guard: Guard; onClose: () => void; onSaved: () => void;
 }) {
+  const { reportError } = usePlatformAuth();
   const [college, setCollege] = useState('');
   const [options, setOptions] = useState<Options | null>(null);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!college || kind !== 'assignments') return;
     let active = true;
     void api<Options>('GET', `/api/super-admin/assignments/options/${college}`)
       .then((data) => { if (active) setOptions(data); })
-      .catch((err: unknown) => { if (active) setError(err instanceof ApiError ? err.message : 'Assignment options could not be loaded.'); });
+      .catch((err: unknown) => {
+        if (active && !reportError(err)) setError(err instanceof ApiError ? err.message : 'Assignment options could not be loaded.');
+      });
     return () => { active = false; };
-  }, [college, kind]);
+  }, [college, kind, reportError]);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError('');
     const form = new FormData(event.currentTarget);
     const body = kind === 'routes'
       ? { collegeId: Number(college), code: form.get('code'), name: form.get('name') }
       : { collegeId: Number(college), driverId: Number(form.get('drivers')), busId: Number(form.get('buses')), routeId: Number(form.get('routes')) };
-    void guard(async () => { await api('POST', `/api/super-admin/${kind}`, body); onSaved(); }, setError);
+    try {
+      await guard(async () => { await api('POST', `/api/super-admin/${kind}`, body); onSaved(); }, setError);
+    } finally {
+      setBusy(false);
+    }
   }
 
   const label = kind === 'routes' ? 'Create route' : 'Create assignment';
   return <Modal title={label} onClose={onClose}>
-    <form className="sa-lifecycle" onSubmit={submit}>
+    <form className="sa-lifecycle" onSubmit={(e) => void submit(e)}>
       <CollegeSelect colleges={colleges} value={college} onChange={(value) => { setOptions(null); setError(''); setCollege(value); }} />
       {kind === 'routes' && <>
         <label className="field">Route code<input name="code" required maxLength={30} /></label>
@@ -62,7 +73,7 @@ export function NewTransportRecord({ kind, colleges, guard, onClose, onSaved }: 
           {options[key].map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
         </select></label>)}
       {error && <p className="alert alert-error" role="alert">{error}</p>}
-      <button className="btn btn-primary" disabled={!college || (kind === 'assignments' && !options)}>{label}</button>
+      <button className="btn btn-primary" disabled={busy || !college || (kind === 'assignments' && !options)}>{busy ? 'Saving…' : label}</button>
     </form>
   </Modal>;
 }
@@ -76,14 +87,17 @@ export function EditPlatformRoute({ route, edit, guard, onClose, onSaved }: {
   route: PlatformRoute; edit: Editor; guard: Guard; onClose: () => void; onSaved: (value: PlatformRoute) => void;
 }) {
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const [stops, setStops] = useState(() => route.stops.map((s) => ({
     ...s, lat: String(s.lat), lng: String(s.lng)
   })));
   const [schedules, setSchedules] = useState(route.schedules);
   const [nextId, setNextId] = useState(-1);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError('');
     const form = new FormData(event.currentTarget);
     let body: unknown;
@@ -93,14 +107,18 @@ export function EditPlatformRoute({ route, edit, guard, onClose, onSaved }: {
       departureTime, arrivalTime: arrivalTime || null, direction: direction?.trim() || null, days
     })) };
     const base = `/api/super-admin/routes/${route.id}`;
-    void guard(async () => {
-      const result = await api<{ route: PlatformRoute }>(edit === 'route' ? 'PATCH' : 'PUT', edit === 'route' ? base : `${base}/${edit}`, body);
-      onSaved(result.route);
-    }, setError);
+    try {
+      await guard(async () => {
+        const result = await api<{ route: PlatformRoute }>(edit === 'route' ? 'PATCH' : 'PUT', edit === 'route' ? base : `${base}/${edit}`, body);
+        onSaved(result.route);
+      }, setError);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return <Modal title={edit === 'route' ? 'Edit route' : edit === 'stops' ? 'Edit stops' : 'Edit schedule'} onClose={onClose}>
-    <form className="sa-lifecycle" onSubmit={submit}>
+    <form className="sa-lifecycle" onSubmit={(e) => void submit(e)}>
       {edit === 'route' && <>
         <label className="field">Name<input name="name" defaultValue={route.name} required maxLength={120} /></label>
         <label className="field">Status<select name="status" defaultValue={route.status}>
@@ -146,7 +164,7 @@ export function EditPlatformRoute({ route, edit, guard, onClose, onSaved }: {
         }}>Add departure</button>
       </>}
       {error && <p className="alert alert-error" role="alert">{error}</p>}
-      <button className="btn btn-primary" disabled={(edit === 'stops' && stops.length < 2) || (edit === 'schedules' && schedules.some((schedule) => !schedule.days.length))}>Save changes</button>
+      <button className="btn btn-primary" disabled={busy || (edit === 'stops' && stops.length < 2) || (edit === 'schedules' && schedules.some((schedule) => !schedule.days.length))}>{busy ? 'Saving…' : 'Save changes'}</button>
     </form>
   </Modal>;
 }

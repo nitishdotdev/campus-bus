@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { Config } from '../config.js';
 import { collegeDb, withTransaction, type Db } from '../db.js';
+import { audit } from '../lib/audit.js';
 import { fail, idParam, parseBody } from '../lib/http.js';
 import { requireAuth } from '../middleware/auth.js';
 import { isChatMember } from '../services/chat.js';
@@ -146,11 +147,15 @@ export function chatRouter({ db: pool, config, hub }: { db: Db; config: Config; 
         'UPDATE chat_reports SET resolved_at = now() WHERE message_id = $1 AND resolved_at IS NULL', [id]
       );
       if (!result.rowCount) throw fail(404, 'NOT_FOUND', 'Open report not found.');
-      if (!hide) return null;
-      const { rows } = await client.query<{ trip_id: number }>(
-        'UPDATE chat_messages SET hidden_at = now() WHERE id = $1 RETURNING trip_id', [id]
-      );
-      return rows[0]?.trip_id ?? null;
+      let hiddenTripId: number | null = null;
+      if (hide) {
+        const { rows } = await client.query<{ trip_id: number }>(
+          'UPDATE chat_messages SET hidden_at = now() WHERE id = $1 RETURNING trip_id', [id]
+        );
+        hiddenTripId = rows[0]?.trip_id ?? null;
+      }
+      await audit(client, user.id, hide ? 'chat.message_hidden' : 'chat.report_dismissed', 'chat_message', id, { hide });
+      return hiddenTripId;
     });
     if (tripId !== null) hub.publishChat(user.collegeId, tripId);
     res.sendStatus(204);

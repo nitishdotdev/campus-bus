@@ -1,3 +1,4 @@
+import { parseCookie } from 'cookie';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -80,8 +81,13 @@ const MFA_NOT_CONFIGURED = 'Platform sign-in is not configured on this server.';
  * an active platform grant and a verified authenticator (or a recovery code) have all succeeded.
  * No route trusts a role, scope or flag from the request body.
  */
-export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; limits: RateLimits }): Router {
-  const { db, config, hub, limits } = deps;
+export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; limits: RateLimits; runtimeCollegeBindings?: ReadonlySet<number> }): Router {
+  const { db, config, hub, limits, runtimeCollegeBindings } = deps;
+  const withRuntime = <T extends { id: number }>(college: T) => runtimeCollegeBindings
+    ? { ...college, runtimeProvisioned: runtimeCollegeBindings.has(college.id) }
+    : college;
+  const withRuntimeDetail = <T extends { college: { id: number } }>(detail: T) =>
+    ({ ...detail, college: withRuntime(detail.college) });
   const router = Router();
   // User-driven platform requests refresh the idle clock. Background GETs (the 60-second session check) do not, so
   // a tab left open cannot keep an unattended platform session alive. Writes are always user-driven.
@@ -240,24 +246,24 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
       limit,
       offset
     });
-    res.json({ ...result, limit, offset });
+    res.json({ ...result, items: result.items.map(withRuntime), limit, offset });
   });
 
   router.post('/colleges', requirePlatform(), requireRecentAuth(), async (req, res) => {
     const body = parseBody(collegeCreateSchema, req.body);
-    const college = await createCollege(db, body, req.user!.id);
-    res.status(201).json({ college: { id: college.id, slug: college.slug, name: college.name, status: college.status, createdAt: college.created_at } });
+    const college = await createCollege(db, body, req.user!.id, { requiresProvisioning: runtimeCollegeBindings !== undefined });
+    res.status(201).json({ college: withRuntime({ id: college.id, slug: college.slug, name: college.name, status: college.status, statusReason: college.status_reason, createdAt: college.created_at }) });
   });
 
   router.get('/colleges/:id', requirePlatform(), async (req, res) => {
-    res.json(await collegeDetail(db, idParam(req.params.id)));
+    res.json(withRuntimeDetail(await collegeDetail(db, idParam(req.params.id))));
   });
 
   router.put('/colleges/:id/public-enrollment', requirePlatform(), requireRecentAuth(), async (req, res) => {
     const id = idParam(req.params.id);
     const { enabled } = parseBody(z.strictObject({ enabled: z.boolean() }), req.body);
     await setPublicEnrollment(db, id, enabled, req.user!.id);
-    res.json(await collegeDetail(db, id));
+    res.json(withRuntimeDetail(await collegeDetail(db, id)));
   });
 
   // One endpoint for every transition, so the rules live in one place (services/collegeLifecycle.ts).
@@ -269,11 +275,12 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
     const effects = await transitionCollege(db, id, body.action as LifecycleAction, req.user!.id, {
       reason: body.reason,
       endActiveTrips: body.endActiveTrips,
-      acknowledgeOpenIncidents: body.acknowledgeOpenIncidents
+      acknowledgeOpenIncidents: body.acknowledgeOpenIncidents,
+      runtimeCollegeBindings
     });
     const detail = await collegeDetail(db, id);
     res.json({
-      ...detail,
+      ...withRuntimeDetail(detail),
       effects: {
         endedTrips: effects.endedTrips,
         releasedAssignments: effects.releasedAssignments,
@@ -313,9 +320,9 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
         incidents_open: number;
       }>(
         `SELECT
-           (SELECT count(*)::int FROM users WHERE role = 'student') AS students,
-           (SELECT count(*)::int FROM users WHERE role = 'driver') AS drivers,
-           (SELECT count(*)::int FROM users WHERE role = 'admin') AS college_admins,
+           (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND role = 'student') AS students,
+           (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND role = 'driver') AS drivers,
+           (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND role = 'admin') AS college_admins,
            (SELECT count(*)::int FROM buses WHERE archived_at IS NULL) AS buses_total,
            (SELECT count(*)::int FROM buses WHERE status = 'active' AND archived_at IS NULL) AS buses_active,
            (SELECT count(*)::int FROM trips WHERE status = 'active') AS trips_live,
@@ -419,7 +426,7 @@ export function superAdminRouter(deps: { db: Db; config: Config; hub: LiveHub; l
 
   // Account-level sign-out works for either scope.
   router.post('/logout', requireSession(), async (req, res) => {
-    const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
+    const token = parseCookie(req.headers.cookie ?? '')[SESSION_COOKIE];
     if (token) await revokeSessionByToken(db, token);
     hub.disconnectSession(sha256(token ?? ''));
     clearSessionCookie(res, config.cookieSecure);

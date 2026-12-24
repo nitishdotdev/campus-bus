@@ -1,0 +1,67 @@
+:root {
+  --cb-pin-live: #99efbe;
+  --cb-pin-degraded: #ffca63;
+  --cb-pin-inactive: #d3d7d8;
+  --cb-pin-stale: #ffc7b4;
+  --cb-pin-ink: #161812;
+  --cb-pin-window: #ffffff;
+  --cb-pin-badge-bg: #171915;
+  --cb-pin-badge-fg: #ffffff;
+  --cb-pin-focus: var(--color-focus, #0047ff);
+  --cb-viewer-bg: #145aff;
+  --cb-viewer-ring: #122c66;
+}
+
+.leaflet-marker-icon.cb-vehicle { border: 0; background: transparent; }
+.cb-vehicle .cb-motion { position: absolute; inset: 0; }
+.leaflet-marker-icon.cb-vehicle .cb-pin.bus-marker {
+  --pin: var(--cb-pin-live);
+  display: block; position: absolute; top: 2px; left: 6px;
+  width: 32px; height: 38px; padding: 0; overflow: visible;
+  color: var(--cb-pin-ink); background: transparent; border: 0; box-shadow: none; outline: none;
+  filter: drop-shadow(2px 2px 0 var(--cb-pin-ink));
+}
+.cb-vehicle .cb-pin.bus-marker.bus-degraded { --pin: var(--cb-pin-degraded); }
+.cb-vehicle .cb-pin.bus-marker:is(.bus-offline,.bus-scheduled,.bus-unknown) { --pin: var(--cb-pin-inactive); }
+.cb-vehicle .cb-pin.bus-marker.bus-stale { --pin: var(--cb-pin-stale); }
+.cb-vehicle .cb-pin.bus-stale svg > path:first-child { stroke-dasharray: 4 2; }
+.cb-vehicle .cb-pin > svg { display: block; }
+.cb-vehicle .cb-bearing { position: absolute; inset: -6px; height: 44px; }
+.cb-vehicle .cb-bearing::before {
+  content: ''; display: block; margin: auto; width: 12px; height: 8px;
+  clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); background: var(--cb-pin-ink);
+}
+.cb-vehicle .cb-pin .fleet-code {
+  position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: 128px; text-overflow: ellipsis; overflow: hidden;
+  padding: 3px 6px; color: var(--cb-pin-badge-fg); background: var(--cb-pin-badge-bg);
+  border: 2px solid var(--cb-pin-window); border-radius: var(--radius-xs, 4px);
+  font: 750 12px/1.25 var(--font); white-space: nowrap; pointer-events: none; opacity: 0;
+}
+.cb-vehicle:is(:hover,:focus-visible) .fleet-code,
+.cb-vehicle .cb-pin.bus-selected .fleet-code { opacity: 1; }
+.cb-vehicle .cb-pin.bus-selected > svg {
+  filter: drop-shadow(2px 2px 0 var(--cb-pin-focus)) drop-shadow(-1px -1px 0 var(--cb-pin-focus));
+}
+.cb-vehicle:focus-visible { outline: 3px solid var(--cb-pin-focus); outline-offset: 2px; border-radius: var(--radius-md, 10px); }
+.leaflet-marker-icon.cb-viewer-dot {
+  background: var(--cb-viewer-bg); border: 3px solid var(--cb-pin-window); border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--cb-viewer-ring), 2px 2px 0 1px var(--cb-pin-ink); pointer-events: none;
+}
+
+/* Phone browsers without native element fullscreen use the same live map. */
+.live-map-wrap.cb-expanded {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; flex-direction: column; height: 100dvh; overflow: auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--nb-paper, var(--color-surface)); overscroll-behavior: contain;
+}
+.live-map-wrap.cb-expanded .live-map { flex: 1; min-height: 200px; isolation: isolate; }
+
+.cb-vehicle .cb-pin .fleet-state { display: none; }
+.cb-vehicle:is(:hover,:focus-visible) .cb-pin .fleet-state {
+  display: block; position: absolute; top: 42px; left: 50%; transform: translateX(-50%);
+  padding: 2px 6px; background: var(--cb-pin-badge-bg); color: var(--cb-pin-badge-fg);
+  border: 2px solid var(--cb-pin-window); border-radius: var(--radius-xs, 4px);
+  font: 700 12px/1.3 var(--font); pointer-events: none;
+}

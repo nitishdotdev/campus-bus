@@ -41,7 +41,7 @@ export async function signupCollege(db: Queryable, body: { collegeSlug?: string;
     return { collegeId: rows[0].college_id, method: 'invitation' };
   }
   if (production) throw fail(400, 'INVITATION_REQUIRED', 'Select a college accepting public sign-ups or use a college invitation.');
-  const { rows } = await db.query<{ id: number }>("SELECT id FROM colleges WHERE id = campus_tenant.write_college_id() AND status = 'active' FOR SHARE");
+  const { rows } = await db.query<{ id: number }>("SELECT id FROM colleges WHERE slug = 'existing-campus' AND status = 'active' FOR SHARE");
   if (!rows[0]) throw unavailable();
   return { collegeId: rows[0].id, method: null }; // Existing development/test signup only; never used in production.
 }

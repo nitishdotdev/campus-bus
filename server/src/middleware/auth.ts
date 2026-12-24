@@ -1,7 +1,8 @@
+import { parseCookie } from 'cookie';
 import type { NextFunction, Request, Response } from 'express';
 import type { Role } from '@campusbus/shared';
 import type { Db } from '../db.js';
-import { csrfMatches, findSession, SESSION_COOKIE, type SessionScope } from '../lib/sessions.js';
+import { csrfMatches, findSession, SESSION_COOKIE, type SessionRecord, type SessionScope } from '../lib/sessions.js';
 import { fail } from '../lib/http.js';
 
 export interface AuthUser {
@@ -32,10 +33,18 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** Attaches req.user when a valid, unexpired, unrevoked session cookie is present. */
 export function loadSession(db: Db) {
+  return loadSessionVia((token) => findSession(db, token));
+}
+
+/** Session resolution is an explicit capability, never a platform pool in a tenant app. */
+export function loadSessionVia(resolve: (token: string) => Promise<SessionRecord | null>, boundary?: { scope: SessionScope; collegeId?: number }) {
   return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
-    const token = req.cookies?.[SESSION_COOKIE];
+    const token = parseCookie(req.headers.cookie ?? '')[SESSION_COOKIE];
     if (typeof token !== 'string' || token.length < 20 || token.length > 200) return next();
-    const s = await findSession(db, token);
+    const s = await resolve(token);
+    if (s && boundary && (s.scope !== boundary.scope || (boundary.collegeId !== undefined && s.collegeId !== boundary.collegeId))) {
+      return next(fail(403, 'FORBIDDEN_SCOPE', 'The session is not valid for this request boundary.'));
+    }
     if (s && s.userStatus === 'active') {
       req.user = {
         id: s.userId,
@@ -68,6 +77,11 @@ export function csrfGuard(allowedOrigins: ReadonlySet<string>) {
       return next(fail(403, 'FORBIDDEN_ORIGIN', 'Cross-origin request blocked.'));
     }
     if (SAFE_METHODS.has(req.method)) return next();
+    // Also reject cross-site form submissions when a browser omits Origin,
+    // including unauthenticated login and recovery attempts.
+    if (req.get('sec-fetch-site') === 'cross-site') {
+      return next(fail(403, 'FORBIDDEN_ORIGIN', 'Cross-site request blocked.'));
+    }
     if (req.user && !csrfMatches(req.get('x-csrf-token'), req.csrfToken ?? '')) {
       return next(fail(403, 'CSRF_FAILED', 'Security token missing or invalid. Reload the page and try again.'));
     }

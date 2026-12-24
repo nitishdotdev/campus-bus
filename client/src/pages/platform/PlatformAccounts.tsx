@@ -19,6 +19,13 @@ const PAGE_SIZE = 20;
 const ROLE_LABEL: Record<AccountRole, string> = { student: 'Student', driver: 'Driver', admin: 'College admin' };
 const STATUS_LABEL: Record<AccountStatus, string> = { active: 'Active', disabled: 'Suspended' };
 const ACTION_LABEL: Record<string, string> = {
+  'college.created': 'College created',
+  'college.suspended': 'College suspended',
+  'college.reactivated': 'College reactivated',
+  'college.archived': 'College archived',
+  'college.unarchived': 'College unarchived',
+  'college.public_enrollment_enabled': 'Public enrollment opened',
+  'college.public_enrollment_disabled': 'Public enrollment closed',
   'platform.admin_created': 'Administrator created',
   'platform.user_suspended': 'Suspended',
   'platform.user_reactivated': 'Reactivated',
@@ -27,6 +34,23 @@ const ACTION_LABEL: Record<string, string> = {
   'account.password_setup': 'Password set up',
   'account.recovery_email_verified': 'Recovery email verified',
   'platform.user_sessions_revoked': 'Sessions revoked',
+  'platform.sessions_revoked': 'Platform sessions revoked',
+  'platform.switched_to_college': 'Switched to College Admin',
+  'platform.route_created': 'Route created',
+  'platform.route_updated': 'Route updated',
+  'platform.route_stops_replaced': 'Route stops replaced',
+  'platform.route_schedules_replaced': 'Route schedule replaced',
+  'platform.assignment_created': 'Assignment created',
+  'platform.assignment_released': 'Assignment released',
+  'platform.trip_ended': 'Trip ended',
+  'platform.incident_resolved': 'Incident resolved',
+  'platform.announcement_published': 'Announcement published',
+  'platform.announcement_visibility_changed': 'Announcement visibility changed',
+  'platform.recovery_code_used': 'Recovery code used',
+  'platform.recovery_codes_regenerated': 'Recovery codes regenerated',
+  'platform.mfa_failed': 'Platform sign-in failed',
+  'platform.step_up_failed': 'Identity confirmation failed',
+  'platform.enrollment_refused': 'Authenticator enrollment refused',
   'user.disabled': 'Suspended by a college administrator',
   'user.active': 'Reactivated by a college administrator',
   'user.temporary_password_issued': 'Temporary password issued by a college administrator',
@@ -36,8 +60,8 @@ const ACTION_LABEL: Record<string, string> = {
   'platform.reauthenticated': 'Identity confirmed'
 };
 
-function actionLabel(action: string): string {
-  return ACTION_LABEL[action] ?? action.replace(/^platform\./, '').replace(/_/g, ' ');
+export function actionLabel(action: string): string {
+  return ACTION_LABEL[action] ?? action.replace(/^(platform|college)\./, '').replace(/_/g, ' ');
 }
 
 export function AccountsSection() {
@@ -53,6 +77,7 @@ export function AccountsSection() {
   const [total, setTotal] = useState(0);
   const [colleges, setColleges] = useState<CollegeItem[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -62,10 +87,22 @@ export function AccountsSection() {
   // Colleges populate the filter and the creation form. Archived colleges are listed for filtering only.
   useEffect(() => {
     let active = true;
-    platformApi
-      .colleges({ limit: 100, offset: 0 })
-      .then((r) => { if (active) setColleges(r.items); })
-      .catch((err: unknown) => { if (active && !reportError(err)) setError(err instanceof ApiError ? err.message : 'Colleges could not be loaded.'); });
+    const loadColleges = async () => {
+      try {
+        const all: CollegeItem[] = [];
+        let nextOffset = 0;
+        for (;;) {
+          const r = await platformApi.colleges({ limit: 100, offset: nextOffset });
+          all.push(...r.items);
+          nextOffset += r.items.length;
+          if (!active || nextOffset >= r.total || !r.items.length) break;
+        }
+        if (active) setColleges(all);
+      } catch (err: unknown) {
+        if (active && !reportError(err)) setError(err instanceof ApiError ? err.message : 'Colleges could not be loaded.');
+      }
+    };
+    void loadColleges();
     return () => { active = false; };
   }, [reportError]);
 
@@ -105,7 +142,7 @@ export function AccountsSection() {
   return (
     <section aria-labelledby="sa-accounts-title" className="sa-colleges">
       <div className="sa-section-head">
-        <h2 id="sa-accounts-title">Accounts</h2>
+        <h1 id="sa-accounts-title">Accounts</h1>
         <button type="button" className="btn btn-primary" onClick={() => setCreating((v) => !v)} aria-expanded={creating}>
           {creating ? 'Close new administrator' : 'New college administrator'}
         </button>
@@ -195,8 +232,15 @@ export function AccountsSection() {
         </nav>
       )}
 
+      {receipt && <p role="status" className="alert">{receipt}</p>}
       {selected !== null && (
         <AccountDialog
+          colleges={colleges}
+          onTransferred={(message) => {
+            setReceipt(message);
+            setSelected(null);
+            setReloadKey((k) => k + 1);
+          }}
           accountId={selected}
           guard={guard}
           onClose={() => setSelected(null)}
@@ -293,11 +337,14 @@ function CreateAdministratorForm({
 }
 
 function AccountDialog({
+  colleges, onTransferred,
   accountId,
   guard,
   onClose,
   onChanged
 }: {
+  colleges: CollegeItem[];
+  onTransferred: (message: string) => void;
   accountId: number;
   guard: ReturnType<typeof useGuard>;
   onClose: () => void;
@@ -307,7 +354,7 @@ function AccountDialog({
   const [detail, setDetail] = useState<AccountDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [form, setForm] = useState<'suspend' | 'reactivate' | 'reset' | 'revoke' | null>(null);
+  const [form, setForm] = useState<'suspend' | 'reactivate' | 'reset' | 'revoke' | 'transfer' | null>(null);
   const [reason, setReason] = useState('');
   const [activeTrips, setActiveTrips] = useState(0);
   const [endTrips, setEndTrips] = useState(false);
@@ -320,11 +367,15 @@ function AccountDialog({
   }, [accountId]);
 
   useEffect(() => {
-    load().catch((err: unknown) => {
-      if (reportError(err)) return;
-      setError(err instanceof ApiError ? err.message : 'Account details could not be loaded.');
-    });
-  }, [load, reportError]);
+    let active = true;
+    platformApi.account(accountId)
+      .then((d) => { if (active) setDetail(d); })
+      .catch((err: unknown) => {
+        if (!active || reportError(err)) return;
+        setError(err instanceof ApiError ? err.message : 'Account details could not be loaded.');
+      });
+    return () => { active = false; };
+  }, [accountId, reportError]);
 
   const isSelf = me?.id === accountId;
   const protectedAccount = detail?.platform.granted ?? false;
@@ -416,9 +467,54 @@ function AccountDialog({
               ) : (
                 <button type="button" className="btn" aria-expanded={form === 'reactivate'} onClick={() => openForm('reactivate')}>Reactivate account</button>
               )}
+              {detail.account.status === 'active' && detail.account.role !== 'admin' && (
+                <button type="button" className="btn" aria-expanded={form === 'transfer'} onClick={() => openForm('transfer')}>Transfer college</button>
+              )}
               <button type="button" className="btn" aria-expanded={form === 'reset'} onClick={() => openForm('reset')}>Reset password</button>
               <button type="button" className="btn" aria-expanded={form === 'revoke'} onClick={() => openForm('revoke')}>Sign out all sessions</button>
             </div>
+          )}
+
+          {form === 'transfer' && (
+            <form className="card sa-lifecycle" aria-label="Transfer college" onSubmit={async (event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              const collegeId = Number(data.get('destination'));
+              const email = String(data.get('email')).trim();
+              const destination = colleges.find((c) => c.id === collegeId);
+              if (!destination) return;
+              setBusy(true);
+              setError(null);
+              await guard(async () => {
+                const result = await platformApi.transferMembership(accountId, {
+                  collegeId, email, reason: reason.trim(), endActiveTrips: endTrips
+                });
+                onTransferred(`${detail.account.fullName} transferred to ${destination.name}. Sessions revoked: ${result.revokedSessions}. Trips ended: ${result.endedTrips}.`);
+              }, setError);
+              setBusy(false);
+            }}>
+              <p>History stays at {detail.account.college.name}. This signs the member out and removes assignments. They keep their password.</p>
+              <div className="field">
+                <label htmlFor="destination">Destination college</label>
+                <select id="destination" name="destination" required defaultValue="">
+                  <option value="">Choose a college</option>
+                  {colleges.filter((c) => c.status === 'active' && c.id !== detail.account.college.id)
+                    .map((c) => <option key={c.id} value={c.id}>{c.name} ({c.slug})</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="transfer-email">Confirm verified email</label>
+                <input id="transfer-email" type="email" name="email" autoComplete="off" required />
+              </div>
+              <div className="field">
+                <label htmlFor="transfer-reason">Reason for transfer</label>
+                <input id="transfer-reason" required minLength={3} maxLength={280} value={reason} onChange={(e) => setReason(e.target.value)} />
+              </div>
+              {detail.account.role === 'driver' && (
+                <label><input type="checkbox" checked={endTrips} onChange={(e) => setEndTrips(e.target.checked)} /> End any active trips</label>
+              )}
+              <button className="btn btn-primary" disabled={busy || reason.trim().length < 3}>Confirm transfer</button>
+            </form>
           )}
 
           {form === 'suspend' && (

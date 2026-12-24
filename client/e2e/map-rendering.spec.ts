@@ -140,7 +140,7 @@ test.describe('map rendering', () => {
 
   test('overlapping fleet markers let users open either bus directly from the map', async ({ page }) => {
     const timestamp = new Date().toISOString();
-    await page.routeWebSocket(/socket\.io/, () => {});
+    await page.routeWebSocket(url => url.pathname === '/socket.io/', () => {});
     await page.route('**/api/admin/fleet', async (route) => {
       const response = await route.fetch();
       const { buses } = await response.json();
@@ -192,7 +192,8 @@ test.describe('map rendering', () => {
 
   test('a student can track either of two buses with the same map position', async ({ page }) => {
     const timestamp = new Date().toISOString();
-    await page.routeWebSocket(/socket\.io/, () => {});
+    // REST supplies the last positions, but live status requires a socket subscription ACK.
+    await page.routeWebSocket(url => url.pathname === '/socket.io/', () => {});
     await signIn(page, 'student', 'student@campusbus.test');
     const response = await page.request.get('/api/routes');
     expect(response.ok()).toBe(true);
@@ -223,12 +224,19 @@ test.describe('map rendering', () => {
     // for browser hit testing after scrolling and still sends a real pointer click to the map.
     await markers.last().click({ timeout: 10_000 });
     await map.getByRole('button', { name: 'OVERLAP-2', exact: true }).click();
-    await expect(map.locator('.bus-marker.bus-selected')).toHaveText('OVERLAP-2');
+    const selected = map.locator('.bus-marker.bus-selected');
+    await expect(selected).toHaveCount(1);
+    await expect(markers.filter({ has: page.locator('.bus-marker.bus-selected') })).toHaveAttribute('data-bus-id', '2');
+    await expect(selected.locator('.fleet-code')).toHaveText('OVERLAP-2');
+    await expect(selected.locator('.fleet-state')).toHaveText('OFFLINE');
 
     await markers.last().press('Enter');
     await expect(map.getByRole('button', { name: 'OVERLAP-1', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(map.locator('.bus-marker.bus-selected')).toHaveText('OVERLAP-1');
+    await expect(selected).toHaveCount(1);
+    await expect(markers.filter({ has: page.locator('.bus-marker.bus-selected') })).toHaveAttribute('data-bus-id', '1');
+    await expect(selected.locator('.fleet-code')).toHaveText('OVERLAP-1');
+    await expect(selected.locator('.fleet-state')).toHaveText('OFFLINE');
   });
 
 });

@@ -6,7 +6,8 @@ export const ACTIVITY_PURPOSE_VERSION = 3;
 const MAX_WRITES_IN_FLIGHT = 2;
 const pending = new Set<string>();
 const featureRoles = { route_saved: 'student', live_route_requested: 'student', production_trip_started: 'driver', assignment_created: 'admin' } as const;
-type Feature = keyof typeof featureRoles;
+export type ActivityFeature = keyof typeof featureRoles;
+type Feature = ActivityFeature;
 type CollectConfig = Pick<Config, 'analyticsActivityEnabled' | 'analyticsExcludedAccountIds'>;
 
 export function activityEnabled(config: CollectConfig): boolean {

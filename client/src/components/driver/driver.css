@@ -70,8 +70,9 @@
 .nb-driver .nb-gps-facts dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
 .nb-driver .nb-fineprint { margin: 0 16px 16px; }
 
+.nb-driver .nb-tiles-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .nb-driver .nb-tiles-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.nb-driver .nb-tiles-3 .nb-tile { min-height: 96px; justify-content: center; text-align: center; font: inherit; color: inherit; cursor: pointer; }
+.nb-driver :is(.nb-tiles-2, .nb-tiles-3) .nb-tile { min-height: 96px; justify-content: center; text-align: center; font: inherit; color: inherit; cursor: pointer; }
 .nb-driver button.nb-tile { font: inherit; color: inherit; cursor: pointer; }
 .nb-driver button.nb-tile:disabled { opacity: 0.55; cursor: not-allowed; }
 
@@ -90,7 +91,6 @@
 
 .nb-driver .nb-filter { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; }
 .nb-driver .nb-filter legend { font-weight: 800; margin-right: 10px; }
-.nb-driver .nb-filter .nb-radio { min-height: 40px; }
 
 .nb-driver .nb-trip-row { padding: 0; overflow: hidden; }
 .nb-driver .nb-trip-row > .nb-panel-head { border-bottom: var(--nb-border); }
@@ -122,7 +122,7 @@
 .nb-dialog-body { padding: 16px; display: grid; gap: 14px; }
 .nb-dialog-body > p { margin: 0; }
 .nb-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
-.nb-icon-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; border: var(--nb-border); border-radius: var(--nb-radius); background: #fff; color: #000; cursor: pointer; }
+.nb-icon-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; border: var(--nb-border); border-radius: var(--nb-radius); background: #fff; color: #000; cursor: pointer; }
 .nb-icon-btn:focus-visible, .nb-driver .nb-btn:focus-visible, .nb-driver .nb-tile:focus-visible, .nb-driver .nb-navlink:focus-visible, .nb-driver .nb-stat:focus-visible { outline: 3px solid #0a2fd1; outline-offset: 3px; }
 
 /* Stat values wrap inside their card instead of overflowing it on small screens. */
@@ -138,6 +138,7 @@
 @media (max-width: 767px) {
   .nb-driver .nb-ops-actions-row { grid-template-columns: minmax(0, 1fr); }
   .nb-driver .nb-ops-secondary { grid-template-columns: minmax(0, 1fr); }
+  .nb-driver .nb-tiles-2 { grid-template-columns: 1fr; }
   .nb-driver .nb-stats .nb-stat-value { font-size: 22px; }
   .nb-driver .nb-radio-grid { grid-template-columns: 1fr; }
 }
@@ -146,15 +147,15 @@
 }
 
 /* Assignment notifications */
-.nb-driver .nb-count-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--yellow, #ffd23f); color: #1b1a14; font-size: 13px; font-weight: 700; }
+.nb-driver .nb-count-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--color-raised); color: var(--lp-ink); font-size: 13px; font-weight: 700; }
 .nb-driver .nb-notif-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
 .nb-driver .nb-notif-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .nb-driver .nb-notif-item { border: 1px solid currentColor; border-radius: 14px; padding: 14px 16px; opacity: 0.92; }
-.nb-driver .nb-notif-item.is-unread { opacity: 1; box-shadow: inset 4px 0 0 var(--yellow, #ffd23f); }
+.nb-driver .nb-notif-item.is-unread { opacity: 1; box-shadow: inset 4px 0 0 var(--color-raised); }
 .nb-driver .nb-notif-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .nb-driver .nb-notif-title { margin: 0; font-size: 16px; }
 .nb-driver .nb-notif-state { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
-.nb-driver .nb-notif-state.is-new { background: var(--yellow, #ffd23f); color: #1b1a14; border-color: transparent; }
+.nb-driver .nb-notif-state.is-new { background: var(--color-raised); color: var(--lp-ink); border-color: transparent; }
 .nb-driver .nb-notif-item p { margin: 4px 0; }
 .nb-driver .nb-notif-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
 
@@ -199,9 +200,11 @@
   .nb-driver .nb-header .nb-menu-toggle { min-width: 44px; white-space: nowrap; }
   .nb-driver .nb-header .cb-theme { width: 44px; height: 44px; }
   .nb-driver .nb-sidebar-top { display: none; }
+  .nb-driver .nb-sidebar { position: fixed; inset: 64px 0 auto; max-height: calc(100dvh - 64px); }
 }
 
 @media (max-width: 767px) {
+  .nb-driver .nb-sidebar { inset-block-start: 60px; max-height: calc(100dvh - 60px); }
   .nb-driver .nb-driver-ops, .nb-driver .nb-duty { gap: 12px; }
   .nb-driver .nb-driver-ops .nb-welcome-driver { padding: 8px 12px; }
   .nb-driver .nb-driver-ops .nb-welcome-driver h2 { margin-bottom: 0; }
@@ -353,9 +356,9 @@
   .nb-driver .duty-pass-head { padding: 10px 12px; grid-template-columns: minmax(0,1fr) 23%; }
   .nb-driver .duty-pass-head h2 { font-size: 32px; margin: 5px 0; }
   .nb-driver .duty-pass-head strong { font-size: 16px; }
-  .nb-driver .duty-pass-tags > span { font-size: 11px; padding: 3px 6px; }
+  .nb-driver .duty-pass-tags > span { font-size: 12px; padding: 3px 6px; }
   .nb-driver .nb-ops-facts { padding: 10px; }
-  .nb-driver .nb-ops-facts dt { font-size: 11px; }
+  .nb-driver .nb-ops-facts dt { font-size: 12px; }
   .nb-driver .nb-ops-facts dd small { display: block; font-size: 13px; }
   .nb-driver .duty-pass-footer, .nb-driver .duty-route { padding: 8px 10px; font-size: 13px; }
   .nb-driver .nb-duty .nb-ops-actions { border-top-width: 4px; }
@@ -400,4 +403,37 @@
   font-weight: 800;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* Production GPS telemetry. Keep changing ages out of the live region and
+   reserve their line so an acknowledgement cannot move the trip controls. */
+.nb-driver .driver-transmission > div > span {
+  display: block;
+  min-block-size: 2.5em;
+  line-height: 1.25;
+  margin-top: 4px;
+  font-size: 14px;
+}
+.nb-driver .driver-stop-window {
+  display: grid;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border-block: 2px solid var(--nb-ink);
+}
+.nb-driver .driver-stop-window li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  padding: 12px 8px;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.nb-driver .driver-stop-window li[aria-current] {
+  color: var(--lp-ink);
+  background: var(--color-raised);
+  border-inline-start: 6px solid var(--color-accent);
+}
+.nb-driver .driver-stop-window li[aria-current] strong {
+  font: 800 18px/1.2 var(--nb-heading);
 }

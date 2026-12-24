@@ -9,7 +9,7 @@ import { BrandedLoading, CampusBusLogo } from '../../components/brand/CampusBusL
 import { CollegesSection } from './PlatformColleges';
 import type { OperationsView } from './PlatformOperations';
 import { PlatformSettingsSection, SystemHealthSection } from './PlatformSystem';
-import { AccountsSection } from './PlatformAccounts';
+import { AccountsSection, actionLabel } from './PlatformAccounts';
 
 const FleetSection = lazy(() => import('./PlatformFleet').then((m) => ({ default: m.FleetSection })));
 const OperationsSection = lazy(() => import('./PlatformOperations').then((m) => ({ default: m.OperationsSection })));
@@ -195,7 +195,7 @@ function OverviewSection() {
     <div className="sa-overview">
       <section className="sa-brief" aria-label="Operations snapshot">
         <header>
-          <h2>Network operations</h2>
+          <h1>Network operations</h1>
           <button className="btn" type="button" disabled={pending} onClick={() => { setError(null); setPending(true); refresh(n => n + 1); }}>
             {pending ? 'Refreshing…' : 'Refresh totals'}
           </button>
@@ -205,6 +205,7 @@ function OverviewSection() {
           <Link to="?view=incidents"><strong>{c.incidents_open}</strong> Review open incidents →</Link>
           <Link to="?view=fleet"><strong>{c.trips_live}</strong> Monitor active trips →</Link>
           <Link to="?view=colleges">Manage colleges and enrollment →</Link>
+          <Link to="?view=system-health">Check GPS and database health →</Link>
         </div>
       </section>
       <section aria-labelledby="sa-stats-title">
@@ -236,13 +237,14 @@ function OverviewSection() {
 
         <section className="card" aria-labelledby="sa-recent-activity">
           <h2 id="sa-recent-activity" className="card-title">Recent platform activity</h2>
+          <Link to="?view=audit">Review audit log and outcomes →</Link>
           {data.recentActivity.length === 0 ? (
             <p className="muted">No activity recorded yet.</p>
           ) : (
             <ul className="sa-list">
               {data.recentActivity.map((a, i) => (
                 <li key={`${a.at}-${i}`}>
-                  <code>{a.action}</code> <span className="muted">{new Date(a.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>
+                  <strong>{actionLabel(a.action)}</strong> <span className="muted">{new Date(a.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>
                 </li>
               ))}
             </ul>

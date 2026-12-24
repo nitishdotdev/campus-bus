@@ -1,9 +1,7 @@
 import type { Queryable } from '../db.js';
 import { PLATFORM_IDLE_MS, randomToken, sha256, type SessionRecord, type SessionScope } from './sessions.js';
 
-export function validSocketTicket(value: unknown): value is string {
-  return typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
-}
+export { validSocketTicket } from './socketTicketShape.js';
 
 // Used only with aliases s (session) and u (account). All realtime validation is read-only.
 const PLATFORM_VALID = `

@@ -7,6 +7,8 @@ import { useApiData } from '../../lib/useApiData';
 export const ACTION_LABELS: Record<string, string> = {
   'bus.created': 'Bus added',
   'bus.updated': 'Bus updated',
+  'bus.archived': 'Bus deleted',
+  'bus.restored': 'Bus restored',
   'driver.created': 'Driver account created',
   'user.active': 'Account enabled',
   'user.disabled': 'Account disabled',
@@ -16,11 +18,16 @@ export const ACTION_LABELS: Record<string, string> = {
   'route.updated': 'Route updated',
   'route.stops_replaced': 'Stops replaced',
   'route.schedules_replaced': 'Departure times replaced',
+  'route.service_notice': 'Service notice updated',
   'assignment.created': 'Trip assigned',
+  'assignment.acknowledged': 'Assignment confirmed by driver',
   'assignment.ended': 'Assignment ended',
   'incident.resolved': 'Incident resolved',
   'announcement.created': 'Announcement published',
   'announcement.updated': 'Announcement changed',
+  'announcement.archived': 'Announcement deleted',
+  'announcement.restored': 'Announcement restored',
+  'college.settings_updated': 'College settings updated',
   'admin.recovered': 'Administrator recovered (CLI)',
   'admin.bootstrapped': 'Administrator created (CLI)'
 };

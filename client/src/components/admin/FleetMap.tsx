@@ -4,13 +4,17 @@ import { demoPin, installDemoMap, updateDemoPin } from '../../demo/demoMap';
 import { useIsDemo } from '../../lib/rolePath';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
+import { busPointer, movePointer, stylePointer } from '../../lib/busPointer';
+import { useFleetClusters } from '../../lib/useFleetClusters';
+import { pushDialog } from '../../lib/dialogStack';
+import './fleetControls.css';
 import { keepPressOffMap } from '../../lib/markerPress';
 import { chooseBusMarker, enableBusMarkerKeys } from '../../lib/mapMarkerSelection';
 import 'leaflet/dist/leaflet.css';
 import '../../styles/admin.css';
 import { formatKolkataDateTime, type BusLive, type TrackingStatus } from '@campusbus/shared';
 import { etaText } from './adminShared';
-import { SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, routeColorMap, stopsSignature } from '../../lib/mapGeometry';
+import { SCHEMATIC_NOTE, WORLD_VIEW, WORLD_ZOOM, escapeHtml, firstValidPoint, fitInitialView, isValidPoint, osmTileLayer, routeColorMap, stopsSignature } from '../../lib/mapGeometry';
 
 export interface FleetRouteStops {
   routeId: number;
@@ -31,6 +35,7 @@ export interface FleetMapProps {
   /** Increment to fit the view to every bus and route. Fitting never happens on GPS updates. */
   fitToken: number;
   follow?: boolean;
+  onStartFollow?: () => void;
   onPauseFollow?: () => void;
   /** Re-selecting the same bus after manually panning away should reveal it again. */
   focusToken?: number;
@@ -38,65 +43,23 @@ export interface FleetMapProps {
   label: string;
 }
 
-const STATUS_TEXT: Record<TrackingStatus, string> = {
-  LIVE: 'LIVE',
-  DEGRADED: 'DEGRADED',
-  STALE: 'STALE',
-  OFFLINE: 'OFFLINE',
-  SCHEDULED: 'SCHEDULED',
-  UNKNOWN: 'UNKNOWN'
-};
-
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-/** Original yellow bus-shaped marker with the bus code and the status written out as text. */
-function markerIcon(code: string, status: TrackingStatus, selected: boolean): L.DivIcon {
-  return L.divIcon({
-    className: 'fleet-marker-wrap',
-    iconSize: [112, 56],
-    iconAnchor: [56, 40],
-    html: `<div class="fleet-marker bus-marker fleet-${status.toLowerCase()}${selected ? ' is-selected' : ''}">
-      <svg viewBox="0 0 48 30" width="48" height="30" aria-hidden="true" focusable="false">
-        <rect x="3" y="2" width="42" height="20" rx="5" class="fleet-body"/>
-        <rect x="7" y="6" width="34" height="8" rx="2" class="fleet-window"/>
-        <circle cx="13" cy="24" r="3.5" class="fleet-wheel"/>
-        <circle cx="35" cy="24" r="3.5" class="fleet-wheel"/>
-      </svg>
-      <span class="fleet-code">${escapeHtml(code)}</span>
-      <span class="fleet-state">${STATUS_TEXT[status]}</span>
-    </div>`
-  });
+function popupLiftPx(map: L.Map, popup: L.Popup | null): number {
+  const height = popup?.getElement()?.offsetHeight ?? 0;
+  if (!height) return 0;
+  return Math.max(0, Math.min(map.getSize().y / 2 - 40, height / 2 + 20));
 }
 
-/**
- * Updates an existing marker's look in place. Leaflet's setIcon reuses the outer marker element but rebuilds its
- * children, which can remove the bus element under a pointer between pointer-down and pointer-up. So the status,
- * code, selection and accessible title are changed on the existing nodes. setIcon is used only when the structure is missing.
- */
-function restyleMarker(marker: L.Marker, code: string, status: TrackingStatus, selected: boolean): void {
-  const title = `Bus ${code}, ${status}`;
-  marker.options.title = title;
-  const root = marker.getElement();
-  const body = root?.querySelector<HTMLElement>('.fleet-marker');
-  const state = body?.querySelector<HTMLElement>('.fleet-state');
-  const codeEl = body?.querySelector<HTMLElement>('.fleet-code');
-  if (!root || !body || !state || !codeEl) {
-    marker.setIcon(markerIcon(code, status, selected));
-    return;
-  }
-  const className = `fleet-marker bus-marker fleet-${status.toLowerCase()}${selected ? ' is-selected' : ''}`;
-  if (body.className !== className) body.className = className;
-  if (state.textContent !== STATUS_TEXT[status]) state.textContent = STATUS_TEXT[status];
-  if (codeEl.textContent !== code) codeEl.textContent = code;
-  if (root.title !== title) root.title = title;
-  if (root.getAttribute('aria-label') !== title) root.setAttribute('aria-label', title);
+function liftedCenter(map: L.Map, point: L.LatLngExpression, popup: L.Popup | null, zoom = map.getZoom()): L.LatLng {
+  const lift = popupLiftPx(map, popup);
+  return lift ? map.unproject(map.project(point, zoom).subtract([0, lift]), zoom) : L.latLng(point);
 }
 
 function popupRows(bus: BusLive, status: TrackingStatus, nowMs: number, demo: boolean) {
   const p = bus.position;
-  const eta = bus.completed ? 'Route complete' : bus.tripActive ? etaText(bus.etaToNextStopS, bus.etaUncertaintyS) : 'No active trip';
+  const eta = bus.completed ? 'Route complete' : !demo && bus.tripActive && status !== 'LIVE' ? 'Unavailable' : bus.tripActive ? etaText(bus.etaToNextStopS, bus.etaUncertaintyS, bus.forecast?.confidence) : 'No active trip';
   const speed = p?.speedMps !== null && p?.speedMps !== undefined ? `${Math.round(p.speedMps * 3.6)} km/h` : 'Not reported';
-  const age = p ? `${Math.max(0, Math.round((nowMs - Date.parse(p.receivedAt)) / 1000))} s ago` : 'No accepted fix';
+  const fixTime = p ? (demo ? Date.parse(p.receivedAt) : Math.min(Date.parse(p.receivedAt), Date.parse(p.recordedAt))) : 0;
+  const age = p ? `${Math.max(0, Math.round((nowMs - fixTime) / 1000))} s ago` : 'No accepted fix';
   const rows: [string, string][] = [
     ['Bus', bus.busCode],
     ['Registration', bus.registrationNumber ?? 'Not recorded in CampusBus'],
@@ -106,8 +69,8 @@ function popupRows(bus: BusLive, status: TrackingStatus, nowMs: number, demo: bo
     ['Next stop', bus.nextStopName ?? (bus.completed ? 'Route complete' : 'Unavailable')],
     ['ETA', eta],
     ['Tracking', status],
-    ['Last accepted fix', p ? `${formatKolkataDateTime(p.receivedAt)} (${age})` : 'No accepted fix yet'],
-    ['GPS accuracy', p ? `±${Math.round(p.accuracyM)} m, device-reported` : 'Unavailable'],
+    ['Last accepted fix', p ? `${formatKolkataDateTime(p.receivedAt)} · captured ${age}` : 'No accepted fix yet'],
+    ['GPS accuracy', p && Number.isFinite(p.accuracyM) && p.accuracyM >= 0 ? `±${Math.ceil(p.accuracyM)} m, device-reported` : 'Unavailable'],
     ['Speed', status === 'LIVE' ? speed : 'Unavailable']
   ];
   if (demo) return [
@@ -137,17 +100,41 @@ function popupHtml(bus: BusLive, rows: [string, string][], demo: boolean): strin
  * The same buses can be chosen from the table beside the map. The view is fitted only on first load and
  * when fitToken changes.
  */
-export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpenDetails, describeBus, fitToken, follow = false, onPauseFollow, focusToken = 0, nowMs, label }: FleetMapProps) {
+export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpenDetails, describeBus, fitToken, follow: controlledFollow, onStartFollow, onPauseFollow, focusToken = 0, nowMs, label }: FleetMapProps) {
   const demo = useIsDemo();
+  const selectedBus = buses.find(bus => bus.busId === selectedId);
+  const [localFollow, setLocalFollow] = useState<number | null>(null);
+  const canFollow = Boolean(selectedBus?.tripActive && selectedBus.tripId !== null);
+  const follow = canFollow && (controlledFollow ?? (localFollow !== null && selectedBus?.tripId === localFollow));
+  const pause = () => {
+    setLocalFollow(null);
+    onPauseFollow?.();
+  };
+  const [expanded, setExpanded] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (expanded && panel) return pushDialog({ backdrop: panel, panel, close: () => setExpanded(false) });
+  }, [expanded]);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const markersRef = useRef<Map<number, { marker: L.Marker; signature: string; map: L.Map }>>(new Map());
   const popupRef = useRef<L.Popup | null>(null);
   const fittedRef = useRef(false);
+  const seenFix = useRef(false);
   const overviewRef = useRef(true);
+  const programmaticRef = useRef(false);
+  const withProgrammaticCamera = <T,>(run: () => T): T => {
+    programmaticRef.current = true;
+    try { return run(); } finally { programmaticRef.current = false; }
+  };
   const handlersRef = useRef({ onSelect, onOpenDetails, describeBus, follow, onPauseFollow });
-  handlersRef.current = { onSelect, onOpenDetails, describeBus, follow, onPauseFollow };
+  handlersRef.current = { onSelect, onOpenDetails, describeBus, follow, onPauseFollow: pause };
+  useEffect(() => {
+    if (localFollow !== null && (!canFollow || selectedBus?.tripId !== localFollow)) setLocalFollow(null);
+    if (controlledFollow && !canFollow) handlersRef.current.onPauseFollow?.();
+  }, [localFollow, controlledFollow, canFollow, selectedBus?.tripId]);
   const [tileState, setTileState] = useState<'ok' | 'failed'>('ok');
   const [mapReady, setMapReady] = useState(false);
   const routesRef = useRef(routes);
@@ -157,7 +144,16 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
 
   // Route layers are rebuilt only when route content changes, not when the parent passes a new array.
   const routesKey = useMemo(() => routes.map(r => `${r.routeId}#${r.routeCode}#${stopsSignature(r.stops)}`).join('||'), [routes]);
-  const selectedRoute = buses.find(bus => bus.busId === selectedId)?.routeId;
+  const selectedRoute = selectedBus?.routeId;
+  const routeToFit = routes.find(route => route.routeId === selectedRoute);
+  const recenter = () => {
+    const map = mapRef.current;
+    const position = selectedBus?.position;
+    if (!map || !position || !isValidPoint(position.lat, position.lng)) return;
+    const zoom = Math.max(15, map.getZoom());
+    // Leave room above the pointer for the selected bus's detail sheet.
+    withProgrammaticCamera(() => map.setView(liftedCenter(map, [position.lat, position.lng], popupRef.current, zoom), zoom, { animate: false }));
+  };
   const colors = useMemo(() => routeColorMap(routes.map((r) => r.routeCode)), [routes]);
   const colorsRef = useRef(colors);
   colorsRef.current = colors;
@@ -185,26 +181,50 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     else osmTileLayer(setTileState).addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', () => handlersRef.current.onSelect(null));
-    // Manual dragging pauses follow; programmatic auto-pans never trigger dragstart.
-    map.on('dragstart', () => {
+    // Manual camera gestures pause follow; programmatic camera moves are guarded.
+    const pauseIfFollowing = () => {
       if (handlersRef.current.follow) handlersRef.current.onPauseFollow?.();
+    };
+    const pauseOnInput = (event: Event) => {
+      if (event.type === 'click' && !(event.target instanceof Element && event.target.closest('.leaflet-control-zoom'))) return;
+      if (event instanceof KeyboardEvent && !['+', '-', '=', '_', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      pauseIfFollowing();
+    };
+    map.on('dragstart', pauseIfFollowing);
+    map.on('dblclick', pauseIfFollowing);
+    map.on('zoomstart', () => {
+      if (!programmaticRef.current) pauseIfFollowing();
     });
+    container.addEventListener('wheel', pauseOnInput, { passive: true });
+    container.addEventListener('click', pauseOnInput);
+    container.addEventListener('keydown', pauseOnInput);
     fittedRef.current = false;
+    seenFix.current = false;
     overviewRef.current = true;
     map.on('movestart', () => { overviewRef.current = false; });
     mapRef.current = map;
     setMapReady(true);
     // Hidden, resized or re-laid-out containers (tabs, drawers, fullscreen) need Leaflet to re-measure.
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
-      map.invalidateSize({ pan: false });
+      map.invalidateSize({ pan: !demo, animate: false });
+      if (!demo && popupRef.current?.isOpen()) {
+        const popup = popupRef.current;
+        popup.options.maxHeight = Math.max(100, map.getSize().y - 160);
+        popup.options.maxWidth = Math.max(150, Math.min(280, map.getSize().x - 65));
+        popup.options.autoPan = handlersRef.current.follow;
+        popup.update();
+      }
       if (demo && overviewRef.current && container.clientWidth && container.clientHeight) {
-        fittedRef.current = fitAll(map, busesRef.current, routesRef.current);
+        fittedRef.current = withProgrammaticCamera(() => fitAll(map, busesRef.current, routesRef.current));
         overviewRef.current = true;
       }
     });
     observer?.observe(container);
     return () => {
       observer?.disconnect();
+      container.removeEventListener('wheel', pauseOnInput);
+      container.removeEventListener('click', pauseOnInput);
+      container.removeEventListener('keydown', pauseOnInput);
       // Stop any pan or zoom in progress, then remove markers explicitly, so no animation or marker outlives the map.
       map.stop();
       for (const entry of markers.values()) entry.marker.remove();
@@ -249,18 +269,21 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     if (demo && overviewRef.current) fittedRef.current = false;
   }, [demo, routesKey]);
 
+  const visibleBuses = useFleetClusters(mapRef, !demo && buses.length >= 30, buses, selectedId, onSelect, describeBus, mapReady);
+
   // Bus markers: create, move, restyle in place or remove. Existing marker elements are kept so pointer targets survive updates.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const seen = new Set<number>();
-    for (const bus of buses) {
+    for (const bus of visibleBuses) {
       if (!bus.position || !isValidPoint(bus.position.lat, bus.position.lng)) continue;
       seen.add(bus.busId);
       const status = statusOf(bus);
       const selected = bus.busId === selectedId;
       const title = demo ? `${demoBusName(bus.busId, bus.busCode) ?? 'Bus'} · ${bus.busCode}, simulated ${status.toLowerCase()}` : `Bus ${bus.busCode}, ${status}`;
-      const signature = `${bus.busCode}|${status}|${selected ? 1 : 0}`;
+      const heading = !demo && status === 'LIVE' && (bus.position.speedMps ?? 0) >= 1 ? bus.position.headingDeg : null;
+      const signature = `${bus.busCode}|${status}|${selected ? 1 : 0}|${heading}`;
       let entry = markersRef.current.get(bus.busId);
       if (entry && entry.map !== map) {
         // Left over from an earlier map instance: discard it rather than move it.
@@ -270,15 +293,18 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       }
       const latlng: [number, number] = [bus.position.lat, bus.position.lng];
       if (entry) {
-        if (!entry.marker.getLatLng().equals(latlng, 0)) entry.marker.setLatLng(latlng);
+        if (!entry.marker.getLatLng().equals(latlng, 0)) {
+          if (demo || status !== 'LIVE') entry.marker.setLatLng(latlng);
+          else movePointer(entry.marker, latlng, map);
+        }
         if (entry.signature !== signature) {
           if (demo) updateDemoPin(entry.marker, selected, title);
-          else restyleMarker(entry.marker, bus.busCode, status, selected);
+          else stylePointer(entry.marker, bus.busCode, status, selected, heading);
           entry.marker.setZIndexOffset(selected ? 1000 : 0);
           entry.signature = signature;
         }
       } else {
-        const marker = L.marker(latlng, { icon: demo ? demoPin(selected, title) : markerIcon(bus.busCode, status, selected), zIndexOffset: selected ? 1000 : 0, title, alt: title, autoPanOnFocus: false });
+        const marker = L.marker(latlng, { icon: demo ? demoPin(selected, title) : busPointer(bus.busCode, status, selected, heading), zIndexOffset: selected ? 1000 : 0, title, alt: title, autoPanOnFocus: false });
         // A press on a bus must not move focus to the map container (see keepPressOffMap).
         keepPressOffMap(marker);
         const select = () => {
@@ -306,11 +332,14 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         markersRef.current.delete(id);
       }
     }
-    if (!fittedRef.current) {
-      fittedRef.current = fitAll(map, buses, routes);
+    const firstFix = !demo && !seenFix.current && buses.some(bus =>
+      bus.position && isValidPoint(bus.position.lat, bus.position.lng));
+    if (firstFix) seenFix.current = true;
+    if ((firstFix && overviewRef.current) || !fittedRef.current) {
+      fittedRef.current = withProgrammaticCamera(() => fitAll(map, buses, routes));
       overviewRef.current = true;
     }
-  }, [buses, statusOf, selectedId, routes, mapReady, demo]);
+  }, [buses, visibleBuses, statusOf, selectedId, routes, mapReady, demo]);
 
   const previousFocus = useRef(focusToken);
   const previousFollow = useRef(false);
@@ -320,7 +349,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     const map = mapRef.current;
     if (!map) return;
     const bus = selectedId === null ? undefined : buses.find((b) => b.busId === selectedId);
-    if (!bus?.position) {
+    if (!bus?.position || !isValidPoint(bus.position.lat, bus.position.lng)) {
       // A newly selected bus without a fix still belongs in the inspector.
       popupRef.current?.off('remove');
       popupRef.current?.remove();
@@ -334,7 +363,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     previousFollow.current = follow;
     const rows = popupRows(bus, statusOf(bus), nowMs ?? Date.now(), demo);
     if (!popupRef.current) {
-      popupRef.current = L.popup({ closeButton: true, autoPan: true, className: 'fleet-popup', maxWidth: Math.max(150, Math.min(280, map.getSize().x - 65)), maxHeight: Math.max(135, map.getSize().y - 100) });
+      popupRef.current = L.popup({ offset: demo ? [0, 7] : [0, -40], closeButton: true, autoPan: true, className: 'fleet-popup', maxWidth: Math.max(150, Math.min(280, map.getSize().x - 65)), maxHeight: Math.max(100, map.getSize().y - (demo ? 100 : 160)) });
       popupRef.current.on('remove', () => {
         handlersRef.current.onSelect(null);
       });
@@ -344,22 +373,51 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     const changed = !popup.isOpen() || previous?.dataset.busId !== String(bus.busId);
     // Leaflet auto-pans on every content refresh by default. Pan once on selection,
     // then update values in place so the map and keyboard focus stay put.
-    popup.options.autoPan = changed || follow || refocus;
-    const point = entry.marker.getLatLng();
+    popup.options.autoPan = demo ? changed || follow || refocus : false;
+    const point = demo ? entry.marker.getLatLng() : L.latLng(bus.position.lat, bus.position.lng);
     if (changed) {
-      popup.setLatLng(point).setContent(popupHtml(bus, rows, demo));
+      const html = popupHtml(bus, rows, demo);
+      // Preserve button listeners and live values when Leaflet reflows on resize.
+      const content = document.createElement('div');
+      content.innerHTML = html;
+      popup.setLatLng(point).setContent(demo ? html : content);
       if (!popup.isOpen()) popup.openOn(map);
+      if (!demo) {
+        const zoom = Math.max(15, map.getZoom());
+        withProgrammaticCamera(() => map.setView(liftedCenter(map, point, popup, zoom), zoom, { animate: false }));
+      }
       const button = popup.getElement()?.querySelector<HTMLButtonElement>('.fleet-pop-details');
-      if (button) button.onclick = () => handlersRef.current.onOpenDetails(bus.busId);
+      if (button) button.onclick = () => {
+        setExpanded(false);
+        handlersRef.current.onOpenDetails(bus.busId);
+      };
     } else {
+      if (!demo) {
+        const title = popup.getElement()?.querySelector('.fleet-pop-title');
+        if (title && title.textContent !== `Bus ${bus.busCode}`) title.textContent = `Bus ${bus.busCode}`;
+      }
       popup.getElement()?.querySelectorAll('.fleet-pop-row dd').forEach((dd, index) => {
         const text = rows[index]?.[1];
         if (text !== undefined && text !== dd.textContent) dd.textContent = text;
       });
-      if (refocus || !popup.getLatLng()?.equals(point, 0)) popup.setLatLng(point);
+      if (refocus) {
+        if (!demo) {
+          const zoom = Math.max(15, map.getZoom());
+          withProgrammaticCamera(() => map.setView(liftedCenter(map, point, popup, zoom), zoom, { animate: false }));
+        }
+        popup.setLatLng(point);
+      } else if (!popup.getLatLng()?.equals(point, 0)) {
+        if (!demo && follow) {
+          popup.options.autoPan = false;
+          map.panTo(liftedCenter(map, point, popup), {
+            animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, duration: 0.25
+          });
+        }
+        popup.setLatLng(point);
+      }
     }
     popup.options.autoPan = follow;
-  }, [buses, selectedId, statusOf, follow, focusToken, nowMs, demo]);
+  }, [buses, visibleBuses, selectedId, statusOf, follow, focusToken, nowMs, demo]);
 
   // Explicit fit requests only. Changing the token is the sole trigger.
   const previousToken = useRef(fitToken);
@@ -368,7 +426,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     previousToken.current = fitToken;
     const map = mapRef.current;
     if (map) {
-      fittedRef.current = fitAll(map, busesRef.current, routesRef.current);
+      fittedRef.current = withProgrammaticCamera(() => fitAll(map, busesRef.current, routesRef.current));
       overviewRef.current = true;
     }
   }, [fitToken]);
@@ -391,7 +449,32 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
           No route stops or accepted bus positions to show yet.
         </p>
       )}
-      <div className="fleet-map-wrap">
+      <div ref={panelRef} className={expanded ? 'fleet-map-wrap fleet-expanded' : 'fleet-map-wrap'}
+        role={expanded ? 'dialog' : undefined} aria-modal={expanded || undefined} aria-label={expanded ? label : undefined}>
+        {!demo && <div className="fleet-tools" role="group" aria-label="Map controls">
+          <button type="button" onClick={() => setExpanded(!expanded)} aria-pressed={expanded}>
+            {expanded ? 'Exit fullscreen' : 'Fullscreen'}
+          </button>
+          {expanded && <button type="button" onClick={() => {
+            pause();
+            onSelect(null);
+            if (mapRef.current) withProgrammaticCamera(() => fitAll(mapRef.current!, buses, routes));
+          }}>Fit fleet</button>}
+          {selectedBus?.position && <>
+            <button type="button" onClick={recenter}>Recenter {selectedBus.busCode}</button>
+            {selectedBus.tripActive && selectedBus.tripId !== null &&
+              <button type="button" aria-pressed={follow} onClick={() => {
+                if (follow) pause();
+                else if (onStartFollow) onStartFollow();
+                else setLocalFollow(selectedBus.tripId);
+              }}>{follow ? 'Stop following' : 'Follow'} {selectedBus.busCode}</button>}
+          </>}
+          {routeToFit && routeToFit.stops.length > 0 && <button type="button" onClick={() => {
+            pause();
+            const map = mapRef.current;
+            if (map) withProgrammaticCamera(() => fitAll(map, selectedBus ? [selectedBus] : [], [routeToFit]));
+          }}>Fit route {routeToFit.routeCode}</button>}
+        </div>}
         <div ref={containerRef} className="fleet-map" role="region" aria-label={label} />
       </div>
       {legend.length > 0 && (

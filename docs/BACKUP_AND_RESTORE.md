@@ -7,17 +7,17 @@
 | `scripts/db-backup.mjs`: custom-format dump of the whole database | Yes, on local PostgreSQL 16 | `npm run db:backup -- backups/campusbus-YYYY-MM-DD.dump` |
 | `scripts/db-restore.mjs`: restore into a database, with confirmation | Yes, on local PostgreSQL 16 | `npm run db:restore -- backups/<file>.dump --yes` |
 | Automated recovery drill | Yes (passes) | `npm run verify:recovery` |
-| Neon point-in-time restore and branches | **Not verified** (no Neon access) | Neon console |
+| Neon point-in-time restore and branches | Confirm production recovery window before release | Neon console |
 
 ## Requirements
 
 - PostgreSQL 16 client tools (`pg_dump`, `pg_restore`) on `PATH`. Use a version that matches the server; a newer client can read an older server, not the reverse.
-- `DATABASE_URL` in the environment or `.env`. For Neon, the URL includes `sslmode=require`, or set `DATABASE_SSL=require`.
+- `DATABASE_URL` in the environment or `.env`. Use a direct, unpooled backup operator login with full read access. Remote connections enforce verify-full. Keep backup credentials outside both API pools.
 
 ## Take a backup
 
 ```bash
-# Local or Render shell. The file name must not exist yet; the script refuses to overwrite.
+# Trusted operator shell with encrypted storage and a private output directory. The file name must not exist yet; the script refuses to overwrite.
 npm run db:backup -- backups/campusbus-$(date +%Y-%m-%d).dump
 ```
 
@@ -28,17 +28,14 @@ The dump is compressed and includes all tables, the migration history and every 
 Restoring replaces existing objects with the same names. The script requires `--yes`.
 
 ```bash
-# 1. Restore into a NEW, EMPTY database first, and check it.
-DATABASE_URL=postgres://.../campusbus_restore_check npm run db:restore -- backups/<file>.dump --yes
-DATABASE_URL=postgres://.../campusbus_restore_check npm run db:migrate   # should report "schema is up to date"
-
-# 2. Only then, if the replacement is required, restore into production with a plan:
-#    stop the service or put it into maintenance, take a fresh backup of the current state first,
-#    restore, run db:migrate, check /api/ready, sign in as an administrator, then reopen.
+# Bind DATABASE_URL in the operator environment to the NEW isolated target first.
 npm run db:restore -- backups/<file>.dump --yes
+MIGRATION_DATABASE_URL="$DATABASE_URL" DATABASE_SSL=require npm run db:migrate
 ```
 
-The restore step exits non-zero if the archive is damaged or is not a CampusBus dump. Nothing is changed in that case.
+The archive must contain CampusBus migration, college, user, trip and bus data. Restore executes in one transaction. Use only trusted, checksum-verified archives. Check the source migration versions before interpreting any new migrations on the target.
+
+Portable dumps omit access grants. Keep the target isolated until the owner reapplies [runtime grants](../server/runtime-grants.sql) following [deployment](DEPLOYMENT.md). Compare contents with the source and verify both runtime logins before switching traffic. Follow the [approved rollback procedure](RELEASE_ACCEPTANCE.md) for any live recovery.
 
 ## Recovery drill (automated)
 
@@ -47,9 +44,10 @@ The restore step exits non-zero if the archive is damaged or is not a CampusBus 
 1. The script refuses to overwrite an existing backup file.
 2. A restore without `--yes` is refused.
 3. A file that is not an archive is rejected.
-4. The restore into an empty database reproduces the row count of every table.
-5. The restored schema is migration-current.
-6. A second restore onto a populated database also matches.
+4. The restore into an empty database reproduces the row count and content fingerprint of every table (44 tables through migration `042_eta_least_privilege_and_perf.sql`).
+5. A same-count content change is detected and rolled back.
+6. The restored schema is migration-current.
+7. A second restore onto a populated database also matches.
 
 It drops only the two databases it creates. It never reads `DATABASE_URL`. It runs in CI on every change.
 

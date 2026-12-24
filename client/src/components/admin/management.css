@@ -87,7 +87,7 @@
 .admin-management .admin-table caption {
   background: var(--a-ink);
   color: var(--a-paper);
-  font: 800 .78rem/1.35 var(--a-heading);
+  font: 800 12px/1.35 var(--a-heading);
   letter-spacing: .1em;
   text-transform: uppercase;
 }
@@ -107,7 +107,7 @@
   display: table-cell;
   min-width: 175px;
 }
-.admin-management td.admin-row-actions .admin-btn { margin: 4px; font-size: .84rem; }
+.admin-management td.admin-row-actions .admin-btn { margin: 4px; font-size: 14px; }
 .admin-management .admin-badge { margin: 0; border-color: var(--a-ink); }
 .admin-management .admin-empty {
   border: 2px dashed var(--a-muted);

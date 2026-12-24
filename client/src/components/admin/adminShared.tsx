@@ -42,8 +42,8 @@ export function relativeText(iso: string, nowMs: number = Date.now()): string {
 }
 
 /** Estimated time to the next stop, or "Unavailable" when the server could not estimate it. */
-export function etaText(seconds: number | null, uncertainty: number | null): string {
-  return arrivalLabel(seconds, uncertainty);
+export function etaText(seconds: number | null, uncertainty: number | null, confidence?: 'low' | 'medium'): string {
+  return arrivalLabel(seconds, uncertainty, confidence);
 }
 
 /** Inline status line. Use role="alert" for failures and role="status" for confirmations. */

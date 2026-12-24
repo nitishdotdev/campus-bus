@@ -1,0 +1,12 @@
+**
+!package*.json
+!client/package.json
+!server/package.json
+!server/tsconfig.json
+!server/scripts/stamp-release.mjs
+!server/src/**
+!server/migrations/**
+!shared/package.json
+!shared/tsconfig.json
+!shared/src/**
+!scripts/verify-runtime-isolation.mjs

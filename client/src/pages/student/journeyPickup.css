@@ -1,0 +1,58 @@
+.nb .nb-pickup-guide {
+  padding: 12px 16px;
+  display: grid;
+  gap: 12px;
+  background: var(--nb-cream);
+  color: var(--nb-ink);
+  border-block: 2px solid var(--nb-ink);
+  margin-bottom: 12px;
+  font-size: 1rem;
+}
+.nb .nb-pickup-line {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
+  gap: 8px 16px;
+}
+.nb .nb-pickup-line > div {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 4px;
+}
+.nb .nb-pickup-line strong {
+  font: 850 clamp(1rem, 2vw, 1.25rem)/1.2 var(--nb-display);
+  font-variant-numeric: tabular-nums;
+}
+.nb .nb-pickup-guide form, .nb .nb-pickup-guide label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.nb .nb-pickup-guide :is(label, select) {
+  min-width: 0;
+  flex: 1 1 144px;
+  max-width: 100%;
+}
+.nb .nb-pickup-guide button { white-space: normal; }
+.nb .nb-journey-head .nb-saved-buses-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+}
+
+.nb .nb-local-position {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  font-size: 1rem;
+  border-top: 2px solid var(--nb-ink);
+  background: var(--nb-paper);
+}
+.nb .nb-local-position > div {
+  display: flex;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.nb .nb-local-position strong:empty { display: none; }

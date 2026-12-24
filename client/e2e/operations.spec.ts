@@ -248,7 +248,7 @@ test.describe('map and live-link failure states', () => {
   test('when map tiles fail, bus positions and stops remain and a notice explains why', async ({ browser }) => {
     const context = await browser.newContext({ ...clientContextOptions(),  viewport: { width: 1280, height: 860 } });
     const page = await context.newPage();
-    await page.route(/tile\.openstreetmap\.org/, (route) => route.abort());
+    await page.route(url => url.hostname === 'tile.openstreetmap.org', (route) => route.abort());
     await signIn(page, 'student', STUDENT, DEMO_PASSWORD);
     await page.goto('/student/routes/1');
     await expect(page.getByText(/Map tiles could not load/)).toBeVisible({ timeout: 20_000 });
@@ -272,7 +272,7 @@ test.describe('map and live-link failure states', () => {
       socketOrigin = url.origin;
       expect(url.searchParams.has('ticket')).toBe(false);
     });
-    await page.routeWebSocket(/socket\.io/, (ws) => {
+    await page.routeWebSocket(url => url.pathname === '/socket.io/', (ws) => {
       if (blocked) {
         void ws.close();
         return;

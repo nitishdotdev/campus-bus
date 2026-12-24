@@ -1,5 +1,5 @@
 import { useIsDemo } from '../../lib/rolePath';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { TemporaryPasswordPanel } from '../../components/TemporaryPassword';
@@ -20,6 +20,7 @@ interface UserRow {
 }
 
 const ROLE_LABEL: Record<Role, string> = { student: 'Student', driver: 'Driver', admin: 'Administrator' };
+const CAPTION_BY_ROLE: Record<RoleFilter, string> = { '': 'Users', student: 'Students', driver: 'Drivers', admin: 'Administrators' };
 
 /**
  * All accounts with search and filters. Students and drivers can be enabled, disabled or given a
@@ -39,6 +40,8 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
   const [invite, setInvite] = useState<{ invitation: string; expiresAt: string } | null>(null);
   const [inviting, setInviting] = useState(false);
   const [issued, setIssued] = useState<{ name: string; password: string } | null>(null);
+  const [rowBusy, setRowBusy] = useState<number | null>(null);
+  const rowBusyRef = useRef(false);
 
   // A new route preset (for example /admin/students to /admin/drivers) replaces the role filter.
   const [presetSeen, setPresetSeen] = useState(initialRole);
@@ -64,6 +67,9 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
   const cancelPassword = useCallback(() => setPendingPassword(null), []);
 
   const setStatus = async (u: UserRow, next: 'active' | 'disabled') => {
+    if (rowBusyRef.current) return;
+    rowBusyRef.current = true;
+    setRowBusy(u.id);
     setMsg(null);
     try {
       await api('PATCH', `/api/admin/users/${u.id}`, { status: next });
@@ -71,10 +77,16 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      rowBusyRef.current = false;
+      setRowBusy(null);
     }
   };
 
   const issuePassword = async (u: UserRow) => {
+    if (rowBusyRef.current) return;
+    rowBusyRef.current = true;
+    setRowBusy(u.id);
     setMsg(null);
     try {
       const r = await api<{ temporaryPassword: string }>('POST', `/api/admin/users/${u.id}/temporary-password`, {});
@@ -82,6 +94,9 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
       list.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: failureText(err) });
+    } finally {
+      rowBusyRef.current = false;
+      setRowBusy(null);
     }
   };
 
@@ -184,7 +199,7 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
       {list.data && list.data.items.length > 0 && (
         <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Accounts, scroll sideways for more columns">
           <table className="admin-table">
-            <caption>{initialRole === 'student' ? 'Students' : 'Users'}</caption>
+            <caption>{CAPTION_BY_ROLE[roleFilter]}</caption>
             <thead>
               <tr>
                 <th scope="col">Name</th>
@@ -209,15 +224,15 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
                     ) : (
                       <>
                         {u.status === 'active' ? (
-                          <button className="admin-btn admin-btn-danger" type="button" aria-label={`Disable ${u.fullName}`} onClick={() => setPendingDisable(u)}>
+                          <button className="admin-btn admin-btn-danger" type="button" disabled={rowBusy !== null} aria-label={`Disable ${u.fullName}`} onClick={() => setPendingDisable(u)}>
                             Disable
                           </button>
                         ) : (
-                          <button className="admin-btn" type="button" aria-label={`Enable ${u.fullName}`} onClick={() => void setStatus(u, 'active')}>
+                          <button className="admin-btn" type="button" disabled={rowBusy !== null} aria-label={`Enable ${u.fullName}`} onClick={() => void setStatus(u, 'active')}>
                             Enable
                           </button>
                         )}
-                        {!demo && <button className="admin-btn" type="button" aria-label={`Issue temporary password for ${u.fullName}`} onClick={() => setPendingPassword(u)}>
+                        {!demo && <button className="admin-btn" type="button" disabled={rowBusy !== null} aria-label={`Issue temporary password for ${u.fullName}`} onClick={() => setPendingPassword(u)}>
                           Temporary password
                         </button>}
                       </>

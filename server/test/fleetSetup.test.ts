@@ -21,7 +21,7 @@ let otherCollegeId: number;
 beforeAll(async () => {
   admin = new pg.Client({ connectionString: TEST_DB });
   await admin.connect();
-  await admin.query('DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await admin.query('DROP SCHEMA IF EXISTS campus_authz CASCADE; DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await migrate(TEST_DB, false, () => undefined);
   const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: TEST_DB, APP_ORIGINS: 'http://localhost:5173' });
   pool = createPool(config);

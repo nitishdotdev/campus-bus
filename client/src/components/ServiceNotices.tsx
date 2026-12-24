@@ -13,10 +13,13 @@ interface ServiceNotice {
 
 export function useServiceNotices() {
   const data = useApiData<{ notices: ServiceNotice[] }>('/api/service-notices');
+  const { reload } = data;
   useEffect(() => {
-    const timer = setInterval(data.reload, 15_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) reload();
+    }, 15_000);
     return () => clearInterval(timer);
-  }, [data.reload]);
+  }, [reload]);
   return data;
 }
 

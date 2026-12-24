@@ -40,7 +40,7 @@ Because the 35-scenario bar is not met, this work is published as a draft pull r
 | Welcome banner with campus illustration | Done | Illustration is an original SVG |
 | Campus totals cards | Done | Server counts, "Unavailable" on failure |
 | Live fleet map | Done | Leaflet with OpenStreetMap tiles. Tiles do not load in the sandbox, and the page says so. |
-| Campus selector | Placeholder | Shows the label "RKGIT Campus", hard-coded in `Overview.tsx` to match the one campus the product supports (the landing page and Settings name it). It is not read from data, and multi-campus selection is unavailable. There is no campus entity. |
+| Campus selector | Superseded (historical) | Historically hard-coded to `"RKGIT Campus"`. Multi-college isolation (`colleges` table, `collegeDb`, and Super Admin college management) is now implemented; each college administrator sees only their own college. |
 | Map zoom and fit-to-fleet controls | Done | Fit uses the current bus positions |
 | Quick Actions grid | Done | Six tiles, each opening a page |
 | Ongoing Trips table | Done | Server data |

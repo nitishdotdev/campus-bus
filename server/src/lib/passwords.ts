@@ -52,8 +52,8 @@ export function generateTemporaryPassword(length = 16): string {
   let out = '';
   while (out.length < length) {
     const b = randomBytes(1)[0]!;
-    // Rejection sampling avoids modulo bias: 62 * 4 = 248, so bytes 248..255 are discarded.
-    if (b < 248) out += TEMP_ALPHABET[b % TEMP_ALPHABET.length];
+    // Rejection sampling avoids modulo bias: 56 * 4 = 224, so bytes 224..255 are discarded.
+    if (b < 224) out += TEMP_ALPHABET[b % TEMP_ALPHABET.length];
   }
   return out;
 }

@@ -221,7 +221,7 @@ test.describe('persistent live connection', () => {
     page.on('response', (response) => {
       if (fallbackReads.has(response.request()) && response.ok()) fallbackCompleted = true;
     });
-    await page.routeWebSocket(/socket\.io/, (ws) => {
+    await page.routeWebSocket(url => url.pathname === '/socket.io/', (ws) => {
       const server = ws.connectToServer();
       ws.onMessage((message) => {
         const subscribeId = typeof message === 'string' ? /^42(\d+)\["fleet:subscribe"/.exec(message)?.[1] : undefined;
@@ -259,7 +259,7 @@ test.describe('persistent live connection', () => {
     const { context, page } = await openAdmin(browser);
     // Keep a handle on each live socket so the test can drop it the way a server restart would.
     const sockets: WebSocketRoute[] = [];
-    await page.routeWebSocket(/socket\.io/, (ws) => {
+    await page.routeWebSocket(url => url.pathname === '/socket.io/', (ws) => {
       sockets.push(ws);
       ws.connectToServer();
     });

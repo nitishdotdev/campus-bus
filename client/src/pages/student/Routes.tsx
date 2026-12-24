@@ -7,9 +7,9 @@ import { useLiveBuses } from '../../lib/live';
 import { etaLabel, useEverConnected, type BoardingPreference, type RouteDto } from '../../lib/studentData';
 import { useStudent } from '../../components/student/StudentLayout';
 import { Icon } from '../../components/student/Icons';
-import { LiveMap, type MapBus } from '../../components/LiveMap';
+import { confirmedMapBus, LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
-import { usePath } from '../../lib/rolePath';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 
 export function StudentRoutesPage() {
   const p = usePath();
@@ -21,7 +21,7 @@ export function StudentRoutesPage() {
       <p className="nb-muted">Save routes to find their stops, departures and live buses.</p>
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>}
       {routes === null && !routesError && <p className="nb-loading-line" role="status">Loading routes…</p>}
-      {savedRoutesError && <p role="alert">{savedRoutesError}</p>}
+      {savedRoutesError && <p className="nb-alert nb-alert-error" role="alert">{savedRoutesError}</p>}
       {savedRoutes === null && !savedRoutesError && <p role="status">Loading saved routes…</p>}
       {savedRoutes && visible?.length === 0 && <p className="nb-empty">No active saved routes. Open a route from <Link to={p('/student/buses')}>Available Buses</Link> to save it.</p>}
       <ul className="nb-card-grid" aria-label="Routes">
@@ -83,16 +83,18 @@ function RouteDetail({ route }: { route: RouteDto }) {
   const preferences = useApiData<BoardingPreference>('/api/boarding-preference');
   const preferred = preferences.data?.preference;
   const boarding = preferred?.routeId === route.id ? route.stops.find(stop => stop.id === preferred.stopId) : undefined;
-  const live = useLiveBuses({ kind: 'route', routeId: route.id, hideDisabled: true });
+  const { routeCache } = useStudent();
+  const live = useLiveBuses({ kind: 'route', routeId: route.id, hideDisabled: true, routeCache });
   const everConnected = useEverConnected(live.connected);
+  const demo = useIsDemo();
   const buses: MapBus[] = useMemo(
-    () =>
+    () => !demo ? live.buses.flatMap(bus => confirmedMapBus(bus, live.statusOf(bus)) ?? []) :
       live.buses
         .filter((b) => b.position)
         .map((b) => ({ id: b.busId, label: b.busCode, lat: b.position!.lat, lng: b.position!.lng, status: live.statusOf(b) })),
     // statusOf depends on connection and clock; include them so markers refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [live.buses, live.connected, live.nowMs]
+    [demo, live.buses, live.connected, live.nowMs]
   );
 
   return (
@@ -110,9 +112,10 @@ function RouteDetail({ route }: { route: RouteDto }) {
             <Icon name="pin" />
             <h2>Live map</h2>
           </header>
-          {everConnected && !live.connected && <p className="nb-alert nb-alert-warn" role="status">Live updates paused. Showing the last known positions.</p>}
+          {(everConnected || live.loaded && live.buses.length > 0) && !live.connected && <p className="nb-alert nb-alert-warn" role="status">Live updates paused. Showing the last known positions.</p>}
           {live.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
           <LiveMap stops={route.stops} buses={buses} label={`Live map for ${route.name}`}
+            operationalTracking={!demo} trackingTargetId={buses.find(bus => bus.status === "LIVE")?.id ?? buses[0]?.id}
             boardingPosition={boarding?.position}
             onSelect={id => navigate(p(`/student?route=${route.id}&bus=${id}#live-panel`))} />
         </div>

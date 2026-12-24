@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { demoBusName } from '../../demo/fixtures';
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { Link } from 'react-router-dom';
@@ -20,7 +21,11 @@ export function DriverTripsPage() {
   const a = d.data?.assignment ?? null;
   const route = d.data?.route ?? null;
   const busName = demo && a ? demoBusName(a.busId, a.busCode) : undefined;
-  const today = kolkataIsoWeekday(Date.now());
+  const [today, setToday] = useState(() => kolkataIsoWeekday(Date.now()));
+  useEffect(() => {
+    const timer = window.setInterval(() => setToday(kolkataIsoWeekday(Date.now())), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const upcoming = route
     ? Array.from({ length: 7 }, (_, offset) => {
@@ -65,7 +70,7 @@ export function DriverTripsPage() {
                 ) : chooseDeparture ? (
                   <Link className="nb-btn nb-btn-go" to={p('/driver')}>Choose departure or start unscheduled</Link>
                 ) : (
-                  <button type="button" className="nb-btn nb-btn-go" disabled={d.busy} onClick={() => void d.startTrip(demo ? 'simulated' : 'production')}>
+                  <button type="button" className="nb-btn nb-btn-go" disabled={d.busy || !d.telemetry.online || Boolean(d.loadError)} onClick={() => void d.startTrip(demo ? 'simulated' : 'production')}>
                     <Icon name="play" size={18} /> {demo ? 'Start simulated trip' : 'Start Trip'}
                   </button>
                 )}

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { withTransaction, type Db } from '../db.js';
+import { auditPlatform } from '../lib/audit.js';
 import { fail, parseBody } from '../lib/http.js';
 import { requireAuth, requirePlatform } from '../middleware/auth.js';
 
@@ -87,11 +88,15 @@ export function feedbackRouter(db: Db): Router {
   router.patch('/super-admin/feedback/:id', requirePlatform(), async (req, res) => {
     const id = parseBody(idParam, req.params.id);
     const changes = parseBody(update, req.body);
-    const updated = await db.query<{ id: number; status: z.infer<typeof status> }>(`
-      UPDATE public.product_feedback SET status = $2, updated_at = now()
-      WHERE id = $1 AND ${retentionCondition} RETURNING id, status`, [id, changes.status]);
-    if (!updated.rowCount) throw fail(404, 'FEEDBACK_NOT_FOUND', 'Feedback entry not found.');
-    res.json(updated.rows[0]);
+    const updated = await withTransaction(db, async (client) => {
+      const res = await client.query<{ id: number; status: z.infer<typeof status> }>(`
+        UPDATE public.product_feedback SET status = $2, updated_at = now()
+        WHERE id = $1 AND ${retentionCondition} RETURNING id, status`, [id, changes.status]);
+      if (!res.rowCount) throw fail(404, 'FEEDBACK_NOT_FOUND', 'Feedback entry not found.');
+      await auditPlatform(client, req.user!.id, 'platform.feedback_status_updated', 'feedback', id, { status: changes.status });
+      return res.rows[0]!;
+    });
+    res.json(updated);
   });
   return router;
 }

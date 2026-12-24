@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { INCIDENT_TYPES, TELEMETRY_SOURCES } from '@campusbus/shared';
@@ -12,7 +12,7 @@ import { getBusLive } from '../services/live.js';
 import { getRoute } from '../services/catalog.js';
 import { listDriverNotifications, markAllDriverNotificationsRead, markDriverNotificationRead } from '../services/driverNotifications.js';
 import { endTrip, recordTelemetry, startTrip, toTripSummary, type TripRow } from '../services/trips.js';
-import { observeMeaningfulActivity } from '../services/meaningfulActivity.js';
+import { observeMeaningfulActivity, type ActivityFeature } from '../services/meaningfulActivity.js';
 import type { RateLimits } from '../app.js';
 
 const sourceSchema = z.enum(TELEMETRY_SOURCES);
@@ -34,7 +34,7 @@ const incidentSchema = z.strictObject({
   note: z.string().trim().max(500).optional()
 });
 
-export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limits: RateLimits }): Router {
+export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limits: RateLimits; activity?: (req: Request, feature: ActivityFeature) => Promise<void> | undefined }): Router {
   const { db: pool, config, hub, limits } = deps;
   const router = Router();
   router.use(requireAuth('driver'));
@@ -63,11 +63,13 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
         driver_acknowledged_at: Date | null;
         bus_capacity: number;
         bus_status: string;
+        bus_registration_number: string | null;
         route_id: number;
         route_code: string;
         route_name: string;
       }>(
         `SELECT a.id, a.driver_acknowledged_at, a.bus_id, b.code AS bus_code, b.capacity AS bus_capacity, b.status AS bus_status,
+                b.registration_number AS bus_registration_number,
                 a.route_id, r.code AS route_code, r.name AS route_name
            FROM assignments a JOIN buses b ON b.id = a.bus_id JOIN routes r ON r.id = a.route_id
           WHERE a.driver_id = $1 AND a.active FOR SHARE OF a`,
@@ -83,7 +85,7 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
         assignment: a
           ? { id: a.id, acknowledgedAt: a.driver_acknowledged_at, busId: a.bus_id, busCode: a.bus_code, routeId: a.route_id, routeCode: a.route_code, routeName: a.route_name }
           : null,
-        bus: a ? { capacity: a.bus_capacity, status: a.bus_status } : null,
+        bus: a ? { capacity: a.bus_capacity, status: a.bus_status, registrationNumber: a.bus_registration_number } : null,
         route,
         activeTrip: trip?.rows[0] ? toTripSummary(trip.rows[0]) : null,
         telemetryIntervalMs: 5000
@@ -203,7 +205,9 @@ export function driverRouter(deps: { db: Db; config: Config; hub: LiveHub; limit
       assignmentId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
     }), req.body ?? {});
     const trip = await startTrip(tripDeps(db, req.user!.id, req.user!.collegeId), req.user!.id, body.source, body.scheduleId, body.assignmentId);
-    if (trip.source === 'production') void observeMeaningfulActivity(pool, config, req.user!, 'production_trip_started');
+    if (trip.source === 'production') {
+      if (deps.activity) void deps.activity(req, 'production_trip_started'); else void observeMeaningfulActivity(pool, config, req.user!, 'production_trip_started');
+    }
     hub.publishOperation(req.user!.collegeId, 'transport');
     res.status(201).json({ trip });
   });

@@ -42,7 +42,7 @@
 }
 .sa-analytics-bars span { flex: 1; min-width: 0; background: var(--color-accent); }
 .sa-analytics details summary { min-height: 44px; padding-block: var(--space-3); font-weight: 750; cursor: pointer; }
-.sa-analytics table { width: 100%; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.sa-analytics table { width: 100%; border-collapse: collapse; font-size: 1rem; font-variant-numeric: tabular-nums; }
 .sa-analytics th, .sa-analytics td { padding: var(--space-1); border-bottom: 1px solid var(--color-border); text-align: end; }
 .sa-analytics th:first-child { text-align: start; }
 .sa-analytics-providers li { display: flex; flex-wrap: wrap; column-gap: var(--space-3); align-items: baseline; }
@@ -67,7 +67,7 @@
 .sa-search-table th, .sa-search-table td { overflow-wrap: normal; }
 .sa-search-table th[scope="row"] { min-inline-size: 7.25rem; }
 .sa-search-table:focus-visible { outline: 2px solid var(--color-border); outline-offset: 2px; }
-.sa-search-table th span { display: block; font-size: .75rem; font-weight: normal; }
+.sa-search-table th span { display: block; font-size: 12px; font-weight: normal; }
 .sa-search-caption { text-align: start; font-weight: 800; padding-block: .35rem; }
 .sa-search-provider { min-width: 0; border-block-start: 2px solid var(--color-border); padding-block-start: .75rem; }
 .sa-search-provider h3 { margin: 0 0 .4rem; }

@@ -7,7 +7,7 @@ import { loadConfig } from '../src/config.js';
 import { createPool } from '../src/db.js';
 import { migrate } from '../src/cli/migrate.js';
 import { hashPassword } from '../src/lib/passwords.js';
-import { attachRealtime } from '../src/realtime/hub.js';
+import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
 
 const url = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5432/campusbus_test';
 const local = new URL(url);
@@ -21,6 +21,7 @@ const newPassword = 'New-long-password-5577';
 const db = createPool({ databaseUrl: url, databaseSsl: false });
 const mail: { to: string[]; subject: string; text: string }[] = [];
 let server: Server;
+let hub: LiveHub | undefined;
 let base: string;
 let hash: string;
 const prefix = randomBytes(6).toString('hex');
@@ -65,15 +66,16 @@ beforeAll(async () => {
     NODE_ENV: 'test', DATABASE_URL: url, APP_ORIGINS: origin,
     ACCOUNT_MAIL_API_KEY: randomBytes(32).toString('hex'), ACCOUNT_MAIL_FROM: 'mail@recovery.test', ACCOUNT_MAIL_ORIGIN: origin
   });
-  server = createServer();
-  const hub = attachRealtime(server, db, config);
-  server.on('request', createApp({ config, db, hub, limits: { apiPerMinuteIp: 300 } }));
+  server = createServer((req,res) => app(req,res));
+  hub = attachRealtime(server, { db, allowedOrigins: config.appOrigins, thresholds: config.thresholds });
+  const app = createApp({ config, db, hub, limits: { apiPerMinuteIp: 300 } });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(async () => {
   vi.unstubAllGlobals();
-  if (server) await new Promise<void>((resolve, reject) => server.close((e) => e ? reject(e) : resolve()));
+  await hub?.close();
+  if (server?.listening) await new Promise<void>((resolve, reject) => server.close((e) => e ? reject(e) : resolve()));
   await db.end();
 });
 

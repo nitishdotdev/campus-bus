@@ -45,3 +45,15 @@ export function passwordLoginLimits(config: Config, limits: RateLimits) {
   });
   return [loginPerIp, sessionIssuePerAccount, loginPerAccount];
 }
+
+/** Additional stricter attempt cap for platform super-admin login without splitting shared failure budgets. */
+export function platformLoginSessionLimit(limits: RateLimits) {
+  return rateLimit({
+    windowMs: limits.windowMs,
+    limit: Math.min(limits.sessionIssuePerAccount, 20),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => `platform-issue:${loginAccountKey(req)}`,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts for this account. Try again later.' } }
+  });
+}

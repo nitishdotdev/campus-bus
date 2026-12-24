@@ -21,8 +21,8 @@ const dictionaries = {
 export type OperationsView = keyof typeof dictionaries;
 type Cell = string | boolean | number | null | undefined;
 type Row = { id: number; college?: string; meta?: Record<string, Cell> } & Record<string, Cell | Record<string, Cell>>;
-type Page = { items: Row[]; hasMore: boolean; limit: number };
-type Operation = { label: string; path: string; method: 'POST' | 'PATCH'; published?: boolean };
+type Page = { items: Row[]; hasMore: boolean; limit: number; offset: number };
+type Operation = { target?: string; label: string; path: string; method: 'POST' | 'PATCH'; published?: boolean };
 
 function valueText(key: string, value: Row[string]) {
   if (value === null || value === undefined) return '—';
@@ -47,16 +47,20 @@ export function OperationsSection({ view }: { view: OperationsView }) {
   const [colleges, setColleges] = useState<CollegeItem[]>([]);
   const [collegeId, setCollegeId] = useState('');
   const [search, setSearch] = useState('');
+  const [outcome, setOutcome] = useState('');
   const [filter, setFilter] = useState('');
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [collegeError, setCollegeError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [routeId, setRouteId] = useState<number | null>(null);
   const [operation, setOperation] = useState<Operation | null>(null);
   const [creating, setCreating] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [reason, setReason] = useState('');
+  const [opBusy, setOpBusy] = useState(false);
   const guard = useGuard(setPending);
   const reload = useCallback(() => setRefresh((n) => n + 1), []);
   useOperationUpdates(view === 'announcements' || view === 'incidents' ? view : view === 'audit' ? 'all' : 'transport', reload, true);
@@ -75,7 +79,7 @@ export function OperationsSection({ view }: { view: OperationsView }) {
         }
         if (active) setColleges(items);
       } catch (err) {
-        if (active && !reportError(err)) setError('College filters could not be loaded.');
+        if (active && !reportError(err)) setCollegeError('College filters could not be loaded.');
       }
     };
     void load();
@@ -85,13 +89,15 @@ export function OperationsSection({ view }: { view: OperationsView }) {
   useEffect(() => {
     let active = true;
     let busy = false;
+    const controller = new AbortController();
     const params = new URLSearchParams({ offset: String(offset), filter });
     if (collegeId) params.set('collegeId', collegeId);
+    if (view === 'audit' && outcome) params.set('outcome', outcome);
     async function load() {
-      if (busy) return;
+      if (busy || document.hidden) return;
       busy = true;
       try {
-        const result = await api<Page>('GET', `/api/super-admin/${view}?${params}`);
+        const result = await api<Page>('GET', `/api/super-admin/${view}?${params}`, undefined, controller.signal);
         if (active) { setPage(result); setError(''); }
       } catch (err) {
         if (active && !reportError(err)) setError(err instanceof ApiError ? err.message : 'The records could not be loaded.');
@@ -101,23 +107,40 @@ export function OperationsSection({ view }: { view: OperationsView }) {
     }
     void load();
     const timer = setInterval(() => void load(), 15_000);
-    return () => { active = false; clearInterval(timer); };
-  }, [view, collegeId, filter, offset, refresh, reportError]);
+    document.addEventListener('visibilitychange', load);
+    window.addEventListener('online', load);
+    return () => {
+      active = false;
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', load);
+      window.removeEventListener('online', load);
+    };
+  }, [view, collegeId, filter, outcome, offset, refresh, reportError]);
 
-  function execute(event: FormEvent) {
+  const waitingForPage = !!page && page.offset !== offset;
+  const shownPage = waitingForPage ? null : page;
+
+  async function execute(event: FormEvent) {
     event.preventDefault();
-    if (!operation) return;
-    void guard(async () => {
-      await api(operation.method, `/api/super-admin${operation.path}`,
-        operation.method === 'PATCH' ? { published: operation.published } : { reason: reason.trim() });
-      setOperation(null);
-      reload();
-    }, setError);
+    if (!operation || opBusy) return;
+    setOpBusy(true);
+    setActionError('');
+    try {
+      await guard(async () => {
+        await api(operation.method, `/api/super-admin${operation.path}`,
+          operation.method === 'PATCH' ? { published: operation.published } : { reason: reason.trim() });
+        setOperation(null);
+        reload();
+      }, setActionError);
+    } finally {
+      setOpBusy(false);
+    }
   }
 
   return <section className="sa-platform-fleet" aria-labelledby="platform-operations-title">
     <div className="sa-section-head">
-      <h2 id="platform-operations-title">{display.label}</h2>
+      <h1 id="platform-operations-title">{display.label}</h1>
       <div className="sa-actions">
         <button className="btn" onClick={reload}>Refresh</button>
         {view === 'announcements' && <button className="btn btn-primary" onClick={() => setCreating(true)}>New announcement</button>}
@@ -131,16 +154,28 @@ export function OperationsSection({ view }: { view: OperationsView }) {
         <option value="">All colleges</option>
         {colleges.map((college) => <option key={college.id} value={college.id}>{college.name}</option>)}
       </select></label>
-      <form className="sa-search" onSubmit={(e) => { e.preventDefault(); setFilter(search); setOffset(0); }}>
+      {view === 'audit' && <label className="field">Outcome
+        <select value={outcome} onChange={(e) => { setPage(null); setOutcome(e.target.value); setOffset(0); }}>
+          <option value="">All events</option>
+          <option value="refused">Refused</option>
+          <option value="succeeded">Succeeded</option>
+        </select>
+      </label>}
+      <form className="sa-search" onSubmit={(e) => {
+        e.preventDefault();
+        if (search === filter && offset === 0) reload();
+        else { setPage(null); setFilter(search); setOffset(0); }
+      }}>
         <label className="field">{display.filter}<input type="search" value={search} maxLength={80} onChange={(e) => setSearch(e.target.value)} /></label>
         <button className="btn">Search</button>
       </form>
     </div>
-    {error && <p className="alert alert-error" role="alert">{error}</p>}
-    {!page && !error && <p role="status">Loading records…</p>}
-    {page?.items.length === 0 && <p>No records match these filters.</p>}
+    {collegeError && <p className="alert alert-error" role="alert">{collegeError}</p>}
+    {error && <p className="alert alert-error" role="alert">{error} {shownPage && 'Showing the last loaded records.'}</p>}
+    {!shownPage && !error && <p role="status">Loading records…</p>}
+    {shownPage?.items.length === 0 && <p>No records match these filters.</p>}
     <ul className="sa-college-list">
-      {page?.items.map((row) => {
+      {shownPage?.items.map((row) => {
         const action = operationFor(view, row);
         return <li className="card" key={row.id}>
           <div className="sa-section-head">
@@ -148,6 +183,7 @@ export function OperationsSection({ view }: { view: OperationsView }) {
             {row.college && <span>{row.college}</span>}
           </div>
           <dl className="sa-record">
+            {view === 'audit' && row.meta?.outcome && <div><dt>Outcome</dt><dd>{valueText('outcome', row.meta.outcome)}</dd></div>}
             {display.fields.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{valueText(key, row[key])}</dd></div>)}
           </dl>
           {view === 'audit' && row.meta && typeof row.meta === 'object' && Object.keys(row.meta).length > 0 &&
@@ -155,21 +191,31 @@ export function OperationsSection({ view }: { view: OperationsView }) {
               {Object.entries(row.meta).map(([key, value]) => <div key={key}><dt>{key.replace(/([a-z])([A-Z])/g, '$1 $2')}</dt><dd>{valueText(key, value)}</dd></div>)}
             </dl></details>}
           {view === 'routes' && <button className="btn" onClick={() => setRouteId(row.id)}>View stops and schedule</button>}
-          {action && <button className="btn" onClick={() => { setReason(''); setOperation(action); }}>{action.label}</button>}
+          {action && <button className="btn" onClick={() => {
+            setActionError('');
+            setReason('');
+            setOperation({ ...action, target: [row.college, valueText(display.title, row[display.title]), `#${row.id}`].filter(Boolean).join(' · ') });
+          }}>{action.label}</button>}
         </li>;
       })}
     </ul>
-    {page && (offset > 0 || page.hasMore) && <nav className="sa-pager" aria-label="Record pages">
-      <button className="btn" disabled={offset === 0} onClick={() => setOffset(offset - page.limit)}>Previous</button>
-      <span>Page {Math.floor(offset / page.limit) + 1}</span>
-      <button className="btn" disabled={!page.hasMore} onClick={() => setOffset(offset + page.limit)}>Next</button>
-    </nav>}
+    {page && (offset > 0 || page.offset > 0 || page.hasMore) &&
+      <nav className="sa-pager" aria-label="Record pages" aria-busy={waitingForPage && !error}>
+        <button className="btn" aria-disabled={offset === 0 || (waitingForPage && !error)} onClick={() => {
+          if (offset > 0 && (!waitingForPage || error)) setOffset(offset - page.limit);
+        }}>Previous</button>
+        <span>Page {Math.floor(offset / page.limit) + 1}</span>
+        <button className="btn" aria-disabled={waitingForPage || !page.hasMore} onClick={() => {
+          if (!waitingForPage && page.hasMore) setOffset(offset + page.limit);
+        }}>Next</button>
+      </nav>}
     {routeId !== null && <RouteDetails routeId={routeId} guard={guard} onSave={reload} onClose={() => setRouteId(null)} />}
     {operation && <Modal title={operation.label} onClose={() => setOperation(null)}>
-      <form className="sa-lifecycle" onSubmit={execute}>
+      <form className="sa-lifecycle" onSubmit={(e) => void execute(e)}>
+        <p><strong>{operation.target}</strong></p>
         {operation.method === 'POST' && <label className="field">Reason<input minLength={3} maxLength={280} required value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
-        {error && <p className="alert alert-error" role="alert">{error}</p>}
-        <button className="btn btn-primary">Confirm {operation.label.toLowerCase()}</button>
+        {actionError && <p className="alert alert-error" role="alert">{actionError}</p>}
+        <button className="btn btn-primary" disabled={opBusy}>{opBusy ? 'Working…' : `Confirm ${operation.label.toLowerCase()}`}</button>
       </form>
     </Modal>}
     {creating && (view === 'routes' || view === 'assignments') && <NewTransportRecord kind={view} colleges={colleges.filter((college) => college.status === 'active')}
@@ -197,12 +243,14 @@ function RouteDetails({ routeId, guard, onSave, onClose }: {
     let active = true;
     void api<RouteDetailsResponse>('GET', `/api/super-admin/routes/${routeId}`)
       .then((result) => { if (active) setData(result); })
-      .catch((err: unknown) => { if (active && !reportError(err)) setError('Route details could not be loaded.'); });
+      .catch((err: unknown) => {
+        if (active && !reportError(err)) setError(err instanceof ApiError ? err.message : 'Route details could not be loaded.');
+      });
     return () => { active = false; };
   }, [routeId, reportError]);
   return <>
   <Modal title={data?.route.name ?? 'Route details'} onClose={onClose}>
-    {error && <p role="alert">{error}</p>}
+    {error && <p className="alert alert-error" role="alert">{error}</p>}
     {!error && !data && <p role="status">Loading route details…</p>}
     {data && <>
       <div className="sa-actions">
@@ -229,21 +277,29 @@ function CreateAnnouncement({ colleges, guard, onClose, onSave }: {
 }) {
   const [selected, setSelected] = useState<number[]>([]);
   const [error, setError] = useState('');
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const form = new FormData(event.currentTarget);
     const expires = String(form.get('expires') ?? '');
     const expiresAt = expires ? new Date(expires.replace(' ', 'T') + '+05:30') : undefined;
     if (expiresAt && !Number.isFinite(expiresAt.valueOf())) { setError('Choose a valid expiry date.'); return; }
-    void guard(async () => {
-      await api('POST', '/api/super-admin/announcements', {
-        collegeIds: selected, title: form.get('title'), body: form.get('body'), severity: form.get('severity'), expiresAt: expiresAt?.toISOString()
-      });
-      onSave();
-    }, setError);
+    setBusy(true);
+    setError('');
+    try {
+      await guard(async () => {
+        await api('POST', '/api/super-admin/announcements', {
+          collegeIds: selected, title: form.get('title'), body: form.get('body'), severity: form.get('severity'), expiresAt: expiresAt?.toISOString()
+        });
+        onSave();
+      }, setError);
+    } finally {
+      setBusy(false);
+    }
   }
   return <Modal title="New announcement" onClose={onClose}>
-    <form className="sa-lifecycle" onSubmit={submit}>
+    <form className="sa-lifecycle" onSubmit={(e) => void submit(e)}>
       <label className="field">Title<input name="title" required maxLength={120} /></label>
       <label className="field">Message<textarea name="body" required maxLength={2000} /></label>
       <label className="field">Severity<select name="severity"><option value="info">Information</option><option value="alert">Alert</option></select></label>
@@ -256,7 +312,7 @@ function CreateAnnouncement({ colleges, guard, onClose, onSave }: {
           onChange={(e) => setSelected(e.target.checked ? [...selected, college.id] : selected.filter((id) => id !== college.id))} /> {college.name}</label>)}
       </fieldset>
       {error && <p className="alert alert-error" role="alert">{error}</p>}
-      <button className="btn btn-primary" disabled={!selected.length}>Publish announcement</button>
+      <button className="btn btn-primary" disabled={busy || !selected.length}>{busy ? 'Publishing…' : 'Publish announcement'}</button>
     </form>
   </Modal>;
 }

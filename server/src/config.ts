@@ -8,6 +8,28 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   DATABASE_SSL: z.enum(['disable', 'require']).default('disable'),
+  TENANT_DATABASE_URL: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.string().regex(/^postgres(ql)?:\/\//, 'Expected a PostgreSQL URL').optional()
+  ),
+  // Owner-provisioned PostgreSQL logins, one per college. The operator may
+  // provide a single bound login through TENANT_DATABASE_URL for one college.
+  TENANT_DATABASE_URLS: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.string().transform((value, ctx) => {
+      try {
+        const parsed: unknown = JSON.parse(value);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+        const entries = Object.entries(parsed);
+        if (!entries.length || entries.some(([id, url]) => !/^[1-9]\d*$/.test(id) ||
+            !Number.isSafeInteger(Number(id)) || typeof url !== 'string' || !/^postgres(ql)?:\/\//.test(url))) throw new Error();
+        return parsed as Record<string, string>;
+      } catch {
+        ctx.addIssue({ code: 'custom', message: 'Expected a nonempty JSON object of college IDs and PostgreSQL URLs' });
+        return z.NEVER;
+      }
+    }).optional()
+  ),
   // Optional non-pooled connection for LISTEN/NOTIFY. Unset means the listener uses the main URL
   // with the pooler suffix removed, which is how Neon exposes its direct endpoint.
   DATABASE_DIRECT_URL: z.preprocess(
@@ -42,10 +64,12 @@ const schema = z.object({
   // Read only by the development seed. There is no default: an unset value makes the seed refuse to run.
   // An empty value (as in .env.example) means unset.
   DEMO_PASSWORD: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(10).optional()),
+  DATABASE_POOL_MAX: z.coerce.number().int().min(2).max(50).default(10),
   // Runtime secret that encrypts platform TOTP secrets and keys recovery-code hashes. Never stored in the database.
   ACCOUNT_MAIL_API_KEY: z.preprocess((v) => v === '' ? undefined : v, z.string().min(1).optional()),
   ACCOUNT_MAIL_FROM: z.preprocess((v) => v === '' ? undefined : v, z.email().optional()),
   ACCOUNT_MAIL_ORIGIN: z.preprocess((v) => v === '' ? undefined : v, z.url().optional()),
+  PASSWORD_RECOVERY_KEY: z.preprocess((v) => v === '' ? undefined : v, z.string().min(32).optional()),
   PLATFORM_MFA_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional())
 });
 
@@ -53,8 +77,11 @@ export interface Config {
   env: 'development' | 'test' | 'production';
   port: number;
   databaseUrl: string;
+  tenantDatabaseUrl?: string;
+  tenantDatabaseUrls?: Record<string, string>;
   databaseSsl: boolean;
   databaseDirectUrl?: string;
+  databasePoolMax: number;
   appOrigins: string[];
   publicSiteOrigin?: string;
   serveClient: boolean;
@@ -72,6 +99,8 @@ export interface Config {
   demoPassword: string | undefined;
   /** 32-byte key for platform MFA. Undefined means platform sign-in is refused with a configuration error. */
   platformMfaKey: Buffer | undefined;
+  /** Dedicated HMAC key for student/driver password recovery OTPs. Never reuses proxy or mail keys. */
+  passwordRecoveryKey?: string;
   routeBuilder?: { photonOrigin?: string; geocoderOrigin?: string; routerOrigin?: string };
   accountMail?: { apiKey: string; from: string; origin: string };
   /** undefined: not configured; null: invalid; neither state affects the core app. */
@@ -110,13 +139,17 @@ function hostOf(url: string): string | null {
  * allowed only so a production build can be smoke-tested on one machine.
  */
 export function assertProductionSettings(e: z.infer<typeof schema>, databaseSsl: boolean): void {
+  assertProductionPlaneSettings(e, databaseSsl, 'platform');
+}
+
+function assertProductionPlaneSettings(e: z.infer<typeof schema>, databaseSsl: boolean, plane: 'platform' | 'tenant'): void {
   const problems: string[] = [];
   if (!e.COOKIE_SECURE) problems.push('COOKIE_SECURE must be true (session cookies must not travel over plain HTTP)');
   // Without the shared secret the backend cannot tell a proxied request from a direct one, so every
   // student behind the proxy would share one rate-limit budget.
   if (!e.API_PROXY_SECRET) problems.push('API_PROXY_SECRET must be set (the backend cannot verify the Vercel proxy without it)');
   if (e.DEMO_PASSWORD !== undefined) problems.push('DEMO_PASSWORD must be unset in production (demo accounts are never created there)');
-  if (!e.PLATFORM_MFA_KEY) problems.push('PLATFORM_MFA_KEY must be set (platform administration cannot run without it)');
+  if (plane === 'platform' && !e.PLATFORM_MFA_KEY) problems.push('PLATFORM_MFA_KEY must be set (platform administration cannot run without it)');
   if (e.ALLOW_SIMULATED_GPS) problems.push('ALLOW_SIMULATED_GPS must be false in production (simulated positions are not real tracking)');
   const dbHost = hostOf(e.DATABASE_URL);
   if (!databaseSsl && !(dbHost && LOOPBACK.has(dbHost))) {
@@ -149,6 +182,23 @@ function analyticsExclusions(value: string | undefined): readonly number[] | und
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  return loadPlaneConfig(env, 'platform');
+}
+
+/** Explicit entrypoint for a worker with only its one tenant login. The caller
+ * must also enforce process/OS isolation; this parser fails closed on any
+ * accidentally inherited control-plane configuration. */
+export function loadTenantConfig(env: NodeJS.ProcessEnv): Config {
+  const forbidden = ['MIGRATION_DATABASE_URL', 'TENANT_DATABASE_URL', 'TENANT_DATABASE_URLS',
+    'DATABASE_DIRECT_URL', 'PLATFORM_MFA_KEY', 'PASSWORD_RECOVERY_KEY',
+    'ACCOUNT_MAIL_API_KEY', 'ACCOUNT_MAIL_FROM', 'ACCOUNT_MAIL_ORIGIN', 'DEMO_PASSWORD'];
+  if (forbidden.some(key => Boolean(env[key]))) {
+    throw new Error('Tenant worker received forbidden control-plane configuration');
+  }
+  return loadPlaneConfig(env, 'tenant');
+}
+
+function loadPlaneConfig(env: NodeJS.ProcessEnv, plane: 'platform' | 'tenant'): Config {
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
@@ -175,13 +225,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     appOrigins.find((origin) => origin === CAMPUSBUS_PRODUCTION_ORIGIN);
   const cookieSecure = production ? true : e.COOKIE_SECURE;
   const databaseSsl = e.DATABASE_SSL === 'require';
-  if (production) assertProductionSettings(e, databaseSsl);
+  if (production) assertProductionPlaneSettings(e, databaseSsl, plane);
   return {
     env: e.NODE_ENV,
     port: e.PORT,
     databaseUrl: e.DATABASE_URL,
+    tenantDatabaseUrl: e.TENANT_DATABASE_URL,
+    tenantDatabaseUrls: e.TENANT_DATABASE_URLS,
     databaseSsl,
     databaseDirectUrl: e.DATABASE_DIRECT_URL,
+    databasePoolMax: e.DATABASE_POOL_MAX,
     appOrigins,
     publicSiteOrigin: production ? publicSiteOrigin : undefined,
     serveClient: e.SERVE_CLIENT,
@@ -203,6 +256,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     simulatedGpsAllowed: !production && e.ALLOW_SIMULATED_GPS,
     demoPassword: e.DEMO_PASSWORD,
     platformMfaKey: parseMfaKey(e.PLATFORM_MFA_KEY),
+    passwordRecoveryKey: e.PASSWORD_RECOVERY_KEY,
     routeBuilder: {
       photonOrigin: routeProviderOrigin(e.ROUTE_BUILDER_PHOTON_ORIGIN, 'ROUTE_BUILDER_PHOTON_ORIGIN', production),
       geocoderOrigin: routeProviderOrigin(e.ROUTE_BUILDER_GEOCODER_ORIGIN, 'ROUTE_BUILDER_GEOCODER_ORIGIN', production),

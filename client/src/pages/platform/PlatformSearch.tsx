@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatKolkataDateTime } from '@campusbus/shared';
 import { api } from '../../lib/api';
 import type { AnalyticsRange } from '../../lib/founderAnalytics';
 import { usePlatformAuth } from '../../lib/platformAuth';
@@ -135,7 +136,7 @@ function SearchComparisons({ label, provider }: { label: string; provider: Provi
 function BacklinkCoverage() {
   return <section className="sa-search-backlinks" aria-labelledby="sa-search-backlinks">
     <h3 id="sa-search-backlinks">Backlinks &amp; referring domains</h3>
-    <p>Unavailable in this dashboard. At the last manual check, Bing returned no backlink rows and Google’s Links report was still processing. Neither means zero backlinks.</p>
+    <p>Unavailable in this dashboard. Google Search Console and Bing link reports are not fetched automatically here. Neither means zero backlinks.</p>
     <p>Scope: these are separate provider reports. DA and DR are not provided.</p>
   </section>;
 }
@@ -183,7 +184,7 @@ export function PlatformSearch({ range, revision }: { range: AnalyticsRange; rev
       <div className="sa-search-providers">{providers.map(({ key, label, result: provider, href }) => <section key={key} className="sa-search-provider" aria-labelledby={`sa-search-${key}`}>
         <h3 id={`sa-search-${key}`}>{label}</h3>
         <ProviderRetry retryAt={provider.retryAt} />
-        {provider.fetchedAt && <p>Fetched <time dateTime={provider.fetchedAt}>{provider.fetchedAt}</time>.</p>}
+        {provider.fetchedAt && <p>Fetched <time dateTime={provider.fetchedAt}>{formatKolkataDateTime(provider.fetchedAt)} IST</time>.</p>}
         {provider.coverage && <p>{provider.coverage.observedDays} reporting days, {provider.coverage.firstDay} to {provider.coverage.lastDay}.</p>}
         <p>Homepage indexing: {provider.indexing === 'indexed' ? 'Indexed' : provider.indexing === 'not_indexed' ? 'Not indexed' : 'Unverified'}.</p>
         {provider.inspection && <p>

@@ -24,7 +24,7 @@ test('a newly enabled college runs one complete four-role transport service', as
   const P = operator.page;
   const sockets: WebSocketRoute[] = [];
   // Forward the real traffic without inventing any packets; later disconnect only this student's socket.
-  await S.routeWebSocket(/socket\.io/, ws => { sockets.push(ws); ws.connectToServer(); });
+  await S.routeWebSocket(url => url.pathname === '/socket.io/', ws => { sockets.push(ws); ws.connectToServer(); });
   const busCode = 'OP-' + college.tag.slice(0, 8);
   const stop = ROUTE_A[0]!;
   const stops = [{position: 0, name: 'Test gate', ...stop}, {position: 1, name: 'Test library', ...ROUTE_A[1]!}];

@@ -104,21 +104,3 @@ export function Icon({ name, size = 22, className }: { name: IconName; size?: nu
     </svg>
   );
 }
-
-/** Yellow bus, clouds and foliage for the welcome banner. Decorative. */
-export function BannerArt() {
-  return (
-    <svg aria-hidden="true" focusable="false" viewBox="0 0 260 110" className="nb-banner-art">
-      <path d="M0 110V92c20-18 40-18 60 0 20-14 42-14 60 0 18-12 40-10 60 4 20-16 46-14 80 0v14z" fill="#B8F2A6" stroke="#000" strokeWidth="3" />
-      <path d="M22 40a10 10 0 0 1 16-6 12 12 0 0 1 22 4 8 8 0 0 1 2 16H24a8 8 0 0 1-2-14z" fill="#fff" stroke="#000" strokeWidth="3" />
-      <path d="M170 28a9 9 0 0 1 15-5 11 11 0 0 1 20 4 7 7 0 0 1 1 14h-34a7 7 0 0 1-2-13z" fill="#fff" stroke="#000" strokeWidth="3" />
-      <rect x="92" y="46" width="150" height="50" rx="10" fill="#FFDF00" stroke="#000" strokeWidth="4" />
-      <rect x="104" y="54" width="28" height="18" rx="2" fill="#fff" stroke="#000" strokeWidth="3" />
-      <rect x="138" y="54" width="28" height="18" rx="2" fill="#fff" stroke="#000" strokeWidth="3" />
-      <rect x="172" y="54" width="28" height="18" rx="2" fill="#fff" stroke="#000" strokeWidth="3" />
-      <rect x="206" y="54" width="28" height="18" rx="2" fill="#fff" stroke="#000" strokeWidth="3" />
-      <circle cx="122" cy="98" r="9" fill="#000" />
-      <circle cx="210" cy="98" r="9" fill="#000" />
-    </svg>
-  );
-}

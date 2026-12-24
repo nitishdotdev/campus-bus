@@ -1,0 +1,18 @@
+.fleet-map .fleet-cluster {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-raised);
+  color: var(--lp-ink);
+  border: 3px solid var(--color-border);
+  box-shadow: 2px 3px var(--color-border);
+  font: 800 1rem/1 system-ui, sans-serif;
+}
+.fleet-map .fleet-cluster-choice {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  margin-top: var(--space-2);
+}

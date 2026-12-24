@@ -12,7 +12,7 @@ import { useAuth } from '../../lib/auth';
 import { kolkataIsoWeekday, type AnnouncementDto } from '../../lib/studentData';
 import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
 import { Icon } from '../../components/student/Icons';
-import { LiveMap, type MapBus } from '../../components/LiveMap';
+import { confirmedMapBus, LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PanelHead, connectionText, gpsSummary, permissionText, shortEta } from '../../components/driver/DriverParts';
 
@@ -36,28 +36,31 @@ export function DriverDashboard() {
   const busName = demo && a ? demoBusName(a.busId, a.busCode) : undefined;
   const firstName = user?.fullName.split(' ')[0] ?? 'Driver';
 
-  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
+  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && (demo || (b.routeId === a.routeId && b.tripActive && b.source === d.trip?.source))) ?? null : null;
   const currentBus = d.trip && ownBus && ownBus.tripId === d.trip.id && ownBus.tripActive ? ownBus : null;
   const ownStatus: TrackingStatus = !d.trip ? 'SCHEDULED' : currentBus && live
     ? live.statusOf(currentBus) : live?.connected === false ? 'OFFLINE' : 'UNKNOWN';
-  const cursor = d.trip ? Math.max(d.trip.nextStopIndex, currentBus?.nextStopIndex ?? 0) : null;
+  const cursor = d.trip ? Math.max(d.trip.nextStopIndex, currentBus?.nextStopIndex ?? 0, demo ? 0 : d.telemetry.confirmedStopIndex ?? 0) : null;
   const dataReady = d.data !== null;
 
 
   const p = usePath();
   const stopBus = currentBus?.nextStopIndex === cursor ? currentBus : null;
   const nextStop = d.trip
-    ? stopBus?.completed ? 'Route complete' : d.stops[cursor ?? 0]?.name ?? stopBus?.nextStopName ?? (live?.loaded ? 'Unavailable' : 'Loading')
+    ? stopBus?.completed || (!demo && d.stops.length > 0 && cursor === d.stops.length) ? 'Route complete' : d.stops[cursor ?? 0]?.name ?? stopBus?.nextStopName ?? (live?.loaded ? 'Unavailable' : 'Loading')
     : 'None';
   const forecast = ownStatus === 'LIVE' && stopBus && !stopBus.completed ? stopBus.forecast : null;
   const eta = d.trip ? shortEta(forecast ? currentBus?.etaToNextStopS : null) : 'None';
 
   const mapBuses: MapBus[] = useMemo(
-    () =>
-      currentBus?.position
+    () => {
+      if (demo) return currentBus?.position
         ? [{ id: currentBus.busId, label: currentBus.busCode, lat: currentBus.position.lat, lng: currentBus.position.lng, status: ownStatus }]
-        : [],
-    [currentBus, ownStatus]
+        : [];
+      const marker = currentBus?.routeId === a?.routeId ? confirmedMapBus(currentBus, ownStatus) : null;
+      return marker ? [marker] : [];
+    },
+    [currentBus, ownStatus, demo, a?.routeId]
   );
 
   return (
@@ -99,7 +102,9 @@ export function DriverDashboard() {
       {dataReady && a && (
         <div className="nb-duty">
           <DutyPass busName={busName} status={ownStatus} cursor={cursor} nextStop={nextStop}
-            eta={forecast ? eta + ' · Low confidence' : eta} />
+            eta={forecast ? eta + (demo || forecast.confidence === 'low' ? ' · Low confidence' : ' · Medium confidence')
+              : !demo && ownStatus === 'LIVE' && stopBus?.forecastState === 'stationary' ? 'Stationary'
+              : !demo && ownStatus === 'LIVE' && stopBus?.forecastState === 'off-course' ? 'Off route' : eta} />
           <TripActions key={a.id} />
         </div>
       )}
@@ -120,7 +125,7 @@ export function DriverDashboard() {
                 Showing <strong>{route.name}</strong>. Only your assigned route is available.
               </p>}
               {live?.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
-              <LiveMap stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl />
+              <LiveMap key={demo ? undefined : a.id} stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl trackingControls={!demo} operationalTracking={!demo} />
               {demo ? (
                 <div className="nb-demo-map-note">
                   <span>{!d.trip ? 'Start a trip to see this bus move.' : currentBus?.position
@@ -242,17 +247,21 @@ function DeliveryStrip() {
   const thresholds = useThresholds();
   const blocked = ['denied', 'unsupported', 'insecure'].includes(t.permission);
   const confirmed = t.lastSuccessAgeS !== null && t.lastSuccessAgeS <= thresholds.liveMaxAgeS;
-  const receipt = !t.online ? 'Offline' : t.connection === 'offline' ? 'Unreachable'
+  const receipt = t.standby ? 'Standby' : !t.online ? 'Offline' : t.connection === 'offline' ? 'Unreachable'
     : t.connection === 'retrying' ? 'Retrying' : t.connection === 'sending' ? 'Sending'
     : confirmed ? 'Received' : t.lastSuccessAgeS !== null ? 'Stale' : 'Waiting';
-  const gps = t.permission === 'denied' ? 'Denied' : blocked ? 'Unavailable' : t.gpsFault ? 'No signal' : t.fixStale && t.fix ? 'Stale'
+  const gps = t.standby ? 'Other tab' : t.permission === 'denied' ? 'Denied' : blocked ? 'Unavailable' : t.gpsFault ? 'No signal' : t.fixStale && t.fix ? 'Stale'
     : !t.fix ? 'Waiting' : t.fix.accuracyM > thresholds.poorAccuracyM ? 'Weak' : 'Acquired';
   return (
-    <div className="nb-duty-signals">
+    <div className="nb-duty-signals driver-transmission">
+      <span className="sr-only" role="status" aria-atomic="true">
+        GPS {gps}. {t.standby ? 'This tab is on standby.' : !t.online || t.connection === 'offline'
+          ? 'Delivery interrupted.' : confirmed ? 'Server delivery confirmed.' : 'Awaiting a recent server receipt.'}
+      </span>
       <div className={gps === 'Acquired' ? 'is-confirmed' : ''}>{trip?.source === 'simulated' ? 'Simulation' : 'Device GPS'}<strong>{gps}</strong>
-        {t.fix && <span>±{Math.round(t.fix.accuracyM)} m · {t.fixAgeS}s ago</span>}</div>
+        <span>{t.fix ? `±${Math.round(t.fix.accuracyM)} m · ${t.fixAgeS}s ago` : t.standby ? 'GPS on standby' : 'No fix yet'}</span></div>
       <div className={receipt === 'Received' ? 'is-confirmed' : ''}>Server<strong>{receipt}</strong>
-        {t.lastSuccessAgeS !== null && <span>Accepted {t.lastSuccessAgeS}s ago</span>}</div>
+        <span>{t.lastSuccessAgeS !== null ? `Accepted ${t.lastSuccessAgeS}s ago` : t.standby ? 'No sends here' : 'No receipt yet'}</span></div>
     </div>
   );
 }
@@ -273,7 +282,7 @@ function RouteProgress({ stops, nextStopIndex, forecast }: {
   return (
     <section className="nb-panel nb-ops-progress" aria-labelledby="progress-heading">
       <PanelHead tone="green" icon="route" title="Stops" id="progress-heading" />
-      {forecast && <p className="nb-fineprint">Low confidence · Estimated at {formatKolkataTime(forecast.generatedAt)}</p>}
+      {forecast && <p className="nb-fineprint">{forecast.confidence === 'low' ? 'Low' : 'Medium'} confidence · Estimated at {formatKolkataTime(forecast.generatedAt)}</p>}
       <ol className="nb-timeline" aria-label="Route stops in order">
         {stops.map((stop, index) => {
           const state = nextStopIndex === null ? 'upcoming' : index < nextStopIndex ? 'passed' : index === nextStopIndex ? 'next' : 'upcoming';
@@ -301,7 +310,7 @@ function GpsAndPassengers() {
   const d = useDriver();
   const live = useLiveRoute();
   const a = d.data?.assignment ?? null;
-  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId) ?? null : null;
+  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && (demo || (b.routeId === a.routeId && b.tripActive && b.source === d.trip?.source))) ?? null : null;
   const reported = d.trip && ownBus?.tripId === d.trip.id ? ownBus.passengerCount : null;
   const t = d.telemetry;
   const thresholds = useThresholds();
@@ -330,7 +339,7 @@ function GpsAndPassengers() {
             <dt>GPS</dt>
             <dd>{d.trip ? gpsSummary(t) : 'Off until trip starts'}</dd>
             <dt>Connection</dt>
-            <dd><span role="status">{d.trip ? connectionText(t) : 'No transmission'}</span></dd>
+            <dd>{d.trip ? connectionText(t) : 'No transmission'}</dd>
             {d.trip && <>
               <dt>Server delivery</dt>
               <dd>{t.lastSuccessAgeS === null ? 'Awaiting first accepted fix' : `Last accepted ${t.lastSuccessAgeS}s ago`}</dd>
@@ -434,7 +443,7 @@ function QuickActions() {
   return (
     <section className="nb-panel nb-driver-actions" aria-labelledby="actions-heading">
       <PanelHead tone="yellow" icon="zap" title="Quick Actions" id="actions-heading" />
-      <div className="nb-tiles nb-tiles-3">
+      <div className="nb-tiles nb-tiles-2">
         <Link to={p('/driver/live-location')} className="nb-tile">
           <Icon name="navigate" size={26} />
           <span>Share Live Location</span>

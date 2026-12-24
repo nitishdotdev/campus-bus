@@ -177,3 +177,25 @@ test('a second account email link opens its own form in the same tab', async ({ 
   expect(calls).toMatchObject([{ token: first, purpose: 'verify' }, { token: second, purpose: 'reset' }]);
   expect(new URL(page.url()).hash).toBe('');
 });
+
+test('transfer requires a verified address and an explicit choice to end trips', async ({ page }) => {
+  await mockDashboard(page);
+  await page.route('**/api/super-admin/colleges?*', (route) => route.fulfill({
+    json: { items: [college, { ...college, id: 8, name: 'South College', slug: 'south', status: 'active' }], total: 2 }
+  }));
+  await page.route('**/api/super-admin/users/22/transfer', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      collegeId: 8, email: account.email, reason: 'Campus relocation', endActiveTrips: false
+    });
+    await route.fulfill({ status: 201, json: { userId: 23, revokedSessions: 1, endedTrips: 0, releasedAssignments: 1 } });
+  });
+  await page.goto('/super-admin/dashboard?view=accounts');
+  await page.getByRole('button', { name: 'Manage North Driver' }).click();
+  await page.getByRole('button', { name: 'Transfer college' }).click();
+  await page.getByLabel('Destination college').selectOption('8');
+  await page.getByLabel('Confirm verified email').fill(account.email);
+  await page.getByLabel('Reason for transfer').fill('Campus relocation');
+  await expect(page.getByLabel('End any active trips')).not.toBeChecked();
+  await page.getByRole('button', { name: 'Confirm transfer' }).click();
+  await expect(page.getByText(/North Driver transferred to South College/)).toBeVisible();
+});

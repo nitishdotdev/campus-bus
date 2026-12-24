@@ -5,10 +5,22 @@
 | Host | Production endpoint | Responsibility |
 | --- | --- | --- |
 | Vercel | https://mycampusbus.vercel.app | React/Vite SPA, static assets, SEO and the same-origin HTTP API proxy |
-| Render | https://campus-bus-klef.onrender.com | Express API, direct Socket.IO, migrations and health checks |
+| Render | https://campus-bus-klef.onrender.com | Express API, direct Socket.IO and health checks |
 | Neon | Existing PostgreSQL database behind Render | Users, sessions, fleet, trips, telemetry and short-lived socket tickets |
 
 The browser sends `/api/*` to its own Vercel origin. The Vercel routing table sends those requests to a Node function before the SPA fallback. It forwards the original browser Origin, host-only session cookie and CSRF token to Render. Vercel's response sets the browser cookie on the frontend origin. Socket.IO connects directly to Render with an authenticated single-use ticket in the Socket.IO authentication packet. The proxy never handles WebSocket traffic.
+
+## Database identities and rollout
+
+Use a fresh isolated Neon database for preview. Keep the owner login out of Render, Vercel and both runtime URLs. Take a verified backup before an approved upgrade. Rehearse the migration and restoration on an isolated database first.
+
+1. The database owner (`migration_owner`) owns all schemas and migration objects. Create a distinct plain LOGIN role for each college, and a separate platform runtime login, without role memberships, object ownership, schema creation, or elevated privileges. Use password prompts or a secret manager. Neon console-created roles may inherit administrative rights and will fail the startup check.
+2. Run `npm run db:migrate` from a trusted migration job with only the **direct** `MIGRATION_DATABASE_URL` and `DATABASE_SSL=require`. The job serializes migrations using a session advisory lock. Each file has its own transaction and a five-second lock timeout or lower.
+3. Using the same owner via a secure libpq service profile with TLS verification, execute `server/runtime-grants.sql` with the exact college ID, its distinct tenant role, and platform role. Repeat for each college after upgrades and restores. Verify that the immutable `campus_authz.runtime_identities` mapping is correct and that runtime roles cannot alter it. The grants target named objects only. Provision fresh runtime logins when replacing older broad grants.
+4. Bind `DATABASE_URL` to the platform login and `TENANT_DATABASE_URLS` to the secret JSON map of college IDs to their own distinct login URLs on the same database and host. Optional `DATABASE_DIRECT_URL` uses the platform login on its direct endpoint. Keep the aggregate runtime connection count within `DATABASE_POOL_MAX=10`, plus one direct LISTEN connection. Render starts with `npm start`, without migration credentials, and fails closed if isolated runtime workers cannot start. Keep automatic deployment off during controlled cutover. Verify `/api/ready`, sign-in, role boundaries, a trip, a socket revocation and the audit trail before traffic.
+5. A tenant login operates only through scoped views and the live projection; PostgreSQL resolves its immutable college from `session_user` and rejects a conflicting transaction context. The platform login serves authorized cross-college operations, authentication, analytics and retention. Granting platform access and issuing MFA enrollment authorizations remain separate operator operations. The Docker image runs a supervisor that uses setpriv to launch the gateway, platform and one active college worker under distinct unprivileged Linux UIDs. Each college retains its own UID across idle eviction. The supervisor checks real, effective, saved and filesystem IDs, supplementary groups, empty capability sets and no-new-privileges before accepting readiness. Workers share read-only application code. Never mount secrets or a checkout into the container. Only the supervisor receives all runtime URLs. The gateway has no SQL login. Each college receives its own restricted login and scoped broker capabilities. The platform receives no college credentials. The supervisor has no public listener. It validates all bindings before serving and retires idle workers after 60 seconds. Verify the canary in the image and readiness on Render before switching traffic.
+
+On a failed rollout, keep traffic on the last compatible version. Do not start a legacy backend against transferred memberships without checking its handling of retired logins. Do not put the owner secret back into the web service.
 
 ## Production configuration
 
@@ -23,15 +35,18 @@ Use the existing services and database. Confirm the Render GitHub repository and
 | Vercel Production | `VITE_API_BASE_URL` | Unset or empty for same-origin `/api` |
 | Vercel Production and Render | `API_PROXY_SECRET` | The same randomly generated value (at least 32 characters) |
 | Render production | `PLATFORM_MFA_KEY` | 32 random bytes, base64. Required: the server refuses to start in production without it. Set once; changing it makes existing platform authenticators unreadable. |
-| Render | Build / start | `npm ci --include=dev && npm run build:api` / `npm run db:migrate && npm start` |
+| Render production | `PASSWORD_RECOVERY_KEY` | Dedicated 32+ character random key for student/driver password-recovery OTP HMACs. Required in production when transactional email is configured (returns `503 PASSWORD_RECOVERY_NOT_CONFIGURED` if unset; never reuses `API_PROXY_SECRET` or `ACCOUNT_MAIL_API_KEY`). |
+| Render | `DATABASE_POOL_MAX` | Optional. Aggregate bounded runtime connection budget across platform and tenant workers (`2`–`50`, default `10`), excluding the dedicated platform LISTEN connection. Each worker requires at least two. Check Neon's connection budget before raising. |
+| Vercel build (optional) | `VITE_FIELD_SURVEY` | Optional (`true`/`false`, default off). Enables field stop coordinate survey controls in the College Admin route builder. |
+| Render | Build / start | Dockerfile (Node 22) / `npm start` |
 | Render | `NODE_VERSION`, `NODE_ENV` | `22.23.5`, `production` |
 | Render | `APP_ORIGINS` | `https://mycampusbus.vercel.app` |
 | Render | `COOKIE_SECURE`, `SERVE_CLIENT`, `TRUST_PROXY` | `true`, `false`, `1` |
-| Render | `DATABASE_URL`, `DATABASE_SSL` | Existing Neon connection / `require` |
+| Render | `DATABASE_URL`, `TENANT_DATABASE_URLS`, `DATABASE_SSL` | Platform login and immutable per-college login map on the same Neon endpoint / `require` |
 | Render | `ALLOW_SIMULATED_GPS`, `DEMO_PASSWORD` | `false`, unset |
 | Render | `DATABASE_DIRECT_URL` | Optional. Direct, non-pooled Neon URL for the revocation listener. Unset uses the main URL without `-pooler`. |
 | Render | `LOGIN_FAILURES_PER_ACCOUNT`, `LOGIN_FAILURES_PER_ADDRESS`, `LOGIN_WINDOW_MINUTES` | Optional. Defaults `5`, `200`, `15`. Change only with the institution's agreement. |
-| Render | Health and auto-deployment | `/api/ready`, deploy `main` after GitHub checks pass |
+| Render | Health and auto-deployment | `/api/ready`, keep auto-deployment off during rehearsed, controlled release |
 | GitHub environment `production` | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `VERCEL_TOKEN` | Existing Vercel scope, project and authorized deploy token as secrets |
 | GitHub environment `production` | `SMOKE_EMAIL`, `SMOKE_PASSWORD` | Existing designated production administrator as secrets |
 | GitHub environment `production` | `SMOKE_STUDENT_EMAIL`, `SMOKE_STUDENT_PASSWORD` | Existing active production student designated for smoke tests |
@@ -43,34 +58,27 @@ Render sets `PORT` and `RENDER_GIT_COMMIT`. The API build stamps its checkout SH
 
 Preview deployments use Preview-scoped values with their own exact frontend origin in the isolated Render service's `APP_ORIGINS`. The proxied API requires a backend and shared secret and returns a safe unavailable response for unconfigured previews. Keep Preview deployments away from the production database, and leave the preview's socket URL unset until an isolated backend exists. Local development continues using the Vite proxy.
 
-## PR #21 staging
+### Onboarding a new institution under isolated runtime
 
-Use the [protected branch alias](https://campus-bus-yjtp-git-feat-productio-96fea4-nitishsolves-projects.vercel.app) for browser sessions. Its hostname selects the exact staging WebSocket origin in the response CSP. The per-build CSP also permits only the configured socket origin. The immutable deployment URL is useful for revision metadata. For Socket.IO and CSRF, use the stable branch alias.
+A production Super Admin creates the institution in **Suspended** state, with public student enrollment closed and the status reason indicating pending isolated-runtime provisioning. This is intentional: no college user can sign in or receive real transport data before the credential boundary exists. The platform continues to boot and serve existing active institutions while the new college is staged.
 
-| Where | Setting | Value |
-| --- | --- | --- |
-| Vercel Preview, branch `feat/production-ui-ux-refinement` only | `CAMPUSBUS_BACKEND_ORIGIN`, `VITE_SOCKET_URL` | `https://campus-bus-pr21-staging.onrender.com` |
-| Vercel Preview, same branch | `VITE_API_BASE_URL` | Unset so browser HTTP remains same-origin |
-| Vercel Preview, same branch, and staging Render only | `API_PROXY_SECRET` | Matching staging-only random secret of at least 32 characters |
-| Staging Render | `APP_ORIGINS` | `https://campus-bus-yjtp-git-feat-productio-96fea4-nitishsolves-projects.vercel.app` |
-| Staging Render | `DATABASE_URL`, `DATABASE_SSL` | Standalone Neon project **CampusBus PR 21 staging** connection string / `require` |
-| Staging Render | `NODE_ENV`, `COOKIE_SECURE`, `SERVE_CLIENT`, `TRUST_PROXY`, `ALLOW_SIMULATED_GPS` | `production`, `true`, `false`, `1`, `false` |
-| Staging Render | Node, build and start | Node 22.23.5 / `npm ci --include=dev && npm run build:api` / `npm run db:migrate && npm start` |
+1. Record the newly created numeric college ID from its platform details. Keep it suspended during provisioning. Recheck the recovery snapshot and rehearse the new role on a separate database.
+2. As the distinct migration owner, provision a fresh restricted LOGIN role (no role memberships or privileged attributes) and apply `server/runtime-grants.sql` using that exact college ID, the new tenant login and existing restricted platform login. Verify owner-only immutable login binding and adversarial cross-college denial using disposable fixtures.
+3. Securely append the new college ID and tenant URL to Render's existing `TENANT_DATABASE_URLS` JSON; keep all existing mappings and owner credentials outside the API. Check the aggregate database pool budget and repeat the full lifecycle memory/ETA gate for the increased worker count before rollout. Deploy only after verification; every configured worker must attest its own PostgreSQL login and the gateway must report ready.
+4. In Super Admin, confirm the staged institution now reports runtime provisioning complete, then step up and select Reactivate. Reactivation refuses if the exact bound worker is missing. Opening public student enrollment is a separate deliberate action.
 
-On Render, manually deploy the PR commit to **campus-bus-pr21-staging**. Vercel builds the branch Preview from Git. After changing Preview variables in Vercel, rebuild the Preview. Compare the frontend `campusbus-revision` meta tag with the `X-CampusBus-Revision` header from both the direct and proxied `/api/ready`. The staged service uses test accounts and test records. The free Render instance can sleep, so wake it and get a direct ready response before running the browser checks.
-
-To roll back staging, select a previous compatible staging API deploy and promote the matching Preview deployment to the branch alias. Keep the separate staging database and exact browser origin. Before the first paired revision is verified, leave the Preview blocked rather than routing it to the production API.
+Never turn on an unbound college by direct SQL or give the runtime the migration owner's credentials.
 
 ## Ordering, backups and rollback
 
-1. Confirm provider access, scoped variables, repository/project bindings and the existing production database. Verify Neon recovery is available. Take a backup with the existing `db:backup` command using the backend-only binding. Keep the encrypted backup outside Git and use a separate target for recovery tests.
-2. Verify the release locally and in CI. Migration `003_socket_tickets.sql` creates a table and indexes and leaves the existing users, trips and telemetry intact. It can be applied before the traffic switch. The migration runner uses a PostgreSQL advisory lock and starts Render only after migrations succeed.
-3. In default native mode, enable Render's checks-gated auto-deployment. For the optional workflow-owned mode below, leave Render native deploys off. Vercel Git deploys previews and skips production `main` deploys. The GitHub workflow **Production release** (`.github/workflows/production.yml`) starts after a successful `main` CI run and only when `CAMPUSBUS_DEPLOY_ENABLED` is `true`. Before any deploy it requires that the release SHA is still the tip of `main`, that CI passed for that SHA, that the Vercel project is named `campus-bus-yjtp` and owns `mycampusbus.vercel.app`, and that Render reports the SHA ready. It then deploys to Vercel production with the Vercel CLI, checks the frontend revision meta tag and Render's `/api/ready` revision against the SHA, and runs the three-role smoke suite with every role required. Any failed gate fails the run. Keep the existing Vercel project root set to `client`. Allow files outside that root in the build so npm can resolve the shared workspace.
+1. Confirm provider access, scoped variables, repository/project bindings and the existing production database. Verify Neon recovery is available. Take a backup with the existing `db:backup` command using the direct backup operator connection. Keep the encrypted backup outside Git and use a separate target for recovery tests.
+2. Verify the release locally and in CI, including the exact login-bound and process-boundary security checks, and rehearsal recovery. Drain writes and active trips before any live migration. Apply the reviewed migrations through `045_login_bound_tenants.sql` and owner-only runtime grants before updating the service. Ensure `PASSWORD_RECOVERY_KEY` is configured on Render before cutover if transactional email is enabled. Never run the migration CLI as a Render API startup command.
+3. Keep Render native auto-deployment off. Vercel Git deploys previews and skips production `main` deploys. The GitHub workflow **Production release** (`.github/workflows/production.yml`) starts after a successful `main` CI run and only when `CAMPUSBUS_DEPLOY_ENABLED` is `true`. Before any deploy it requires that the release SHA is still the tip of `main`, that CI passed for that SHA, that the Vercel project is named `campus-bus-yjtp` and owns `mycampusbus.vercel.app`, and that Render reports the SHA ready. It then deploys to Vercel production with the Vercel CLI, checks the frontend revision meta tag and Render's `/api/ready` revision against the SHA, and runs the three-role smoke suite with every role required. Any failed gate fails the run. Keep the existing Vercel project root set to `client`. Allow files outside that root in the build so npm can resolve the shared workspace.
 
 Manual operations on `main` from the same workflow: `deploy-release` redeploys the current tip under the same gates; `verify-deployment` checks the live frontend, Render and the three roles without deploying; `diagnose-bindings` reports, without printing values, whether each smoke credential matches an active account of the expected role in the production database.
 4. Verify the frontend, proxy and direct sockets. Run the smoke command with the designated administrator, student, and driver using secure bindings. The CI integration suite covers student, driver and administrator role combinations. Validate physical-device GPS separately.
 
-If the cutover fails, restore the previous Render release with its previous origins and frontend-serving setting, and roll Vercel back to its previous deployment. Leave the additive schema migration applied. Restore production data only under the separate recovery procedure, using a verified recovery point and explicit approval for any destructive operation. See [Backup and restore](BACKUP_AND_RESTORE.md).
+If the cutover fails, first verify the prior pair supports all applied migrations and any retired memberships. Only then restore the previous Render release with its previous origins and frontend-serving setting, and roll Vercel back to its previous deployment. Keep writes paused if compatibility is uncertain. Restore production data only under the separate recovery procedure, using a verified recovery point and explicit approval for any destructive operation. See [Backup and restore](BACKUP_AND_RESTORE.md).
 
 ## Verification
 
@@ -94,7 +102,7 @@ Run the existing Playwright suites with a disposable PostgreSQL database only. B
 - **Every API call after a smoke sign-in returns `403 PASSWORD_CHANGE_REQUIRED`.** The account has a temporary password (`must_change_password` is set). Until it changes the password, the session can only call `/api/auth/me`, `/api/auth/logout` and `/api/auth/change-password`, and sockets are refused. Use a smoke account that has completed its password change.
 - **REST works but the live link pauses.** Check the browser's exact Origin, `VITE_SOCKET_URL`, the frontend CSP, and Render's migration status. WebSockets go directly to Render. The app refreshes a ticket on retry and polls REST snapshots while disconnected.
 - **Unexpected shared rate limits.** Verify the Vercel-forwarded client address and shared secret. Render ignores the forwarded client address unless that secret matches. Direct Render requests use its single trusted hop.
-- **Neon TLS or pool errors.** Keep the existing Neon connection and certificate validation enabled. The API uses up to ten connections per process. Check the provider's connection budget before increasing the pool or instance count.
+- **Neon TLS or pool errors.** Keep the existing Neon connection and certificate validation enabled. The API uses up to `DATABASE_POOL_MAX` connections per process (default `10`). Check the provider's connection budget before increasing the pool or instance count.
 
 ### Multi-college cutover
 
@@ -112,7 +120,7 @@ institutions. If a college-aware rollback is unavailable, take the API offline
 and use the tested recovery procedure or a forward fix. Restoring a prior
 database snapshot requires reconciling committed data since the backup.
 
-### Release-candidate prerequisites (see `docs/RELEASE_CHECKLIST.md`)
+### Release-candidate prerequisites (see `docs/RELEASE_ACCEPTANCE.md`)
 
 - Vercel production project: `campus-bus-yjtp` holds `API_PROXY_SECRET`, `CAMPUSBUS_BACKEND_ORIGIN` and `VITE_SOCKET_URL`. Confirm it is the production project before cutover.
 - Render service `campus-bus-klef` holds `API_PROXY_SECRET`. Values must match. Verify with the post-deploy checks.

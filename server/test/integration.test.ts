@@ -6,7 +6,8 @@ import { io as ioClient, type Socket } from 'socket.io-client';
 import pg from 'pg';
 import { ROLES, type Role } from '@campusbus/shared';
 import { loadConfig, type Config } from '../src/config.js';
-import { collegeDb, createPool } from '../src/db.js';
+import { collegeDb, collegeDbScope, createPool, openRuntimePools } from '../src/db.js';
+import { testRuntime } from './runtimeRoles.js';
 import { createApp } from '../src/app.js';
 import { attachRealtime, type LiveHub } from '../src/realtime/hub.js';
 import { migrate } from '../src/cli/migrate.js';
@@ -28,6 +29,7 @@ const PLATFORM_MFA_KEY_B64 = randomBytes(32).toString('base64');
 
 let config: Config;
 let db: ReturnType<typeof createPool>;
+let runtime: Awaited<ReturnType<typeof testRuntime>>;
 let hub: LiveHub;
 let server: Server;
 let base: string;
@@ -81,7 +83,7 @@ async function sql<T = any>(text: string, params: unknown[] = []): Promise<T[]> 
 beforeAll(async () => {
   const admin = new pg.Client({ connectionString: TEST_DB });
   await admin.connect();
-  await admin.query('DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await admin.query('DROP SCHEMA IF EXISTS campus_authz CASCADE; DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await admin.end();
   await migrate(TEST_DB, false, () => undefined);
 
@@ -96,10 +98,11 @@ beforeAll(async () => {
   });
   db = createPool(config);
   const httpServer = createServer();
-  hub = attachRealtime(httpServer, { db, allowedOrigins: config.appOrigins });
+  runtime = await testRuntime(db, TEST_DB);
+  hub = attachRealtime(httpServer, { db: runtime.db, allowedOrigins: config.appOrigins });
   const app = createApp({
     config,
-    db,
+    db: runtime.db,
     hub,
     releaseRevision,
     limits: { loginFailuresPerAccount: 5, loginPerIp: 10_000, signupPerIp: 10_000, telemetryPerMinute: 100_000, apiPerMinuteIp: 1_000_000 }
@@ -135,7 +138,57 @@ beforeAll(async () => {
 afterAll(async () => {
   await hub.close();
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  await runtime.close();
   await db.end();
+});
+
+describe('runtime database identities', () => {
+  it('refuses unsafe production bindings before a connection is made', async () => {
+    const production = { ...config, env: 'production' as const };
+    await expect(openRuntimePools(production)).rejects.toThrow('TENANT_DATABASE_URL');
+    await expect(openRuntimePools({ ...production, tenantDatabaseUrl: TEST_DB })).rejects.toThrow('distinct');
+    const cross = new URL(TEST_DB);
+    cross.username = 'tenant_other';
+    cross.pathname = '/different';
+    await expect(openRuntimePools({ ...production, tenantDatabaseUrl: cross.href })).rejects.toThrow('same database');
+  });
+
+  it('separates logins, bounds total pools, blocks re-scoping and denies base table access', async () => {
+    const scoped = collegeDb(runtime.db, 1);
+    const pool = collegeDbScope(scoped)!.pool as pg.Pool;
+    // Three one-connection slots are reserved for synthetic colleges created
+    // later in this suite; every registration must remain within total 10.
+    expect(pool.options.max! + runtime.db.options.max!).toBe(7);
+    const tenant = (await scoped.query('SELECT current_user')).rows[0].current_user;
+    const platform = (await runtime.db.query('SELECT current_user')).rows[0].current_user;
+    expect(tenant).not.toBe(platform);
+    expect(() => collegeDb(scoped, 2)).toThrow('Cannot change college scope');
+    for (const statement of [
+      'SELECT * FROM public.users',
+      'SELECT password_hash FROM users',
+      'SELECT token_hash FROM sessions',
+      'SELECT * FROM public.platform_admins',
+      'UPDATE audit_events SET action = action WHERE false',
+      'DELETE FROM public.schema_migrations WHERE false'
+    ]) await expect(scoped.query(statement)).rejects.toMatchObject({ code: '42501' });
+    for (const statement of [
+      'DELETE FROM public.platform_admins WHERE false',
+      'DELETE FROM public.schema_migrations WHERE false',
+      'DELETE FROM public.audit_events WHERE false'
+    ]) await expect(runtime.db.query(statement)).rejects.toMatchObject({ code: '42501' });
+    expect((await pool.query('SELECT college_id FROM campus_tenant.buses')).rows.every(row => Number(row.college_id) === 1)).toBe(true);
+    // An authenticated tenant's database login remains bound without a GUC;
+    // conflicting context is denied even through raw SQL, independent of HTTP.
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('campusbus.college_id','2',true)");
+      await expect(c.query('SELECT * FROM campus_tenant.buses')).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await c.query('ROLLBACK');
+      c.release();
+    }
+  });
 });
 
 describe('health and public surface', () => {
@@ -276,6 +329,13 @@ describe('authorization and CSRF', () => {
     const r = await call('POST', '/api/auth/logout', { cookie: student.cookie });
     expect(r.status).toBe(403);
     expect(r.body.error.code).toBe('CSRF_FAILED');
+  });
+  it('rejects a cross-site login even without an Origin or existing session', async () => {
+    const response = await fetch(base + '/api/auth/login', {
+      method: 'POST', headers: { 'sec-fetch-site': 'cross-site' }
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: 'FORBIDDEN_ORIGIN' } });
   });
   it('rejects cross-origin state-changing requests', async () => {
     const r = await call('POST', '/api/auth/logout', { cookie: student.cookie, csrf: student.csrf, origin: 'https://evil.example' });
@@ -1513,6 +1573,7 @@ describe('college boundaries', () => {
   it('binds a single-use enrollment to its institution and scopes reads, writes and sockets', async () => {
     const college = await db.query("INSERT INTO colleges (slug, name) VALUES ('second-test', 'Second test college') RETURNING id");
     const collegeId = Number(college.rows[0].id);
+    await runtime.provisionCollege(collegeId);
     const second = collegeDb(db, collegeId);
     await second.query("INSERT INTO users (email, full_name, role, password_hash) VALUES ('other-admin@t.test', 'Second Admin', 'admin', $1)", [await hashPassword(PASSWORD)]);
     const otherAdmin = await login('other-admin@t.test', 'admin');
@@ -2289,6 +2350,7 @@ describe('college lifecycle (Priority 2)', () => {
     const created = await call('POST', '/api/super-admin/colleges', { body: { slug: SLUG, name: 'Lifecycle college' }, cookie: platformSessionCookie, csrf: platformSessionCsrf });
     expect(created.status).toBe(201);
     collegeId = created.body.college.id;
+    await runtime.provisionCollege(collegeId);
     xaId = (await sql<{ id: number }>(
       'INSERT INTO users (email, full_name, role, password_hash, college_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
       [XA, 'LC admin', 'admin', hash, collegeId]

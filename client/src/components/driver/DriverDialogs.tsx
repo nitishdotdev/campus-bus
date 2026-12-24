@@ -3,7 +3,6 @@ import { useState, type FormEvent } from 'react';
 import { INCIDENT_LABELS, INCIDENT_TYPES, type IncidentType } from '@campusbus/shared';
 import { ApiError, api } from '../../lib/api';
 import { Dialog } from './Dialog';
-import { FeatureUnavailable } from './DriverParts';
 import { useDriver, useLiveRoute, type DialogKind } from './DriverLayout';
 
 export function DriverDialogs({ kind, onClose }: { kind: DialogKind; onClose: () => void }) {
@@ -14,20 +13,6 @@ export function DriverDialogs({ kind, onClose }: { kind: DialogKind; onClose: ()
       return <UpdateStatusDialog onClose={onClose} />;
     case 'issue':
       return <ReportIssueDialog onClose={onClose} />;
-    case 'update':
-      return (
-        <Dialog titleId="send-update-title" title="Send Update" onClose={onClose}>
-          <div className="nb-dialog-body">
-            <FeatureUnavailable
-              title="Send Update to passengers"
-              reason="Passenger messages need moderation, rate limits and recipient rules that CampusBus does not have yet, so nothing is sent from this dialog. To alert the transport office now, use Report Issue."
-            />
-            <div className="nb-dialog-actions">
-              <button type="button" className="nb-btn" onClick={onClose}>Close</button>
-            </div>
-          </div>
-        </Dialog>
-      );
   }
 }
 

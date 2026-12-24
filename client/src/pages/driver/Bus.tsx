@@ -52,7 +52,9 @@ export function DriverBusPage() {
   const a = d.data?.assignment ?? null;
   const bus = d.data?.bus ?? null;
   const busName = demo && a ? demoBusName(a.busId, a.busCode) : undefined;
-  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && (!d.trip || b.tripId === d.trip.id)) ?? null : null;
+  const ownBus = a && live ? live.buses.find((b) => b.busId === a.busId && (demo
+    ? !d.trip || b.tripId === d.trip.id
+    : b.routeId === a.routeId && (d.trip ? b.tripActive && b.tripId === d.trip.id && b.source === d.trip.source : !b.tripActive))) ?? null : null;
   const status = ownBus && live ? live.statusOf(ownBus) : null;
 
   return (
@@ -83,7 +85,7 @@ export function DriverBusPage() {
             <div className="nb-panel-body">
               <dl className="nb-kv-grid">
                 <div><dt>Bus number</dt><dd>{a.busCode}</dd></div>
-                {!demo && <div><dt>Registration</dt><dd>{NOT_AVAILABLE}</dd></div>}
+                {!demo && <div><dt>Registration</dt><dd>{ownBus?.registrationNumber ?? a.registrationNumber ?? NOT_AVAILABLE}</dd></div>}
                 {!demo && <div><dt>Vehicle type</dt><dd>{NOT_AVAILABLE}</dd></div>}
                 <div><dt>Seating capacity</dt><dd>{bus ? `${bus.capacity} seats` : NOT_AVAILABLE}</dd></div>
                 <div><dt>Assigned driver</dt><dd>{(demo ? ownBus?.driverName : null) ?? user?.fullName ?? NOT_AVAILABLE}</dd></div>

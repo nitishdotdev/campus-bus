@@ -1,8 +1,10 @@
 import { useIsDemo, usePath } from '../../lib/rolePath';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import type { TelemetrySource } from '@campusbus/shared';
+import { DEFAULT_THRESHOLDS, type FreshnessThresholds, type TelemetrySource } from '@campusbus/shared';
 import { useAuth } from '../../lib/auth';
+import { pushDialog } from '../../lib/dialogStack';
+import { readSignal, releaseReadSignal } from '../../lib/requestTimeout';
 import { ApiError, api } from '../../lib/api';
 import { ASSIGNMENT_CHANGED_EVENT, useAssignmentEvents, useLiveBuses } from '../../lib/live';
 import { useDriverTelemetry, type TelemetryState } from '../../lib/driverTelemetry';
@@ -18,7 +20,7 @@ import './driver.css';
 import { DriverPortrait } from './DriverPortrait';
 import { DriverDialogs } from './DriverDialogs';
 
-export type DialogKind = 'end' | 'status' | 'issue' | 'update';
+export type DialogKind = 'end' | 'status' | 'issue';
 
 export interface ActiveTrip {
   id: number;
@@ -29,7 +31,7 @@ export interface ActiveTrip {
 }
 
 export interface DriverAssignmentData {
-  assignment: { id: number; acknowledgedAt: string | null; busId: number; busCode: string; routeId: number; routeCode: string; routeName: string } | null;
+  assignment: { id: number; acknowledgedAt: string | null; busId: number; busCode: string; registrationNumber?: string | null; routeId: number; routeCode: string; routeName: string } | null;
   bus: { capacity: number; status: string } | null;
   route: RouteDto | null;
   activeTrip: ActiveTrip | null;
@@ -108,7 +110,7 @@ export function DriverRoot() {
   // Keeps the socket open even without a bus, so an assignment made while this page is open still arrives.
   useAssignmentEvents();
   const assignment = useApiData<DriverAssignmentData>('/api/driver/assignment');
-  const config = useApiData<{ simulatedGpsAllowed: boolean }>('/api/config');
+  const config = useApiData<{ simulatedGpsAllowed: boolean; thresholds?: FreshnessThresholds }>('/api/config');
   const { invalidate, reconcile, setData } = assignment;
   // A released or new assignment changes what this driver may do. Refetch right away, so an
   // empty result clears the trip and the GPS watcher stops sending.
@@ -116,6 +118,17 @@ export function DriverRoot() {
     window.addEventListener(ASSIGNMENT_CHANGED_EVENT, invalidate);
     return () => window.removeEventListener(ASSIGNMENT_CHANGED_EVENT, invalidate);
   }, [invalidate]);
+  // A terminal server event invalidates the current snapshot *before* any
+  // refresh completes. This also rejects a late start-trip response or GET.
+  useEffect(() => {
+    if (demo) return;
+    const revoke = () => {
+      setData(null);
+      reconcile();
+    };
+    window.addEventListener('campusbus:driver-revoked', revoke);
+    return () => window.removeEventListener('campusbus:driver-revoked', revoke);
+  }, [demo, reconcile, setData]);
   const [message, setMessage] = useState<string | null>(null);
   const operation = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -151,28 +164,60 @@ export function DriverRoot() {
     );
   }, [clearTrip, trip]);
 
+  const getGpsSequence = useCallback(async (tripId: number, leaseSignal: AbortSignal): Promise<number | null> => {
+    const signal = readSignal(leaseSignal, 8000);
+    try {
+      const result = await api<DriverAssignmentData>('GET', '/api/driver/assignment', undefined, signal);
+      if (leaseSignal.aborted) return null;
+      if (result.activeTrip?.id === tripId) return result.activeTrip.lastSeq ?? 0;
+      // A later failed refresh must not leave a closed trip on screen.
+      // clearTrip also invalidates any older assignment read still in flight.
+      clearTrip(tripId);
+      return null;
+    } catch (err) {
+      if (leaseSignal.aborted) return null;
+      if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
+        clearTrip(tripId);
+        return null;
+      }
+      // The normal telemetry ordering and bounded recovery remain available
+      // after transient read failures; an old position cannot be sent.
+      return 0;
+    } finally {
+      releaseReadSignal(signal);
+    }
+  }, [clearTrip]);
   const telemetry = useDriverTelemetry({
     trip,
     stops,
     intervalMs: aData?.telemetryIntervalMs ?? 5000,
+    poorAccuracyM: config.data?.thresholds?.poorAccuracyM ?? DEFAULT_THRESHOLDS.poorAccuracyM,
+    refreshAssignment: invalidate,
+    getGpsSequence,
     onTripEnded
   });
 
   const startTrip = useCallback(
     async (source: TelemetrySource, scheduleId?: number) => {
       if (operation.current || trip || !aData?.assignment) return;
+      if (!demo && !navigator.onLine) {
+        setMessage('Reconnect before starting your trip.');
+        return;
+      }
       const assignmentId = aData.assignment.id;
       operation.current = true;
       setBusy(true);
       setMessage(null);
       endingByDriverRef.current = false;
+      const signal = readSignal(undefined, 30_000);
       try {
-        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source: demo ? 'simulated' : source, scheduleId, assignmentId }, AbortSignal.timeout(30_000));
+        const r = await api<{ trip: ActiveTrip }>('POST', '/api/driver/trips', { source: demo ? 'simulated' : source, scheduleId, assignmentId }, signal);
         setData(previous => previous?.assignment?.id === assignmentId && !previous.activeTrip
           ? { ...previous, activeTrip: r.trip } : previous);
       } catch (err) {
         setMessage(err instanceof ApiError ? err.message : 'Could not start the trip.');
       } finally {
+        releaseReadSignal(signal);
         reconcile();
         operation.current = false;
         setBusy(false);
@@ -186,8 +231,9 @@ export function DriverRoot() {
     operation.current = true;
     setBusy(true);
     endingByDriverRef.current = true;
+    const signal = readSignal(undefined, 30_000);
     try {
-      await api('POST', `/api/driver/trips/${trip.id}/end`, {}, AbortSignal.timeout(30_000));
+      await api('POST', `/api/driver/trips/${trip.id}/end`, {}, signal);
       clearTrip(trip.id);
       setMessage('Trip ended. Location sharing has stopped.');
 
@@ -198,6 +244,7 @@ export function DriverRoot() {
       setMessage(err instanceof ApiError ? err.message : 'Could not end the trip. Try again.');
       return false;
     } finally {
+      releaseReadSignal(signal);
       operation.current = false;
       setBusy(false);
     }
@@ -267,13 +314,33 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
   const profileRef = useRef<HTMLDivElement>(null);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
 
-  function dismissMenuOnEscape(event: ReactKeyboardEvent<HTMLElement>) {
-    if (!menuOpen || event.key !== 'Escape') return;
-    event.stopPropagation();
-    setMenuOpen(false);
-    menuButtonRef.current?.focus();
-  }
+  useEffect(() => { setMenuOpen(false); setProfileOpen(false); }, [location.key]);
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1025px)');
+    const resize = () => { if (desktop.matches) setMenuOpen(false); };
+    desktop.addEventListener('change', resize);
+    return () => desktop.removeEventListener('change', resize);
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const panel = sidebarRef.current;
+    if (!panel) return;
+    const release = pushDialog({ backdrop: panel, panel, close: () => setMenuOpen(false) });
+    const outside = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return;
+      if (panel.contains(event.target) || menuButtonRef.current?.contains(event.target)) return;
+      setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      release();
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -338,7 +405,6 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
             aria-expanded={menuOpen}
             aria-controls="nb-driver-sidebar"
             onClick={() => setMenuOpen((open) => !open)}
-            onKeyDown={dismissMenuOnEscape}
           >
             <Icon name={menuOpen ? 'close' : 'menu'} size={20} />
             <span>{menuOpen ? 'Close menu' : 'Menu'}</span>
@@ -380,11 +446,11 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
         <NavLink to={p('/driver')} end><Icon name="home" />Duty</NavLink>
         <NavLink to={p('/driver/trips')}><Icon name="calendar" />Schedule</NavLink>
         <NavLink to={p('/driver/live-location')}><Icon name="navigate" />GPS</NavLink>
-        <NavLink to={p('/driver/announcements')}><Icon name="bell" />News {unreadCount > 0 && <span>{unreadCount}</span>}</NavLink>
+        <NavLink to={p('/driver/announcements')}><Icon name="bell" />News {unreadCount > 0 && <span>{unreadCount}<span className="sr-only"> unread</span></span>}</NavLink>
       </nav>}
 
       <div className="nb-body">
-        <aside id="nb-driver-sidebar" className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Driver navigation" onKeyDown={dismissMenuOnEscape}>
+        <aside id="nb-driver-sidebar" ref={sidebarRef} tabIndex={-1} className={`nb-sidebar${menuOpen ? ' open' : ''}`} aria-label="Driver navigation">
           <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <DriverPortrait className="nb-sidebar-portrait" />

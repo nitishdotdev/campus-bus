@@ -1,3 +1,5 @@
+import { parseCookie } from 'cookie';
+import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -18,6 +20,17 @@ const start = z.strictObject({ email: loginEmail.pipe(z.email()), role });
 const verify = start.extend({ code: z.string().regex(/^\d{6}$/) });
 const reset = z.strictObject({ role, newPassword: z.string().min(PASSWORD_MIN).max(PASSWORD_MAX) });
 const cookieName = 'cb_password_reset';
+// Isolated fallback strictly for local dev/test when PASSWORD_RECOVERY_KEY is unset.
+// Production fails closed with 503 rather than reusing API_PROXY_SECRET or mail provider keys.
+const devFallbackRecoveryKey = randomBytes(32).toString('hex');
+
+function requireRecoveryKey(config: Config): string {
+  if (config.passwordRecoveryKey) return config.passwordRecoveryKey;
+  if (config.env === 'production') {
+    throw fail(503, 'PASSWORD_RECOVERY_NOT_CONFIGURED', 'Password recovery is temporarily unavailable.');
+  }
+  return devFallbackRecoveryKey;
+}
 
 export function passwordRecoveryRouter(db: Db, config: Config, hub: LiveHub) {
   const router = Router();
@@ -36,7 +49,8 @@ export function passwordRecoveryRouter(db: Db, config: Config, hub: LiveHub) {
   router.post('/start', budget(20), async (req, res) => {
     const input = parseBody(start, req.body);
     const mail = requireAccountMail(config);
-    const delivery = await issueRecovery(db, config.apiProxySecret ?? mail.apiKey, input.email, input.role);
+    const key = requireRecoveryKey(config);
+    const delivery = await issueRecovery(db, key, input.email, input.role);
     res.clearCookie(cookieName, cookie);
     // Deliberately respond before making an external request so provider latency and failures do
     // not reveal whether an account exists. All callers get the same response and timer.
@@ -47,8 +61,9 @@ export function passwordRecoveryRouter(db: Db, config: Config, hub: LiveHub) {
   });
   router.post('/verify', budget(50), async (req, res) => {
     const input = parseBody(verify, req.body);
-    const mail = requireAccountMail(config);
-    const token = await verifyRecovery(db, config.apiProxySecret ?? mail.apiKey, input.email, input.role, input.code);
+    requireAccountMail(config);
+    const key = requireRecoveryKey(config);
+    const token = await verifyRecovery(db, key, input.email, input.role, input.code);
     if (!token) throw fail(400, 'INVALID_RECOVERY_CODE', 'That code is invalid or expired. Check it or request a new code.');
     res.cookie(cookieName, token, { ...cookie, maxAge: RESET_TTL_MS });
     res.status(204).end();
@@ -56,7 +71,7 @@ export function passwordRecoveryRouter(db: Db, config: Config, hub: LiveHub) {
   router.post('/reset', budget(20), async (req, res) => {
     const input = parseBody(reset, req.body);
     const mail = requireAccountMail(config);
-    const token: unknown = req.cookies?.[cookieName];
+    const token: unknown = parseCookie(req.headers.cookie ?? '')[cookieName];
     if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
       throw fail(400, 'INVALID_RESET_AUTHORIZATION', 'Your reset session has expired. Request a new code.');
     }

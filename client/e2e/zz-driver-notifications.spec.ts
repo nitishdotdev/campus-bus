@@ -45,7 +45,7 @@ test('driver notifications appear live, survive being offline, and can be marked
   const admin = await newContext(browser);
   let allowSocket = true;
   let driverSocket: WebSocketRoute | undefined;
-  await driver.page.routeWebSocket(/socket\.io/, (ws) => {
+  await driver.page.routeWebSocket(url => url.pathname === '/socket.io/', (ws) => {
     if (!allowSocket) { ws.close(); return; }
     driverSocket = ws;
     ws.connectToServer();

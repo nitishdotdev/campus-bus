@@ -1,3 +1,4 @@
+import { parseCookie } from 'cookie';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -252,7 +253,7 @@ export function authRouter(deps: { db: Db; config: Config; hub: LiveHub; limits:
   });
 
   router.post('/logout', requireSession(), async (req, res) => {
-    const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
+    const token = parseCookie(req.headers.cookie ?? '')[SESSION_COOKIE];
     if (token) await revokeSessionByToken(db, token);
     hub.disconnectSession(req.user!.sessionTokenHash);
     clearSessionCookie(res, config.cookieSecure);

@@ -55,15 +55,24 @@ export interface CollegeInput {
   name: string;
 }
 
-/** Creates an active college. Slugs are unique and cannot be reused, even after archival. */
-export async function createCollege(db: Queryable, input: CollegeInput, actorId: number): Promise<CollegeRow> {
+export const TENANT_PROVISIONING_REASON = 'Awaiting operator provisioning of its isolated database runtime.';
+
+/** Isolated production creates suspended, invitation-closed institutions until
+ * an operator has provisioned the exact immutable tenant login and worker.
+ * Development/legacy fixtures retain active creation. Slugs are never reused. */
+export async function createCollege(db: Queryable, input: CollegeInput, actorId: number, options: { requiresProvisioning?: boolean } = {}): Promise<CollegeRow> {
   return withTransaction(db, async (c) => {
     try {
       const { rows } = await c.query<CollegeRow>(
-        `INSERT INTO colleges (slug, name) VALUES ($1, $2) RETURNING ${COLLEGE_COLUMNS}`,
-        [input.slug, input.name]
+        options.requiresProvisioning
+          ? `INSERT INTO colleges (slug, name, status, public_student_enrollment, status_reason, suspended_at)
+              VALUES ($1, $2, 'suspended', false, $3, now()) RETURNING ${COLLEGE_COLUMNS}`
+          : `INSERT INTO colleges (slug, name) VALUES ($1, $2) RETURNING ${COLLEGE_COLUMNS}`,
+        options.requiresProvisioning ? [input.slug, input.name, TENANT_PROVISIONING_REASON] : [input.slug, input.name]
       );
-      await auditPlatform(c, actorId, 'college.created', 'college', rows[0]!.id, { slug: input.slug });
+      await auditPlatform(c, actorId, 'college.created', 'college', rows[0]!.id, options.requiresProvisioning
+        ? { slug: input.slug, to: 'suspended', reason: TENANT_PROVISIONING_REASON, provisioningRequired: true }
+        : { slug: input.slug });
       return rows[0]!;
     } catch (err) {
       if ((err as { code?: string }).code === '23505') throw fail(409, 'SLUG_TAKEN', 'A college with this address already exists.');
@@ -101,7 +110,7 @@ export async function transitionCollege(
   collegeId: number,
   action: LifecycleAction,
   actorId: number,
-  options: { reason?: string; endActiveTrips?: boolean; acknowledgeOpenIncidents?: boolean }
+  options: { reason?: string; endActiveTrips?: boolean; acknowledgeOpenIncidents?: boolean; runtimeCollegeBindings?: ReadonlySet<number> }
 ): Promise<LifecycleResult> {
   const rule = TRANSITIONS[action];
   return withTransaction(db, async (c: PoolClient) => {
@@ -109,6 +118,11 @@ export async function transitionCollege(
     if (!current) throw fail(404, 'NOT_FOUND', 'College not found.');
     if (!rule.from.includes(current.status)) {
       throw fail(409, 'INVALID_TRANSITION', `This college is ${current.status}, so it cannot be ${action}d.`, { from: current.status, action });
+    }
+
+    if (rule.to === 'active' && options.runtimeCollegeBindings && !options.runtimeCollegeBindings.has(collegeId)) {
+      throw fail(409, 'COLLEGE_RUNTIME_PROVISIONING_REQUIRED',
+        'This college needs an operator-provisioned isolated database runtime before activation. No access has been enabled.');
     }
 
     let endedTrips = 0;
@@ -225,7 +239,7 @@ export async function listColleges(db: Queryable, query: CollegeListQuery) {
   params.push(query.limit, query.offset);
   const { rows } = await db.query<CollegeRow & { member_count: number; bus_count: number; active_trips: number; total: number }>(
     `SELECT c.id, c.slug, c.name, c.status, c.public_student_enrollment, c.status_reason, c.status_changed_at, c.suspended_at, c.archived_at, c.created_at,
-            (SELECT count(*)::int FROM users u WHERE u.college_id = c.id) AS member_count,
+            (SELECT count(*)::int FROM users u WHERE u.college_id = c.id AND u.membership_ended_at IS NULL) AS member_count,
             (SELECT count(*)::int FROM buses b WHERE b.college_id = c.id AND b.archived_at IS NULL) AS bus_count,
             (SELECT count(*)::int FROM trips t WHERE t.college_id = c.id AND t.status = 'active') AS active_trips,
             count(*) OVER ()::int AS total
@@ -266,10 +280,10 @@ export async function collegeDetail(db: Queryable, collegeId: number) {
   const [counts, history] = await Promise.all([
     db.query<{ members: number; admins: number; drivers: number; students: number; buses: number; routes: number; active_trips: number; open_incidents: number }>(
       `SELECT
-         (SELECT count(*)::int FROM users WHERE college_id = $1) AS members,
-         (SELECT count(*)::int FROM users WHERE college_id = $1 AND role = 'admin') AS admins,
-         (SELECT count(*)::int FROM users WHERE college_id = $1 AND role = 'driver') AS drivers,
-         (SELECT count(*)::int FROM users WHERE college_id = $1 AND role = 'student') AS students,
+         (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND college_id = $1) AS members,
+         (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND college_id = $1 AND role = 'admin') AS admins,
+         (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND college_id = $1 AND role = 'driver') AS drivers,
+         (SELECT count(*)::int FROM users WHERE membership_ended_at IS NULL AND college_id = $1 AND role = 'student') AS students,
          (SELECT count(*)::int FROM buses WHERE college_id = $1 AND archived_at IS NULL) AS buses,
          (SELECT count(*)::int FROM routes WHERE college_id = $1) AS routes,
          (SELECT count(*)::int FROM trips WHERE college_id = $1 AND status = 'active') AS active_trips,

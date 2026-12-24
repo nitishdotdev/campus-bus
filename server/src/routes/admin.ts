@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import rateLimit from 'express-rate-limit';
 import { createRouteRequest, placeQuery, reverseQuery, previewRequest, RouteBuilderProvider } from '../services/routeBuilder.js';
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { ACCOUNT_STATUSES, INCIDENT_TYPES } from '@campusbus/shared';
 import type { Config } from '../config.js';
@@ -12,7 +12,7 @@ import { audit } from '../lib/audit.js';
 import { fail, idParam, page, pagination, parseBody, trimmed } from '../lib/http.js';
 import { generateTemporaryPassword, hashPassword, PASSWORD_MAX, PASSWORD_MIN } from '../lib/passwords.js';
 import { randomToken, sha256, revokeAllUserSessions, revokeUserSessions } from '../lib/sessions.js';
-import { observeMeaningfulActivity } from '../services/meaningfulActivity.js';
+import { observeMeaningfulActivity, type ActivityFeature } from '../services/meaningfulActivity.js';
 import { requireAuth } from '../middleware/auth.js';
 import { countRoutes, getRoute, listRoutes } from '../services/catalog.js';
 import { recordDriverNotification } from '../services/driverNotifications.js';
@@ -57,7 +57,7 @@ const schemas = {
   }),
 };
 
-export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Router {
+export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub; activity?: (req: Request, feature: ActivityFeature) => Promise<void> | undefined }): Router {
   const { db: pool, hub, config } = deps;
   const router = Router();
   router.use(requireAuth('admin'));
@@ -118,9 +118,12 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   // ---- Fleet overview ----------------------------------------------------
   router.get('/fleet', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
-    const rows = await fleetRows(db);
     const now = Date.now();
-    const openIncidents = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM incidents WHERE status = 'open'");
+    const { rows, openIncidents } = await withTransaction(db, async (c) => {
+      const fleet = await fleetRows(c);
+      const inc = await c.query<{ n: number }>("SELECT count(*)::int AS n FROM incidents WHERE status = 'open'");
+      return { rows: fleet, openIncidents: inc.rows[0]?.n ?? 0 };
+    });
     res.json({
       buses: rows.map((r) => ({
         ...toBusLive(r, now, config.thresholds),
@@ -128,7 +131,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
         capacity: r.capacity,
         driverName: r.driver_name
       })),
-      openIncidents: openIncidents.rows[0]?.n ?? 0,
+      openIncidents,
       activeTrips: rows.filter((r) => r.trip_active).length,
       serverTime: new Date(now).toISOString()
     });
@@ -139,23 +142,25 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   // numbers match the management pages. Active trips counts trips still open.
   router.get('/stats', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
-    const { rows } = await db.query<{ buses: number; active_buses: number; routes: number; drivers: number; assigned_drivers: number; unassigned_drivers: number; users: number; active_trips: number; open_incidents: number }>(
-      `SELECT (SELECT count(*)::int FROM buses WHERE archived_at IS NULL)                          AS buses,
-              (SELECT count(*)::int FROM buses WHERE status = 'active' AND archived_at IS NULL) AS active_buses,
-              (SELECT count(*)::int FROM assignments WHERE active) AS assigned_drivers,
-              (SELECT count(*)::int FROM users u WHERE u.role = 'driver' AND u.status = 'active'
-                AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.driver_id = u.id AND a.active)) AS unassigned_drivers,
-              (SELECT count(*)::int FROM incidents WHERE status = 'open') AS open_incidents,
-              (SELECT count(*)::int FROM routes)                         AS routes,
-              (SELECT count(*)::int FROM users WHERE role = 'driver')    AS drivers,
-              (SELECT count(*)::int FROM users)                          AS users,
-              (SELECT count(*)::int FROM trips WHERE status = 'active')  AS active_trips`
-    );
-    const counts = rows[0]!;
+    const { counts, fleetSetup } = await withTransaction(db, async (c) => {
+      const { rows } = await c.query<{ buses: number; active_buses: number; routes: number; drivers: number; assigned_drivers: number; unassigned_drivers: number; users: number; active_trips: number; open_incidents: number }>(
+        `SELECT (SELECT count(*)::int FROM buses WHERE archived_at IS NULL)                          AS buses,
+                (SELECT count(*)::int FROM buses WHERE status = 'active' AND archived_at IS NULL) AS active_buses,
+                (SELECT count(*)::int FROM assignments WHERE active) AS assigned_drivers,
+                (SELECT count(*)::int FROM users u WHERE u.role = 'driver' AND u.status = 'active'
+                  AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.driver_id = u.id AND a.active)) AS unassigned_drivers,
+                (SELECT count(*)::int FROM incidents WHERE status = 'open') AS open_incidents,
+                (SELECT count(*)::int FROM routes)                         AS routes,
+                (SELECT count(*)::int FROM users WHERE role = 'driver' AND email IS NOT NULL) AS drivers,
+                (SELECT count(*)::int FROM users WHERE email IS NOT NULL) AS users,
+                (SELECT count(*)::int FROM trips WHERE status = 'active')  AS active_trips`
+      );
+      return { counts: rows[0]!, fleetSetup: await fleetSetupSummary(c) };
+    });
     res.json({
       buses: counts.buses,
       activeBuses: counts.active_buses,
-      fleetSetup: await fleetSetupSummary(db),
+      fleetSetup,
       assignedDrivers: counts.assigned_drivers,
       unassignedDrivers: counts.unassigned_drivers,
       openIncidents: counts.open_incidents,
@@ -192,15 +197,16 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
   router.get('/reports', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
     const { days } = parseBody(schemas.reportsQuery, req.query);
-    // One clock read for the window boundary, so every query below shares the same start.
-    const { rows: [clock] } = await db.query<{ generatedAt: Date; windowStart: Date }>(
-      `SELECT now() AS "generatedAt",
-              (((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1))::timestamp AT TIME ZONE 'Asia/Kolkata') AS "windowStart"`,
-      [days]
-    );
-    const since = clock!.windowStart;
-    const [fleet, trips, byDay, routes, drivers, incidents, announcements, telemetry] = await Promise.all([
-      db.query<{
+    // Run all 8 queries sequentially inside one tenant-scoped transaction so a report
+    // occupies 1 pool connection instead of 8 and sees a single consistent snapshot.
+    const { clock, fleet, trips, byDay, routes, drivers, incidents, announcements, telemetry } = await withTransaction(db, async (c) => {
+      const { rows: [clk] } = await c.query<{ generatedAt: Date; windowStart: Date }>(
+        `SELECT now() AS "generatedAt",
+                (((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1))::timestamp AT TIME ZONE 'Asia/Kolkata') AS "windowStart"`,
+        [days]
+      );
+      const since = clk!.windowStart;
+      const fleetRes = await c.query<{
         totalBuses: number; activeBuses: number; disabledBuses: number;
         busesWithFixInWindow: number; busesOnTripNow: number; gpsAvailabilityPct: number | null;
       }>(
@@ -213,8 +219,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
                       / NULLIF(count(*) FILTER (WHERE b.status = 'active'), 0), 1)::float8 AS "gpsAvailabilityPct"
            FROM (SELECT * FROM buses WHERE archived_at IS NULL) b LEFT JOIN bus_live l ON l.bus_id = b.id`,
         [since, config.thresholds.staleAfterS]
-      ),
-      db.query<{
+      );
+      const tripsRes = await c.query<{
         active: number; ended: number; startedInWindow: number; completedInWindow: number;
         averageCompletedMinutes: number | null;
       }>(
@@ -226,8 +232,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
                        FILTER (WHERE status = 'ended' AND ended_at >= $1::timestamptz))::numeric, 1)::float8 AS "averageCompletedMinutes"
            FROM trips`,
         [since]
-      ),
-      db.query<{ day: string; started: number; ended: number }>(
+      );
+      const byDayRes = await c.query<{ day: string; started: number; ended: number }>(
         `WITH days AS (
            SELECT ($1::timestamptz AT TIME ZONE 'Asia/Kolkata')::date + g AS day
              FROM generate_series(0, $2::int - 1) AS g
@@ -248,8 +254,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
            LEFT JOIN ended ON ended.day = days.day
           ORDER BY days.day`,
         [since, days]
-      ),
-      db.query<{
+      );
+      const routesRes = await c.query<{
         routeId: number; routeCode: string; routeName: string; status: string;
         tripsInWindow: number; completedTripsInWindow: number; activeAssignments: number;
       }>(
@@ -269,8 +275,8 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
            ) a ON a.route_id = r.id
           ORDER BY r.code, r.id`,
         [since]
-      ),
-      db.query<{
+      );
+      const driversRes = await c.query<{
         driverId: number; fullName: string; status: string; tripsInWindow: number; lastTripStartedAt: Date | null;
       }>(
         `SELECT u.id AS "driverId", u.full_name AS "fullName", u.status,
@@ -286,26 +292,31 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
           WHERE u.role = 'driver'
           ORDER BY u.full_name, u.id`,
         [since]
-      ),
-      db.query<{ type: string; open: number; resolved: number; inWindow: number }>(
+      );
+      const incidentsRes = await c.query<{ type: string; open: number; resolved: number; inWindow: number }>(
         `SELECT type,
                 count(*) FILTER (WHERE status = 'open')::int AS "open",
                 count(*) FILTER (WHERE status = 'resolved')::int AS "resolved",
                 count(*) FILTER (WHERE created_at >= $1::timestamptz)::int AS "inWindow"
            FROM incidents GROUP BY type`,
         [since]
-      ),
-      db.query<{ published: number; unpublished: number; createdInWindow: number }>(
+      );
+      const announcementsRes = await c.query<{ published: number; unpublished: number; createdInWindow: number }>(
         `SELECT count(*) FILTER (WHERE published AND archived_at IS NULL)::int AS "published",
                 count(*) FILTER (WHERE NOT published AND archived_at IS NULL)::int AS "unpublished",
                 count(*) FILTER (WHERE created_at >= $1::timestamptz)::int AS "createdInWindow"
            FROM announcements`,
         [since]
-      ),
-      db.query<{ n: number }>(
+      );
+      const telemetryRes = await c.query<{ n: number }>(
         "SELECT count(*)::int AS n FROM telemetry_samples WHERE received_at >= now() - interval '24 hours'"
-      )
-    ]);
+      );
+      return {
+        clock: clk!, fleet: fleetRes, trips: tripsRes, byDay: byDayRes,
+        routes: routesRes, drivers: driversRes, incidents: incidentsRes,
+        announcements: announcementsRes, telemetry: telemetryRes
+      };
+    });
 
     const fleetRow = fleet.rows[0]!;
     const tripRow = trips.rows[0]!;
@@ -364,7 +375,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
          LEFT JOIN assignments a ON a.driver_id = u.id AND a.active
          LEFT JOIN buses b ON b.id = a.bus_id
          LEFT JOIN routes r ON r.id = a.route_id
-        WHERE ($1::text IS NULL OR u.role = $1) AND ($2::text IS NULL OR u.status = $2)
+        WHERE u.email IS NOT NULL AND ($1::text IS NULL OR u.role = $1) AND ($2::text IS NULL OR u.status = $2)
           AND ($3::text IS NULL OR u.full_name ILIKE $3 OR u.email ILIKE $3)
         ORDER BY u.role, u.full_name, u.id LIMIT $4 OFFSET $5`,
       [role, status, pattern, limit, offset]
@@ -417,11 +428,11 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
       if (body.status === 'disabled') {
         const target = await c.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [id]);
         if (!target.rowCount) throw fail(404, 'NOT_FOUND', 'User not found.');
-        const grant = await c.query('SELECT 1 FROM public.platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [id]);
+        const grant = await c.query('SELECT 1 FROM protected_accounts WHERE user_id = $1', [id]);
         if (grant.rowCount) throw fail(409, 'PLATFORM_ADMIN_PROTECTED', 'This account holds platform access and cannot be disabled from a college dashboard.');
       }
       const u = await c.query<{ id: number; email: string; full_name: string; role: string; status: string }>(
-        `UPDATE users SET status = $2, updated_at = now() WHERE id = $1
+        `UPDATE users SET status = $2, updated_at = now() WHERE id = $1 AND email IS NOT NULL
          RETURNING id, email, full_name, role, status`,
         [id, body.status]
       );
@@ -476,7 +487,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     const passwordHash = await hashPassword(temporaryPassword);
     const target = await withTransaction(db, async (c) => {
       const t = await c.query<{ id: number; role: string; full_name: string }>(
-        'SELECT id, role, full_name FROM users WHERE id = $1 FOR UPDATE',
+        'SELECT id, role, full_name FROM users WHERE id = $1 AND email IS NOT NULL FOR UPDATE',
         [id]
       );
       const row = t.rows[0];
@@ -815,7 +826,7 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub }): Rou
     }
     await publishBuses(req.user!.collegeId, changes);
     hub.notifyUser(body.driverId, 'assignment:assigned', { busId: body.busId, routeId: body.routeId });
-    void observeMeaningfulActivity(pool, config, req.user!, 'assignment_created');
+    if (deps.activity) void deps.activity(req, 'assignment_created'); else void observeMeaningfulActivity(pool, config, req.user!, 'assignment_created');
     res.status(201).json({ assignmentId: created.id });
   });
 

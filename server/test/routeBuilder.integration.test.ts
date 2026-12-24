@@ -54,7 +54,7 @@ beforeAll(async () => {
   const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: dbUrl, APP_ORIGINS: origin,
     ROUTE_BUILDER_GEOCODER_ORIGIN: providerOrigin, ROUTE_BUILDER_ROUTER_ORIGIN: providerOrigin });
   db = createPool(config);
-  await db.query('DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await db.query('DROP SCHEMA IF EXISTS campus_authz CASCADE; DROP SCHEMA IF EXISTS campus_tenant CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await migrate(dbUrl, false, () => undefined);
   hub = attachRealtime(api, { db, allowedOrigins: [origin] });
   api.on('request', createApp({ config, db, hub }));

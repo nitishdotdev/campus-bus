@@ -1,12 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 // Guards against the retired frontend hostname returning to active configuration.
 // Historical records keep their original references: test reports, audit findings, and this file.
 const OBSOLETE_HOST = ['ccampusbus', 'vercel', 'app'].join('.');
-const obsoleteHostPattern = new RegExp(OBSOLETE_HOST.replace(/\./g, '\\.'), 'i');
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 const HISTORICAL_FILES = new Set([
@@ -26,16 +25,23 @@ describe('canonical production domain', () => {
     for (const file of trackedFiles()) {
       if (HISTORICAL_FILES.has(file)) continue;
       const full = fileURLToPath(new URL(file, `file://${repoRoot}`));
-      let stats;
+      let fd;
       try {
-        stats = statSync(full);
-      } catch {
-        continue; // deleted in the working tree
+        fd = openSync(full, 'r');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw error;
       }
-      if (!stats.isFile() || stats.size > 2_000_000) continue;
-      const text = readFileSync(full, 'utf8');
+      let text;
+      try {
+        const stats = fstatSync(fd);
+        if (!stats.isFile() || stats.size > 2_000_000) continue;
+        text = readFileSync(fd, 'utf8');
+      } finally {
+        closeSync(fd);
+      }
       if (text.includes('\u0000')) continue; // binary
-      if (obsoleteHostPattern.test(text)) offenders.push(file);
+      if (text.toLowerCase().includes(OBSOLETE_HOST)) offenders.push(file);
     }
     expect(offenders).toEqual([]);
   });

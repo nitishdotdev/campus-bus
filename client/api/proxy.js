@@ -2,7 +2,7 @@ import { isIP } from 'node:net';
 
 const MAX_BODY = 16 * 1024;
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS']);
-const REQUEST_HEADERS = ['accept', 'content-type', 'cookie', 'origin', 'x-csrf-token'];
+const REQUEST_HEADERS = ['accept', 'content-type', 'cookie', 'origin', 'sec-fetch-site', 'x-csrf-token'];
 const RESPONSE_HEADERS = ['content-type', 'retry-after', 'ratelimit', 'ratelimit-policy', 'x-content-type-options', 'x-campusbus-revision', 'x-request-id'];
 
 // Render's free instances sleep when idle and take longer than 25 seconds to wake, so a 25-second wait
@@ -103,7 +103,9 @@ export default async function proxy(req, res) {
     const backend = new URL(process.env.CAMPUSBUS_BACKEND_ORIGIN ?? '');
     // A preview must never inherit production's API or forward its cookies there.
     if (process.env.VERCEL_ENV === 'preview' &&
-        backend.origin !== 'https://campus-bus-isolated-release-preview.onrender.com') {
+        backend.origin !== (process.env.VERCEL_GIT_COMMIT_REF === 'release/campusbus-prod-readiness'
+        ? 'https://campusbus-pr92-ghaziabad.onrender.com'
+        : 'https://campus-bus-isolated-release-preview.onrender.com')) {
       return sendError(res, 503, 'BACKEND_UNAVAILABLE', 'The isolated preview backend is not configured.');
     }
     const secret = process.env.API_PROXY_SECRET;

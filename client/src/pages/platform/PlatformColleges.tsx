@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../../lib/api';
 import {
   platformApi,
@@ -12,6 +12,7 @@ import { usePlatformAuth } from '../../lib/platformAuth';
 import { Modal } from '../../components/platform/Modal';
 import { ReauthDialog } from '../../components/platform/ReauthDialog';
 import { useGuard, type Pending } from '../../lib/platformGuard';
+import { actionLabel } from './PlatformAccounts';
 
 const PAGE_SIZE = 20;
 const STATUS_LABEL: Record<CollegeStatus, string> = { active: 'Active', suspended: 'Suspended', archived: 'Archived' };
@@ -21,6 +22,8 @@ const ACTION_LABEL: Record<LifecycleAction, string> = {
   archive: 'Archive',
   unarchive: 'Unarchive'
 };
+type CreatedCollege = Pick<CollegeItem, 'id' | 'slug' | 'name' | 'status' | 'statusReason' | 'runtimeProvisioned' | 'createdAt'>;
+
 const ACTIONS_BY_STATUS: Record<CollegeStatus, LifecycleAction[]> = {
   active: ['suspend', 'archive'],
   suspended: ['reactivate', 'archive'],
@@ -38,6 +41,7 @@ export function CollegesSection() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
+  const [createdNotice, setCreatedNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const guard = useGuard(setPending);
@@ -72,7 +76,7 @@ export function CollegesSection() {
   return (
     <section aria-labelledby="sa-colleges-title" className="sa-colleges">
       <div className="sa-section-head">
-        <h2 id="sa-colleges-title">Colleges</h2>
+        <h1 id="sa-colleges-title">Colleges</h1>
         <button type="button" className="btn btn-primary" onClick={() => setCreating((v) => !v)} aria-expanded={creating}>
           {creating ? 'Close new college' : 'New college'}
         </button>
@@ -81,9 +85,18 @@ export function CollegesSection() {
       {creating && (
         <CreateCollegeForm
           guard={guard}
-          onCreated={() => { setCreating(false); setReloadKey((k) => k + 1); }}
+          onCreated={(college) => {
+            setCreating(false);
+            setCreatedNotice(college.status === 'suspended'
+              ? `${college.name} created with access suspended. ${college.statusReason ?? 'Awaiting operator provisioning.'}`
+              : `${college.name} created.`);
+            setStatus(''); setSearch(''); setQuery(''); setOffset(0);
+            setReloadKey((k) => k + 1);
+          }}
         />
       )}
+
+      {createdNotice && <p className="alert" role="status">{createdNotice}</p>}
 
       <div className="sa-toolbar">
         <form onSubmit={applySearch} className="sa-search" role="search">
@@ -159,7 +172,7 @@ export function CollegesSection() {
   );
 }
 
-function CreateCollegeForm({ guard, onCreated }: { guard: ReturnType<typeof useGuard>; onCreated: () => void }) {
+function CreateCollegeForm({ guard, onCreated }: { guard: ReturnType<typeof useGuard>; onCreated: (college: CreatedCollege) => void }) {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -170,8 +183,8 @@ function CreateCollegeForm({ guard, onCreated }: { guard: ReturnType<typeof useG
     setBusy(true);
     setError(null);
     await guard(async () => {
-      await platformApi.createCollege({ name: name.trim(), slug: slug.trim() });
-      onCreated();
+      const result = await platformApi.createCollege({ name: name.trim(), slug: slug.trim() });
+      onCreated(result.college);
     }, (message) => setError(message));
     setBusy(false);
   }
@@ -203,6 +216,7 @@ function CollegeDialog({
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const { reportError } = usePlatformAuth();
   const [detail, setDetail] = useState<CollegeDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -213,15 +227,16 @@ function CollegeDialog({
   const [ackIncidents, setAckIncidents] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    const d = await platformApi.college(collegeId);
-    setDetail(d);
-    return d;
-  }, [collegeId]);
-
   useEffect(() => {
-    load().catch((err: unknown) => setError(err instanceof ApiError ? err.message : 'College details could not be loaded.'));
-  }, [load]);
+    let active = true;
+    platformApi.college(collegeId)
+      .then((d) => { if (active) setDetail(d); })
+      .catch((err: unknown) => {
+        if (!active || reportError(err)) return;
+        setError(err instanceof ApiError ? err.message : 'College details could not be loaded.');
+      });
+    return () => { active = false; };
+  }, [collegeId, reportError]);
 
   async function run(action: LifecycleAction) {
     const body: LifecycleBody = { action };
@@ -301,6 +316,9 @@ function CollegeDialog({
               : <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => setConfirmOpen(true)}>Open public enrollment</button>)}
 
           <h3>Actions</h3>
+          {college.runtimeProvisioned === false && college.status === 'suspended' && (
+            <p className="alert alert-warn" role="note">Access stays suspended until the operator provisions and verifies this college's isolated runtime. Reactivation becomes available after that deployment.</p>
+          )}
           <div className="sa-actions">
             {ACTIONS_BY_STATUS[college.status].map((action) => {
               const closes = action === 'suspend' || action === 'archive';
@@ -309,7 +327,7 @@ function CollegeDialog({
                   key={action}
                   type="button"
                   className={`btn${closes ? ' btn-danger' : ' btn-primary'}`}
-                  disabled={busy}
+                  disabled={busy || (action === 'reactivate' && college.runtimeProvisioned === false)}
                   aria-expanded={closes ? form === action : undefined}
                   onClick={() => (closes ? setForm(form === action ? null : action) : void run(action))}
                 >
@@ -367,7 +385,7 @@ function CollegeDialog({
             <ol className="sa-history">
               {detail.history.map((h, i) => (
                 <li key={`${h.at}-${i}`}>
-                  <code>{h.action}</code> <span className="muted">{new Date(h.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>
+                  <strong>{actionLabel(h.action)}</strong> <span className="muted">{new Date(h.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>
                   {h.reason && <span> · {h.reason}</span>}
                 </li>
               ))}
