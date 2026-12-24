@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { parseCookie } from 'cookie';
-import { announceRuntimeReady } from './runtimeProcessIsolation.js';
+import { announceRuntimeReady, verifyWorkerIdentity } from './runtimeProcessIsolation.js';
 import { createRuntimeAuthBroker, runtimeAuthBrokerClient } from './runtimeAuthBroker.js';
 import type { PrivateEndpoint } from './realtime/runtimeSocket.js';
 
@@ -26,6 +26,11 @@ const listen=async(server:Server,p:number,host='127.0.0.1')=>{
   await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(p,host,resolve);});
 };
 async function main() {
+  verifyWorkerIdentity(Number(process.argv[3]));
+  // EOF also arrives when the supervisor exits unexpectedly.
+  process.stdin.once('end',()=>void shutdown(0));
+  process.stdin.once('error',()=>void shutdown(1));
+  process.stdin.resume();
   const releaseRevision=required('CB_RUNTIME_REVISION');
   if(!/^[a-f0-9]{40}$/.test(releaseRevision))throw new Error('Invalid release revision');
   const plane=process.argv[2];
