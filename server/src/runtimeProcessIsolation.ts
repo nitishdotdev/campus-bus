@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { openSync, closeSync, realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 export type RuntimePlane = 'gateway' | 'platform' | 'tenant';
@@ -41,17 +41,24 @@ export function isolatedRuntimeInvocation(repositoryRoot:string, plane:RuntimePl
   return {root:realpathSync(repositoryRoot), executable:'/usr/bin/setpriv', args};
 }
 
-export function verifyWorkerIdentity(pid:number, uid:number) {
-  const status=readFileSync(`/proc/${pid}/status`,'utf8');
-  const field=(key:string)=>status.split('\n').find(line=>line.startsWith(key+':'))?.split(':')[1]?.trim();
-  for(const key of ['Uid','Gid']) {
-    const values=field(key)?.split(/\s+/);
-    if(values?.length!==4 || values.some(id=>Number(id)!==uid)) throw new Error('Unexpected worker identity');
+// setpriv exits before exec if clearing groups, dropping the bounding set
+// or setting no-new-privileges fails. Verify the resulting IDs by syscall.
+// Some providers deliberately hide other processes' /proc status fields.
+export function verifyWorkerIdentity(uid:number) {
+  if (!Number.isSafeInteger(uid) || uid<20001 || uid>60000 ||
+      process.getuid?.()!==uid || process.geteuid?.()!==uid ||
+      process.getgid?.()!==uid || process.getegid?.()!==uid ||
+      !process.getgroups?.().every(group=>group===uid)) {
+    throw new Error('Unexpected worker identity');
   }
-  if(uid<20001 || field('Groups')!=='' || field('NoNewPrivs')!=='1' ||
-    ['CapEff','CapPrm','CapBnd','CapInh','CapAmb'].some(key=>!/^0+$/.test(field(key)??''))) {
-    throw new Error('Unexpected worker privileges');
+  // Probe permission only. Never read the supervisor's environment.
+  try {
+    closeSync(openSync(`/proc/${process.ppid}/environ`,'r'));
+  } catch(error) {
+    if (['EACCES','EPERM','ENOENT'].includes((error as NodeJS.ErrnoException).code??'')) return;
+    throw error;
   }
+  throw new Error('Supervisor credentials accessible to worker');
 }
 
 export function startIsolatedWorker(opts: {
@@ -59,21 +66,21 @@ export function startIsolatedWorker(opts: {
   workerUid: number;
 }): Promise<{child:ChildProcess;ready:Ready}> {
   const {root,executable,args:prefix}=isolatedRuntimeInvocation(opts.repositoryRoot,opts.plane,opts.workerUid);
-  const args=[...prefix,'/app/server/dist/isolatedRuntimeWorker.js',opts.plane];
-  const child = spawn(executable,args,{cwd:root,env:isolatedWorkerEnv(opts.plane,opts.env),stdio:opts.plane==='gateway'?['ignore','pipe','pipe','ipc']:['ignore','pipe','pipe']});
+  const args=[...prefix,'/app/server/dist/isolatedRuntimeWorker.js',opts.plane,String(opts.workerUid)];
+  const child = spawn(executable,args,{cwd:root,env:isolatedWorkerEnv(opts.plane,opts.env),stdio:opts.plane==='gateway'?['pipe','pipe','pipe','ipc']:['pipe','pipe','pipe']});
   child.stderr?.resume(); // No child error or connection string is emitted to provider logs.
   return new Promise((resolve,reject) => {
-    const done = (error: Error) => { clearTimeout(timer); child.kill('SIGTERM'); reject(error); };
+    const done = (error: Error) => { clearTimeout(timer); child.stdin?.end(); reject(error); };
     const timer = setTimeout(()=>done(new Error('Isolated worker did not become ready')),20_000);
-    child.once('error',()=>done(new Error('Could not launch isolated runtime worker')));
+    child.on('error',()=>done(new Error('Could not launch isolated runtime worker')));
     child.once('exit',()=>done(new Error('Isolated runtime worker exited')));
     createInterface({input:child.stdout!}).on('line',line=>{
-      const match=/^CB_RUNTIME_READY (\d+)$/.exec(line);
+      const match=/^CB_RUNTIME_READY (\d+) (\d+)$/.exec(line);
       if(!match)return;
       const port=Number(match[1]);
       try {
         if (!child.pid || !Number.isInteger(port)||port<1||port>65535) throw new Error();
-        verifyWorkerIdentity(child.pid,opts.workerUid);
+        if(Number(match[2])!==opts.workerUid)throw new Error();
       } catch {
         done(new Error('Worker failed identity verification'));
         return;
@@ -86,5 +93,5 @@ export function startIsolatedWorker(opts: {
 
 export function announceRuntimeReady(port:number) {
   if (!Number.isInteger(port)||port<1||port>65535) throw new Error('Invalid runtime worker port');
-  console.log(`CB_RUNTIME_READY ${port}`);
+  console.log(`CB_RUNTIME_READY ${port} ${process.getuid!()}`);
 }

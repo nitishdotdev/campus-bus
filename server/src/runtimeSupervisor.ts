@@ -96,8 +96,8 @@ export async function startIsolatedRuntime():Promise<void> {
   const stop=async(code:number)=>{
     if(stopping)return;stopping=true;
     for(const r of reservations) if(r.server.listening)r.server.close();
-    for(const c of children)c.kill('SIGTERM');
-    const timer=setTimeout(()=>{for(const c of children)c.kill('SIGKILL');process.exit(code);},5000);
+    for(const c of children)c.stdin?.end();
+    const timer=setTimeout(()=>{process.exit(code);},5000);
     timer.unref();
     await Promise.all([...children].map(c=>c.exitCode!==null||c.signalCode!==null?Promise.resolve():new Promise<void>(resolve=>c.once('exit',()=>resolve()))));
     clearTimeout(timer);process.exit(code);
@@ -107,13 +107,16 @@ export async function startIsolatedRuntime():Promise<void> {
   const launch=async(plane:RuntimePlane,env:Record<string,string>,ports:Reservation[],expected:number,workerUid:number)=>{
     for(const r of ports)if(r.server.listening)await release(r);
     if(stopping)throw new Error('Runtime stopping');
-    const result=await startIsolatedWorker({plane,repositoryRoot,env,workerUid});
+    const result=await startIsolatedWorker({plane,repositoryRoot,env,workerUid}).catch(error=>{
+      void stop(1);
+      throw error;
+    });
     children.add(result.child);
     result.child.once('exit',()=>{
       children.delete(result.child);
       if(!retiring.delete(result.child)&&!stopping)void stop(1);
     });
-    if(stopping)result.child.kill('SIGTERM');
+    if(stopping)result.child.stdin?.end();
     if(result.ready.port!==expected||result.child.exitCode!==null||result.child.signalCode!==null)throw new Error('Worker failed runtime readiness');
     return result.child;
   };
@@ -142,9 +145,9 @@ export async function startIsolatedRuntime():Promise<void> {
       return async()=>{
         retiring.add(child);
         await new Promise<void>(resolve=>{
-          const timer=setTimeout(()=>child.kill('SIGKILL'),5000);
+          const timer=setTimeout(()=>void stop(1),5000);
           child.once('exit',()=>{clearTimeout(timer);resolve();});
-          child.kill('SIGTERM');
+          child.stdin?.end();
         });
       };
     });
