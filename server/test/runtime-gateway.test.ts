@@ -42,6 +42,15 @@ describe('credential-free fixed HTTP runtime gateway',()=>{
     const ready=await hit('/api/ready');expect(ready.status).toBe(200);expect(ready.headers.get('x-campusbus-revision')).toBe(revision);
     expect((await hit('/api/config',undefined,'GET','invalid')).status).toBe(503);
   });
+  it('returns JSON 404 for unknown API roots without consulting the auth broker',async()=>{
+    const before=routeCalls;
+    for(const token of [undefined,tokenA]){
+      const response=await hit('/api/unknown-resource',token);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({error:{code:'NOT_FOUND'}});
+    }
+    expect(routeCalls).toBe(before);
+  });
   it('routes tenant data solely by broker-derived identity, not requested college',async()=>{
     expect(await (await hit('/api/routes?collegeId=2',tokenA)).json()).toEqual({id:'A',path:'/api/routes?collegeId=2'});
     expect(await (await hit('/api/routes',tokenB)).json()).toEqual({id:'B',path:'/api/routes'});

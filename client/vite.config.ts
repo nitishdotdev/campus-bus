@@ -19,7 +19,8 @@ export default defineConfig(({ command, mode }) => {
         : 'https://campus-bus-isolated-release-preview.onrender.com')) {
     throw new Error('Preview sockets require the isolated CampusBus preview service.');
   }
-  const releaseRevision = env.VITE_RELEASE_REVISION || (preview ? process.env.VERCEL_GIT_COMMIT_SHA : undefined);
+  // Git deployments supply the SHA directly. CLI deployments pass it as a build variable.
+  const releaseRevision = env.VITE_RELEASE_REVISION || process.env.VERCEL_GIT_COMMIT_SHA;
   const apiBase = env.VITE_API_BASE_URL;
   if (releaseRevision && !/^[a-f0-9]{40}$/.test(releaseRevision)) {
     throw new Error('VITE_RELEASE_REVISION must be a full Git commit SHA.');
