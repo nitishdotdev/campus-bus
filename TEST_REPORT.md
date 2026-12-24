@@ -1142,3 +1142,5 @@ Local Docker, Node 22.23.5 and disposable PostgreSQL 16. The synthetic isolation
 Local suite during implementation passed 59 shared, 653 backend, 42 script and 51 client tests. The final queue change passed 32 targeted tests. Build, typecheck, lint, both audits and the 45-table local recovery drill passed. Hosted and physical-device checks remain separate.
 
 The original local Chromium run passed 246 tests and lost one trace during concurrent cleanup. The unchanged test passed separately. PR 92 CI passed all three browsers. Render rejected cross-UID signaling during the initial rollout. With CAP_KILL removed in a local Docker container, the revised worker startup and pipe shutdown passed the isolation probe and full two-college workflow fixture including all four roles and WebSockets.
+
+Render port handoff — A connected idle probe prevented net.Server.close from returning in a local reproduction. Closing probes on accept passed the regression test and all 28 targeted isolation and queue checks. The Docker two-college workflow passed with CAP_KILL removed. Render readiness still requires hosted confirmation.

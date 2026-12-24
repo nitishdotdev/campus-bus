@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isolatedWorkerEnv, type RuntimePlane } from '../src/runtimeProcessIsolation.js';
-import { supervisorSettings } from '../src/runtimeSupervisor.js';
+import { once } from 'node:events';
+import { connect } from 'node:net';
+import { reserveWorkerPort, supervisorSettings } from '../src/runtimeSupervisor.js';
 
 const platform='postgres://platform:fixture@127.0.0.1:1/none';
 const tenantA='postgres://tenant_a:fixture@127.0.0.1:1/none';
@@ -62,3 +64,18 @@ describe('production supervisor rejects unsafe configuration before opening any 
     expect(()=>supervisorSettings({...env,[name!]:value})).toThrow();
   });
 });
+
+it('hands off a reserved port even when a scanner leaves its socket open',async()=>{
+  const {server,port}=await reserveWorkerPort();
+  const probe=connect(port,'127.0.0.1');
+  try {
+    await once(probe,'connect');
+    const closed=once(server,'close');
+    server.close();
+    await closed;
+    expect(server.listening).toBe(false);
+  } finally {
+    probe.destroy();
+    if(server.listening)server.close();
+  }
+},3000);
