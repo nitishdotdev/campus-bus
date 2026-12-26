@@ -1,8 +1,11 @@
+import { Icon } from '../../components/student/Icons';
+import { useIsDemo } from '../../lib/rolePath';
 import { useState } from 'react';
 import { formatKolkataDateTime } from '@campusbus/shared';
 import { useStudent } from '../../components/student/StudentLayout';
 
 export function StudentAnnouncementsPage() {
+  const demo = useIsDemo();
   const { announcements, announcementsError, unreadCount, isRead, markRead } = useStudent();
   const [filter, setFilter] = useState('all');
   const visible = announcements?.filter(item => filter === 'all' ||
@@ -14,7 +17,7 @@ export function StudentAnnouncementsPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="announcements-title" className="nb-page-title">Announcements</h1>
-          <p>Stay updated with the latest transport notices and important information.</p>
+          {!demo && <p>Stay updated with the latest transport notices and important information.</p>}
         </div>
         {unreadCount > 0 && (
           <button type="button" className="nb-btn" onClick={() => markRead(unreadIds)}>
@@ -27,7 +30,7 @@ export function StudentAnnouncementsPage() {
         {(['all', 'unread', 'alerts'] as const).map(value =>
           <button type="button" className="nb-btn" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
             {{ all: 'All updates', unread: 'Unread', alerts: 'Alerts' }[value]}
-            {announcements && value !== 'all' && ` (${value === 'alerts' ? announcements.filter(a => a.severity === 'alert').length : unreadCount})`}
+            {!demo && announcements && value !== 'all' && ` (${value === 'alerts' ? announcements.filter(a => a.severity === 'alert').length : unreadCount})`}
           </button>)}
       </div>
       {announcements && <span className="sr-only" role="status">{visible?.length} announcements shown</span>}
@@ -42,6 +45,7 @@ export function StudentAnnouncementsPage() {
           return (
             <li key={a.id} className={`nb-card nb-announcement${a.severity === 'alert' ? ' nb-card-alert' : ''}${read ? '' : ' unread'}`}>
               <div className="nb-announcement-head">
+                {!demo && <Icon name={a.severity === 'alert' ? 'alert' : 'megaphone'} />}
                 <h2 className="nb-card-title">
                   {a.title}
                   {!read && <span className="sr-only"> (unread)</span>}

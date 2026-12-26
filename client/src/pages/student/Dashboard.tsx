@@ -151,6 +151,7 @@ export function StudentDashboard() {
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>}
       {routes !== null && routeList.length === 0 && <p className="nb-empty">No active routes are open to students yet.</p>}
 
+      <div className={isDemo ? "nb-demo-ticket-wrap" : "nb-live-area"}>
       {!isDemo && tracking}
       <section className="nb-journey-ticket" aria-labelledby="my-bus-heading">
         <div className="nb-journey-route">
@@ -198,6 +199,7 @@ export function StudentDashboard() {
             : 'View service times'}</span>
         </Link>
       </section>
+      </div>
       <ServiceNoticeList service={service} routeId={routeId} />
       {isDemo && tracking}
 
@@ -528,7 +530,43 @@ function TrackedBusPanel({
   const currentStop = !isDemo && selected && statusOf(selected) === 'LIVE' && selected.tripActive
     ? route.stops.find(stop => stop.position === selected.atStopPosition) : undefined;
   const forecast = selected?.forecast?.stops.find(stop => stop.position === boarding?.position);
+  const timeline = selected && (
+    <>
+      <div className="nb-stop-progress">
+        <h3>Route stop timeline</h3>
+        {selected.tripActive && route.stops.length > 0 && <>
+          <span>{Math.min(selected.nextStopIndex, route.stops.length)} / {route.stops.length} {isDemo ? 'passed' : 'reached'}</span>
+          <progress aria-label={isDemo ? 'Stops passed' : 'Stops reached'} max={route.stops.length} value={selected.nextStopIndex} />
+        </>}
+      </div>
+      {!isDemo && selected.forecast && <p className="nb-muted">Estimated at {formatKolkataTime(selected.forecast.generatedAt)} IST · Distances follow straight lines between stops.</p>}
+      <ol className="nb-trip-route">
+        {route.stops.map((stop) => {
+          const here = currentStop?.position === stop.position;
+          const lastReached = !isDemo && selected.tripActive && !selected.completed && statusOf(selected) !== 'LIVE'
+            && stop.position === selected.nextStopIndex - 1;
+          const passed = !here && !lastReached && selected.tripActive && selected.tripId !== null && stop.position < selected.nextStopIndex;
+          const approaching = !passed && selected.tripActive && stop.position === selected.nextStopIndex
+            && statusOf(selected) === 'LIVE' && selected.position
+            && (isDemo ? haversineMeters(stop, selected.position) <= 500 : (selected.forecast?.stops[0]?.remainingM ?? Infinity) <= 500);
+          const prediction = statusOf(selected) === 'LIVE' ? selected.forecast?.stops.find((s) => s.position === stop.position) : undefined;
+          return <li key={stop.position} aria-current={currentStop ? here ? 'step' : undefined : selected.tripActive && stop.position === selected.nextStopIndex ? 'step' : undefined}
+            className={passed ? 'nb-passed' : undefined}>
+            <div>{stop.name}{stop.id === boardingStopId && <strong className="nb-boarding-label">Your boarding stop</strong>}</div>
+            <span>{here ? 'At stop' : lastReached ? 'Last reached' : passed ? 'Passed' : approaching ? 'Approaching' : !selected.tripActive ? 'Scheduled' : stop.position === selected.nextStopIndex ? 'Next' : 'Upcoming'}</span>
+            {!isDemo && !passed && !lastReached && !here && selected.tripActive && !prediction && <small>{stopArrival(selected, statusOf(selected), stop.position)}</small>}
+            {!passed && !here && (!isDemo || stop.position !== selected.nextStopIndex) && prediction?.position === stop.position && <small>
+              <time dateTime={prediction.arrivalAt}>{formatKolkataTime(prediction.arrivalAt)}</time> · {isDemo ? <>{arrivalLabel(prediction.etaS)} ±{Math.ceil(prediction.uncertaintyS / 60)} min</> : <>{arrivalRange(prediction)} · {forecastDetail(selected, prediction)}</>} · {prediction.remainingM < 1000 ? `${Math.round(prediction.remainingM)} m` : `${(prediction.remainingM / 1000).toFixed(1)} km`}
+            </small>}</li>;
+        })}
+      </ol>
+      <Link className="nb-btn nb-btn-yellow nb-btn-wide" to={p(`/student/routes/${route.id}`)}>
+        View Full Route <span aria-hidden="true">→</span>
+      </Link>
+    </>
+  );
   return (
+    <>
     <section className="nb-panel nb-tracked" aria-labelledby="tracked-heading">
       <header className="nb-panel-head nb-yellow">
         <Icon name="bus" />
@@ -543,7 +581,7 @@ function TrackedBusPanel({
           </div>
           {!selected.position && (
             <p className="nb-alert nb-alert-warn" role="status">
-              Live location is unavailable for this bus. Its route is shown below. No position or ETA is estimated.
+              Live location is unavailable for this bus. The map shows its route. No position or ETA is estimated.
             </p>
           )}
           <div className="nb-tracked-head">
@@ -591,40 +629,12 @@ function TrackedBusPanel({
           {selected.tripActive && selected.tripId && statusOf(selected) === 'LIVE' && (
             <Link className="nb-btn" to={p(`/student/chat?trip=${selected.tripId}`)}>Open Bus Chat</Link>
           )}
-          <div className="nb-stop-progress">
-            <h3>Route stop timeline</h3>
-            {selected.tripActive && route.stops.length > 0 && <>
-              <span>{Math.min(selected.nextStopIndex, route.stops.length)} / {route.stops.length} {isDemo ? 'passed' : 'reached'}</span>
-              <progress aria-label={isDemo ? 'Stops passed' : 'Stops reached'} max={route.stops.length} value={selected.nextStopIndex} />
-            </>}
-          </div>
-          {!isDemo && selected.forecast && <p className="nb-muted">Estimated at {formatKolkataTime(selected.forecast.generatedAt)} IST · Distances follow straight lines between stops.</p>}
-          <ol className="nb-trip-route">
-            {route.stops.map((stop) => {
-              const here = currentStop?.position === stop.position;
-              const lastReached = !isDemo && selected.tripActive && !selected.completed && statusOf(selected) !== 'LIVE'
-                && stop.position === selected.nextStopIndex - 1;
-              const passed = !here && !lastReached && selected.tripActive && selected.tripId !== null && stop.position < selected.nextStopIndex;
-              const approaching = !passed && selected.tripActive && stop.position === selected.nextStopIndex
-                && statusOf(selected) === 'LIVE' && selected.position
-                && (isDemo ? haversineMeters(stop, selected.position) <= 500 : (selected.forecast?.stops[0]?.remainingM ?? Infinity) <= 500);
-              const prediction = statusOf(selected) === 'LIVE' ? selected.forecast?.stops.find((s) => s.position === stop.position) : undefined;
-              return <li key={stop.position} aria-current={currentStop ? here ? 'step' : undefined : selected.tripActive && stop.position === selected.nextStopIndex ? 'step' : undefined}
-                className={passed ? 'nb-passed' : undefined}>
-                <div>{stop.name}{stop.id === boardingStopId && <strong className="nb-boarding-label">Your boarding stop</strong>}</div>
-                <span>{here ? 'At stop' : lastReached ? 'Last reached' : passed ? 'Passed' : approaching ? 'Approaching' : !selected.tripActive ? 'Scheduled' : stop.position === selected.nextStopIndex ? 'Next' : 'Upcoming'}</span>
-                {!isDemo && !passed && !lastReached && !here && selected.tripActive && !prediction && <small>{stopArrival(selected, statusOf(selected), stop.position)}</small>}
-                {!passed && !here && (!isDemo || stop.position !== selected.nextStopIndex) && prediction?.position === stop.position && <small>
-                  <time dateTime={prediction.arrivalAt}>{formatKolkataTime(prediction.arrivalAt)}</time> · {isDemo ? <>{arrivalLabel(prediction.etaS)} ±{Math.ceil(prediction.uncertaintyS / 60)} min</> : <>{arrivalRange(prediction)} · {forecastDetail(selected, prediction)}</>} · {prediction.remainingM < 1000 ? `${Math.round(prediction.remainingM)} m` : `${(prediction.remainingM / 1000).toFixed(1)} km`}
-                </small>}</li>;
-            })}
-          </ol>
-          <Link className="nb-btn nb-btn-yellow nb-btn-wide" to={p(`/student/routes/${route.id}`)}>
-            View Full Route <span aria-hidden="true">→</span>
-          </Link>
+          {isDemo && timeline}
         </div>
       )}
     </section>
+    {!isDemo && timeline && <section className="nb-card nb-progress-card" aria-label="Route progress">{timeline}</section>}
+    </>
   );
 }
 

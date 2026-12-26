@@ -253,11 +253,16 @@ function BusCard({ bus: b, stops, boarding, destination, isSaved, busSaved, onTo
           <p className="nb-bus-card-route">{b.routeName}</p>
         </div>
         <StatusBadge status={b.status} />
+        {!isDemo && <button type="button" className="nb-btn" aria-label={`Save bus ${b.busCode} on this browser`} aria-pressed={busSaved} onClick={onToggleBus}>
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 3h12v18l-6-4-6 4z" stroke="currentColor" strokeWidth="2" fill={busSaved ? 'currentColor' : 'none'} />
+          </svg>
+        </button>}
       </div>
 
       <p className="nb-bus-next">
         {nextName ? <>Next stop: <strong>{nextName}</strong></> : b.completed && b.tripActive ? 'Route complete' : 'No next stop yet'}
-        {nextName && <span className="nb-bus-eta"> · ETA {etaLabel(b, b.status)}</span>}
+        {nextName && <span className="nb-bus-eta"> · ETA {isDemo ? etaLabel(b, b.status) : stopArrival(b, b.status)}</span>}
       </p>
       {pickup && <p className="nb-pickup"><strong>{pickup.name}</strong>
         {!isDemo ? stopArrival(b, b.status, pickup.position) : pickup.position < nextIndex || (b.tripActive && b.completed) ? 'Already passed' : prediction
@@ -311,9 +316,6 @@ function BusCard({ bus: b, stops, boarding, destination, isSaved, busSaved, onTo
         )}
       </details>
       <div className="nb-card-actions">
-        {!isDemo && <button type="button" className="nb-btn" aria-label={`Save bus ${b.busCode} on this browser`} aria-pressed={busSaved} onClick={onToggleBus}>
-          <span aria-hidden="true">{busSaved ? '✓ ' : ''}</span>Save bus
-        </button>}
         {b.tripActive && b.status === 'LIVE' && b.tripId && (
           <Link className="nb-btn" to={p(`/student/chat?trip=${b.tripId}`)}>Open Bus Chat</Link>
         )}

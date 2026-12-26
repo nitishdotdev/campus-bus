@@ -55,7 +55,7 @@
 .rider .nb-journey .nb-journey-ticket { border: var(--nb-border); box-shadow: var(--nb-card-shadow); }
 @container (min-width: 850px) {
   .rider .nb-journey .nb-dash-grid { grid-template-columns: minmax(0,2.4fr) minmax(320px,1fr); gap: 16px; }
-  .rider .nb-journey .nb-map-panel { top: 76px; }
+  .rider .nb-journey .live-map { height: clamp(350px, 43cqi, 560px); }
   .rider .nb-journey .nb-journey-ticket { grid-template-columns: minmax(0,2.4fr) minmax(320px,1fr); }
 }
 
@@ -89,11 +89,15 @@
 }
 
 /* Timetable */
+.rider .nb-timetable-labels { display: none; }
+.rider .nb-schedule-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.rider .nb-schedule-filters .nb-toolbar-filters { flex-basis: 100%; }
+.rider .nb-main .nb-schedule-filters .nb-bus-filter-toggle { margin: 0; }
 .rider .nb-next-service, .rider .nb-conversation-head {
   display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
   padding: 14px; border: var(--nb-border); border-radius: var(--nb-radius);
 }
-.rider .nb-next-service strong { font-size: 1.2rem; }
+
 .rider .nb-next-service a { margin-inline-start: auto; }
 .rider .nb-main .nb-schedule-grid { gap: 8px; }
 .rider .nb-main .nb-schedule-card p { margin: 0; }
@@ -102,13 +106,15 @@
 .rider .nb-direction:empty { display: none; }
 @container (min-width: 760px) {
   .rider .nb-main .nb-schedule-grid { gap: 0; border: var(--nb-border); border-radius: var(--nb-radius); }
-  .rider .nb-main .nb-schedule-card {
-    display: grid; grid-template-columns: 1fr 1.3fr .6fr auto;
+  .rider .nb-main :is(.nb-schedule-card, .nb-timetable-labels) {
+    display: grid; grid-template-columns: 1fr 2fr 1fr 1fr 9rem;
     align-items: center; padding: 6px 16px; border: none; border-radius: var(--nb-radius); box-shadow: none;
   }
   .rider .nb-main .nb-schedule-card + li { border-top: var(--rule); border-top-left-radius: 0; border-top-right-radius: 0; }
   .rider .nb-main .nb-schedule-card p:not(.nb-schedule-time), .rider .nb-schedule-card details[open] { grid-column: 1/-1; }
-  .rider .nb-schedule-card details:not([open]) { grid-column: 4; grid-row: 1; }
+  .rider .nb-main .nb-timetable-labels { font-weight: 800; background: var(--nb-cream); padding-block: 12px; }
+  .rider .nb-main .nb-direction { grid-column: 4; }
+  .rider .nb-schedule-card details:not([open]) { grid-column: 5; grid-row: 1; }
 }
 
 /* Trip chat */
@@ -144,3 +150,97 @@
   .rider .nb-ride-settings > div:first-child { grid-column: 1/-1; }
   .rider .nb-main .nb-ride-settings .nb-form-panel:nth-of-type(even) { grid-column: 2; grid-row: auto; }
 }
+
+.nb-demo-ticket-wrap { display: contents; }
+.rider .nb-live-area { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); }
+@container (min-width: 850px) {
+  .rider .nb-live-area:has(.nb-map-panel) {
+    grid-template-columns: minmax(0,2.4fr) minmax(320px,1fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+  .rider .nb-live-area:has(.nb-map-panel) .nb-dash-grid { display: contents; }
+  .rider .nb-live-area .nb-map-panel { grid-row: 1/3; }
+  .rider .nb-live-area:has(.nb-map-panel) .nb-journey-ticket { grid-template-columns: minmax(0,1fr); }
+  .rider .nb-live-area .nb-journey-schedule { border: none; border-top: var(--rule); border-radius: 0; }
+  .rider .nb-live-area .nb-journey-route { padding: 14px; gap: 10px; }
+}
+.rider .nb-main :is(.nb-announcement-head, .nb-form-panel .nb-panel-head) > svg {
+  background: var(--nb-yellow); color: #111; border-radius: 7px; padding: 5px; width: 34px; height: 34px;
+}
+.rider .nb-announcement-head { align-items: center; justify-content: start; }
+.rider .nb-announcement-head h2 { flex: 1 1 12rem; }
+.rider .nb-main .nb-announcement-foot button { border: 2px solid; border-radius: 6px; padding-inline: 12px; }
+.rider .nb-next-service { font-weight: 750; }
+.rider .nb-main .nb-bus-filter-toggle { border: var(--nb-border); border-radius: 7px; padding-inline: 12px; }
+.rider .nb-main .nb-bus-search .nb-toolbar-filters { background: transparent; border: none; padding: 0; }
+.rider .nb-main .nb-bus-search .nb-toolbar-filters:not([hidden]) { gap: 8px; }
+.rider .nb-main .nb-bus-search .nb-bus-filter-toggle[aria-expanded=true] { margin-bottom: 8px; }
+.rider .nb-main .nb-form-panel[aria-labelledby=theme-heading] .nb-fieldset { display: flex; flex-wrap: wrap; gap: 12px; }
+.rider .nb-main .nb-ride-settings .nb-form-panel:has(#account-heading) { align-self: stretch; }
+.rider .nb-main .nb-ride-settings .nb-privacy { align-self: start; }
+.rider .nb-main .nb-schedule-time strong { font-size: 1rem; }
+@container (min-width: 850px) {
+  .rider .nb-main [aria-label="Filter schedules"] .nb-toolbar-filters:not([hidden]) {
+    display: grid; grid-template-columns: repeat(3,minmax(0,1fr));
+  }
+  .rider .nb-main [aria-label="Filter schedules"] div > .nb-toolbar-filters:not([hidden]) {
+    grid-template-columns: repeat(4,minmax(0,1fr)) auto;
+  }
+}
+
+.rider .nb-main .nb-bus-card-head .nb-btn { padding: 8px; min-width: 44px; box-shadow: none; }
+.rider .nb-main .nb-bus-card-head .nb-btn[aria-pressed=false] { background: transparent; color: inherit; border: none; }
+.rider .nb-main .nb-card .nb-route-strip { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.rider .nb-route-strip span:first-of-type { flex: 1 1 100px; text-align: center; border-top: var(--nb-border); padding-top: 6px; }
+.rider .nb-route-strip span:last-child { display: flex; gap: 8px; align-items: center; flex: 1 1 13rem; }
+.rider .nb-route-strip svg { flex: none; }
+.rider .nb-progress-card .nb-stop-progress { margin: 0; }
+.rider .nb-progress-card .nb-btn { align-self: start; width: fit-content; margin-top: 0; }
+.rider .nb-header .nb-count { background: var(--nb-yellow); color: #111; }
+@container (min-width: 850px) {
+  .rider .nb-live-area .nb-progress-card { grid-column: 1; grid-row: 3; }
+  .rider .nb-live-area:has(.nb-map-panel) .nb-journey-ticket { grid-column: 2; grid-row: 2/4; }
+  .rider .nb-live-area .nb-map-panel { position: static; }
+  .rider .nb-live-area .nb-tracked { grid-column: 2; grid-row: 1; }
+  .rider .nb-main .nb-progress-card .nb-trip-route {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+    row-gap: 16px;
+    margin-top: 12px;
+  }
+  .rider .nb-progress-card .nb-trip-route li {
+    margin: 0; border-left: 0; border-top: var(--nb-border); padding: 12px 6px 0;
+    flex-direction: column; align-items: start; flex-wrap: nowrap;
+  }
+  .rider .nb-progress-card .nb-trip-route li::before { top: -8px; left: 6px; }
+  .rider .nb-progress-card .nb-trip-route li > span { margin: 0; }
+  .rider .nb-progress-card .nb-trip-route li > small { flex-basis: auto; }
+}
+@container (max-width: 540px) {
+  .rider .nb-main .nb-card .nb-route-strip { display: grid; gap: 8px; }
+  .rider .nb-route-strip span:first-of-type { text-align: start; border: none; border-left: var(--nb-border); padding: 6px 12px; }
+}
+
+@media (max-width: 1024px) {
+  .nb.rider .nb-header .nb-bell { display: grid; width: 44px; height: 44px; border: none; background: transparent; box-shadow: none; }
+  .rider .nb-bell .nb-count { top: 0; right: 0; }
+  .rider .nb-sidebar-sticky { padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (max-width: 430px) {
+  .rider .nb-header .nb-wordmark { font-size: clamp(14px, 4.4vw, 18px); }
+  .rider .nb-brand { gap: 4px; }
+  .rider .nb-header-end { gap: 4px; }
+}
+@media (max-height: 540px) {
+  .rider .nb-chat .nb-chat-composer { grid-template-columns: minmax(0,1fr) auto; align-items: end; }
+  .rider .nb-chat-composer .nb-btn { max-width: 8rem; }
+}
+.rider .nb-main .nb-ride-settings .nb-form-panel:has(#theme-heading) { align-self: start; }
+.rider .nb-chat-composer { position: sticky; bottom: 0; background: var(--nb-paper); }
+.rider .nb-chat-composer textarea:focus { scroll-margin-bottom: 90px; }
+.rider .nb-header .nb-profile-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.rider .nb-header .nb-profile-btn { padding: 2px 6px; gap: 4px; }
+.rider .nb-header .nb-profile-btn .nb-avatar { width: 36px; height: 36px; }
+.rider .nb-main .nb-card-alert .nb-link-btn { color: inherit; }
+.rider .nb-card-alert :focus-visible { outline-color: #0047ff; }
+.rider .nb-main .nb-card-alert .nb-tag { color: #111; background: var(--nb-light-yellow); }

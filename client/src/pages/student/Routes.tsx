@@ -39,17 +39,15 @@ export function StudentRoutesPage() {
                 aria-label={`Remove saved route ${r.name}`} disabled={savingRoute !== null}
                 onClick={() => void toggleSavedRoute(r.id)}>✓ Saved</button>}
             </div>
-            <p className="nb-muted">
-              {r.code} · {r.stops.length} stops
-            </p>
-            {r.stops.length > 0 && (
-              <p className="nb-muted">
-                From {r.stops[0]!.name} to {r.stops[r.stops.length - 1]!.name}
-              </p>
-            )}
-            <p className="nb-muted">
-              {r.schedules.length > 0 ? `Departs ${r.schedules.map((s) => s.departureTime).join(', ')} (IST)` : 'No schedule published'}
-            </p>
+            <div className="nb-route-strip">
+              <strong>{r.code}</strong>
+              {r.stops.length > 0 && <strong>{r.stops[0]!.name}</strong>}
+              <span>{r.stops.length} stops</span>
+              {r.stops.length > 0 && <strong>{r.stops.at(-1)!.name}</strong>}
+              <span><Icon name="calendar" /> {r.schedules.length > 0
+                ? `Departs ${r.schedules.map((s) => s.departureTime).join(', ')} (IST)`
+                : 'No schedule published'}</span>
+            </div>
             <div className="nb-route-actions">
               <Link className="nb-btn nb-btn-yellow" to={p(`/student/routes/${r.id}`)}>
                 View live map<span className="sr-only"> for {r.name}</span>
