@@ -1,8 +1,8 @@
 import { useIsDemo } from '../../lib/rolePath';
 import { demoBusName } from '../../demo/fixtures';
-import { STATUS_LABEL } from '@campusbus/shared';
+import { TripActions } from '../../components/driver/TripActions';
 import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
-import { FeatureUnavailable, PanelHead, connectionText, gpsSummary, permissionText, shortEta, trackingSentence } from '../../components/driver/DriverParts';
+import { PanelHead, shortEta, trackingSentence } from '../../components/driver/DriverParts';
 import { confirmedMapBus, LiveMap, type MapBus } from '../../components/LiveMap';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useMemo } from 'react';
@@ -43,7 +43,6 @@ export function DriverLiveLocationPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="live-title" className="nb-page-title">Live Location</h1>
-          {!demo && <p className="nb-muted">Your bus on its route, with GPS sharing status.</p>}
         </div>
         {status && <StatusBadge status={status} />}
       </div>
@@ -72,74 +71,46 @@ export function DriverLiveLocationPage() {
             </p>}
           </section>
 
-          <section className="nb-panel" aria-labelledby="gps-heading">
-            <PanelHead tone="sky" icon="navigate" title={demo ? 'Simulated location' : 'GPS sharing'} id="gps-heading" />
-            <div className="nb-panel-body">
-              {demo ? (
-                <>
-                  <p className="nb-muted">This route runs in your browser. Your device GPS stays off.</p>
-                  {d.trip && <dl className="nb-kv-grid">
-                    <div><dt>Next stop</dt><dd>{ownBus?.completed ? 'Route complete' : ownBus?.nextStopName ?? 'Unavailable'}</dd></div>
-                    <div><dt>ETA</dt><dd>{shortEta(status === 'LIVE' && !ownBus?.completed ? ownBus?.etaToNextStopS : null)}</dd></div>
-                    <div><dt>Speed</dt><dd>{status === 'LIVE' && ownBus?.position?.speedMps != null ? `${Math.round(ownBus.position.speedMps * 3.6)} km/h` : 'Unavailable'}</dd></div>
-                    <div><dt>Updated</dt><dd>{ownBus?.position ? `${formatKolkataTime(ownBus.position.receivedAt)} IST` : 'Waiting for a position'}</dd></div>
-                  </dl>}
-                </>
-              ) : <>
-              {!d.trip && (
-                <p className="nb-empty">Location sharing starts with a trip. No position is sent while no trip is active.</p>
-              )}
-              <div className="telemetry">
-              <dl className="nb-kv-grid">
-                <div><dt>Trip</dt><dd>{d.trip ? `Active since ${formatKolkataTime(d.trip.startedAt)}` : 'No active trip'}</dd></div>
-                <div><dt>Permission</dt><dd>{!d.trip && t.permission === 'unknown' ? 'Checked at start' : permissionText(t)}</dd></div>
-                <div><dt>GPS accuracy</dt><dd>{d.trip ? gpsSummary(t) : 'Off'}</dd></div>
-                <div><dt>Connection</dt><dd>{d.trip ? connectionText(t) : t.online ? 'Network online' : 'Offline'}</dd></div>
-                {d.trip?.source === 'production' && <div><dt>Transmission</dt><dd>{!t.online ? 'Paused offline' : t.standby ? 'Other tab' : t.fixStale || t.gpsFault || !t.fix ? 'Awaiting GPS' : t.cadence ?? 'Awaiting update'}</dd></div>}
-                <div><dt>Last successful update</dt><dd>{t.lastSuccessAgeS === null ? 'None yet' : `${t.lastSuccessAgeS}s ago`}</dd></div>
-                <div><dt>Next stop</dt><dd>{!d.trip ? 'No active trip' : complete ? 'Route complete' : d.stops[next]?.name ?? 'Unavailable'}</dd></div>
-                <div><dt>ETA</dt><dd>{d.trip ? shortEta(eta) : 'None'}</dd></div>
-                <div><dt>Tracking status</dt><dd>{status ? STATUS_LABEL[status] : 'Loading'}</dd></div>
-              </dl>
+          <div className="nb-ops-side">
+            <TripActions key={a.id} />
+            {(demo || d.trip) && <section className="nb-panel" aria-labelledby="gps-heading">
+              <PanelHead tone="sky" icon="navigate" title={demo ? 'Simulated location' : 'Route progress'} id="gps-heading" />
+              <div className="nb-panel-body">
+                {demo ? (
+                  <>
+                    <p className="nb-muted">This route runs in your browser. Your device GPS stays off.</p>
+                    {d.trip && <dl className="nb-kv-grid">
+                      <div><dt>Next stop</dt><dd>{ownBus?.completed ? 'Route complete' : ownBus?.nextStopName ?? 'Unavailable'}</dd></div>
+                      <div><dt>ETA</dt><dd>{shortEta(status === 'LIVE' && !ownBus?.completed ? ownBus?.etaToNextStopS : null)}</dd></div>
+                      <div><dt>Speed</dt><dd>{status === 'LIVE' && ownBus?.position?.speedMps != null ? `${Math.round(ownBus.position.speedMps * 3.6)} km/h` : 'Unavailable'}</dd></div>
+                      <div><dt>Updated</dt><dd>{ownBus?.position ? `${formatKolkataTime(ownBus.position.receivedAt)} IST` : 'Waiting for a position'}</dd></div>
+                    </dl>}
+                  </>
+                ) : <>
+                  {d.trip && d.stops.length > 0 && <ol className="driver-stop-window" aria-label="Confirmed route progress">
+                    {next > 0 && d.stops[next - 1] && <li><span>Last reached</span><strong>{d.stops[next - 1]?.name}</strong></li>}
+                    {d.stops[next] && <li aria-current="step"><span>Next</span><strong>{d.stops[next]?.name}</strong></li>}
+                    {d.stops[next + 1] && <li><span>Then</span><strong>{d.stops[next + 1]?.name}</strong></li>}
+                  </ol>}
+                  <p>{complete ? 'Route complete' : `ETA · ${shortEta(eta)}`}
+                    {eta !== null && ownBus?.forecast && ` · ${ownBus.forecast.confidence} confidence`}
+                    {status === 'LIVE' && ownBus?.forecastState === 'stationary' && ' · Stationary'}
+                    {status === 'LIVE' && ownBus?.forecastState === 'off-course' && ' · Off route'}
+                  </p>
+                  <details>
+                    <summary>If sharing stops</summary>
+                    <ul className="nb-plain-list">
+                      <li>Allow location for this site in your browser settings, then retry GPS while parked.</li>
+                      <li>Move to an open area if GPS says the signal is unavailable.</li>
+                      <li>Keep this page open with the screen on. Browsers pause GPS when the screen locks.</li>
+                    </ul>
+                  </details>
+                </>}
               </div>
-              {d.trip && t.notice && <p className="nb-alert nb-alert-warn" role="status">{t.notice}</p>}
-              {d.trip && <p className="nb-fineprint">
-                GPS accuracy describes this device. Last successful update confirms server delivery.
-                Set up sharing before departure. Background tabs and screen locks can pause sharing. Park safely before checking this screen.
-                {eta !== null && ownBus?.forecast && ` ETA confidence is ${ownBus.forecast.confidence}.`}
-                {status === 'LIVE' && ownBus?.forecastState === 'stationary' && ' ETA paused while stationary.'}
-                {status === 'LIVE' && ownBus?.forecastState === 'off-course' && ' ETA unavailable away from the route.'}
-              </p>}
-              {d.trip && d.stops.length > 0 && <ol className="driver-stop-window" aria-label="Confirmed route progress">
-                {next > 0 && d.stops[next - 1] && <li><span>Last reached</span><strong>{d.stops[next - 1]?.name}</strong></li>}
-                {d.stops[next] && <li aria-current="step"><span>Next</span><strong>{d.stops[next]?.name}</strong></li>}
-                {d.stops[next + 1] && <li><span>Then</span><strong>{d.stops[next + 1]?.name}</strong></li>}
-              </ol>}
-              <h3 className="nb-section-label">If sharing stops</h3>
-              <ul className="nb-plain-list">
-                <li>Allow location for this site in your browser settings, then retry GPS while parked.</li>
-                <li>Move to an open area if GPS says the signal is unavailable.</li>
-                <li>Keep this page open with the screen on. Browsers pause GPS when the screen locks.</li>
-              </ul>
-              </>}
-              <div className="nb-inline-actions">
-                {d.trip?.source === 'production' && !t.standby && <button type="button" className="nb-btn" onClick={t.retryGps}>Retry GPS</button>}
-                {!d.trip ? (
-                  <button type="button" className="nb-btn nb-btn-go" disabled={d.busy || (!demo && (!t.online || Boolean(d.loadError)))} onClick={() => void d.startTrip(demo ? 'simulated' : 'production')}>
-                    {demo ? 'Start simulated trip' : 'Start Trip'}
-                  </button>
-                ) : (
-                  <button type="button" className="nb-btn nb-btn-danger" disabled={d.busy} onClick={() => d.openDialog('end')}>
-                    End Trip
-                  </button>
-                )}
-              </div>
-            </div>
-          </section>
+            </section>}
+          </div>
         </div>
       )}
-      {!demo && <FeatureUnavailable title="Private live-location link"
-        reason="Trip location is visible through CampusBus to authorized viewers. Private links are unavailable because the app has no recipient permissions or link expiry controls." />}
     </section>
   );
 }

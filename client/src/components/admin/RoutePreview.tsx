@@ -53,6 +53,8 @@ export function RoutePreview({ drafts, label, disabled, pinEditor }: { pinEditor
     }
   };
   return <div className="route-builder-preview">
+    {(stops.length > 0 || (pinEditor && pinEditor.target >= 0)) && <LiveMap pinEditor={disabled ? undefined : pinEditor} stops={stops} buses={NO_BUSES} label={label} roadGeometry={road?.geometry}
+      hideSchematic={stops.length !== drafts.length} />}
     <button type="button" className="admin-btn" onClick={() => void preview()} disabled={disabled || !checked.ok || current?.state === 'loading'}>
       {current?.state === 'loading' ? (demo ? 'Calculating simulated route…' : 'Finding a road route…') : (demo ? 'Preview simulated route' : 'Preview road route')}
     </button>
@@ -61,13 +63,12 @@ export function RoutePreview({ drafts, label, disabled, pinEditor }: { pinEditor
         current?.state === 'failed' ? 'Road preview unavailable for these stops. You can still save them.' :
         current?.state === 'loading' ? 'Loading the demo road route…' :
         road ? `Demo road route: ${(road.distanceM / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 })} km · simulated service.` :
-        'Preview roads between the listed demo landmarks.') : (!checked.ok ? (checked.message.includes('distinct') ? checked.message : 'Give every stop a name and coordinates to preview the road route.') :
+        'Preview roads between the listed demo landmarks.') : (!checked.ok ? (checked.message.includes('distinct') ? checked.message : 'Name and plot each stop to preview roads.') :
         current?.state === 'failed' ? `Road preview unavailable. ${current.reason} Only the schematic is shown; you can still save your stops.` :
         current?.state === 'loading' ? 'Requesting a road route. The map shows the schematic until a route is returned.' :
         road ? `Road preview: ${(road.distanceM / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 })} km · about ${road.durationS < 60 ? 'less than 1 min' : `${Math.round(road.durationS / 60)} min`}. This is a routing estimate, not a timetable.` :
-        'Schematic only. Preview the road route to see an estimated distance and travel time.')}
+        'Schematic only. Road estimates require a routing provider.')}
     </p>
-    {(stops.length > 0 || (pinEditor && pinEditor.target >= 0)) && <LiveMap pinEditor={disabled ? undefined : pinEditor} stops={stops} buses={NO_BUSES} label={label} roadGeometry={road?.geometry}
-      hideSchematic={stops.length !== drafts.length} fitStopEdits />}
+
   </div>;
 }

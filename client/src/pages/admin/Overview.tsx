@@ -113,7 +113,7 @@ function Readiness({ counts }: { counts: CountsState }) {
       <dl className="admin-operations-summary" aria-label="Fleet readiness">
         <div><dt>Active buses</dt><dd>{counts.value.activeBuses}</dd></div>
         <div><dt>Assigned drivers</dt><dd>{counts.value.assignedDrivers}</dd></div>
-        <div className={counts.value.unassignedDrivers ? 'needs-assignment' : undefined}><dt>Unassigned active drivers</dt><dd>{counts.value.unassignedDrivers}</dd></div>
+        <div className={counts.value.unassignedDrivers ? 'needs-assignment' : undefined}><dt><Link to={path('/admin/drivers')}>Unassigned active drivers</Link></dt><dd>{counts.value.unassignedDrivers}</dd></div>
         <div className={counts.value.openIncidents ? 'needs-incident-review' : undefined}><dt><Link to={path('/admin/alerts')}>Open incidents</Link></dt><dd>{counts.value.openIncidents}</dd></div>
       </dl>
     )}
@@ -153,24 +153,11 @@ function Welcome() {
   const campus = useApiData<{ campus: { name: string } }>('/api/campus');
   return (
     <section className="admin-banner" aria-labelledby="admin-welcome">
-      <svg className="dispatch-art" viewBox="0 0 130 78" aria-hidden="true" stroke="#111" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round">
-        <path d="M2 66h123M6 33h16M11 41h8M7 50h18" />
-        <g transform="rotate(-5 72 42)">
-          <rect x="27" y="15" width="86" height="45" rx="8" fill="#ffdb35" />
-          <path d="M27 43h86M31 51h58" />
-          <path d="M35 23h46v13H35zM89 23h24v13H89z" fill="#a6defe" />
-          <path d="M50 24v11M66 24v11M99 24l-7 8" />
-          <path d="M106 49h7v6h-7z" fill="white" />
-          {[45, 94].map(x => <g key={x}><circle cx={x} cy="59" r="10" fill="#111" /><circle cx={x} cy="59" r="5" fill="white" /></g>)}
-        </g>
-        <path d="M19 3l3 7 7 2-7 3-3 7-3-7-7-3 7-2z" fill="#fff" />
-      </svg>
       <div className="admin-banner-copy">
         <span className="admin-desk-label"><AdminIcon name="route" size={20} /> {campus.data?.campus.name ?? 'Transport operations'}</span>
         <h1 id="admin-welcome" className="admin-banner-title">{demo ? 'Fleet overview' : `Welcome, ${name || 'Admin'}!`}</h1>
       </div>
       <nav aria-label="Operations shortcuts" className="admin-desk-links">
-        <Link className="admin-btn" to={path('/admin/alerts')}><AdminIcon name="alert" size={18} /> Review incidents</Link>
         <Link className="admin-btn admin-btn-primary" to={path('/admin/assignments#assign')}><AdminIcon name="trip" size={18} /> {demo ? 'Try a simulated assignment' : 'New assignment'}</Link>
       </nav>
     </section>
@@ -199,11 +186,11 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
   const reviewing = view === 'attention' || view === 'weak' || view === 'missing' || view === 'stale';
   const candidates = filtered ? live.buses.filter(bus => {
     if (routeFilter && String(bus.routeId) !== routeFilter) return false;
-    if (!demo && !query) return true;
+    if (!query) return true;
     const matches = (value: string | null | undefined) => value?.toLowerCase().includes(query);
     if ([bus.busCode, bus.routeCode, bus.driverName, bus.registrationNumber].some(matches)) return true;
     const mappedRoute = bus.routeId === null ? undefined : routeIndex.get(bus.routeId);
-    return (demo ? matches(demoBusName(bus.busId, bus.busCode)) : matches(mappedRoute?.name)) ||
+    return (demo && matches(demoBusName(bus.busId, bus.busCode))) || matches(mappedRoute?.name) ||
       mappedRoute?.stops.some(stop => matches(stop.name));
   }) : live.buses;
   const visible = view === 'all' ? candidates : candidates.filter(bus => {
@@ -239,7 +226,7 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
   }
   const liveLabel = live.connected ? (demo ? 'Simulated' : 'Connected')
     : live.transportConnected ? 'Waiting for snapshot' : live.loaded ? 'Disconnected' : 'Connecting…';
-  const running = (demo ? live.buses : candidates).filter(bus => bus.tripActive);
+  const running = candidates.filter(bus => bus.tripActive);
   const fleetQuality = !demo && live.connected ? running.reduce((counts, bus) => {
     const status = live.statusOf(bus);
     if (status === 'LIVE' || status === 'DEGRADED' || status === 'UNKNOWN' || status === 'STALE') counts[status]++;
@@ -297,7 +284,7 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
           <input type="search" placeholder="Bus, route, driver or stop" value={search}
             onChange={event => changeFilter(view, event.target.value)} />
         </label>
-        {!demo && (routes.length > 0 || routeFilter) && <label>
+        {(routes.length > 0 || routeFilter) && <label>
           <span className="sr-only">Filter by route</span>
           <select value={routeFilter} onChange={event => { setRouteFilter(event.target.value); select(null); }}>
             <option value="">All routes</option>
@@ -374,12 +361,12 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
   );
 }
 
-const ACTIONS: { label: string; to: string; icon: AdminIconName; tone: string }[] = [
-  { label: 'Add Bus', to: '/admin/buses?new=1', icon: 'bus', tone: 'tone-yellow' },
-  { label: 'Create Route', to: '/admin/routes?new=1', icon: 'route', tone: 'tone-blue' },
-  { label: 'Add Driver', to: '/admin/drivers?new=1', icon: 'driver', tone: 'tone-green' },
-  { label: 'Post Notice', to: '/admin/announcements?new=1', icon: 'megaphone', tone: 'tone-lavender' },
-  { label: 'View Reports', to: '/admin/reports', icon: 'chart', tone: 'tone-yellow' }
+const ACTIONS: { label: string; to: string; icon: AdminIconName }[] = [
+  { label: 'Add Bus', to: '/admin/buses?new=1', icon: 'bus' },
+  { label: 'Create Route', to: '/admin/routes?new=1', icon: 'route' },
+  { label: 'Add Driver', to: '/admin/drivers?new=1', icon: 'driver' },
+  { label: 'Post Notice', to: '/admin/announcements?new=1', icon: 'megaphone' },
+  { label: 'View Reports', to: '/admin/reports', icon: 'chart' }
 ];
 
 function QuickActions() {
@@ -395,7 +382,7 @@ function QuickActions() {
       <ul className="admin-quick-grid">
         {ACTIONS.map((a) => (
           <li key={a.label}>
-            <Link to={path(a.to)} className={`admin-quick-tile ${a.tone}`}>
+            <Link to={path(a.to)} className="admin-quick-tile">
               <AdminIcon name={a.icon} size={30} />
               <span>{a.label}</span>
             </Link>

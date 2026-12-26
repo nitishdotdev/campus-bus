@@ -48,7 +48,13 @@ export function TripsPage() {
   const live = useAdminLive();
   const [searchParams] = useSearchParams();
   const location = useLocation();
-  useFocusTarget('assign', searchParams.get('new') === '1' || location.hash === '#assign');
+  const requested = searchParams.get('new') === '1' || location.hash === '#assign';
+  const direct = requested || location.pathname.endsWith('/assignments');
+  const [editorOpen, setEditorOpen] = useState(direct);
+  useEffect(() => {
+    if (direct) setEditorOpen(true);
+  }, [direct, location.key]);
+  useFocusTarget('assign', requested && editorOpen);
 
   const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
 
@@ -112,13 +118,16 @@ export function TripsPage() {
     setBusId('');
     setRouteId('');
   };
+  useEffect(() => {
+    if (replacement && editorOpen) document.getElementById('assign-bus')?.focus();
+  }, [replacement, editorOpen]);
   const editAssignment = (assignment: AssignmentRow) => {
     setReplacement(assignment);
     setDriverId(String(assignment.driverId));
     setBusId(String(assignment.busId));
     setRouteId(String(assignment.routeId));
     setMsg(null);
-    document.getElementById('assign-bus')?.focus();
+    setEditorOpen(true);
   };
 
   const [assignOffset, setAssignOffset] = useState(0);
@@ -213,60 +222,66 @@ export function TripsPage() {
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
-      <section className="admin-card" aria-labelledby="assign-heading">
-        <h2 id="assign-heading">{replacement ? 'Replace assignment' : 'Assign a driver'}</h2>
-        {replacement && (
-          <p className="admin-muted">
-            Replace {replacement.driverName}’s assignment for {replacement.busCode} on {replacement.routeCode}. End any running trip first.
-          </p>
-        )}
-        {options.error && (
-          <Notice tone="error">{options.error} <button type="button" className="admin-btn" onClick={options.reload}>Retry</button></Notice>
-        )}
-        <form id="assign" className="admin-form admin-toolbar" aria-label={replacement ? 'Replace assignment' : 'Create assignment'} onSubmit={assign}>
-          <div className="admin-field">
-            <label htmlFor="assign-driver">Driver</label>
-            <select id="assign-driver" disabled={saving !== null || !options.data} required value={driverId} onChange={(e) => setDriverId(e.target.value)}>
-              <option value="">{options.data ? 'Choose…' : 'Loading…'}</option>
-              {options.data?.drivers.map((d) => (
-                <option key={d.id} value={d.id}>{d.fullName}{duplicates.has(d.fullName) && ` · #${d.id}`}</option>
-              ))}
-            </select>
-          </div>
-          <div className="admin-field">
-            <label htmlFor="assign-bus">Bus</label>
-            <select id="assign-bus" disabled={saving !== null || !options.data} required value={busId} onChange={(e) => setBusId(e.target.value)}>
-              <option value="">{options.data ? 'Choose…' : 'Loading…'}</option>
-              {options.data?.buses.map((b) => (
-                <option key={b.id} value={b.id}>{b.code}</option>
-              ))}
-            </select>
-          </div>
-          <div className="admin-field">
-            <label htmlFor="assign-route">Route</label>
-            <select id="assign-route" disabled={saving !== null || !options.data} required value={routeId} onChange={(e) => setRouteId(e.target.value)}>
-              <option value="">{options.data ? 'Choose…' : 'Loading…'}</option>
-              {options.data?.routes.map((r) => (
-                <option key={r.id} value={r.id}>{r.code}</option>
-              ))}
-            </select>
-          </div>
-          <button className="admin-btn admin-btn-primary" type="submit" disabled={saving !== null || !options.data || !!options.error}>
-            {saving === 'assign' ? 'Saving…' : replacement ? 'Replace assignment' : 'Assign'}
-          </button>
-          {replacement && <button className="admin-btn" type="button" disabled={saving !== null} onClick={resetAssignment}>Cancel replacement</button>}
-        </form>
-        {conflict ? <p className="dispatch-warning" role="status">{conflict} <a href="#assignments-heading">Review assignments</a></p>
-          : route && <p className="dispatch-ticket" role="status">
-            <strong>{driver?.fullName ?? 'Choose driver'}</strong><span>→</span>
-            <strong>{bus?.code ?? 'Choose bus'}</strong><span>→</span>{route.name}
-          </p>}
-        {options.data && <div className="admin-row-actions">
-          {!options.data.drivers.length && <Link to={path('/admin/drivers?new=1')}>Add a driver</Link>}
-          {!options.data.buses.length && <Link to={path('/admin/buses?new=1')}>Add a bus</Link>}
-          {!options.data.routes.length && <Link to={path('/admin/routes?new=1')}>Create a route</Link>}
-        </div>}
-      </section>
+      <div className="admin-editor">
+        <button className="admin-btn admin-btn-primary" type="button" aria-expanded={editorOpen}
+          aria-controls="assignment-fields" onClick={() => setEditorOpen(open => !open)}>
+          <span aria-hidden="true">{editorOpen ? '▾' : '▸'}</span>
+          {replacement ? 'Replace assignment' : 'Assign a driver'}
+        </button>
+        <div id="assignment-fields" hidden={!editorOpen}>
+          {replacement && (
+            <p className="admin-muted">
+              Replace {replacement.driverName}’s assignment for {replacement.busCode} on {replacement.routeCode}. End any running trip first.
+            </p>
+          )}
+          {options.error && (
+            <Notice tone="error">{options.error} <button type="button" className="admin-btn" onClick={options.reload}>Retry</button></Notice>
+          )}
+          <form id="assign" className="admin-form admin-toolbar" aria-label={replacement ? 'Replace assignment' : 'Create assignment'} onSubmit={assign}>
+            <div className="admin-field">
+              <label htmlFor="assign-driver">Driver</label>
+              <select id="assign-driver" disabled={saving !== null || !options.data} required value={driverId} onChange={(e) => setDriverId(e.target.value)}>
+                <option value="">{options.data ? 'Choose…' : 'Loading…'}</option>
+                {options.data?.drivers.map((d) => (
+                  <option key={d.id} value={d.id}>{d.fullName}{duplicates.has(d.fullName) && ` · #${d.id}`}</option>
+                ))}
+              </select>
+            </div>
+            <div className="admin-field">
+              <label htmlFor="assign-bus">Bus</label>
+              <select id="assign-bus" disabled={saving !== null || !options.data} required value={busId} onChange={(e) => setBusId(e.target.value)}>
+                <option value="">{options.data ? 'Choose…' : 'Loading…'}</option>
+                {options.data?.buses.map((b) => (
+                  <option key={b.id} value={b.id}>{b.code}</option>
+                ))}
+              </select>
+            </div>
+            <div className="admin-field">
+              <label htmlFor="assign-route">Route</label>
+              <select id="assign-route" disabled={saving !== null || !options.data} required value={routeId} onChange={(e) => setRouteId(e.target.value)}>
+                <option value="">{options.data ? 'Choose…' : 'Loading…'}</option>
+                {options.data?.routes.map((r) => (
+                  <option key={r.id} value={r.id}>{r.code}</option>
+                ))}
+              </select>
+            </div>
+            <button className="admin-btn admin-btn-primary" type="submit" disabled={saving !== null || !options.data || !!options.error}>
+              {saving === 'assign' ? 'Saving…' : replacement ? 'Replace assignment' : 'Assign'}
+            </button>
+            {replacement && <button className="admin-btn" type="button" disabled={saving !== null} onClick={resetAssignment}>Cancel replacement</button>}
+          </form>
+          {conflict ? <p className="dispatch-warning" role="status">{conflict} <a href="#assignments-heading">Review assignments</a></p>
+            : route && <p className="dispatch-ticket" role="status">
+              <strong>{driver?.fullName ?? 'Choose driver'}</strong><span>→</span>
+              <strong>{bus?.code ?? 'Choose bus'}</strong><span>→</span>{route.name}
+            </p>}
+          {options.data && <div className="admin-row-actions">
+            {!options.data.drivers.length && <Link to={path('/admin/drivers?new=1')}>Add a driver</Link>}
+            {!options.data.buses.length && <Link to={path('/admin/buses?new=1')}>Add a bus</Link>}
+            {!options.data.routes.length && <Link to={path('/admin/routes?new=1')}>Create a route</Link>}
+          </div>}
+        </div>
+      </div>
 
       <section aria-labelledby="ongoing-heading">
         <h2 id="ongoing-heading" tabIndex={-1}>Ongoing trips</h2>

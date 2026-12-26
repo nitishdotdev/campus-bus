@@ -34,3 +34,14 @@
 }
 
 [data-theme='dark'] .admin-app :is(.route-pin-start, .route-pin-end) { color: var(--a-text); }
+
+.admin-app .route-pin { touch-action: none; }
+.admin-app .route-pin.is-selected {
+  outline: 3px solid var(--a-ink);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px var(--a-surface);
+}
+.admin-app .route-entries { display: grid; gap: var(--space-3); min-width: 0; }
+.admin-app .route-pin-panel .live-map-wrap > .admin-row-actions { margin-block-end: var(--space-2); }
+.admin-app .route-pin-panel .route-builder-preview { gap: var(--space-2); }
+.admin-app .route-pin-panel p { margin-block: var(--space-2); }

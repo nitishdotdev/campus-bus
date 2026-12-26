@@ -1,7 +1,8 @@
-import { useIsDemo } from '../../lib/rolePath';
+import { Link } from 'react-router-dom';
+import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useState } from 'react';
 import { INCIDENT_LABELS, type IncidentType } from '@campusbus/shared';
-import { AsyncStatus, PageHeader, Unsupported, whenText } from '../../components/admin/adminShared';
+import { AsyncStatus, PageHeader, whenText } from '../../components/admin/adminShared';
 import { useApiData } from '../../lib/useApiData';
 
 type WindowDays = 7 | 30 | 90;
@@ -43,6 +44,7 @@ const WINDOWS: WindowDays[] = [7, 30, 90];
 
 /** Read-only operational figures. Every number comes from the server when the page loads. */
 export function ReportsPage() {
+  const path = usePath();
   const demo = useIsDemo();
   const [days, setDays] = useState<WindowDays>(30);
   const report = useApiData<Report>(`/api/admin/reports?days=${days}`);
@@ -56,16 +58,19 @@ export function ReportsPage() {
     <div className="admin-page admin-management">
       <PageHeader
         title="Reports"
-        lead={demo ? 'Figures are calculated from this demo’s simulated activity. Days are Asia/Kolkata calendar days, today included.' : 'Figures are calculated from the database when this page loads, and nothing is estimated or stored. Days are Asia/Kolkata calendar days, today included.'}
+        lead={demo ? 'Simulated activity through today (IST).' : 'Includes today. All dates use IST.'}
         actions={
-          <div className="admin-field">
-            <label htmlFor="report-window">Time window</label>
-            <select id="report-window" value={days} onChange={(e) => setDays(Number(e.target.value) as WindowDays)}>
-              {WINDOWS.map((w) => (
-                <option key={w} value={w}>Last {w} days</option>
-              ))}
-            </select>
-          </div>
+          <>
+            <Link className="admin-btn" to={path('/admin/activity')}>Activity log</Link>
+            <div className="admin-field">
+              <label htmlFor="report-window">Time window</label>
+              <select id="report-window" value={days} onChange={(e) => setDays(Number(e.target.value) as WindowDays)}>
+                {WINDOWS.map((w) => (
+                  <option key={w} value={w}>Last {w} days</option>
+                ))}
+              </select>
+            </div>
+          </>
         }
       />
 
@@ -89,7 +94,7 @@ export function ReportsPage() {
               <dt>Trips started</dt>
               <dd className="admin-stat-value">{current.trips.startedInWindow}</dd>
               <dd className="admin-muted">
-                {current.trips.completedInWindow} completed · {current.trips.active} running now · {current.fleet.busesOnTripNow} buses on a trip now
+                {current.trips.completedInWindow} completed · {current.trips.active} running now
               </dd>
             </div>
             <div className="admin-card admin-stat">
@@ -108,8 +113,8 @@ export function ReportsPage() {
             </div>
           </dl>
 
-          <section aria-labelledby="by-day-heading">
-            <h2 id="by-day-heading">Trips by day</h2>
+          <details className="admin-breakdown">
+            <summary>Trips by day</summary>
             <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
               <table className="admin-table">
                 <caption>Trips by day</caption>
@@ -131,10 +136,10 @@ export function ReportsPage() {
                 </tbody>
               </table>
             </div>
-          </section>
+          </details>
 
-          <section aria-labelledby="routes-report-heading">
-            <h2 id="routes-report-heading">Routes</h2>
+          <details className="admin-breakdown">
+            <summary>Routes</summary>
             {current.routes.length === 0 ? (
               <p className="admin-empty">No routes yet.</p>
             ) : (
@@ -164,10 +169,10 @@ export function ReportsPage() {
                 </table>
               </div>
             )}
-          </section>
+          </details>
 
-          <section aria-labelledby="drivers-report-heading">
-            <h2 id="drivers-report-heading">Drivers</h2>
+          <details className="admin-breakdown">
+            <summary>Drivers</summary>
             {current.drivers.length === 0 ? (
               <p className="admin-empty">No driver accounts yet.</p>
             ) : (
@@ -195,10 +200,10 @@ export function ReportsPage() {
                 </table>
               </div>
             )}
-          </section>
+          </details>
 
-          <section aria-labelledby="incident-types-heading">
-            <h2 id="incident-types-heading">Incident types</h2>
+          <details className="admin-breakdown">
+            <summary>Incident types</summary>
             <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
               <table className="admin-table">
                 <caption>Incident types</caption>
@@ -218,34 +223,16 @@ export function ReportsPage() {
                 </tbody>
               </table>
             </div>
-          </section>
+          </details>
 
           <section className="admin-card" aria-labelledby="gps-data-heading">
             <h2 id="gps-data-heading">GPS data</h2>
             <p>
               {current.telemetry.acceptedSamplesLast24h} GPS samples were accepted in the last 24 hours. Raw samples are kept for{' '}
-              {current.telemetry.retentionDays} days and then deleted. The 24-hour count falls inside that period, so none of those samples are deleted.
+              {current.telemetry.retentionDays} days and then deleted.
             </p>
           </section>
 
-          <section aria-labelledby="not-available-heading">
-            <h2 id="not-available-heading">Measures not yet available</h2>
-            <Unsupported title="On-time performance against schedule">
-              Departure times are stored, but actual departures and arrivals are not compared with them yet, so no on-time figure is shown.
-            </Unsupported>
-            <Unsupported title="Passenger occupancy and boardings">
-              Historical boarding and occupancy reporting is not yet recorded, so no figure is shown.
-            </Unsupported>
-            <Unsupported title="ETA accuracy">
-              Estimated arrival times are not compared with actual arrivals, so their accuracy is not measured.
-            </Unsupported>
-            <Unsupported title="Fuel and maintenance cost">
-              No cost records exist in CampusBus. Use your fleet accounting system for these figures.
-            </Unsupported>
-            <Unsupported title="Driver hours and pay">
-              Working hours and pay are not recorded here. Use your payroll system for these figures.
-            </Unsupported>
-          </section>
         </>
       )}
     </div>

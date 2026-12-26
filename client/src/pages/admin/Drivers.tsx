@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAdminLive } from '../../components/admin/adminContext';
-import { AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, failureText, useFocusTarget, type AdminNoticeMessage } from '../../components/admin/adminShared';
+import { AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, useFocusTarget, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { TemporaryPasswordPanel } from '../../components/TemporaryPassword';
 import { api } from '../../lib/api';
@@ -127,14 +127,11 @@ export function DriversPage() {
 
   return (
     <div className="admin-page admin-management">
-      <PageHeader
-        title="Drivers"
-        lead="Crew accounts, assignments and current trips."
-      />
+      <PageHeader title="Drivers" />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
-      <section className="admin-card" aria-labelledby="create-driver-heading">
-        <h2 id="create-driver-heading">Create a driver account</h2>
+      <details className="admin-editor">
+        <summary>Create a driver account</summary>
         <form id="new-driver" className="admin-form admin-toolbar" aria-label="Create driver" onSubmit={create}>
           <div className="admin-field">
             <label htmlFor="driver-name">Full name</label>
@@ -161,7 +158,7 @@ export function DriversPage() {
           <button className="admin-btn admin-btn-primary" type="submit" disabled={creating}>Create driver</button>
         </form>
         <p className="admin-muted">{demo ? 'Use a fictional name. No email, password, or real account is created.' : 'The driver must change this password at first sign-in.'}</p>
-      </section>
+      </details>
 
       {issued && <TemporaryPasswordPanel name={issued.name} password={issued.password} onClose={() => setIssued(null)} />}
 
@@ -223,12 +220,6 @@ export function DriversPage() {
       )}
       {drivers.data && <Pager label="drivers" total={drivers.data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} />}
 
-      <Unsupported title="Change a driver's name or email">
-        There is no endpoint for editing account details yet. Create a new account for the correct details and disable the old one.
-      </Unsupported>
-      <Unsupported title="Delete a driver">
-        Accounts cannot be deleted, because trip history refers to them. Disable the account instead. A disabled driver cannot sign in until enabled.
-      </Unsupported>
 
       {pendingDisable && (
         <ConfirmDialog

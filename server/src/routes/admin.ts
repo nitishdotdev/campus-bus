@@ -665,6 +665,17 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub; activi
   });
   router.post('/route-builder/geocode', lookupBudget, async (req, res) => {
     const { query, near } = parseBody(placeQuery, req.body);
+    if (!builder.capabilities().geocode) {
+      // No third-party requests. Include saved stops beyond the currently visible page.
+      const db = collegeDb(pool, req.user!.collegeId);
+      const { rows } = await db.query(
+        `SELECT DISTINCT s.name || ' · ' || r.name AS label, s.lat, s.lng
+           FROM stops s JOIN routes r ON r.id = s.route_id
+          WHERE strpos(lower(s.name || ' ' || r.name), lower($1)) > 0
+          ORDER BY label, s.lat, s.lng LIMIT 10`, [query]);
+      res.json({ matches: rows });
+      return;
+    }
     res.json(await builder.geocode(query, near, req.user!.collegeId));
   });
   router.post('/route-builder/reverse', lookupBudget, async (req, res) => {

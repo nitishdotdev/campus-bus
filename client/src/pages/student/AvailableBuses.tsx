@@ -1,3 +1,4 @@
+import { matchesBus } from './busSearch';
 import { useSavedBuses } from './useSavedBuses';
 import { useAuth } from '../../lib/auth';
 import { atStop, stopArrival } from './studentArrival';
@@ -38,12 +39,13 @@ export function AvailableBusesPage() {
   const [savedOnly, setSavedOnly] = useState(false);
   const [boarding, setBoarding] = useState('');
   const [destination, setDestination] = useState('');
-  const stops = [...new Set(routes?.flatMap((route) => route.stops.map((stop) => stop.name)))].sort();
-  const destinations = [...new Set(routes?.flatMap(route => {
+  const stops = useMemo(() => [...new Set(routes?.flatMap(route => route.stops.map(stop => stop.name)))].sort(), [routes]);
+  const destinations = useMemo(() => [...new Set(routes?.flatMap(route => {
     const from = boarding ? route.stops.findIndex(stop => stop.name === boarding) : 0;
     return from === -1 ? [] : route.stops.slice(from + 1).map(stop => stop.name);
-  }))].sort();
+  }))].sort(), [routes, boarding]);
 
+  const minute = Math.floor(fleet.nowMs / 60_000);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const routesById = new Map(routes?.map((route) => [route.id, route]));
@@ -60,23 +62,21 @@ export function AvailableBusesPage() {
       if (boarding && !route?.stops.some((stop) => stop.name === boarding)) return false;
       if (destination && !route?.stops.some((stop, index) => stop.name === destination &&
         index > (boarding ? route.stops.findIndex(origin => origin.name === boarding) : 0))) return false;
-      if (!q) return true;
-      return [b.busCode, (isDemo && demoBusName(b.busId, b.busCode)) || '', b.registrationNumber ?? '', b.routeName, route?.code ?? '', ...(route?.stops.map((stop) => stop.name) ?? [])]
-        .some((value) => value.toLowerCase().includes(q));
+      return matchesBus(b, route, q, isDemo);
     });
     if (sort === 'live') chosen.sort((a, b) => Number(b.status === 'LIVE') - Number(a.status === 'LIVE'));
     if (sort === 'saved') chosen.sort((a, b) =>
       Number(savedRoutes?.includes(b.routeId ?? -1) ?? false) - Number(savedRoutes?.includes(a.routeId ?? -1) ?? false));
     if (sort === 'departure') {
       const order = new Map(routes?.map((route) => {
-        const next = nextDeparture([route], fleet.nowMs, (scheduleId, date) => Boolean(service.data?.notices.some(
+        const next = nextDeparture([route], minute * 60_000, (scheduleId, date) => Boolean(service.data?.notices.some(
           notice => notice.scheduleId === scheduleId && notice.serviceDate === date && notice.status === 'cancelled')));
         return [route.id, next ? `${next.offset}:${next.schedule.departureTime}` : '9'];
       }));
       chosen.sort((a, b) => (order.get(a.routeId ?? -1) ?? '9').localeCompare(order.get(b.routeId ?? -1) ?? '9'));
     }
     return chosen;
-  }, [fleet.buses, fleet.nowMs, service.data, routes, query, trip, savedRoutes, savedOnly, savedBusesOnly, savedBuses.ids, boarding, destination, sort, isDemo]);
+  }, [fleet.buses, minute, service.data, routes, query, trip, savedRoutes, savedOnly, savedBusesOnly, savedBuses.ids, boarding, destination, sort, isDemo]);
 
   const commitSearch = () => {
     if (visible.length) rememberSearch(query);
@@ -94,7 +94,7 @@ export function AvailableBusesPage() {
       <h1 id="buses-title" className="nb-page-title">Available Buses</h1>
       <div className="nb-bus-search" role="search" aria-label="Filter buses">
         <label className="nb-field">
-          <span>Search by bus or route</span>
+          <span>Search by bus, route or stop</span>
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Bus number, route or stop"
             onBlur={commitSearch} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) commitSearch(); }} />
         </label>
@@ -255,45 +255,48 @@ function BusCard({ bus: b, stops, boarding, destination, isSaved, busSaved, onTo
         </Link>
       )}
 
-      <dl className="nb-bus-facts">
-        <div><dt>Driver</dt><dd>{b.driverName ?? 'Unassigned'}</dd></div>
-        <div><dt>Trip</dt><dd>{tripState}</dd></div>
-        <div>
-          <dt>Seats</dt>
-          <dd>
-            {seatsText}
-            {b.passengerCount != null && hasCapacity && (
-              <meter className="nb-seat-meter" min={0} max={b.capacity ?? 0} value={Math.min(b.passengerCount, b.capacity ?? 0)} aria-label={`Seats occupied on ${b.busCode}`}>
-                {b.passengerCount} of {b.capacity}
-              </meter>
-            )}
-          </dd>
-        </div>
-        <div><dt>Speed</dt><dd>{speed}</dd></div>
-      </dl>
+      <p className="nb-bus-meta">Last GPS fix {b.position ? formatKolkataTime(b.position.recordedAt) : 'none yet'}</p>
+      <details>
+        <summary>Bus details · {stops.length} stops</summary>
+        <dl className="nb-bus-facts">
+          <div><dt>Driver</dt><dd>{b.driverName ?? 'Unassigned'}</dd></div>
+          <div><dt>Trip</dt><dd>{tripState}</dd></div>
+          <div>
+            <dt>Seats</dt>
+            <dd>
+              {seatsText}
+              {b.passengerCount != null && hasCapacity && (
+                <meter className="nb-seat-meter" min={0} max={b.capacity ?? 0} value={Math.min(b.passengerCount, b.capacity ?? 0)} aria-label={`Seats occupied on ${b.busCode}`}>
+                  {b.passengerCount} of {b.capacity}
+                </meter>
+              )}
+            </dd>
+          </div>
+          <div><dt>Speed</dt><dd>{speed}</dd></div>
+        </dl>
 
-      <p className="nb-bus-meta">
-        Registration {b.registrationNumber ?? 'unpublished'} · Last GPS fix {b.position ? formatKolkataTime(b.position.recordedAt) : 'none yet'}
-      </p>
+        <p className="nb-bus-meta">
+          Registration {b.registrationNumber ?? 'unpublished'}
+        </p>
 
-      {stops.length > 0 && (
-        <ol className="nb-trip-route" aria-label={`Stops for ${b.busCode}`}>
-          {stops.map((stop) => {
-            const here = !isDemo && atStop(b, b.status, stop.position);
-            const maybeAtStop = !isDemo && b.tripActive && !b.completed && b.status !== 'LIVE' && stop.position === b.nextStopIndex - 1;
-            const passed = !here && !maybeAtStop && (stop.position < nextIndex || (!isDemo && b.tripActive && b.completed));
-            const isNext = stop.position === nextIndex;
-            return (
-              <li key={stop.position} className={isNext ? 'is-next' : undefined} aria-current={isNext ? 'step' : undefined}>
-                {stop.name}
-                {here ? <span className="nb-stop-tag">At stop</span> : passed && <span className="nb-stop-tag">Passed</span>}
-                {isNext && <span className="nb-stop-tag">Next</span>}
-              </li>
-            );
-          })}
-        </ol>
-      )}
-
+        {stops.length > 0 && (
+          <ol className="nb-trip-route" aria-label={`Stops for ${b.busCode}`}>
+            {stops.map((stop) => {
+              const here = !isDemo && atStop(b, b.status, stop.position);
+              const maybeAtStop = !isDemo && b.tripActive && !b.completed && b.status !== 'LIVE' && stop.position === b.nextStopIndex - 1;
+              const passed = !here && !maybeAtStop && (stop.position < nextIndex || (!isDemo && b.tripActive && b.completed));
+              const isNext = stop.position === nextIndex;
+              return (
+                <li key={stop.position} className={isNext ? 'is-next' : undefined} aria-current={here || (isNext && b.atStopPosition == null) ? 'step' : undefined}>
+                  {stop.name}
+                  {here ? <span className="nb-stop-tag">At stop</span> : maybeAtStop ? <span className="nb-stop-tag">Last reached</span> : passed && <span className="nb-stop-tag">Passed</span>}
+                  {isNext && <span className="nb-stop-tag">Next</span>}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </details>
       <div className="nb-card-actions">
         {!isDemo && <button type="button" className="nb-btn" aria-label={`Save bus ${b.busCode} on this browser`} aria-pressed={busSaved} onClick={onToggleBus}>
           <span aria-hidden="true">{busSaved ? '✓ ' : ''}</span>Save bus

@@ -18,7 +18,7 @@ export function StudentRoutesPage() {
   return (
     <section className="nb-page" aria-labelledby="routes-title">
       <h1 id="routes-title" className="nb-page-title">Saved Routes</h1>
-      <p className="nb-muted">Save routes to find their stops, departures and live buses.</p>
+
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>}
       {routes === null && !routesError && <p className="nb-loading-line" role="status">Loading routes…</p>}
       {savedRoutesError && <p className="nb-alert nb-alert-error" role="alert">{savedRoutesError}</p>}
@@ -39,9 +39,12 @@ export function StudentRoutesPage() {
             <p className="nb-muted">
               {r.schedules.length > 0 ? `Departs ${r.schedules.map((s) => s.departureTime).join(', ')} (IST)` : 'No schedule published'}
             </p>
-            <Link className="nb-btn nb-btn-yellow" to={p(`/student/routes/${r.id}`)}>
-              View live map<span className="sr-only"> for {r.name}</span>
-            </Link>
+            <div className="nb-route-actions">
+              <Link className="nb-btn nb-btn-yellow" to={p(`/student/routes/${r.id}`)}>
+                View live map<span className="sr-only"> for {r.name}</span>
+              </Link>
+              {r.schedules.length > 0 && <Link className="nb-journey-jump" to={p(`/student/schedules?route=${r.id}`)}>Timetable</Link>}
+            </div>
           </li>
         ))}
       </ul>
@@ -102,6 +105,7 @@ function RouteDetail({ route }: { route: RouteDto }) {
       <p><Link to={p('/student/routes')} className="nb-backlink">← Saved Routes</Link></p>
       <h1 id="route-title" className="nb-page-title">{route.name}</h1>
       <div className="nb-route-actions">
+        {route.schedules.length > 0 && <Link className="nb-journey-jump" to={p(`/student/schedules?route=${route.id}`)}>Timetable</Link>}
         <SaveRouteButton routeId={route.id} />
         <Link className="nb-btn nb-btn-yellow" to={p(`/student?route=${route.id}#live-panel`)}>Track this route →</Link>
       </div>
@@ -114,7 +118,7 @@ function RouteDetail({ route }: { route: RouteDto }) {
           </header>
           {(everConnected || live.loaded && live.buses.length > 0) && !live.connected && <p className="nb-alert nb-alert-warn" role="status">Live updates paused. Showing the last known positions.</p>}
           {live.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
-          <LiveMap stops={route.stops} buses={buses} label={`Live map for ${route.name}`}
+          <LiveMap recenterControl stops={route.stops} buses={buses} label={`Live map for ${route.name}`}
             operationalTracking={!demo} trackingTargetId={buses.find(bus => bus.status === "LIVE")?.id ?? buses[0]?.id}
             boardingPosition={boarding?.position}
             onSelect={id => navigate(p(`/student?route=${route.id}&bus=${id}#live-panel`))} />
@@ -126,7 +130,8 @@ function RouteDetail({ route }: { route: RouteDto }) {
             <h2 id="buses-heading">Buses on this route</h2>
           </header>
           <div className="nb-panel-body">
-            {live.loaded && live.buses.length === 0 && <p className="nb-empty">No bus is assigned to this route.</p>}
+            {!live.loaded && !live.error && <p role="status">Loading buses…</p>}
+            {live.loaded && !live.error && live.buses.length === 0 && <p className="nb-empty">No bus is assigned to this route.</p>}
             <ul className="nb-bus-list">
               {live.buses.map((b) => (
                 <BusRow key={b.busId} bus={b} status={live.statusOf(b)} nowMs={live.nowMs} />

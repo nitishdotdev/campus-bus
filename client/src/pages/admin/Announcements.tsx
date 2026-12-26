@@ -1,6 +1,7 @@
+import { usePath } from '../../lib/rolePath';
 import { useCallback, useRef, useState, type FormEvent } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
-import { useEmptyPageRecovery, AsyncStatus, ConfirmDialog, Notice, PageHeader, Unsupported, failureText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useEmptyPageRecovery, AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, useFocusTarget, whenText, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { api } from '../../lib/api';
 import { useOperationUpdates } from '../../lib/live';
@@ -19,6 +20,7 @@ interface AnnouncementRow {
 
 /** Post announcements and show or hide them. Students and drivers see every published announcement. */
 export function AnnouncementsPage() {
+  const path = usePath();
   const [searchParams] = useSearchParams();
   const location = useLocation();
   useFocusTarget('new-announcement', searchParams.get('new') === '1' || location.hash === '#new-announcement');
@@ -122,12 +124,13 @@ export function AnnouncementsPage() {
     <div className="admin-page admin-management">
       <PageHeader
         title="Announcements"
+        actions={<Link className="admin-btn" to={path('/admin/chat-reports')}>Chat reports</Link>}
         lead="Published messages reach all students and drivers in your college."
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
-      <section className="admin-card" aria-labelledby="new-announcement-heading">
-        <h2 id="new-announcement-heading">New announcement</h2>
+      <details className="admin-editor">
+        <summary>New announcement</summary>
         <form id="new-announcement" className="admin-form" aria-label="New announcement" onSubmit={post}>
           <div className="admin-field">
             <label htmlFor="ann-title">Title (120 characters at most)</label>
@@ -152,7 +155,7 @@ export function AnnouncementsPage() {
             <button className="admin-btn admin-btn-primary" type="submit" disabled={posting}>{posting ? 'Publishing…' : 'Post announcement'}</button>
           </div>
         </form>
-      </section>
+      </details>
 
       <p>
         <button className="admin-btn" type="button" aria-pressed={showArchived} onClick={() => { list.setData(null); setShowArchived((v) => !v); setOffset(0); }}>
@@ -233,12 +236,6 @@ export function AnnouncementsPage() {
       )}
       {list.data && <Pager label="announcements" total={list.data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} />}
 
-      <Unsupported title="Target an audience">
-        Every announcement goes to students and drivers. Audience targeting is not available.
-      </Unsupported>
-      <Unsupported title="Emergency broadcast">
-        There is no emergency system. Alert severity is only a visual flag. Use your campus's emergency procedure for urgent matters.
-      </Unsupported>
     </div>
   );
 }

@@ -141,7 +141,7 @@ export async function startIsolatedRuntime():Promise<void> {
       const i=workers.findIndex(t=>t.id===id);
       const t=workers[i];
       if(!t)throw new Error('Unknown college binding');
-      const child=await launch('tenant',{...base,PORT:String(t.http.port),DATABASE_URL:t.url,
+      const child=await launch('tenant',{...base,...select(['GEOAPIFY_API_KEY']),PORT:String(t.http.port),DATABASE_URL:t.url,
         DATABASE_POOL_MAX:String(tenantBudget),
         API_PROXY_SECRET:t.proxy,CB_COLLEGE_ID:String(t.id),CB_AUTH_BROKER_PORT:String(auth.port),CB_AUTH_BROKER_KEY:t.auth,
         CB_TENANT_SOCKET_PORT:String(t.socketPort.port),CB_TENANT_SOCKET_KEY:t.socket,CB_GATEWAY_HUB_KEY:t.hub},[t.http,t.socketPort],t.http.port,20003+i);

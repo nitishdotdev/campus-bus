@@ -26,6 +26,12 @@ describe('isolated production process credential contract',()=>{
       expect(()=>isolatedWorkerEnv(plane,{[name]:'synthetic-provider-canary'})).toThrow('Unexpected credential/config');
     }
   });
+  it('passes the explicit map credential only to the tenant API', () => {
+    const map = { GEOAPIFY_API_KEY: 'fixture' };
+    expect(isolatedWorkerEnv('tenant', map)).toMatchObject(map);
+    expect(() => isolatedWorkerEnv('gateway', map)).toThrow('Unexpected credential/config');
+    expect(() => isolatedWorkerEnv('platform', map)).toThrow('Unexpected credential/config');
+  });
   it('keeps all platform and gateway master credentials out of tenant workers',()=>{
     for(const name of ['PLATFORM_MFA_KEY','PASSWORD_RECOVERY_KEY','ACCOUNT_MAIL_API_KEY','ACCOUNT_MAIL_FROM','ACCOUNT_MAIL_ORIGIN',
       'DATABASE_DIRECT_URL','CB_AUTH_GATEWAY_KEY','CB_AUTH_TENANT_KEYS','CB_PLATFORM_WORKER','CB_TENANT_WORKERS','CB_GATEWAY_HUB_TENANT_KEYS','CB_SOCKET_GATEWAY_KEY','CB_PLATFORM_SOCKET_KEY']){

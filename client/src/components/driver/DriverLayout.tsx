@@ -20,7 +20,7 @@ import './driver.css';
 import { DriverPortrait } from './DriverPortrait';
 import { DriverDialogs } from './DriverDialogs';
 
-export type DialogKind = 'end' | 'status' | 'issue';
+export type DialogKind = 'end' | 'issue';
 
 export interface ActiveTrip {
   id: number;
@@ -85,7 +85,6 @@ export function useLiveRoute(): LiveRoute | null {
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean; badge?: boolean }[] = [
   { to: '/driver', label: 'Dashboard', icon: 'home', end: true },
-  { to: '/driver/trips', label: 'My Trips', icon: 'calendar' },
   { to: '/driver/bus', label: 'My Bus', icon: 'bus' },
   { to: '/driver/live-location', label: 'Live Location', icon: 'pin' },
   { to: '/driver/announcements', label: 'Announcements', icon: 'megaphone', badge: true },

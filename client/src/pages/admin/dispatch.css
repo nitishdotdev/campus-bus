@@ -18,15 +18,13 @@
 }
 .admin-overview .admin-banner-copy { flex: 1 1 200px; }
 .admin-overview .admin-banner-title {
-  font: 900 clamp(25px, 2.3vw, 42px)/1.08 var(--a-display);
+  font: 900 clamp(24px, 3vw, 32px)/1.08 var(--a-display);
   letter-spacing: -.055em;
 }
 .admin-overview .admin-desk-label { font-size: 12px; letter-spacing: .09em; gap: 6px; }
-.dispatch-art { width: clamp(88px, 8vw, 130px); flex-shrink: 0; }
 .admin-overview .admin-operations-summary { background: var(--a-surface); }
 .admin-overview .admin-operations-summary > div { color: var(--a-text); padding-block: 9px; }
 .admin-overview .admin-operations-summary > div + div { border-inline-start: var(--rule); }
-.admin-overview .admin-operations-summary > div:first-child { background: var(--a-green); }
 .admin-overview .admin-operations-summary dd { font: 900 26px/1.1 var(--a-display); }
 .admin-overview .admin-operations-summary a { display: inline-block; text-underline-offset: 3px; }
 .admin-overview .admin-setup-guide {
@@ -47,17 +45,9 @@
 .admin-overview .admin-live .admin-panel-head { padding: 10px 16px; }
 .admin-overview .admin-live .admin-panel-head h2 {
   font-weight: 900;
-  font-size: clamp(19px, 2vw, 29px);
+  font-size: clamp(18px, 2vw, 22px);
   letter-spacing: -.045em;
 }
-.admin-overview .admin-live .admin-panel-title::before {
-  content: '';
-  width: 32px;
-  height: 25px;
-  transform: skewX(-18deg);
-  background: repeating-linear-gradient(90deg, var(--a-ink) 0 6px, transparent 6px 11px);
-}
-.admin-overview .admin-live .admin-panel-title svg { display: none; }
 .admin-overview .admin-live .admin-live-pill {
   color: var(--lp-ink);
   background: var(--lp-paper);
@@ -221,7 +211,6 @@
 @media (max-width: 767px) {
   .admin-app .admin-overview { --sheet-height: clamp(340px, 50svh, 500px); gap: 14px; }
   .admin-overview .admin-banner-copy { flex-basis: 140px; }
-  .dispatch-art { width: 74px; }
   .admin-overview .admin-operations-summary > div { padding: 8px; font-size: 13px; }
   .admin-overview .admin-operations-summary > div:nth-child(3) { border-inline-start: 0; }
   .admin-overview .admin-operations-summary > div:nth-child(n+3) { border-top: var(--rule); }
@@ -299,3 +288,23 @@
   font-weight: 750;
   text-underline-offset: 3px;
 }
+
+.admin-overview .admin-desk-links { grid-template-columns: minmax(0, 1fr); }
+.admin-overview .admin-operations-summary a { display: inline-flex; align-items: center; min-height: 44px; }
+.admin-overview .admin-panel:not(.admin-live) .admin-panel-head { background: var(--a-paper); color: var(--a-text); }
+.admin-overview .admin-panel:not(.admin-live) .admin-panel-head h2 { font-size: 18px; }
+.admin-app .admin-overview .admin-stat.stat {
+  background: var(--a-surface);
+  border: 0;
+  box-shadow: none;
+}
+.admin-app .admin-overview .admin-quick-tile {
+  min-height: 44px;
+  flex-direction: row;
+  justify-content: flex-start;
+  border: none;
+  box-shadow: none;
+  color: var(--a-text);
+  transform: none;
+}
+.admin-app .admin-overview .admin-quick-tile:is(:hover, :focus-visible) { background: var(--a-light-yellow); }

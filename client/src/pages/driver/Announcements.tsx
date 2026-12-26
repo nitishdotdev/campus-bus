@@ -4,21 +4,20 @@ import { useDriver } from '../../components/driver/DriverLayout';
 
 /** Announcements for drivers. Read state is kept per browser, as it is for students. */
 export function DriverAnnouncementsPage() {
-  const { announcements, announcementsError, unreadCount, isRead, markRead } = useDriver();
+  const { announcements, announcementsError, isRead, markRead } = useDriver();
   const [alertsOnly, setAlertsOnly] = useState(false);
   const visible = announcements?.filter(a => !alertsOnly || a.severity === 'alert');
-  const unreadIds = (announcements ?? []).filter((a) => !isRead(a.id)).map((a) => a.id);
+  const unreadIds = (visible ?? []).filter((a) => !isRead(a.id)).map((a) => a.id);
 
   return (
     <section className="nb-page" aria-labelledby="announcements-title">
       <div className="nb-page-head">
         <div>
           <h1 id="announcements-title" className="nb-page-title">Announcements</h1>
-          <p className="nb-muted">Route changes, delays and transport notices for drivers.</p>
         </div>
-        {unreadCount > 0 && (
+        {unreadIds.length > 0 && (
           <button type="button" className="nb-btn" onClick={() => markRead(unreadIds)}>
-            Mark all as read ({unreadCount})
+            {alertsOnly ? 'Mark alerts as read' : 'Mark all as read'} ({unreadIds.length})
           </button>
         )}
       </div>

@@ -277,6 +277,7 @@ test('archiving and restoring an announcement updates the open student and drive
         }));
       };
       const form = page.getByRole('form', { name: 'New announcement' });
+      await page.locator('summary').filter({ hasText: 'New announcement' }).click();
       await form.getByLabel(/^Title/).fill(localTitle);
       await form.getByLabel(/^Message/).fill('The evening service leaves the north gate.');
       let prior = before();

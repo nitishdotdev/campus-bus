@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isValidPoint } from '../../lib/mapGeometry';
 
-// Field builds only. A single explicit reading stays local until reviewed.
+// A single explicit reading stays local until reviewed.
 export function StopSurvey({ confirm }: { confirm: (lat: string, lng: string) => void }) {
   const generation = useRef(0);
   const [pending, setPending] = useState(false);
@@ -40,7 +40,7 @@ export function StopSurvey({ confirm }: { confirm: (lat: string, lng: string) =>
 
   return <div>
     <button type="button" className="admin-btn" disabled={pending} onClick={capture}>Capture stop GPS</button>
-    <p role="status">{message}</p>
+    {message && <p role="status">{message}</p>}
     {reading && <button type="button" className="admin-btn" onClick={() => {
       if (Date.now() - reading.timestamp > 60000) {
         setReading(null);

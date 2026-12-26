@@ -188,15 +188,12 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
 
   return (
     <div className="admin-page admin-management">
-      <PageHeader
-        title={linked ? 'Bus details' : 'Buses'}
-        lead={linked ? 'Vehicle record and last accepted GPS fix.' : 'Vehicle records, crew assignments and GPS health.'}
-      />
+      <PageHeader title={linked ? 'Bus details' : 'Buses'} />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
       {linked ? <Link className="admin-btn" to={path('/admin/buses')}>Show all buses</Link> : <>
-        <section className="admin-card" aria-labelledby="add-bus-heading">
-          <h2 id="add-bus-heading">Add a bus</h2>
+        <details className="admin-editor">
+          <summary>Add a bus</summary>
           <form id="new-bus" className="admin-form admin-toolbar" aria-label="Add bus" onSubmit={create}>
             <div className="admin-field">
               <label htmlFor="bus-code">Bus code</label>
@@ -212,7 +209,7 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
             </div>
             <button className="admin-btn admin-btn-primary" type="submit" disabled={creating}>Add bus</button>
           </form>
-        </section>
+        </details>
 
         <div className="admin-toolbar">
           <div className="admin-field">

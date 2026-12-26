@@ -80,7 +80,8 @@ test('a newly enabled college runs one complete four-role transport service', as
       await expect(assignment).toHaveAttribute('href', '/admin/assignments#assign');
       await expect(A.locator('a[href="/admin/assignments#assign"]')).toHaveCount(1);
       await assignment.click();
-      await expect(A.getByRole('heading', {name:'Assign a driver'})).toBeVisible();
+      await expect(A.getByRole('button', { name: 'Assign a driver', exact: true })).toBeVisible();
+      await expect(A.getByRole('form', { name: 'Create assignment' })).toBeVisible();
       await expect(A).toHaveURL(/\/admin\/assignments#assign$/);
       await A.goto('/admin/settings');
       await darkTheme.click();

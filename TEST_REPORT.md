@@ -1,5 +1,21 @@
 # Test report
 
+## PR 98 provider integration and CI corrections
+
+The follow-up passed 28 route-builder tests, 24 process isolation tests, lint and type checking. The provider contract tests use synthetic responses for Geoapify search, reverse and multi-leg driving geometry. No live provider credentials enter the test environment.
+
+All 16 targeted Chromium cases passed with `npm run test:e2e -- marker-focus-scroll student-offline responsive-matrix route-builder route-pins`. This includes the three previously failing checks. The marker test now places its target strictly within its asserted boundary, the search test targets the fleet search region, and closed admin editors remove their contents from layout. Existing assertions remain in force. No physical GPS claim is made.
+
+## PR 98 dashboard and route editing
+
+Implementation revision `988597c07ce70558e31da2305bac954a8eeb7661`. Local Node 22, PostgreSQL 16 and system Chromium with synthetic data.
+
+- `npm run lint`, `npm run typecheck` and `npm run build` passed.
+- `npm test` passed 59 shared, 655 server, 42 script and 53 client cases.
+- `npm run test:e2e -- route-pins route-builder demo-responsive demo-admin-desk driver-dashboard-refinement zz-driver-release student-workflows admin-scenarios` passed 40 Chromium cases. Coverage included saved stop IDs, lookup ordering, manual fallback, drag and undo, keyboard navigation, axe, theme switching, student chat and single-owner simulated driver telemetry.
+- Reviewed demo screenshots for 29 routes at 320, 768, 1024 and 1440 px. Rechecked narrow admin row headings and the demo bus selector after correcting their widths. A separate Chromium touch simulation moved the pin by 48 px horizontally and 24 px vertically and restored its prior selection on undo.
+- Hosted CI, the complete browser matrix, physical-device GPS and production providers are separate from these results. No live external geocoder or router was configured. Search without a provider is limited to the college catalog.
+
 ## PR 92 membership and database upgrade
 
 Local PostgreSQL 16 tests passed for 159 integration cases and 39 platform account cases using separate runtime logins. The owner applied 44 migrations. Browser tests use synthetic accounts and simulated fixes. Session caches expire on sign-out or reload.

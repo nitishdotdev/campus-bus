@@ -36,10 +36,6 @@ export function StudentSettingsPage() {
             <dt>Email</dt>
             <dd>{user?.email}</dd>
           </div>
-          <div>
-            <dt>Role</dt>
-            <dd>Student</dd>
-          </div>
           <div><dt>College</dt><dd>{college.data?.campus.name ?? (college.error ? 'Unavailable' : 'Loading…')}</dd></div>
           <div><dt>Transport contact</dt><dd>{college.data?.campus.transportEmail ? <a href={`mailto:${college.data.campus.transportEmail}`}>{college.data.campus.transportEmail}</a> : college.error ? 'Unavailable' : college.data ? 'Unpublished' : 'Loading…'}</dd>
           </div>
@@ -108,7 +104,7 @@ function NotificationSettings() {
         }
       }}>
         <fieldset className="nb-fieldset" disabled={busy}>
-          <legend>Show transport updates for</legend>
+          <legend className="sr-only">Show transport updates for</legend>
           {(Object.keys(labels) as (keyof Preferences)[]).map((key) =>
             <label className="nb-radio" key={key}>
               <input type="checkbox" checked={values[key]} onChange={(event) => { setNotice(null); setDraft({ ...values, [key]: event.target.checked }); }} />

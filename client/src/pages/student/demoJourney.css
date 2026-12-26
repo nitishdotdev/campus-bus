@@ -24,3 +24,9 @@
   .nb-demo-journey .live-map { height: clamp(280px, 44dvh, 400px); min-height: 280px; }
 }
 .nb-demo-journey .nb-bus-code small { display: block; margin-top: 4px; font: 700 14px/1.4 var(--nb-heading); }
+
+@media (max-width: 767px) {
+  .nb-demo-journey .nb-map-panel .nb-map-toolbar .nb-select-label:nth-child(2) {
+    flex: 1 1 100%;
+  }
+}
