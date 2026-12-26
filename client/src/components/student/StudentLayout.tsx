@@ -13,6 +13,7 @@ import { ThemeToggle } from '../auth/AuthLayout';
 import { Icon, type IconName } from './Icons';
 import './student.css';
 import './mobileNav.css';
+import './studentExperience.css';
 import { useIsDemo, usePath } from '../../lib/rolePath';
 
 interface StudentData {
@@ -221,7 +222,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
   const firstName = user?.fullName.split(' ')[0] ?? 'Student';
 
   return (
-    <div className="nb student-shell">
+    <div className={isDemo ? "nb student-shell" : "nb student-shell rider"}>
       <header className="nb-header">
         <Link to={p('/student')} className="nb-brand" aria-label="CampusBus home">
           <CampusBusLogo size={34} />

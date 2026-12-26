@@ -1,0 +1,47 @@
+/* Authenticated students only. The public demo and driver reuse the legacy frame. */
+.nb.student-shell.rider {
+  --nb-border: 2px solid var(--nb-ink);
+  --nb-card-shadow: 2px 3px 0 var(--nb-ink);
+  --nb-button-shadow: 2px 2px 0 var(--nb-ink);
+  --nb-radius: 10px;
+  --ride-lemon: var(--nb-yellow);
+  --ride-mint: var(--nb-light-yellow);
+  --rule: 1px solid var(--nb-muted);
+  overflow-wrap: anywhere;
+}
+.rider .nb-header-label, .rider .nb-pass-name span {
+  background: var(--nb-yellow);
+  color: #111;
+  border: none;
+  border-radius: 6px;
+  box-shadow: none;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.rider .nb-pass-name span { order: 1; padding: 3px 6px; width: fit-content; }
+.rider .nb-sidebar-top { border-bottom: var(--rule); }
+.rider .nb-sidebar-portrait { background: var(--nb-yellow); border: var(--nb-border); }
+.rider .nb-logout { border: none; border-top: var(--rule); border-radius: 0; box-shadow: none; }
+.rider .nb-navlink { font-size: 1rem; }
+.rider .nb-badge { background: var(--nb-yellow); }
+.rider .nb-header .nb-profile-btn { min-height: 44px; min-width: 44px; }
+.rider .nb-main { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+.rider .nb-main .nb-page-title {
+  font-size: clamp(1.65rem, 2.8vw, 2.65rem);
+  font-weight: 900;
+  text-decoration: underline var(--nb-yellow) .14em;
+  text-underline-offset: -.07em;
+  text-decoration-skip-ink: none;
+}
+.rider .nb-main :is(.nb-card, .nb-panel) { background: var(--nb-paper); border: var(--nb-border); box-shadow: var(--nb-card-shadow); }
+.rider .nb-main :is(summary, .nb-journey-jump, .nb-bus-filter-toggle) { min-height: 44px; padding-block: 10px; cursor: pointer; }
+.rider .nb-main :is(.nb-btn, input, select, textarea) { border-width: 2px; border-radius: 7px; }
+.rider .nb-main .nb-btn { white-space: normal; box-shadow: var(--nb-button-shadow); }
+.nb.student-shell.rider .nb-main :is(.nb-btn-yellow, .nb-btn[aria-pressed=true]) { background: var(--nb-yellow); color: #111; }
+@media (min-width: 1025px) {
+  .rider .nb-body { grid-template-columns: clamp(240px, 17.5vw, 300px) minmax(0,1fr); }
+  .rider .nb-sidebar-sticky { gap: 22px; padding-inline: clamp(12px, 1.2vw, 22px); }
+  .rider .nb-navlink { min-height: clamp(46px, 5.8vh, 60px); }
+  .rider .nb-sidebar-portrait { width: clamp(60px, 5vw, 88px); height: auto; aspect-ratio: 1; }
+  .rider .nb-pass-name strong { font-size: clamp(17px, 1.25vw, 22px); }
+}
