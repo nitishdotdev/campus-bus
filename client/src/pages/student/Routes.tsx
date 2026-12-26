@@ -13,11 +13,16 @@ import { useIsDemo, usePath } from '../../lib/rolePath';
 
 export function StudentRoutesPage() {
   const p = usePath();
-  const { routes, routesError, savedRoutes, savedRoutesError } = useStudent();
+  const demo = useIsDemo();
+  const { routes, routesError, savedRoutes, savedRoutesError, savingRoute, toggleSavedRoute } = useStudent();
   const visible = routes?.filter((route) => savedRoutes?.includes(route.id));
   return (
     <section className="nb-page" aria-labelledby="routes-title">
       <h1 id="routes-title" className="nb-page-title">Saved Routes</h1>
+      {!demo && <div className="nb-page-head">
+        <span>Your favourite routes, ready when you need them.</span>
+        <Link className="nb-journey-jump" to={p('/student/buses')}><Icon name="bus" /> Browse available buses →</Link>
+      </div>}
 
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>}
       {routes === null && !routesError && <p className="nb-loading-line" role="status">Loading routes…</p>}
@@ -27,18 +32,22 @@ export function StudentRoutesPage() {
       <ul className="nb-card-grid" aria-label="Routes">
         {visible?.map((r) => (
           <li key={r.id} className="nb-card">
-            <h2 className="nb-card-title">{r.name}</h2>
-            <p className="nb-muted">
-              {r.code} · {r.stops.length} stops
-            </p>
-            {r.stops.length > 0 && (
-              <p className="nb-muted">
-                From {r.stops[0]!.name} to {r.stops[r.stops.length - 1]!.name}
-              </p>
-            )}
-            <p className="nb-muted">
-              {r.schedules.length > 0 ? `Departs ${r.schedules.map((s) => s.departureTime).join(', ')} (IST)` : 'No schedule published'}
-            </p>
+            <div className="nb-route-actions">
+              {!demo && <Icon name="route" />}
+              <h2 className="nb-card-title">{r.name}</h2>
+              {!demo && <button type="button" className="nb-btn" aria-pressed="true"
+                aria-label={`Remove saved route ${r.name}`} disabled={savingRoute !== null}
+                onClick={() => void toggleSavedRoute(r.id)}>✓ Saved</button>}
+            </div>
+            <div className="nb-route-strip">
+              <strong>{r.code}</strong>
+              {r.stops.length > 0 && <strong>{r.stops[0]!.name}</strong>}
+              <span>{r.stops.length} stops</span>
+              {r.stops.length > 0 && <strong>{r.stops.at(-1)!.name}</strong>}
+              <span><Icon name="calendar" /> {r.schedules.length > 0
+                ? `Departs ${r.schedules.map((s) => s.departureTime).join(', ')} (IST)`
+                : 'No schedule published'}</span>
+            </div>
             <div className="nb-route-actions">
               <Link className="nb-btn nb-btn-yellow" to={p(`/student/routes/${r.id}`)}>
                 View live map<span className="sr-only"> for {r.name}</span>

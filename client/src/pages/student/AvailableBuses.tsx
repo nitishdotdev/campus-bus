@@ -92,6 +92,7 @@ export function AvailableBusesPage() {
   return (
     <section className="nb-page" aria-labelledby="buses-title">
       <h1 id="buses-title" className="nb-page-title">Available Buses</h1>
+      {!isDemo && <p>Find a bus and track your journey.</p>}
       <div className="nb-bus-search" role="search" aria-label="Filter buses">
         <label className="nb-field">
           <span>Search by bus, route or stop</span>
@@ -175,6 +176,17 @@ export function AvailableBusesPage() {
         </div>
       )}
 
+      {!isDemo && <div className="nb-route-actions" role="group" aria-label="Quick bus filters">
+        {(['all', 'live', 'scheduled'] as const).map(value =>
+          <button key={value} className="nb-btn" type="button" aria-pressed={trip === value}
+            onClick={() => setParams({ ...(savedBusesOnly ? { saved: 'buses' } : {}), ...(value === 'all' ? {} : { trip: value }) })}>
+            {{ all: 'All Buses', live: 'Live', scheduled: 'Scheduled' }[value]}
+          </button>)}
+        <button type="button" className="nb-btn" aria-pressed={savedBusesOnly}
+          onClick={() => setParams({ ...(trip !== 'all' ? { trip } : {}), ...(!savedBusesOnly ? { saved: 'buses' } : {}) })}>
+          Saved buses
+        </button>
+      </div>}
       {fleet.loaded && fleet.ok && <p role="status">{visible.length} matching buses</p>}
       <ul className="nb-card-grid" aria-label="Buses">
         {visible.map((b) => {
@@ -234,17 +246,23 @@ function BusCard({ bus: b, stops, boarding, destination, isSaved, busSaved, onTo
   return (
     <li className="nb-card nb-bus-card">
       <div className="nb-bus-card-head">
+        {!isDemo && <Icon name="bus" />}
         <div>
           <h2 className="nb-card-title">{friendlyName ?? b.busCode}</h2>
           {friendlyName && <small className="nb-muted">Bus {b.busCode}</small>}
           <p className="nb-bus-card-route">{b.routeName}</p>
         </div>
         <StatusBadge status={b.status} />
+        {!isDemo && <button type="button" className="nb-btn" aria-label={`Save bus ${b.busCode} on this browser`} aria-pressed={busSaved} onClick={onToggleBus}>
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 3h12v18l-6-4-6 4z" stroke="currentColor" strokeWidth="2" fill={busSaved ? 'currentColor' : 'none'} />
+          </svg>
+        </button>}
       </div>
 
       <p className="nb-bus-next">
         {nextName ? <>Next stop: <strong>{nextName}</strong></> : b.completed && b.tripActive ? 'Route complete' : 'No next stop yet'}
-        {nextName && <span className="nb-bus-eta"> · ETA {etaLabel(b, b.status)}</span>}
+        {nextName && <span className="nb-bus-eta"> · ETA {isDemo ? etaLabel(b, b.status) : stopArrival(b, b.status)}</span>}
       </p>
       {pickup && <p className="nb-pickup"><strong>{pickup.name}</strong>
         {!isDemo ? stopArrival(b, b.status, pickup.position) : pickup.position < nextIndex || (b.tripActive && b.completed) ? 'Already passed' : prediction
@@ -298,9 +316,6 @@ function BusCard({ bus: b, stops, boarding, destination, isSaved, busSaved, onTo
         )}
       </details>
       <div className="nb-card-actions">
-        {!isDemo && <button type="button" className="nb-btn" aria-label={`Save bus ${b.busCode} on this browser`} aria-pressed={busSaved} onClick={onToggleBus}>
-          <span aria-hidden="true">{busSaved ? '✓ ' : ''}</span>Save bus
-        </button>}
         {b.tripActive && b.status === 'LIVE' && b.tripId && (
           <Link className="nb-btn" to={p(`/student/chat?trip=${b.tripId}`)}>Open Bus Chat</Link>
         )}
