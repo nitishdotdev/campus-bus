@@ -99,8 +99,18 @@ test('boarding preferences and announcement reads persist through student naviga
 
   await page.goto('/student/announcements');
   await page.getByRole('button', {name: /^Unread/}).click();
-  await page.getByRole('button', {name: /^Mark as read/}).first().click();
+  // Other workflows can publish notices in this campus before this test runs.
+  const list = page.getByRole('list', { name: 'Announcements' });
+  const unread = list.getByRole('button', { name: /^Mark as read/ });
+  await expect(unread.first()).toBeVisible();
+  const count = await unread.count();
+  await unread.first().click();
+  await expect(unread).toHaveCount(count - 1);
+  if (count > 1) {
+    await page.getByRole('button', { name: `Mark all as read (${count - 1})` }).click();
+  }
   await expect(page.getByText('No unread announcements.')).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('list', {name: 'Announcements'}).getByText('Read', {exact:true})).toBeVisible();
+  await expect(list.getByText('Read', { exact: true })).toHaveCount(count);
+  await expect(unread).toHaveCount(0);
 });
