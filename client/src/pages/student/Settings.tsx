@@ -21,7 +21,10 @@ export function StudentSettingsPage() {
 
   return (
     <section className="nb-page nb-ride-settings" aria-labelledby="settings-title">
-      <h1 id="settings-title" className="nb-page-title">Settings</h1>
+      <div>
+        <h1 id="settings-title" className="nb-page-title">Settings</h1>
+        <p>Manage your account and preferences.</p>
+      </div>
 
       <section className="nb-panel nb-form-panel" aria-labelledby="account-heading">
         <header className="nb-panel-head nb-sky">
@@ -62,8 +65,11 @@ export function StudentSettingsPage() {
         </fieldset>
         <p className="nb-fineprint">The theme is saved on this device only.</p>
       </section>
-      <AnalyticsPrivacy />
-      <ProductFeedback />
+      {!isDemo && <section className="nb-panel nb-form-panel nb-privacy">
+        <header className="nb-panel-head"><h2>Privacy &amp; feedback</h2></header>
+        <AnalyticsPrivacy />
+        <ProductFeedback />
+      </section>}
     </section>
   );
 }

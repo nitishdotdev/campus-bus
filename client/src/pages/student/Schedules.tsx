@@ -111,6 +111,7 @@ export function SchedulesPage() {
   return (
     <section className="nb-page" aria-labelledby="schedules-title">
       <h1 id="schedules-title" className="nb-page-title">Schedules</h1>
+      <p>View bus timings, routes and operating days.</p>
       {period === 'upcoming' && <p className="nb-muted">Upcoming departures cover the next 14 days.</p>}
       {routeFilter && routes && <div className="nb-route-actions">
         <strong>{routes.find(route => String(route.id) === routeFilter)?.name ?? 'Route unavailable'}</strong>
@@ -119,7 +120,9 @@ export function SchedulesPage() {
       {cachedAt !== null && <p role="status" className="nb-alert nb-alert-warn">
         Cached timetable · Updated {formatKolkataDateTime(cachedAt)} IST. Trips and service changes may be out of date.
       </p>}
-      {cachedAt === null && next && notices.data && !notices.error && <p className="nb-tag nb-tag-yellow">Next published departure · {next.route.name} · {next.offset === 0 ? 'Today' : ISO_DAY_SHORT[(today - 1 + next.offset) % 7]} at {next.schedule.departureTime}{next.offset > 0 && ` · ${dates[next.offset]}`}</p>}
+      {cachedAt === null && next && notices.data && !notices.error && <p className="nb-next-service"><strong>Next published departure</strong> {next.route.name} · {next.offset === 0 ? 'Today' : ISO_DAY_SHORT[(today - 1 + next.offset) % 7]} at {next.schedule.departureTime}{next.offset > 0 && ` · ${dates[next.offset]}`} IST
+        <Link className="nb-btn nb-btn-yellow" to={p(`/student/routes/${next.route.id}`)}>View on map</Link>
+      </p>}
       <ServiceNoticeList service={notices} routeId={routeFilter ? Number(routeFilter) : undefined} />
       <div className="nb-bus-search" role="search" aria-label="Filter schedules">
         <div className="nb-toolbar nb-toolbar-filters">
@@ -171,8 +174,9 @@ export function SchedulesPage() {
             <li key={schedule.id} className="nb-card nb-schedule-card">
               <h2 className="nb-card-title">{route.name}</h2>
               <p className="nb-schedule-time"><strong>{schedule.departureTime} IST</strong> {period === 'upcoming' ? serviceDate : daysLabel(schedule.days)}</p>
+              <span className="nb-direction">{schedule.direction}</span>
               {status && <p role="status">{status.serviceDate} · {status.status === 'cancelled' ? 'Cancelled' : 'Confirmed delay'} · {status.note}</p>}
-              <p>{route.stops[0]?.name ?? 'Origin unpublished'} → {route.stops.at(-1)?.name ?? 'Destination unpublished'}</p>
+              <p className="nb-endpoints">{route.stops[0]?.name ?? 'Origin unpublished'} → {route.stops.at(-1)?.name ?? 'Destination unpublished'}</p>
               {trips.map((trip) => (
                 <p key={trip.id}>
                   {fleet.buses.find((bus) => bus.busId === trip.busId)?.busCode ?? 'Bus'} · {cachedAt !== null ? 'Last reported · ' : ''}{trip.status === 'active' ? 'Trip in progress' : 'Trip ended'}

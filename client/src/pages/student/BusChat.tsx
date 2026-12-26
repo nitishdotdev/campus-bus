@@ -44,6 +44,7 @@ export function BusChat() {
   return (
     <section className="nb-page">
       <h1 className="nb-page-title">Bus Chat</h1>
+      <p>Get trip updates and important messages from your bus.</p>
       {selected && <button type="button" className="nb-link-btn nb-chat-back" onClick={() => setParams({})}>
         ← All trip chats
       </button>}
@@ -121,9 +122,11 @@ function TripChat({ room, roomsChanged }: { room: TripRoom; roomsChanged: () => 
 
   return (
     <section className="nb-card nb-chat" aria-labelledby="trip-chat-title">
+      <header className="nb-conversation-head">
       <h2 id="trip-chat-title" ref={heading} tabIndex={-1}>{room.busCode} trip chat</h2>
       <p className="nb-muted">{room.routeName} · {room.driverName}</p>
       <p role="status">{connected ? 'Live message updates' : 'Reconnecting. Messages refresh periodically.'}</p>
+      </header>
       {readError && <p className="nb-muted" role="status">Could not update read status.</p>}
       {history.error && <p role="alert">{history.error} <button className="nb-btn" type="button" onClick={history.reload}>Retry</button></p>}
       {!history.data && !history.error && <p role="status">Loading messages…</p>}

@@ -135,17 +135,23 @@ export function StudentDashboard() {
 
   return (
     <div className={isDemo ? 'nb-dashboard nb-journey nb-demo-journey' : 'nb-dashboard nb-journey'}>
-      <h1 className="sr-only">Dashboard</h1>
+      {isDemo && <h1 className="sr-only">Dashboard</h1>}
       {!isDemo && <header className="nb-journey-head">
-        <h2 id="welcome-heading">Welcome, {user?.fullName}!</h2>
+        <div>
+          <h1 className="nb-page-title">Dashboard</h1>
+          <h2 id="welcome-heading">Welcome, {user?.fullName}!</h2>
+        </div>
+        <JourneySearch fleet={fleet} routes={routeList} />
+      </header>}
+      {isDemo && <JourneySearch fleet={fleet} routes={routeList} />}
+      {!isDemo && <div className="nb-route-actions">
         <Link className="nb-journey-jump nb-saved-buses-link" to={p('/student/buses?saved=buses')}><Icon name="bus" size={18} /> Saved buses →</Link>
         <Link className="nb-journey-jump" to={p('/student/routes')}><Icon name="route" size={18} /> Saved routes →</Link>
-      </header>}
-
-      <JourneySearch fleet={fleet} routes={routeList} />
+      </div>}
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>}
       {routes !== null && routeList.length === 0 && <p className="nb-empty">No active routes are open to students yet.</p>}
 
+      {!isDemo && tracking}
       <section className="nb-journey-ticket" aria-labelledby="my-bus-heading">
         <div className="nb-journey-route">
           <h2 id="my-bus-heading"><Icon name="route" size={18} /> My Bus</h2>
@@ -193,7 +199,7 @@ export function StudentDashboard() {
         </Link>
       </section>
       <ServiceNoticeList service={service} routeId={routeId} />
-      {tracking}
+      {isDemo && tracking}
 
       {!isDemo && <section className="nb-stats" aria-label="Service summary">
         <StatCard

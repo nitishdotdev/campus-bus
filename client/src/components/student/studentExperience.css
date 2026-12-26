@@ -45,3 +45,102 @@
   .rider .nb-sidebar-portrait { width: clamp(60px, 5vw, 88px); height: auto; aspect-ratio: 1; }
   .rider .nb-pass-name strong { font-size: clamp(17px, 1.25vw, 22px); }
 }
+
+/* Journey */
+.rider .nb-journey-head #welcome-heading { font: 500 1rem/1.5 var(--font); letter-spacing: normal; }
+.rider .nb-journey-head .nb-find-bus { width: min(100%, 38rem); }
+.rider .nb-journey > .nb-route-actions { order: 1; }
+.rider .nb-main .nb-journey .nb-map-panel .nb-panel-head { background: var(--nb-paper); color: inherit; }
+.rider .nb-journey .nb-journey-schedule { background: var(--nb-cream); color: var(--nb-ink); border-color: currentColor; }
+.rider .nb-journey .nb-journey-ticket { border: var(--nb-border); box-shadow: var(--nb-card-shadow); }
+@container (min-width: 850px) {
+  .rider .nb-journey .nb-dash-grid { grid-template-columns: minmax(0,2.4fr) minmax(320px,1fr); gap: 16px; }
+  .rider .nb-journey .nb-map-panel { top: 76px; }
+  .rider .nb-journey .nb-journey-ticket { grid-template-columns: minmax(0,2.4fr) minmax(320px,1fr); }
+}
+
+/* Fleet and saved routes */
+.rider .nb-bus-search { margin: 0; }
+.rider .nb-main .nb-bus-card-head { padding-block: 8px; border-bottom: var(--rule); }
+.rider .nb-bus-card-head > div { flex: 1; min-width: 8rem; }
+.rider .nb-main :is(.nb-bus-card-head, .nb-route-actions, .nb-conversation-head) > svg {
+  background: var(--nb-yellow);
+  color: #111;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: var(--nb-radius);
+  padding: 7px;
+}
+.rider .nb-main .nb-bus-card .nb-card-actions { gap: 8px; margin: 0; }
+.rider .nb-main .nb-pickup { background: var(--nb-cream); color: inherit; border: none; }
+.rider .nb-main .nb-bus-card .nb-bus-next { font-size: 1rem; }
+.rider .nb-main .nb-route-actions { gap: 8px; }
+.rider .nb-main .nb-card-grid[aria-label="Routes"],
+.rider .nb-main .nb-card-grid.nb-schedule-grid { grid-template-columns: minmax(0,1fr); }
+.rider .nb-main [aria-label="Routes"] .nb-card { gap: 14px; padding: clamp(14px,2vw,32px); }
+.rider .nb-main [aria-label="Routes"] .nb-card-title { font-size: clamp(1.25rem,2vw,2rem); }
+.rider [aria-label="Routes"] .nb-route-actions button { margin-inline-start: auto; }
+.rider [aria-label="Routes"] .nb-route-actions:last-child { border-top: var(--rule); padding-top: 16px; }
+.rider [aria-label="Routes"] .nb-route-actions:last-child a { flex: 0 1 18rem; justify-content: center; }
+@container (min-width: 780px) {
+  .nb.rider .nb-main .nb-card-grid[aria-label="Buses"] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .rider .nb-main .nb-bus-search:not(:has([aria-expanded=true], .nb-recent-searches)) { grid-template-columns: minmax(0,1fr) auto; align-items: end; }
+}
+
+/* Timetable */
+.rider .nb-next-service, .rider .nb-conversation-head {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+  padding: 14px; border: var(--nb-border); border-radius: var(--nb-radius);
+}
+.rider .nb-next-service strong { font-size: 1.2rem; }
+.rider .nb-next-service a { margin-inline-start: auto; }
+.rider .nb-main .nb-schedule-grid { gap: 8px; }
+.rider .nb-main .nb-schedule-card p { margin: 0; }
+.rider .nb-main .nb-schedule-card .nb-schedule-time { background: transparent; border: none; padding: 0; }
+.rider .nb-main .nb-schedule-card .nb-card-title { font-size: 1rem; }
+.rider .nb-direction:empty { display: none; }
+@container (min-width: 760px) {
+  .rider .nb-main .nb-schedule-grid { gap: 0; border: var(--nb-border); border-radius: var(--nb-radius); }
+  .rider .nb-main .nb-schedule-card {
+    display: grid; grid-template-columns: 1fr 1.3fr .6fr auto;
+    align-items: center; padding: 6px 16px; border: none; border-radius: var(--nb-radius); box-shadow: none;
+  }
+  .rider .nb-main .nb-schedule-card + li { border-top: var(--rule); border-top-left-radius: 0; border-top-right-radius: 0; }
+  .rider .nb-main .nb-schedule-card p:not(.nb-schedule-time), .rider .nb-schedule-card details[open] { grid-column: 1/-1; }
+  .rider .nb-schedule-card details:not([open]) { grid-column: 4; grid-row: 1; }
+}
+
+/* Trip chat */
+.rider .nb-main .nb-chat { max-width: none; margin: 0; }
+.rider .nb-chat .nb-conversation-head { border: none; border-bottom: var(--rule); border-radius: 0; padding: 0 0 12px; }
+.rider .nb-conversation-head p { margin: 0; }
+.rider .nb-conversation-head [role=status] { margin-inline-start: auto; }
+.rider .nb-chat .nb-chat-messages {
+  align-content: start; height: clamp(160px, 44dvh, 620px); max-height: none; margin: 0;
+}
+.rider .nb-chat .nb-chat-messages li { border: none; background: var(--nb-cream); max-width: 90%; }
+.rider .nb-chat .nb-chat-messages li.nb-chat-own { background: var(--nb-light-yellow); color: #111; }
+.rider .nb-chat .nb-chat-composer { margin: 0; border-top: var(--rule); padding: 12px 0 env(safe-area-inset-bottom); }
+.rider .nb-chat-composer textarea { min-width: 0; font-size: 1rem; }
+
+/* Announcements and preferences */
+.rider .nb-main .nb-announcement.nb-card-alert { border-color: #be3030; background: #ffe5df; color: #111; }
+.rider .nb-main .nb-announcement-body { margin: 0; }
+.rider .nb-main .nb-form-panel { margin: 0; max-width: none; width: 100%; }
+.rider .nb-main .nb-form-panel .nb-panel-head { border: none; }
+.rider .nb-main .nb-form-panel .nb-panel-head h2 { font-size: 1.25rem; }
+.rider .nb-main .nb-form-panel .nb-btn { background: var(--nb-yellow); color: #111; width: 100%; }
+.rider .nb-main .nb-form-panel .nb-radio { background: transparent; border: none; }
+.rider .nb-radio input { accent-color: var(--nb-yellow); }
+.rider .nb-privacy .card { margin: 12px; padding: 12px; background: var(--nb-paper); color: inherit; box-shadow: none; border: var(--rule); }
+.rider .nb-privacy form { padding: 0; }
+@container (min-width: 800px) {
+  .rider .nb-main .nb-announcement { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 18px; }
+  .rider .nb-announcement-foot { grid-column: 2; grid-row: 1/3; padding-left: 16px; border-left: var(--rule); }
+}
+@media (min-width: 1180px) {
+  .nb.student-shell.rider .nb-ride-settings { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; align-items: start; }
+  .rider .nb-ride-settings > div:first-child { grid-column: 1/-1; }
+  .rider .nb-main .nb-ride-settings .nb-form-panel:nth-of-type(even) { grid-column: 2; grid-row: auto; }
+}

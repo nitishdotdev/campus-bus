@@ -14,6 +14,7 @@ export function StudentAnnouncementsPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="announcements-title" className="nb-page-title">Announcements</h1>
+          <p>Stay updated with the latest transport notices and important information.</p>
         </div>
         {unreadCount > 0 && (
           <button type="button" className="nb-btn" onClick={() => markRead(unreadIds)}>
@@ -26,6 +27,7 @@ export function StudentAnnouncementsPage() {
         {(['all', 'unread', 'alerts'] as const).map(value =>
           <button type="button" className="nb-btn" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
             {{ all: 'All updates', unread: 'Unread', alerts: 'Alerts' }[value]}
+            {announcements && value !== 'all' && ` (${value === 'alerts' ? announcements.filter(a => a.severity === 'alert').length : unreadCount})`}
           </button>)}
       </div>
       {announcements && <span className="sr-only" role="status">{visible?.length} announcements shown</span>}
