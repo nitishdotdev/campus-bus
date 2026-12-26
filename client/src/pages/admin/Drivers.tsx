@@ -192,7 +192,7 @@ export function DriversPage() {
                 <tr key={d.id}>
                   <th scope="row">{d.fullName} <small className="admin-muted">#{d.id}</small></th>
                   <td data-label="Email">{d.email}</td>
-                  <td data-label="Account"><span className="admin-badge">{d.status === 'active' ? 'Active' : 'Disabled'}</span></td>
+                  <td data-label="Account"><span className="admin-badge" data-state={d.status}>{d.status === 'active' ? 'Active' : 'Disabled'}</span></td>
                   <td data-label="Assigned bus and route">{assignmentCell(d)}</td>
                   <td data-label="Trip">{tripCell(d)}</td>
                   <td data-label="Actions" className="admin-row-actions">

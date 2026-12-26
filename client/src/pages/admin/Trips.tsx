@@ -209,7 +209,7 @@ export function TripsPage() {
   return (
     <div className="admin-page admin-management">
       <PageHeader
-        title="Trips and assignments"
+        title="Trip Management"
         lead="Drivers start and end trips from their devices."
         actions={
           <nav className="dispatch-links" aria-label="Trip sections">

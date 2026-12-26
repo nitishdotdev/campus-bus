@@ -189,7 +189,7 @@ test('a newly enabled college runs one complete four-role transport service', as
         await expect(A.getByRole('rowheader', {name:/^A-LINK-/})).toHaveCount(0);
 
         await A.getByRole('link', {name:'Show all buses'}).click();
-        await expect(A.getByRole('heading', {name:'Buses', exact:true})).toBeVisible();
+        await expect(A.getByRole('heading', {name:'Fleet (Buses)', exact:true})).toBeVisible();
         await expect(A.getByRole('rowheader', {name:/^A-LINK-/})).toHaveCount(20);
         await expect(A.getByRole('rowheader', {name:busCode})).toHaveCount(0);
 

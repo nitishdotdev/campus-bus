@@ -98,3 +98,16 @@
     margin-right: 6px;
   }
 }
+
+.admin-app .admin-overview .dispatch-tools { grid-template-columns: minmax(0,1fr); }
+.admin-app .admin-overview .admin-live .admin-panel-head { background: var(--a-paper); color: var(--a-ink); }
+.admin-app .college-settings summary { min-height: 44px; padding-block: 12px; font-weight: 750; cursor: pointer; }
+.admin-app .college-settings .admin-card :is(a.admin-btn, button[type=submit]) { background: var(--a-yellow); color: black; }
+.admin-app .admin-management .directory .admin-badge[data-state="active"] { background: var(--a-green); color: var(--a-text); }
+.admin-app .directory tr[data-severity="alert"] th[scope=row] { border-inline-start: 5px solid var(--a-coral); }
+.admin-app .directory tr[data-severity="alert"] td[data-label="Severity"] { background: var(--a-coral); color: var(--a-text); font-weight: 800; }
+@media (min-width: 1151px) {
+  .admin-app .admin-overview .admin-quick .admin-quick-grid { grid-template-columns: repeat(5,minmax(0,1fr)); padding: 8px; gap: 8px; }
+  .admin-app .admin-overview .admin-quick .admin-quick-tile { border: var(--a-border); border-radius: 6px; justify-content: center; }
+  .admin-app .admin-overview .admin-quick li:first-child a { background: var(--a-yellow); color: black; }
+}

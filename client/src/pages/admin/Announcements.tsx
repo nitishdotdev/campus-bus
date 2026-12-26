@@ -185,7 +185,7 @@ export function AnnouncementsPage() {
             </thead>
             <tbody>
               {list.data.items.map((a) => (
-                <tr key={a.id}>
+                <tr key={a.id} data-severity={a.severity}>
                   <th scope="row">
                     {a.title}
                     <p className="admin-muted">{a.body}</p>

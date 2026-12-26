@@ -35,7 +35,10 @@ export function RoutesPage() {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const creator = useRef<HTMLDetailsElement>(null);
-  useFocusTarget('new-route', searchParams.get('new') === '1' || location.hash === '#new-route');
+  const requested = searchParams.get('new') === '1' || location.hash === '#new-route';
+  // Defer the map until first use. Retain the draft if the editor is collapsed.
+  const [builderOpened, setBuilderOpened] = useState(requested);
+  useFocusTarget('new-route', requested);
 
   useEffect(() => {
     if (location.hash === '#timetable') document.getElementById('timetable')?.focus();
@@ -244,7 +247,7 @@ export function RoutesPage() {
   return (
     <div className="admin-page admin-management">
       <PageHeader
-        title="Routes and stops"
+        title="Routes &amp; Stops"
         lead="Create routes, put their stops in order, and set departure times."
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
@@ -291,7 +294,7 @@ export function RoutesPage() {
                       {r.schedules.length > 3 && ` +${r.schedules.length - 3}`}
                     </button>
                   </td>
-                  <td data-label="State"><span className="admin-badge">{r.status === 'active' ? 'Active' : 'Disabled'}</span></td>
+                  <td data-label="State"><span className="admin-badge" data-state={r.status}>{r.status === 'active' ? 'Active' : 'Disabled'}</span></td>
                   <td data-label="Actions" className="admin-row-actions">
                     <button className="admin-btn" type="button" disabled={saving !== null} onClick={() => requestEditor(r)}>
                       Edit<span className="sr-only"> {r.name}</span>
@@ -314,10 +317,11 @@ export function RoutesPage() {
       )}
       {list.data && <Pager label="routes" total={list.data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} />}
 
-      <details ref={creator} className="admin-editor route-creator">
+      <details ref={creator} className="admin-editor route-creator"
+        onToggle={event => { if (event.currentTarget.open) setBuilderOpened(true); }}>
         <summary>Create a route</summary>
-        <NewRouteBuilder knownStops={knownStops} busy={saving !== null} creating={saving === 'create'} editorDirty={editorDirty}
-          onDirtyChange={setNewRouteDirty} onCreate={create} />
+        {(requested || builderOpened) && <NewRouteBuilder knownStops={knownStops} busy={saving !== null} creating={saving === 'create'} editorDirty={editorDirty}
+          onDirtyChange={setNewRouteDirty} onCreate={create} />}
       </details>
 
       {route && (

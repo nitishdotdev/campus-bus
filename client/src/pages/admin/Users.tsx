@@ -223,7 +223,7 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
                   <th scope="row">{u.fullName}</th>
                   <td data-label="Email">{u.email}</td>
                   <td data-label="Role">{ROLE_LABEL[u.role] ?? u.role}</td>
-                  <td data-label="Account state"><span className="admin-badge">{u.status === 'active' ? 'Active' : 'Disabled'}</span></td>
+                  <td data-label="Account state"><span className="admin-badge" data-state={u.status}>{u.status === 'active' ? 'Active' : 'Disabled'}</span></td>
                   <td data-label="Created">{whenText(u.createdAt)}</td>
                   <td data-label="Actions" className="admin-row-actions">
                     {u.role === 'admin' ? (

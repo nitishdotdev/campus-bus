@@ -43,11 +43,14 @@ export function SettingsPage() {
       </section>}
 
       <CampusSettings />
-      <section className="admin-card" aria-labelledby="privacy-heading">
+      {!demo && <section className="admin-card" aria-labelledby="privacy-heading">
         <h2 id="privacy-heading">Privacy and Feedback</h2>
         <AnalyticsPrivacy />
-        <ProductFeedback />
-      </section>
+        <details>
+          <summary>Product feedback</summary>
+          <ProductFeedback />
+        </details>
+      </section>}
     </div>
   );
 }
