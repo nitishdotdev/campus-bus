@@ -213,9 +213,9 @@ export function TripsPage() {
         lead="Drivers start and end trips from their devices."
         actions={
           <nav className="dispatch-links" aria-label="Trip sections">
-            <a href="#ongoing-heading">Running</a>
+            <a href="#ongoing-heading">Ongoing trips</a>
             <a href="#assignments-heading">Assignments</a>
-            <a href="#recent-heading">History</a>
+            <a href="#recent-heading">Trip history</a>
             <Link to={path('/admin/routes#timetable')}>Manage departures →</Link>
           </nav>
         }
@@ -294,7 +294,7 @@ export function TripsPage() {
         </AsyncStatus>
         {ongoing.data && ongoing.data.items.length > 0 && (
           <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
-            <table className="admin-table">
+            <table className="admin-table directory">
               <caption>Ongoing trips</caption>
               <thead>
                 <tr>
@@ -317,13 +317,13 @@ export function TripsPage() {
                         {t.busCode}{' '}
                         {t.source === 'simulated' && <span className="admin-badge">Simulated</span>}
                       </th>
-                      <td>{t.routeCode}</td>
-                      <td>{t.driverName}</td>
-                      <td>{whenText(t.startedAt)}</td>
-                      <td>{cells.nextStop}</td>
-                      <td>{cells.eta}</td>
-                      <td>{cells.status}</td>
-                      <td>
+                      <td data-label="Route">{t.routeCode}</td>
+                      <td data-label="Driver">{t.driverName}</td>
+                      <td data-label="Started">{whenText(t.startedAt)}</td>
+                      <td data-label="Next stop">{cells.nextStop}</td>
+                      <td data-label="ETA">{cells.eta}</td>
+                      <td data-label="Status">{cells.status}</td>
+                      <td data-label="Actions">
                         <button className="admin-btn" type="button" onClick={(event) => selectTrip(t, event.currentTarget)} aria-pressed={selectedId === t.id}>
                           Details<span className="sr-only"> for trip on bus {t.busCode}</span>
                         </button>
@@ -375,7 +375,7 @@ export function TripsPage() {
         </AsyncStatus>
         {recent.data && recent.data.items.length > 0 && (
           <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
-            <table className="admin-table">
+            <table className="admin-table directory">
               <caption>Recent trips</caption>
               <thead>
                 <tr>
@@ -391,11 +391,11 @@ export function TripsPage() {
                 {recent.data.items.map((t) => (
                   <tr key={t.id}>
                     <th scope="row">{whenText(t.startedAt)}</th>
-                    <td>{whenText(t.endedAt)}</td>
-                    <td>{t.busCode}{t.source === 'simulated' && <> <span className="admin-badge">Simulated</span></>}</td>
-                    <td>{t.routeCode}</td>
-                    <td>{t.driverName}</td>
-                    <td>
+                    <td data-label="Ended">{whenText(t.endedAt)}</td>
+                    <td data-label="Bus">{t.busCode}{t.source === 'simulated' && <> <span className="admin-badge">Simulated</span></>}</td>
+                    <td data-label="Route">{t.routeCode}</td>
+                    <td data-label="Driver">{t.driverName}</td>
+                    <td data-label="Actions">
                       <button className="admin-btn" type="button" onClick={(event) => selectTrip(t, event.currentTarget)} aria-pressed={selectedId === t.id}>
                         Details<span className="sr-only"> for trip on bus {t.busCode}</span>
                       </button>
@@ -420,7 +420,7 @@ export function TripsPage() {
         </AsyncStatus>
         {assignments.data && assignments.data.items.length > 0 && (
           <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
-            <table className="admin-table">
+            <table className="admin-table directory">
               <caption>Assignments</caption>
               <thead>
                 <tr>
@@ -436,11 +436,11 @@ export function TripsPage() {
                 {assignments.data.items.map((a) => (
                   <tr key={a.id}>
                     <th scope="row">{a.driverName}</th>
-                    <td>{a.busCode}</td>
-                    <td>{a.routeCode}</td>
-                    <td><span className="admin-badge">{a.active ? 'Active' : 'Ended'}</span></td>
-                    <td>{a.acknowledgedAt ? <>Accepted by driver <time dateTime={a.acknowledgedAt}>{whenText(a.acknowledgedAt)}</time></> : a.active ? 'Awaiting driver confirmation' : 'Not confirmed'}</td>
-                    <td className="admin-row-actions">
+                    <td data-label="Bus">{a.busCode}</td>
+                    <td data-label="Route">{a.routeCode}</td>
+                    <td data-label="State"><span className="admin-badge">{a.active ? 'Active' : 'Ended'}</span></td>
+                    <td data-label="Driver confirmation">{a.acknowledgedAt ? <>Accepted by driver <time dateTime={a.acknowledgedAt}>{whenText(a.acknowledgedAt)}</time></> : a.active ? 'Awaiting driver confirmation' : 'Not confirmed'}</td>
+                    <td data-label="Actions" className="admin-row-actions">
                       {a.active && <>
                         <button className="admin-btn" type="button" disabled={saving !== null} aria-label={`Replace assignment of ${a.driverName}`} onClick={() => editAssignment(a)}>
                           Replace

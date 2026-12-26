@@ -77,6 +77,7 @@ test.describe('administrator scenarios', () => {
     const name = `Route ${stamp}`;
     await page.goto('/admin/routes');
     await expect(page.getByRole('link', { name: 'CampusBus administrator home' }).locator('img.cb-logo')).toHaveAttribute('src', '/brand/campusbus-logo.svg');
+    await page.getByText('Create a route', { exact: true }).click();
     await page.locator('#route-name').fill(name);
     await enterVerifiedStop(page, 'Starting point', 'Alpha Gate', '28.6700', '77.4500');
     await enterVerifiedStop(page, 'Ending point', 'Beta Hall', '28.6710', '77.4510');
@@ -140,6 +141,7 @@ test.describe('administrator scenarios', () => {
     const original = `Original ${stamp}`;
     const renamed = `Renamed ${stamp}`;
     await page.goto('/admin/routes');
+    await page.getByText('Create a route', { exact: true }).click();
     await page.locator('#route-name').fill(original);
     await enterVerifiedStop(page, 'Starting point', 'North Gate', '28.6991', '77.4500');
     await enterVerifiedStop(page, 'Ending point', 'South Gate', '28.6915', '77.4510');

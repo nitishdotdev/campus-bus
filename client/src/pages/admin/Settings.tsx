@@ -3,7 +3,7 @@ import { ProductFeedback } from '../../components/ProductFeedback';
 import { useIsDemo } from '../../lib/rolePath';
 import { useRef, useState, type FormEvent } from 'react';
 import { ApiError, api } from '../../lib/api';
-import { useApiData } from '../../lib/useApiData';
+import { useAdminCampus, type Campus } from '../../components/admin/campus';
 import { Link } from 'react-router-dom';
 import { ThemeToggle } from '../../components/auth/AuthLayout';
 import { AsyncStatus, Notice, PageHeader, errText } from '../../components/admin/adminShared';
@@ -15,8 +15,8 @@ export function SettingsPage() {
   const { user } = useAuth();
 
   return (
-    <div className="admin-page admin-management">
-      <PageHeader title="Settings" />
+    <div className="admin-page admin-management college-settings">
+      <PageHeader title="Settings" lead="Manage your account and college transport preferences." />
 
       <section className="admin-card" aria-labelledby="account-heading">
         <h2 id="account-heading">Account</h2>
@@ -43,8 +43,11 @@ export function SettingsPage() {
       </section>}
 
       <CampusSettings />
-      <AnalyticsPrivacy />
-      <ProductFeedback />
+      <section className="admin-card" aria-labelledby="privacy-heading">
+        <h2 id="privacy-heading">Privacy and Feedback</h2>
+        <AnalyticsPrivacy />
+        <ProductFeedback />
+      </section>
     </div>
   );
 }
@@ -55,14 +58,8 @@ const validationMessages: Record<string, string> = {
   chatRetentionDays: 'Enter a whole number of days from 1 to 90.'
 };
 
-interface Campus {
-  name: string;
-  transportEmail: string | null;
-  chatRetentionDays: number;
-}
-
 function CampusSettings() {
-  const campus = useApiData<{ campus: Campus }>('/api/campus');
+  const campus = useAdminCampus();
   const [draft, setDraft] = useState<Campus | null>(null);
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);

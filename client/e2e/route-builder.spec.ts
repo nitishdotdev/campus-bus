@@ -11,6 +11,7 @@ const end = { lat: 28.665, lng: 77.428 };
 test.beforeEach(async ({ page }) => {
   await signIn(page, 'admin', 'admin@campusbus.test');
   await page.goto('/admin/routes');
+  await page.getByText('Create a route', { exact: true }).click();
 });
 
 test('choose a place explicitly, add a surveyed stop, preview a road and persist the ordered route with its generated code', async ({ page }) => {

@@ -127,7 +127,7 @@ export function DriversPage() {
 
   return (
     <div className="admin-page admin-management">
-      <PageHeader title="Drivers" />
+      <PageHeader title="Drivers" lead="Manage driver accounts and bus assignments." />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
       <details className="admin-editor">
@@ -175,7 +175,7 @@ export function DriversPage() {
 
       {drivers.data && drivers.data.items.length > 0 && (
         <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Drivers, scroll sideways for more columns">
-          <table className="admin-table">
+          <table className="admin-table directory">
             <caption>Drivers</caption>
             <thead>
               <tr>
@@ -191,11 +191,11 @@ export function DriversPage() {
               {drivers.data.items.map((d) => (
                 <tr key={d.id}>
                   <th scope="row">{d.fullName} <small className="admin-muted">#{d.id}</small></th>
-                  <td>{d.email}</td>
-                  <td><span className="admin-badge">{d.status === 'active' ? 'Active' : 'Disabled'}</span></td>
-                  <td>{assignmentCell(d)}</td>
-                  <td>{tripCell(d)}</td>
-                  <td className="admin-row-actions">
+                  <td data-label="Email">{d.email}</td>
+                  <td data-label="Account"><span className="admin-badge">{d.status === 'active' ? 'Active' : 'Disabled'}</span></td>
+                  <td data-label="Assigned bus and route">{assignmentCell(d)}</td>
+                  <td data-label="Trip">{tripCell(d)}</td>
+                  <td data-label="Actions" className="admin-row-actions">
                     {d.status === 'active' ? (
                       <button className="admin-btn admin-btn-danger" type="button" disabled={rowBusy !== null} aria-label={`Disable ${d.fullName}`} onClick={() => setPendingDisable(d)}>
                         Disable

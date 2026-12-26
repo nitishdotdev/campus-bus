@@ -172,7 +172,7 @@ export function AnnouncementsPage() {
 
       {list.data && list.data.items.length > 0 && (
         <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Announcements, scroll sideways for more columns">
-          <table className="admin-table">
+          <table className="admin-table directory">
             <caption>Announcements</caption>
             <thead>
               <tr>
@@ -190,13 +190,13 @@ export function AnnouncementsPage() {
                     {a.title}
                     <p className="admin-muted">{a.body}</p>
                   </th>
-                  <td>{a.severity === 'alert' ? 'Alert' : 'Info'}</td>
-                  <td>
+                  <td data-label="Severity">{a.severity === 'alert' ? 'Alert' : 'Info'}</td>
+                  <td data-label="State">
                     <span className="admin-badge">{a.expiresAt && Date.parse(a.expiresAt) <= Date.now() ? 'Expired' : a.published ? 'Published' : 'Hidden'}</span>
                     {a.expiresAt && <p className="admin-muted">Expiry · {whenText(a.expiresAt)} IST</p>}
                   </td>
-                  <td>{whenText(a.createdAt)}</td>
-                  <td>
+                  <td data-label="Created">{whenText(a.createdAt)}</td>
+                  <td data-label="Actions">
                     {a.platformIssued ? (
                       <span className="admin-muted">Managed by the platform team</span>
                     ) : showArchived ? (

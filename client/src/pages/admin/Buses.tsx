@@ -188,7 +188,7 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
 
   return (
     <div className="admin-page admin-management">
-      <PageHeader title={linked ? 'Bus details' : 'Buses'} />
+      <PageHeader title={linked ? 'Bus details' : 'Buses'} lead={linked ? undefined : 'Manage your campus fleet and bus assignments.'} />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
       {linked ? <Link className="admin-btn" to={path('/admin/buses')}>Show all buses</Link> : <>
@@ -244,7 +244,7 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
 
       {list.data && rows.length > 0 && (
         <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Buses, scroll sideways for more columns">
-          <table className="admin-table">
+          <table className="admin-table directory">
             <caption>Buses</caption>
             <thead>
               <tr>
@@ -268,14 +268,14 @@ function BusManagement({ bus, focusNew }: { bus: string | null; focusNew: boolea
                       ) : b.code}
                       {b.registrationNumber && <p className="admin-muted">{b.registrationNumber}</p>}
                     </th>
-                    <td>{b.capacity}</td>
-                    <td>{b.driverName ?? (b.status === 'active' && !showArchived
+                    <td data-label="Capacity">{b.capacity}</td>
+                    <td data-label="Driver">{b.driverName ?? (b.status === 'active' && !showArchived
                       ? <Link to={path(`/admin/trips?bus=${b.id}#assign`)}>Assign driver</Link> : '—')}</td>
-                    <td>{b.routeCode ?? '—'}</td>
-                    <td><span className="admin-badge">{b.status === 'active' ? 'Active' : 'Disabled'}</span></td>
-                    <td>{gpsCell(b)}</td>
-                    <td>{lastFixCell(b)}</td>
-                    <td className="admin-row-actions">
+                    <td data-label="Route">{b.routeCode ?? '—'}</td>
+                    <td data-label="Status"><span className="admin-badge">{b.status === 'active' ? 'Active' : 'Disabled'}</span></td>
+                    <td data-label="GPS status">{gpsCell(b)}</td>
+                    <td data-label="Last fix">{lastFixCell(b)}</td>
+                    <td data-label="Actions" className="admin-row-actions">
                       {showArchived ? (
                         <button className="admin-btn" type="button" disabled={rowBusy !== null} aria-label={`Restore bus ${b.code}`} onClick={() => void restoreBus(b)}>
                           Restore

@@ -316,7 +316,7 @@ test('a newly enabled college runs one complete four-role transport service', as
         capture(D, 'driver', '/driver', '#driver-welcome-heading'),
         capture(P, 'platform', '/super-admin/dashboard', '.sa-overview')
       ]);
-      await capture(A, 'route-builder', '/admin/routes', 'form[aria-label="Create route"], #route-name');
+      await capture(A, 'route-builder', '/admin/routes?new=1', 'form[aria-label="Create route"], #route-name');
       const visitor = await newSession(browser);
       try { await capture(visitor.page, 'signup', '/signup', '#college-search'); }
       finally { await visitor.context.close(); }
