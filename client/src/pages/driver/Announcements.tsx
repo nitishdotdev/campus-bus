@@ -1,3 +1,4 @@
+import { Icon } from '../../components/student/Icons';
 import { useState } from 'react';
 import { formatKolkataDateTime } from '@campusbus/shared';
 import { useDriver } from '../../components/driver/DriverLayout';
@@ -38,6 +39,7 @@ export function DriverAnnouncementsPage() {
           return (
             <li key={a.id} className={`nb-card nb-announcement${a.severity === 'alert' ? ' nb-card-alert' : ''}${read ? '' : ' unread'}`}>
               <div className="nb-announcement-head">
+                <Icon name={a.severity === 'alert' ? 'alert' : 'megaphone'} size={24} />
                 <h2>
                   {!read && <span className="nb-dot" aria-hidden="true" />}
                   {a.title}

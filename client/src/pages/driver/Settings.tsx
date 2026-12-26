@@ -106,13 +106,16 @@ export function DriverSettingsPage() {
         </div>
       </section>
       </>}
-      <section className="nb-panel driver-privacy">
+      {!isDemo && <section className="nb-panel driver-privacy">
         <PanelHead tone="yellow" icon="lock" title="Privacy and Feedback" id="privacy-heading" />
         <div className="nb-panel-body">
           <AnalyticsPrivacy />
-          <ProductFeedback />
+          <details>
+            <summary>Product feedback</summary>
+            <ProductFeedback />
+          </details>
         </div>
-      </section>
+      </section>}
     </section>
   );
 }

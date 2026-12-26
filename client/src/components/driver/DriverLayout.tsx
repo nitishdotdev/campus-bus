@@ -456,7 +456,10 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
             <div className="driver-identity">
               <strong className="nb-driver-tag">{displayName}</strong>
               <span>Driver Account</span>
-              {data?.assignment && <Link to={p('/driver/bus')}><Icon name="bus" size={18} />{data.assignment.busCode}</Link>}
+              <Link to={p('/driver/bus')}>
+                <Icon name="bus" size={18} />
+                <span>{data?.assignment?.busCode ?? 'View assignment'}</span>
+              </Link>
             </div>
           </div>
           <nav aria-label="Primary">
