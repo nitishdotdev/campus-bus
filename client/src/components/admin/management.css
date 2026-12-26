@@ -241,3 +241,6 @@
 .admin-management .admin-table td.admin-row-actions .admin-btn:not(.admin-btn-danger):hover {
   background: var(--a-light-yellow);
 }
+
+/* Closed details can retain layout boxes under browser content-visibility. */
+.admin-management details.admin-editor:not([open]) > :not(summary) { display: none; }

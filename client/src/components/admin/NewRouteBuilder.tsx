@@ -12,7 +12,7 @@ import { RoutePreview } from './RoutePreview';
 
 interface NewStop extends StopDraft { key: number; selectedPlace?: string; pin?: number; address?: string }
 interface KnownStop { name: string; route: string; lat: number; lng: number }
-interface Capabilities { autocomplete: boolean; reverse: boolean; geocode: boolean; routing: boolean }
+interface Capabilities { geoapify?: boolean; autocomplete: boolean; reverse: boolean; geocode: boolean; routing: boolean }
 type Point = { lat: number; lng: number };
 const blank = (key: number): NewStop => ({ key, name: '', lat: '', lng: '' });
 
@@ -31,7 +31,7 @@ function StopEntry({ row, stop, label, disabled, autoLookup, update, intermediat
   const term = stop.name.trim().toLocaleLowerCase();
   const nearby = term.length >= 2 && !stop.lat && !stop.lng
     ? known.filter(s => s.name.toLocaleLowerCase().includes(term) && isValidPoint(s.lat, s.lng)).slice(0, 4) : [];
-  return <fieldset className="route-builder-stop" disabled={disabled} onBlur={(event) => {
+  return <fieldset data-stop-key={stop.key} className="route-builder-stop" disabled={disabled} onBlur={(event) => {
     // Search a finished entry only after opt-in; never send a keystroke or overwrite coordinates.
     if (!autoLookup || (manual && row === undefined) || search !== null || stop.lat || stop.lng ||
         !event.relatedTarget || event.currentTarget.contains(event.relatedTarget) ||
@@ -42,7 +42,13 @@ function StopEntry({ row, stop, label, disabled, autoLookup, update, intermediat
     <div className="admin-toolbar">
       <div className="admin-field route-builder-query">
         <label htmlFor={id}>{row === undefined ? 'Stop name or place' : label + ' name'}</label>
-        <input id={id} ref={nameInput} maxLength={120} required value={stop.name} onChange={(e) => {
+        <input id={id} ref={nameInput} maxLength={120} required value={stop.name}
+          placeholder="Address, landmark or stop"
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            void find();
+          }} onChange={(e) => {
           clearSearch();
           // Changing a chosen place invalidates its coordinates. Manually surveyed coordinates may be relabelled.
           update({ ...stop, name: e.target.value, ...(stop.selectedPlace ? { lat: '', lng: '', selectedPlace: undefined } : {}) });
@@ -119,6 +125,7 @@ export function NewRouteBuilder({ existing, knownStops, busy, creating, editorDi
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [target, setTarget] = useState<number | null>(null);
   const preview = useRef<HTMLDivElement>(null);
+  const entries = useRef<HTMLDivElement>(null);
   const lookups = useRef(new Map<number, AbortController>());
   const revision = useRef(0);
   useEffect(() => {
@@ -146,6 +153,7 @@ export function NewRouteBuilder({ existing, knownStops, busy, creating, editorDi
     setTarget(null);
     select(stop.key);
     setUndo(stop);
+    setFocus(undefined);
     const pin = ++revision.current;
     const key = stop.key;
     lookups.current.get(key)?.abort();
@@ -222,12 +230,17 @@ export function NewRouteBuilder({ existing, knownStops, busy, creating, editorDi
       <input id="route-name" required maxLength={120} value={name} disabled={busy} onChange={(e) => { setName(e.target.value); setError(''); }} />
     </div>}
     {capabilities && !capabilities.geocode && !capabilities.autocomplete && <p className="admin-muted">Search covers saved college stops. Place a pin for a new location.</p>}
+    {capabilities?.geoapify && <p className="admin-muted">
+      Address search and driving routes powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>
+      {' · '}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>.
+      Searches and placed pins are sent to the provider.
+    </p>}
     <label className="admin-btn route-builder-auto">
       <input type="checkbox" data-auto-place-lookup aria-describedby={autoLookupDescription} checked={autoLookup} disabled={busy} onChange={(e) => setAutoLookup(e.target.checked)} />
       Search places automatically
     </label>
     <p className="admin-muted" id={autoLookupDescription}>Search on leaving a stop field. Configured providers receive the stop name.{capabilities?.autocomplete && near && ' Searches may include a college stop location to prioritize nearby results.'}</p>
-    <div className="route-entries">
+    <div className="route-entries" ref={entries}>
       {stops.map((stop, i) => <StopEntry row={existing ? i : undefined} key={`${stop.key}:${i}:${stop.pin ?? 0}`} stop={stop}
         pin={() => {
           select(stop.key);
@@ -250,6 +263,12 @@ export function NewRouteBuilder({ existing, knownStops, busy, creating, editorDi
       {selectedIndex >= 0 && <p role="status">
         Selected stop {selectedIndex + 1} · {stops[selectedIndex]?.name || 'Unnamed stop'}
       </p>}
+      {selectedIndex >= 0 && <button type="button" className="admin-btn" disabled={busy} onClick={() => {
+        setTarget(null);
+        const entry = entries.current?.querySelector<HTMLElement>(`[data-stop-key="${selected}"]`);
+        entry?.scrollIntoView({ block: 'center' });
+        entry?.querySelector('input')?.focus({ preventScroll: true });
+      }}>Edit stop {selectedIndex + 1}</button>}
       {undo && <button className="admin-btn" type="button" disabled={busy} onClick={() => {
         lookups.current.get(undo.key)?.abort();
         update({ ...undo, address: undefined, pin: ++revision.current });

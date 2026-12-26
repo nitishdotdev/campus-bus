@@ -41,6 +41,7 @@ const schema = z.object({
     (value) => value === '' ? undefined : value,
     z.string().regex(/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, 'PUBLIC_SITE_ORIGIN must be a public HTTPS origin without a trailing slash').optional()
   ),
+  GEOAPIFY_API_KEY: z.string().trim().max(256).optional(),
   ROUTE_BUILDER_PHOTON_ORIGIN: z.string().optional(),
   ROUTE_BUILDER_GEOCODER_ORIGIN: z.string().optional(),
   ROUTE_BUILDER_ROUTER_ORIGIN: z.string().optional(),
@@ -101,7 +102,7 @@ export interface Config {
   platformMfaKey: Buffer | undefined;
   /** Dedicated HMAC key for student/driver password recovery OTPs. Never reuses proxy or mail keys. */
   passwordRecoveryKey?: string;
-  routeBuilder?: { photonOrigin?: string; geocoderOrigin?: string; routerOrigin?: string };
+  routeBuilder?: { geoapifyKey?: string; photonOrigin?: string; geocoderOrigin?: string; routerOrigin?: string };
   accountMail?: { apiKey: string; from: string; origin: string };
   /** undefined: not configured; null: invalid; neither state affects the core app. */
   analyticsExcludedAccountIds?: readonly number[] | null;
@@ -258,6 +259,7 @@ function loadPlaneConfig(env: NodeJS.ProcessEnv, plane: 'platform' | 'tenant'): 
     platformMfaKey: parseMfaKey(e.PLATFORM_MFA_KEY),
     passwordRecoveryKey: e.PASSWORD_RECOVERY_KEY,
     routeBuilder: {
+      ...(e.GEOAPIFY_API_KEY ? { geoapifyKey: e.GEOAPIFY_API_KEY } : {}),
       photonOrigin: routeProviderOrigin(e.ROUTE_BUILDER_PHOTON_ORIGIN, 'ROUTE_BUILDER_PHOTON_ORIGIN', production),
       geocoderOrigin: routeProviderOrigin(e.ROUTE_BUILDER_GEOCODER_ORIGIN, 'ROUTE_BUILDER_GEOCODER_ORIGIN', production),
       routerOrigin: routeProviderOrigin(e.ROUTE_BUILDER_ROUTER_ORIGIN, 'ROUTE_BUILDER_ROUTER_ORIGIN', production)

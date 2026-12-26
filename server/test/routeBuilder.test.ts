@@ -166,3 +166,44 @@ describe('authorized map provider modes', () => {
     await expect(provider.reverse(point, 7)).resolves.toEqual({ matches: [] });
   });
 });
+
+describe('Geoapify Free adapter', () => {
+  it('keeps the key on the fixed origin and translates search, reverse and ordered driving legs', async () => {
+    const calls: URL[] = [];
+    const provider = new RouteBuilderProvider(loadConfig({ ...env, GEOAPIFY_API_KEY: 'fixture' }).routeBuilder, async input => {
+      const url = new URL(String(input));
+      calls.push(url);
+      expect(url.origin).toBe('https://api.geoapify.com');
+      expect(url.searchParams.get('apiKey')).toBe('fixture');
+      if (url.pathname === '/v1/routing') return json({ features: [{
+        properties: { distance: 234, time: 60 },
+        geometry: { type: 'MultiLineString', coordinates: [[[20,10],[20.5,10.5]], [[20.5,10.5],[21,11]]] }
+      }] });
+      return json({ results: [{ formatted: 'North Gate, Example City', lat: 10, lon: 20 }] });
+    });
+    expect(provider.capabilities()).toMatchObject({ geocode:true, reverse:true, routing:true, geoapify:true });
+    const result = await provider.geocode('Gate & Park', undefined, 1);
+    expect(result.matches).toEqual([{ label:'North Gate, Example City', lat:10, lng:20 }]);
+    await provider.geocode('Gate & Park', undefined, 1);
+    await provider.reverse({ lat:10, lng:20 }, 1);
+    const itinerary = [stops[0]!, {position:1, name:'Via', lat:10.5, lng:20.5}, {...stops[1]!, position:2}];
+    const road = await provider.preview(itinerary);
+    expect(road).toMatchObject({distanceM:234, durationS:60});
+    expect(road.geometry.at(-1)).toEqual({lat:11,lng:21});
+    expect(calls.map(u => u.pathname)).toEqual(['/v1/geocode/search','/v1/geocode/reverse','/v1/routing']);
+    expect(calls[0]!.searchParams.get('text')).toBe('Gate & Park');
+    expect(calls[1]!.searchParams.get('lon')).toBe('20');
+    expect(calls[2]!.searchParams.get('waypoints')).toBe('10.000000,20.000000|10.500000,20.500000|11.000000,21.000000');
+    expect(calls[2]!.searchParams.get('mode')).toBe('drive');
+  });
+
+  it('rejects invalid road legs and never passes a key to custom services', async () => {
+    const provider = new RouteBuilderProvider({geoapifyKey:'fixture'}, async () => json({features:[]}));
+    await expect(provider.preview(stops)).rejects.toMatchObject({status:502});
+    const custom = new RouteBuilderProvider({...origins, geoapifyKey:'fixture'}, async input => {
+      expect(String(input)).not.toContain('fixture');
+      return json([]);
+    });
+    await expect(custom.geocode('Gate')).resolves.toEqual({matches:[]});
+  });
+});

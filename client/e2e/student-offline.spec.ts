@@ -6,7 +6,7 @@ test('recent successful searches can be reused and cleared within the student se
   await signIn(page, 'student', 'student@campusbus.test');
   const buses = page.getByRole('link', { name: 'Available Buses', exact: true });
   await buses.click();
-  const search = page.getByRole('searchbox');
+  const search = page.getByRole('search', { name: 'Filter buses' }).getByRole('searchbox');
   await search.fill('CB-01');
   await expect(page.getByRole('heading', { name: 'CB-01' })).toBeVisible();
   await search.press('Enter');

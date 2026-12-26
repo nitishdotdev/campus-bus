@@ -74,9 +74,10 @@ test('pressing a bus marker selects it without the page scrolling under the poin
     // Layout depends on the page's content, so the viewport height is set from the measured marker, with the page
     // unscrolled. The marker's centre then sits a fixed distance above the bottom edge, as in the failing layout,
     // and the map extends below the edge. The preconditions below are asserted, so the test cannot pass otherwise.
+    // Leave one CSS pixel inside the strict boundary even for fractional marker positions.
     const measured = await inner.boundingBox();
     if (!measured) throw new Error('The bus marker has no layout box.');
-    await page.setViewportSize({ width: 1280, height: Math.round(measured.y + measured.height / 2 + MARKER_FROM_BOTTOM_PX) });
+    await page.setViewportSize({ width: 1280, height: Math.floor(measured.y + measured.height / 2 + MARKER_FROM_BOTTOM_PX) - 1 });
     await expect.poll(() => page.evaluate(() => window.innerHeight)).toBeGreaterThan(0);
     const innerHeight = await page.evaluate(() => window.innerHeight);
     const scrollBefore = await page.evaluate(() => window.scrollY);

@@ -53,6 +53,21 @@ const road = z.object({
     distance: z.number().nonnegative(), duration: z.number().nonnegative()
   })).length(1)
 });
+const geoapifyPlaces = z.object({
+  results: z.array(z.object({
+    formatted: z.string().trim().min(1).max(512), lat: latitude, lon: longitude
+  })).max(5)
+});
+const geoapifyRoad = z.object({
+  features: z.array(z.object({
+    properties: z.object({ distance: z.number().nonnegative(), time: z.number().nonnegative() }),
+    geometry: z.object({
+      type: z.literal('MultiLineString'),
+      coordinates: z.array(z.array(pair).min(2).max(20000)).min(1).max(199)
+    })
+  })).length(1)
+});
+const GEOAPIFY = 'https://api.geoapify.com';
 const noRoad = z.object({ code: z.enum(['NoRoute', 'NoSegment']) });
 
 const badProvider = () => fail(502, 'ROUTE_PROVIDER_ERROR', 'The map provider returned an unusable response. Please try again.');
@@ -114,10 +129,26 @@ export class RouteBuilderProvider {
     }
   }
 
+  // Pace all three APIs together. Never send a project key to a configured custom origin.
+  private nextStart = 0;
+  private async geoapify(url: URL) {
+    const key = this.origins?.geoapifyKey;
+    if (!key || url.origin !== GEOAPIFY) throw badProvider();
+    const now = Date.now();
+    const delay = Math.max(0, this.nextStart - now);
+    if (delay > 1500) throw fail(503, 'ROUTE_PROVIDER_BUSY', 'Too many map requests. Please retry shortly.');
+    this.nextStart = now + delay + 260;
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    url.searchParams.set('apiKey', key);
+    return this.request(url);
+  }
+
   capabilities() {
     const autocomplete = Boolean(this.origins?.photonOrigin);
-    const geocode = autocomplete || Boolean(this.origins?.geocoderOrigin);
-    return { autocomplete, geocode, reverse: geocode, routing: Boolean(this.origins?.routerOrigin) };
+    const geoapify = Boolean(this.origins?.geoapifyKey);
+    const geocode = geoapify || autocomplete || Boolean(this.origins?.geocoderOrigin);
+    return { autocomplete, geocode, reverse: geocode, routing: geoapify || Boolean(this.origins?.routerOrigin),
+      ...(geoapify ? { geoapify: true } : {}) };
   }
 
   async geocode(query: string, near?: Point, collegeId?: number) {
@@ -134,13 +165,16 @@ export class RouteBuilderProvider {
   private async lookup(collegeId: number | undefined, query?: string, point?: Point): Promise<Result> {
     const photon = this.origins?.photonOrigin;
     const origin = photon || this.origins?.geocoderOrigin;
-    if (!origin) throw fail(503, 'GEOCODER_NOT_CONFIGURED', 'Place search is not configured. Pin the stop on the map.');
-    const url = new URL(query ? (photon ? '/api/' : '/search') : '/reverse', origin);
-    if (!photon) url.searchParams.set('format', 'jsonv2');
+    const useGeoapify = !origin && Boolean(this.origins?.geoapifyKey);
+    if (!origin && !useGeoapify) throw fail(503, 'GEOCODER_NOT_CONFIGURED', 'Place search is not configured. Pin the stop on the map.');
+    const url = useGeoapify
+      ? new URL(query ? '/v1/geocode/search' : '/v1/geocode/reverse', GEOAPIFY)
+      : new URL(query ? (photon ? '/api/' : '/search') : '/reverse', origin);
+    if (!photon) url.searchParams.set('format', useGeoapify ? 'json' : 'jsonv2');
     if (query) {
       url.searchParams.set('limit', '5');
-      url.searchParams.set('q', query);
-    } else if (photon) url.searchParams.set('limit', '1');
+      url.searchParams.set(useGeoapify ? 'text' : 'q', query);
+    } else if (photon || useGeoapify) url.searchParams.set('limit', '1');
     if (point && (photon || !query)) {
       url.searchParams.set('lat', String(point.lat));
       url.searchParams.set('lon', String(point.lng));
@@ -150,9 +184,13 @@ export class RouteBuilderProvider {
     const cached = this.cache.get(key);
     if (cached && cached.expires > Date.now()) return cached.result;
 
-    const raw = await this.request(url);
+    const raw = useGeoapify ? await this.geoapify(url) : await this.request(url);
     let matches: Result['matches'];
-    if (photon) {
+    if (useGeoapify) {
+      const parsed = geoapifyPlaces.safeParse(raw);
+      if (!parsed.success) throw badProvider();
+      matches = parsed.data.results.map(p => ({ label: p.formatted, lat: p.lat, lng: p.lon }));
+    } else if (photon) {
       const parsed = photonResponse.safeParse(raw);
       if (!parsed.success) throw badProvider();
       matches = parsed.data.features.map(({ geometry, properties: p }) => {
@@ -178,6 +216,20 @@ export class RouteBuilderProvider {
   }
 
   async preview(stops: z.infer<typeof orderedStops>) {
+    if (!this.origins?.routerOrigin && this.origins?.geoapifyKey) {
+      const url = new URL('/v1/routing', GEOAPIFY);
+      url.searchParams.set('mode', 'drive');
+      url.searchParams.set('format', 'geojson');
+      url.searchParams.set('waypoints', stops.map(s => `${s.lat.toFixed(6)},${s.lng.toFixed(6)}`).join('|'));
+      const parsed = geoapifyRoad.safeParse(await this.geoapify(url));
+      if (!parsed.success) throw badProvider();
+      const route = parsed.data.features[0]!;
+      const legs = route.geometry.coordinates;
+      if (legs.length !== stops.length - 1) throw badProvider();
+      const geometry = legs.flat().map(([lng, lat]) => ({ lat, lng }));
+      if (geometry.length > 20000 || geometry.some(p => !p.lat && !p.lng)) throw badProvider();
+      return { geometry, distanceM: route.properties.distance, durationS: route.properties.time };
+    }
     if (!this.origins?.routerOrigin)
       throw fail(503, 'ROUTER_NOT_CONFIGURED', 'Road previews are not configured. No driving route is available.');
     const points = stops.map((s) => `${s.lng.toFixed(6)},${s.lat.toFixed(6)}`).join(';');

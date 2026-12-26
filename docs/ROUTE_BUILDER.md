@@ -10,6 +10,7 @@ Set these **server-side** variables only in an independently authorized environm
 
 | Variable | Expected provider |
 | --- | --- |
+| `GEOAPIFY_API_KEY` | Geoapify Free server key for search, reverse lookup and driving routes where custom origins are absent. |
 | `ROUTE_BUILDER_PHOTON_ORIGIN` | Dedicated or licensed Photon-compatible HTTPS origin; if set, it handles place searches at `/api/` and reverse lookups at `/reverse`. |
 | `ROUTE_BUILDER_GEOCODER_ORIGIN` | Dedicated or licensed Nominatim-compatible HTTPS origin, used when Photon is not configured; place search at `/search`, reverse lookup at `/reverse`. |
 | `ROUTE_BUILDER_ROUTER_ORIGIN` | Dedicated or licensed OSRM-compatible HTTPS origin; provides driving geometry at `/route/v1/driving/`. |
@@ -20,7 +21,7 @@ Without an external geocoder, **Find places** searches the current college’s s
 
 Use **Choose on map** to place a stop, or **Capture stop GPS** on a secure device at the boarding point. Verify the reading before confirming. Selecting a result centers its numbered pin. Drag to adjust it, use **Undo placement** for the last adjustment, or use **Fit route** to check the order. **Save stops** applies changes to a saved route. A dashed line remains a schematic even when all stops have verified coordinates.
 
-The three provider endpoints share a 20-request/minute per-administrator limit in each API process, with bounded provider time, concurrency and response sizes. Using a live provider and its licensing, regional coverage, access controls, and service limits must be verified in a separately approved environment. This draft does not configure a provider or change production.
+The three provider endpoints share a 20-request/minute per-administrator limit in each API process, with bounded provider time, concurrency and response sizes. Using a live provider and its licensing, regional coverage, access controls, and service limits must be verified in a separately approved environment. Keep the project on the free plan and verify coverage with public landmarks.
 
 ## API
 

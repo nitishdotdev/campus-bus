@@ -249,6 +249,13 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
     // Keyed on content: a new array with the same stops must not rebuild the layer or move the view.
   }, [stopsKey, road, hideSchematic, selectedPin, pinCount, boardingPosition, nextPosition]);
 
+  // Fit an explicitly requested road preview once, never on the subsequent drag.
+  useEffect(() => {
+    if (road && editor.current && mapRef.current) {
+      fitInitialView(mapRef.current, [...stopsRef.current, ...road]);
+    }
+  }, [road]);
+
   // A deliberate place choice moves the camera. Dragging and relabelling never do.
   useEffect(() => {
     if (focusPoint && isValidPoint(focusPoint.lat, focusPoint.lng)) {

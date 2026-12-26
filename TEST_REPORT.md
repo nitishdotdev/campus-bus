@@ -1,5 +1,11 @@
 # Test report
 
+## PR 98 provider integration and CI corrections
+
+The follow-up passed 28 route-builder tests, 24 process isolation tests, lint and type checking. The provider contract tests use synthetic responses for Geoapify search, reverse and multi-leg driving geometry. No live provider credentials enter the test environment.
+
+All 16 targeted Chromium cases passed with `npm run test:e2e -- marker-focus-scroll student-offline responsive-matrix route-builder route-pins`. This includes the three previously failing checks. The marker test now places its target strictly within its asserted boundary, the search test targets the fleet search region, and closed admin editors remove their contents from layout. Existing assertions remain in force. No physical GPS claim is made.
+
 ## PR 98 dashboard and route editing
 
 Implementation revision `988597c07ce70558e31da2305bac954a8eeb7661`. Local Node 22, PostgreSQL 16 and system Chromium with synthetic data.
