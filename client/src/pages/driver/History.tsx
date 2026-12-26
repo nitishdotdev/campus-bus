@@ -49,7 +49,7 @@ export function DriverHistoryPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="history-title" className="nb-page-title">Trip History</h1>
-          <p className="nb-muted">Your past and current trips, in Asia/Kolkata time.</p>
+          <p className="nb-muted">All times in IST</p>
         </div>
       </div>
 
@@ -84,10 +84,9 @@ export function DriverHistoryPage() {
           <ul className="nb-stack" aria-label="Trips">
             {page.items.map((t) => (
               <li key={t.id} className="nb-card nb-trip-row">
-                <PanelHead tone={t.status === 'active' ? 'green' : 'sky'} icon="route" title={t.routeName} id={`trip-${t.id}`} right={<span className="nb-tag">{t.status === 'active' ? 'In progress' : 'Completed'}</span>} />
+                <PanelHead tone={t.status === 'active' ? 'green' : 'sky'} icon="route" title={`${t.routeCode} · ${t.routeName}`} id={`trip-${t.id}`} right={<span className="nb-tag">{t.status === 'active' ? 'In progress' : 'Completed'}</span>} />
                 <dl className="nb-kv-grid">
                   <div><dt>Bus</dt><dd>{t.busCode}</dd></div>
-                  <div><dt>Route</dt><dd>{t.routeCode}</dd></div>
                   <div><dt>Started</dt><dd><time dateTime={t.startedAt}>{formatKolkataDateTime(t.startedAt)}</time></dd></div>
                   <div><dt>Ended</dt><dd>{t.endedAt ? <time dateTime={t.endedAt}>{formatKolkataDateTime(t.endedAt)}</time> : 'Still running'}</dd></div>
                   <div><dt>Duration</dt><dd>{formatDuration(t.startedAt, t.endedAt, now)}</dd></div>
@@ -97,14 +96,14 @@ export function DriverHistoryPage() {
               </li>
             ))}
           </ul>
-          <nav className="nb-pager" aria-label="Trip history pages">
+          {page.total > PAGE_SIZE && <nav className="nb-pager" aria-label="Trip history pages">
             <button type="button" className="nb-btn" disabled={offset === 0 || history.loading} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
               Previous
             </button>
             <button type="button" className="nb-btn" disabled={offset + PAGE_SIZE >= page.total || history.loading} onClick={() => setOffset(offset + PAGE_SIZE)}>
               Next
             </button>
-          </nav>
+          </nav>}
         </>
       )}
     </section>

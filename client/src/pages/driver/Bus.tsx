@@ -5,10 +5,9 @@ import { api } from '../../lib/api';
 import { Link } from 'react-router-dom';
 import { formatKolkataTime } from '@campusbus/shared';
 import { useDriver, useLiveRoute } from '../../components/driver/DriverLayout';
-import { PanelHead, trackingSentence } from '../../components/driver/DriverParts';
+import { PanelHead } from '../../components/driver/DriverParts';
 import { StatusBadge } from '../../components/StatusBadge';
 import { Icon } from '../../components/student/Icons';
-import { useAuth } from '../../lib/auth';
 
 const NOT_AVAILABLE = 'Not available';
 
@@ -35,20 +34,18 @@ function AssignmentConfirmation({ id, acknowledgedAt, refresh }: { id: number; a
     <div>
       {timestamp
         ? <p role="status">Assignment accepted <time dateTime={timestamp}>{formatKolkataTime(timestamp)}</time>.</p>
-        : <><p>{demo ? 'Accept this demo assignment without starting a trip.' : 'Let the transport office know you accept this assignment. This does not start your trip.'}</p>
+        : <><p>{demo ? 'Accept this demo assignment without starting a trip.' : 'Accepting this assignment won’t start your trip.'}</p>
           <button className="nb-btn" type="button" onClick={() => void accept()} disabled={saving}>{saving ? 'Confirming…' : 'Accept assignment'}</button></>}
       {error && <p className="nb-alert nb-alert-error" role="alert">{error}</p>}
     </div>
   );
 }
 
-/** My Bus: the assigned vehicle. Fields the server does not store are shown as Not available. */
 export function DriverBusPage() {
   const p = usePath();
   const demo = useIsDemo();
   const d = useDriver();
   const live = useLiveRoute();
-  const { user } = useAuth();
   const a = d.data?.assignment ?? null;
   const bus = d.data?.bus ?? null;
   const busName = demo && a ? demoBusName(a.busId, a.busCode) : undefined;
@@ -62,7 +59,6 @@ export function DriverBusPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="bus-title" className="nb-page-title">My Bus</h1>
-          <p className="nb-muted">The vehicle assigned to you. Only the transport office can change assignments.</p>
         </div>
       </div>
 
@@ -86,29 +82,28 @@ export function DriverBusPage() {
               <dl className="nb-kv-grid">
                 <div><dt>Bus number</dt><dd>{a.busCode}</dd></div>
                 {!demo && <div><dt>Registration</dt><dd>{ownBus?.registrationNumber ?? a.registrationNumber ?? NOT_AVAILABLE}</dd></div>}
-                {!demo && <div><dt>Vehicle type</dt><dd>{NOT_AVAILABLE}</dd></div>}
                 <div><dt>Seating capacity</dt><dd>{bus ? `${bus.capacity} seats` : NOT_AVAILABLE}</dd></div>
-                <div><dt>Assigned driver</dt><dd>{(demo ? ownBus?.driverName : null) ?? user?.fullName ?? NOT_AVAILABLE}</dd></div>
                 <div><dt>Assigned route</dt><dd>{a.routeName} <span className="nb-muted">({a.routeCode})</span></dd></div>
                 <div><dt>Operational status</dt><dd>{bus ? (bus.status === 'active' ? 'In service' : 'Out of service') : NOT_AVAILABLE}</dd></div>
-                <div>
-                  <dt>GPS status</dt>
-                  <dd>{status ? trackingSentence(status) : 'Loading'}</dd>
-                </div>
-                <div>
-                  <dt>Last location update</dt>
-                  <dd>
-                    {ownBus?.position ? formatKolkataTime(ownBus.position.receivedAt) : 'No location reported yet'}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Current trip</dt>
-                  <dd>{d.trip ? `Active since ${formatKolkataTime(d.trip.startedAt)}` : 'No active trip'}</dd>
-                </div>
               </dl>
               <AssignmentConfirmation key={a.id} id={a.id} acknowledgedAt={a.acknowledgedAt} refresh={d.reload} />
             </div>
           </section>
+
+          <div className="nb-inline-actions">
+            <Link to={p('/driver/live-location')} className="nb-btn">
+              <Icon name="pin" size={18} />
+              <span>View Live Location</span>
+            </Link>
+            <Link to={p('/driver/trips')} className="nb-btn">
+              <Icon name="route" size={18} />
+              <span>View Assigned Trips</span>
+            </Link>
+            <button type="button" className="nb-btn" onClick={() => d.openDialog('issue')}>
+              <Icon name="alert" size={18} />
+              <span>Report Issue</span>
+            </button>
+          </div>
 
           {d.stops.length > 0 && <section className="nb-panel" aria-labelledby="route-review">
             <PanelHead tone="green" icon="route" title="Route preview" id="route-review" />
@@ -121,20 +116,6 @@ export function DriverBusPage() {
             </ol>
           </section>}
 
-          <div className="nb-tiles nb-tiles-3">
-            <Link to={p('/driver/live-location')} className="nb-tile">
-              <Icon name="pin" size={26} />
-              <span>View Live Location</span>
-            </Link>
-            <Link to={p('/driver/trips')} className="nb-tile">
-              <Icon name="route" size={26} />
-              <span>View Assigned Trips</span>
-            </Link>
-            <button type="button" className="nb-tile" onClick={() => d.openDialog('issue')}>
-              <Icon name="alert" size={26} />
-              <span>Report Issue</span>
-            </button>
-          </div>
         </>
       )}
     </section>

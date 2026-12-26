@@ -1,8 +1,6 @@
-/* Dispatch desks share a printed masthead, perforated forms and ledger tables.
-   Keep the fleet overview and platform surfaces independent. */
 .admin-app .admin-management {
   --dispatch-line: 2px solid var(--a-ink);
-  gap: clamp(16px, 2vw, 28px);
+  gap: 16px;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -11,21 +9,12 @@
 }
 .admin-management .admin-page-head {
   align-items: center;
-  padding-block-end: 16px;
+  padding-block-end: 12px;
   border-bottom: var(--dispatch-line);
   position: relative;
 }
-.admin-management .admin-page-head::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 -5px auto;
-  height: 9px;
-  width: min(100px, 24%);
-  border-inline: var(--dispatch-line);
-  background: repeating-linear-gradient(-50deg, var(--a-ink) 0 4px, var(--a-yellow) 4px 9px);
-}
 .admin-app .admin-management .admin-page-title {
-  font: 900 clamp(1.8rem, 4vw, 3.2rem)/1.02 var(--a-display);
+  font: 900 clamp(1.5rem, 3vw, 2rem)/1.02 var(--a-display);
   letter-spacing: -.045em;
 }
 .admin-management .admin-page-lead { max-width: 62ch; }
@@ -36,24 +25,14 @@
   margin-bottom: 14px;
 }
 .admin-management .admin-card {
-  padding: clamp(14px, 2vw, 24px);
+  padding: 16px;
   border: var(--dispatch-line);
-  box-shadow: 4px 4px 0 var(--a-ink);
+  box-shadow: none;
 }
 .admin-management .admin-card > h2:first-child {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.admin-management .admin-card > h2:first-child::before {
-  content: "";
-  width: .8em;
-  height: .8em;
-  background: var(--a-yellow);
-  border: var(--dispatch-line);
-  border-radius: 50%;
-  box-shadow: 2px 2px 0 var(--a-ink);
-  flex: none;
 }
 .admin-management :is(.admin-card, td) .admin-form {
   border: 0;
@@ -65,7 +44,7 @@
 }
 .admin-management .admin-toolbar {
   display: flex;
-  gap: 14px;
+  gap: 12px;
 }
 .admin-management .admin-toolbar > .admin-field { flex: 1 1 190px; }
 .admin-management .admin-toolbar > h3 { flex-basis: 100%; }
@@ -83,7 +62,7 @@
   font-size: 1rem;
 }
 .admin-management .admin-field:focus-within > label { text-decoration: underline; text-underline-offset: 3px; }
-.admin-management .admin-table-wrap { border: var(--dispatch-line); }
+.admin-management .admin-table-wrap { border: var(--dispatch-line); box-shadow: none; }
 .admin-management .admin-table caption {
   background: var(--a-ink);
   color: var(--a-paper);
@@ -92,7 +71,7 @@
   text-transform: uppercase;
 }
 .admin-management .admin-table :is(td, th) {
-  padding: 13px;
+  padding: 8px 12px;
   border-color: var(--a-ink);
   overflow-wrap: normal;
 }
@@ -133,11 +112,6 @@
 }
 .admin-management .dispatch-links a { padding-block: 11px; }
 .admin-management .dispatch-warning { background: var(--a-light-yellow); }
-.admin-management .dispatch-limit {
-  color: var(--a-muted);
-  border-top: 1px dashed;
-  padding-block-start: 10px;
-}
 .admin-management summary { cursor: pointer; font-weight: 700; }
 .admin-management .admin-stop-list { margin-bottom: 16px; }
 .admin-management :is(.admin-stop-fields, .route-builder-stop, .dispatch-timetable fieldset) {
@@ -195,6 +169,7 @@
     left: 0;
     background: var(--a-surface);
     border-right: 1px dashed;
+    min-width: min(32vw, 9rem);
     max-width: 32vw;
     overflow-wrap: anywhere;
   }
@@ -205,7 +180,7 @@
 .admin-management .route-builder-stop { padding: 14px; }
 .admin-management .admin-split { margin-top: 22px; }
 .admin-management .admin-toolbar > label { font-weight: 700; }
-.admin-management .admin-incident-list .admin-card { border-left: 8px solid var(--a-ink); }
+.admin-management .admin-incident-list .admin-card { border-left: 4px solid var(--a-ink); }
 .admin-management .admin-incident-list .admin-btn { margin: 4px; }
 .admin-management .admin-card > .admin-notice {
   position: sticky;
@@ -224,4 +199,45 @@
     position: sticky;
     top: calc(var(--a-header-h) + 16px);
   }
+}
+
+.admin-management :is(.admin-editor, .admin-breakdown) { min-width: 0; }
+.admin-management :is(.admin-editor, .admin-breakdown) > summary {
+  min-height: 44px;
+  padding: 10px 12px;
+}
+.admin-management .admin-editor > summary {
+  width: fit-content;
+  color: var(--lp-ink);
+  background: var(--a-yellow);
+  border: var(--dispatch-line);
+  border-radius: var(--a-radius);
+  box-shadow: var(--a-shadow-btn);
+}
+.admin-management .admin-editor[open] > summary {
+  margin-bottom: 12px;
+  background: var(--a-surface);
+  color: var(--a-text);
+  box-shadow: none;
+}
+.admin-management .admin-breakdown { border-top: 1px solid var(--a-muted); }
+.admin-management .admin-breakdown summary:is(:hover, :focus-visible) { background: var(--a-light-yellow); }
+.admin-management .admin-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.admin-management .admin-stats dt { font-weight: 750; }
+.admin-management .admin-stats dd { margin: 8px 0 0; }
+.admin-management .admin-stat-value { font-size: clamp(20px, 2.5vw, 28px); }
+.admin-management .admin-page-actions { align-items: end; }
+.admin-management .admin-editor .admin-form { box-shadow: none; border: var(--dispatch-line); }
+.admin-management .admin-table td.admin-row-actions .admin-btn:not(.admin-btn-danger) {
+  background: var(--a-surface);
+  color: var(--a-text);
+  box-shadow: none;
+}
+.admin-management .admin-table td.admin-row-actions .admin-btn:not(.admin-btn-danger):hover {
+  background: var(--a-light-yellow);
 }

@@ -56,7 +56,7 @@ export function AlertsPage() {
     <div className="admin-page admin-management">
       <PageHeader
         title="Alerts"
-        lead="Driver incidents and resolution history."
+        actions={<button type="button" className="admin-btn" disabled={list.loading} onClick={list.reload}>Refresh</button>}
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 

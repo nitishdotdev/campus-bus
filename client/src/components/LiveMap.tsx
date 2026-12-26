@@ -41,6 +41,9 @@ export function confirmedMapBus(bus: BusLive | null, status: TrackingStatus): Ma
 
 export interface StopPinEditor {
   target: number;
+  selected: number;
+  focus?: GeoPoint;
+  select: (index: number) => void;
   count: number;
   initial?: GeoPoint;
   place: (index: number, point: GeoPoint) => void;
@@ -55,8 +58,6 @@ export interface LiveMapOptions {
   roadGeometry?: readonly GeoPoint[];
   /** A draft with missing stops may display individual markers, but must not draw a line across that gap. */
   hideSchematic?: boolean;
-  /** Editable route previews fit deliberate coordinate edits; operational tracking maps keep their viewport. */
-  fitStopEdits?: boolean;
   /** Bus currently chosen by the viewer; drawn with a selection outline. */
   selectedId?: number | null;
   /** Called with the bus id selected through a marker or its overlap picker. */
@@ -79,7 +80,7 @@ export interface LiveMapOptions {
  * setLatLng, so zoom and pan are never reset and markers never duplicate.
  * The view is fitted to the route only once, on first load.
  */
-export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, selectedId = null, onSelect, recenterControl = false, trackingControls = false, operationalTracking = false, trackingTargetId, viewerPosition, nearbyBusId, proximityRadiusM, roadGeometry, hideSchematic = false, fitStopEdits = false, pinEditor }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
+export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, selectedId = null, onSelect, recenterControl = false, trackingControls = false, operationalTracking = false, trackingTargetId, viewerPosition, nearbyBusId, proximityRadiusM, roadGeometry, hideSchematic = false, pinEditor }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
   const demo = useIsDemo();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -119,7 +120,8 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
     // Reuse geometry across unrelated telemetry renders; use the current stop content, not array identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demo, pinCount, roadGeometry, stopsKey]);
-  const lastDraftExtent = useRef('');
+  const focusPoint = pinEditor?.focus;
+  const selectedPin = pinEditor?.selected;
   const hasMapData = useMemo(
     () => stops.some((s) => isValidPoint(s.lat, s.lng)) || buses.some((b) => isValidPoint(b.lat, b.lng)),
     [stops, buses]
@@ -218,11 +220,13 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
         const kind = index === 0 ? 'start' : index === pinCount - 1 ? 'end' : 'via';
         const title = `${index + 1}. ${s.name}`;
         const icon = L.divIcon({
-          className: 'route-pin route-pin-' + kind,
-          html: String(index + 1), iconSize: [34, 34], iconAnchor: [17, 17]
+          className: 'route-pin route-pin-' + kind + (selectedPin === index ? ' is-selected' : ''),
+          html: String(index + 1), iconSize: [44, 44], iconAnchor: [22, 22]
         });
-        const pin = L.marker([s.lat, s.lng], { icon, title, draggable: true, keyboard: false })
-          .bindTooltip(escapeHtml(title), { direction: 'top' }).addTo(layer);
+        const pin = L.marker([s.lat, s.lng], { icon, title, draggable: true, autoPan: true, keyboard: true });
+        keepPressOffMap(pin);
+        pin.bindTooltip(escapeHtml(title), { direction: 'top' }).addTo(layer);
+        pin.on('click', () => editor.current?.select(index));
         pin.on('dragend', () => editor.current?.place(index, pin.getLatLng().wrap()));
         return;
       }
@@ -239,13 +243,18 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
         .bindTooltip(`${position + 1}. ${escapeHtml(s.name)}${boarding ? ' · Your boarding stop' : ''}${state}`, { direction: 'top' })
         .addTo(layer);
     });
-    const extent = fitStopEdits ? JSON.stringify([latlngs, road]) : '';
-    if (!fittedRef.current || (fitStopEdits && extent !== lastDraftExtent.current)) {
+    if (!fittedRef.current && !(editor.current && valid.length === 1 && editor.current.selected >= 0)) {
       fittedRef.current = fitInitialView(map, [...valid, ...(road ?? []), ...busesRef.current]);
-      lastDraftExtent.current = extent;
-    }
+    } else if (valid.length) fittedRef.current = true;
     // Keyed on content: a new array with the same stops must not rebuild the layer or move the view.
-  }, [stopsKey, road, hideSchematic, fitStopEdits, pinCount, boardingPosition, nextPosition]);
+  }, [stopsKey, road, hideSchematic, selectedPin, pinCount, boardingPosition, nextPosition]);
+
+  // A deliberate place choice moves the camera. Dragging and relabelling never do.
+  useEffect(() => {
+    if (focusPoint && isValidPoint(focusPoint.lat, focusPoint.lng)) {
+      mapRef.current?.setView([focusPoint.lat, focusPoint.lng], 17, { animate: false });
+    }
+  }, [focusPoint]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -423,6 +432,15 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
       )}
       <div className={expanded ? 'live-map-wrap cb-expanded' : 'live-map-wrap'} ref={wrapperRef}
         role={expanded ? 'dialog' : undefined} aria-label={expanded ? label : undefined} aria-modal={expanded || undefined}>
+        {pinEditor && <div className="admin-row-actions">
+          <button type="button" className="admin-btn" disabled={!stops.length} onClick={() => {
+            if (mapRef.current) fitInitialView(mapRef.current, [...stops, ...(road ?? [])]);
+          }}>Fit route</button>
+          <button type="button" className="admin-btn" disabled={!stops.some(s => s.position === selectedPin)} onClick={() => {
+            const point = stops.find(s => s.position === selectedPin);
+            if (point) mapRef.current?.setView([point.lat, point.lng], 17, { animate: false });
+          }}>Center selected stop</button>
+        </div>}
         {trackingControls && (
           <div className="live-map-options">
             <button type="button" onClick={() => {

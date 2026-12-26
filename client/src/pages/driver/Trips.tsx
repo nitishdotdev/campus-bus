@@ -36,7 +36,7 @@ export function DriverTripsPage() {
     : [];
 
   // The dashboard already supports both published and unscheduled starts.
-  const chooseDeparture = !demo && upcoming[0]?.offset === 0;
+  const chooseDeparture = upcoming[0]?.offset === 0;
 
   return (
     <section className="nb-page" aria-labelledby="trips-title">
@@ -67,11 +67,11 @@ export function DriverTripsPage() {
               <div className="nb-inline-actions">
                 {d.trip ? (
                   <Link className="nb-btn" to={p('/driver')}>View trip controls</Link>
-                ) : chooseDeparture ? (
-                  <Link className="nb-btn nb-btn-go" to={p('/driver')}>Choose departure or start unscheduled</Link>
+                ) : !demo ? (
+                  <Link className="nb-btn nb-btn-go" to={p('/driver')}>{chooseDeparture ? 'Choose departure' : 'Open trip controls'}</Link>
                 ) : (
-                  <button type="button" className="nb-btn nb-btn-go" disabled={d.busy || !d.telemetry.online || Boolean(d.loadError)} onClick={() => void d.startTrip(demo ? 'simulated' : 'production')}>
-                    <Icon name="play" size={18} /> {demo ? 'Start simulated trip' : 'Start Trip'}
+                  <button type="button" className="nb-btn nb-btn-go" disabled={d.busy || !d.telemetry.online || Boolean(d.loadError)} onClick={() => void d.startTrip('simulated')}>
+                    <Icon name="play" size={18} /> Start simulated trip
                   </button>
                 )}
                 {!demo && <p>Use trip controls only while parked.</p>}
@@ -80,9 +80,8 @@ export function DriverTripsPage() {
           </section>
 
           <section className="nb-panel" aria-labelledby="timetable-heading">
-            <PanelHead tone="sky" icon="calendar" title="Planned departures, next 7 days" id="timetable-heading" />
+            <PanelHead tone="sky" icon="calendar" title="Next 7 days · IST" id="timetable-heading" />
             <div className="nb-panel-body">
-              <p className="nb-fineprint">Published timetable · All times in IST</p>
               {upcoming.length === 0 && <p className="nb-empty">No departures are scheduled on {route.name} in the next seven days.</p>}
               <ul className="nb-day-list">
                 {upcoming.map((day) => (

@@ -112,12 +112,14 @@ export function TripsPage() {
     setBusId('');
     setRouteId('');
   };
+  const assignmentEditor = useRef<HTMLDetailsElement>(null);
   const editAssignment = (assignment: AssignmentRow) => {
     setReplacement(assignment);
     setDriverId(String(assignment.driverId));
     setBusId(String(assignment.busId));
     setRouteId(String(assignment.routeId));
     setMsg(null);
+    if (assignmentEditor.current) assignmentEditor.current.open = true;
     document.getElementById('assign-bus')?.focus();
   };
 
@@ -213,8 +215,8 @@ export function TripsPage() {
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
-      <section className="admin-card" aria-labelledby="assign-heading">
-        <h2 id="assign-heading">{replacement ? 'Replace assignment' : 'Assign a driver'}</h2>
+      <details className="admin-editor" ref={assignmentEditor} open={location.pathname.endsWith('/assignments')}>
+        <summary>{replacement ? 'Replace assignment' : 'Assign a driver'}</summary>
         {replacement && (
           <p className="admin-muted">
             Replace {replacement.driverName}’s assignment for {replacement.busCode} on {replacement.routeCode}. End any running trip first.
@@ -266,7 +268,7 @@ export function TripsPage() {
           {!options.data.buses.length && <Link to={path('/admin/buses?new=1')}>Add a bus</Link>}
           {!options.data.routes.length && <Link to={path('/admin/routes?new=1')}>Create a route</Link>}
         </div>}
-      </section>
+      </details>
 
       <section aria-labelledby="ongoing-heading">
         <h2 id="ongoing-heading" tabIndex={-1}>Ongoing trips</h2>

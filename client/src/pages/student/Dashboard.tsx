@@ -1,7 +1,7 @@
 import { StudentLocation, useStudentLocation } from './StudentLocation';
 import { arrivalRange, forecastDetail, serviceRank, stopArrival, suggestedService } from './studentArrival';
 import { JourneyPickup } from './JourneyPickup';
-import { JourneyArt } from '../../components/student/JourneyArt';
+import { matchesBus } from './busSearch';
 import { arrivalLabel } from '../../lib/currentForecast';
 import { TransportNotifications } from '../../components/student/TransportNotifications';
 import { ServiceNoticeList, useServiceNotices } from '../../components/ServiceNotices';
@@ -136,21 +136,18 @@ export function StudentDashboard() {
   return (
     <div className={isDemo ? 'nb-dashboard nb-journey nb-demo-journey' : 'nb-dashboard nb-journey'}>
       <h1 className="sr-only">Dashboard</h1>
-      {isDemo && tracking}
-      <ServiceNoticeList service={service} />
-
       {!isDemo && <header className="nb-journey-head">
         <h2 id="welcome-heading">Welcome, {user?.fullName}!</h2>
         <Link className="nb-journey-jump nb-saved-buses-link" to={p('/student/buses?saved=buses')}><Icon name="bus" size={18} /> Saved buses →</Link>
         <Link className="nb-journey-jump" to={p('/student/routes')}><Icon name="route" size={18} /> Saved routes →</Link>
       </header>}
 
+      <JourneySearch fleet={fleet} routes={routeList} />
       {routesError && <p className="nb-alert nb-alert-error" role="alert">Routes could not load: {routesError}</p>}
       {routes !== null && routeList.length === 0 && <p className="nb-empty">No active routes are open to students yet.</p>}
 
       <section className="nb-journey-ticket" aria-labelledby="my-bus-heading">
         <div className="nb-journey-route">
-          <JourneyArt />
           <h2 id="my-bus-heading"><Icon name="route" size={18} /> My Bus</h2>
           {!savedPreference.error && selectedRoute && selectedRoute.id !== preferredRoute?.id ? (
             <>
@@ -184,13 +181,10 @@ export function StudentDashboard() {
               </div>
             </>
           ) : !savedPreference.data || routesState === 'loading' ? <span>Loading your preference…</span> : (
-            <>
-              <strong>Where do you board?</strong>
-              <Link className="nb-btn nb-btn-yellow" to={p('/student/buses')}>Browse available buses</Link>
-            </>
+            <Link className="nb-btn nb-btn-yellow" to={p('/student/buses')}>Browse available buses</Link>
           )}
         </div>
-        <Link className="nb-journey-schedule" to={p('/student/schedules')}>
+        <Link className="nb-journey-schedule" to={p(upcoming ? `/student/schedules?route=${upcoming.route.id}` : '/student/schedules')}>
           <span><Icon name="calendar" size={18} /> Next Departure · IST</span>
           <strong>{cachedAt !== null ? 'Cached timetable' : routesState !== 'ready' || service.error ? 'Check schedules' : !service.data ? 'Loading…' : delayed ? 'Delayed' : upcoming ? upcoming.schedule.departureTime : 'No departure'}</strong>
           <span>{timetableAvailable && upcoming
@@ -198,7 +192,8 @@ export function StudentDashboard() {
             : 'View service times'}</span>
         </Link>
       </section>
-      {!isDemo && tracking}
+      <ServiceNoticeList service={service} routeId={routeId} />
+      {tracking}
 
       {!isDemo && <section className="nb-stats" aria-label="Service summary">
         <StatCard
@@ -230,40 +225,80 @@ export function StudentDashboard() {
         />
       </section>}
 
-      <TransportNotifications />
-      <div className="nb-student-secondary">
-        <section className="nb-panel" aria-labelledby="announcements-heading">
-          <header className="nb-panel-head nb-pink">
-            <Icon name="megaphone" />
-            <h2 id="announcements-heading">Latest Announcements</h2>
-            <Link to={p('/student/announcements')} className="nb-viewall">View All <span aria-hidden="true">→</span></Link>
-          </header>
-          {announcementsError && announcements === null && <p className="nb-alert nb-alert-error" role="alert">{announcementsError}</p>}
-          {announcements === null && !announcementsError && <p className="nb-loading-line" role="status">Loading announcements…</p>}
-          {announcements !== null && announcements.length === 0 && <p className="nb-empty">No announcements right now.</p>}
-          <ul className="nb-announce-list">
-            {announcements?.slice(0, 3).map((a) => {
-              const read = isRead(a.id);
-              return (
-                <li key={a.id} className={`nb-announce${read ? '' : ' unread'}`}>
-                  <div className="nb-announce-head">
-                    <h3>
-                      {!read && <span className="nb-dot" aria-hidden="true" />}
-                      {a.title}
-                      {!read && <span className="sr-only"> (unread)</span>}
-                    </h3>
-                    <time dateTime={a.createdAt} className="nb-muted">{formatKolkataTime(a.createdAt)}</time>
-                  </div>
-                  <p className="nb-clamp">{a.body}</p>
-                  {!read && (
-                    <button type="button" className="nb-link-btn" onClick={() => markRead([a.id])}>Mark as read</button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+      <div className="nb-update-columns">
+        <TransportNotifications />
+        <div className="nb-student-secondary">
+          <section className="nb-panel" aria-labelledby="announcements-heading">
+            <header className="nb-panel-head nb-pink">
+              <Icon name="megaphone" />
+              <h2 id="announcements-heading">Latest Announcements</h2>
+              <Link to={p('/student/announcements')} className="nb-viewall">View All <span aria-hidden="true">→</span></Link>
+            </header>
+            {announcementsError && announcements === null && <p className="nb-alert nb-alert-error" role="alert">{announcementsError}</p>}
+            {announcements === null && !announcementsError && <p className="nb-loading-line" role="status">Loading announcements…</p>}
+            {announcements !== null && announcements.length === 0 && <p className="nb-empty">No announcements right now.</p>}
+            <ul className="nb-announce-list">
+              {announcements?.slice(0, 3).map((a) => {
+                const read = isRead(a.id);
+                return (
+                  <li key={a.id} className={`nb-announce${read ? '' : ' unread'}`}>
+                    <div className="nb-announce-head">
+                      <h3>
+                        {!read && <span className="nb-dot" aria-hidden="true" />}
+                        {a.title}
+                        {!read && <span className="sr-only"> (unread)</span>}
+                      </h3>
+                      <time dateTime={a.createdAt} className="nb-muted">{formatKolkataTime(a.createdAt)}</time>
+                    </div>
+                    <p className="nb-clamp">{a.body}</p>
+                    {!read && (
+                      <button type="button" className="nb-link-btn" onClick={() => markRead([a.id])}>Mark as read</button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </div>
       </div>
+    </div>
+  );
+}
+
+function JourneySearch({ fleet, routes }: { fleet: ReturnType<typeof useAccessibleFleet>; routes: RouteDto[] }) {
+  const p = usePath();
+  const demo = useIsDemo();
+  const { rememberSearch, recentSearches, clearSearches } = useStudent();
+  const [query, setQuery] = useState('');
+  const results = useMemo(() => {
+    if (!query.trim()) return [];
+    const byId = new Map(routes.map(route => [route.id, route]));
+    return fleet.buses.filter(bus => bus.busStatus !== 'disabled' && bus.routeId !== null &&
+      byId.has(bus.routeId) && matchesBus(bus, byId.get(bus.routeId), query, demo));
+  }, [fleet.buses, routes, query, demo]);
+
+  return (
+    <div role="search" aria-label="Find a bus" className="nb-find-bus">
+      <label className="nb-field">
+        <span className="sr-only">Search by bus, route or stop</span>
+        <input type="search" placeholder="Bus number, route or stop" maxLength={80} autoComplete="off"
+          value={query} onChange={event => setQuery(event.target.value)} />
+      </label>
+      {!query && recentSearches.length > 0 && <div className="nb-recent-searches">
+        <strong>Recent</strong>
+        {recentSearches.map(item => <button className="nb-link-btn" type="button" key={item} onClick={() => setQuery(item)}>{item}</button>)}
+        <button type="button" className="nb-link-btn" onClick={clearSearches}>Clear searches</button>
+      </div>}
+      {query.trim() && <>
+        <span role="status">{!fleet.loaded ? 'Checking buses…' : !fleet.ok ? 'Bus information unavailable'
+          : !results.length ? 'No matching buses' : results.length > 5 ? `Showing 5 of ${results.length}. Refine your search.` : `${results.length} matching`}</span>
+        {results.slice(0, 5).map(bus =>
+          <Link key={bus.busId} to={p(`/student?route=${bus.routeId}&bus=${bus.busId}#live-panel`)}
+            onClick={() => { rememberSearch(query); setQuery(''); }}>
+            <strong>{bus.busCode}</strong> {bus.routeName} <StatusBadge status={bus.status} />
+          </Link>
+        )}
+      </>}
     </div>
   );
 }
@@ -300,8 +335,9 @@ function LiveRoutePanel({
   const choice = initialBusId ?? (isDemo ? example : null);
   const [unavailable, setUnavailable] = useState(false);
   const [cleared, setCleared] = useState(false);
-  const buses = isDemo ? live.buses : [...live.buses].sort((a, b) =>
-    serviceRank(a, live.statusOf(a)) - serviceRank(b, live.statusOf(b)));
+  const { buses: fleetBuses, statusOf } = live;
+  const buses = useMemo(() => isDemo ? fleetBuses : [...fleetBuses].sort((a, b) =>
+    serviceRank(a, statusOf(a)) - serviceRank(b, statusOf(b))), [fleetBuses, statusOf, isDemo]);
   const boarding = route.stops.find(stop => stop.id === boardingStopId);
   const chosenId = choice === undefined
     ? buses.find(bus => bus.tripActive && live.statusOf(bus) === 'LIVE')?.busId
@@ -518,7 +554,7 @@ function TrackedBusPanel({
                 : 'No reliable ETA yet · Check service notices'}</span>
             </div>
           )}
-          {(!isDemo || statusOf(selected) !== 'LIVE') && <p className="nb-muted nb-status-sentence">{statusSentence(selected, statusOf(selected))}</p>}
+          {selected.position && statusOf(selected) !== 'LIVE' && <p className="nb-muted nb-status-sentence">{statusSentence(selected, statusOf(selected))}</p>}
           <p className="nb-muted">
             {selected.driverName && <>Driver · {selected.driverName} </>}
             {statusOf(selected) === 'LIVE' && selected.position?.speedMps != null &&
@@ -566,7 +602,7 @@ function TrackedBusPanel({
               const approaching = !passed && selected.tripActive && stop.position === selected.nextStopIndex
                 && statusOf(selected) === 'LIVE' && selected.position
                 && (isDemo ? haversineMeters(stop, selected.position) <= 500 : (selected.forecast?.stops[0]?.remainingM ?? Infinity) <= 500);
-              const prediction = selected.forecast?.stops.find((s) => s.position === stop.position);
+              const prediction = statusOf(selected) === 'LIVE' ? selected.forecast?.stops.find((s) => s.position === stop.position) : undefined;
               return <li key={stop.position} aria-current={currentStop ? here ? 'step' : undefined : selected.tripActive && stop.position === selected.nextStopIndex ? 'step' : undefined}
                 className={passed ? 'nb-passed' : undefined}>
                 <div>{stop.name}{stop.id === boardingStopId && <strong className="nb-boarding-label">Your boarding stop</strong>}</div>
@@ -677,7 +713,7 @@ function StatCard({
       <span className="nb-stat-text">
         <span className="nb-stat-label">{label}</span>
         <span className={`nb-stat-value${state === 'ready' ? '' : ' nb-stat-muted'}`}>{shown}</span>
-        <span className="nb-stat-hint">{hint}</span>
+        <span className="sr-only">{hint}</span>
       </span>
     </Link>
   );

@@ -2,10 +2,7 @@ import { usePath } from '../../lib/rolePath';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useBeforeUnload, useBlocker, useLocation, useSearchParams } from 'react-router-dom';
 import { NewRouteBuilder } from '../../components/admin/NewRouteBuilder';
-import { ExistingStopPlaceLookup } from '../../components/admin/StopPlaceLookup';
-import { StopSurvey } from '../../components/admin/StopSurvey';
-import { RoutePreview } from '../../components/admin/RoutePreview';
-import { checkStops, type StopDraft, type PositionedStop } from '../../lib/routeStops';
+import type { PositionedStop } from '../../lib/routeStops';
 import { AsyncStatus, ConfirmDialog, Notice, PageHeader, failureText, useFocusTarget, type AdminNoticeMessage } from '../../components/admin/adminShared';
 import { PAGE_SIZE, Pager } from '../../components/Pager';
 import { useOperationUpdates } from '../../lib/live';
@@ -32,10 +29,6 @@ interface RouteRow {
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MONDAY_TO_FRIDAY = [1, 2, 3, 4, 5];
 
-function toDrafts(stops: PositionedStop[]): StopDraft[] {
-  return stops.map((s) => ({ ...(s.id == null ? {} : { id: s.id }), name: s.name, lat: String(s.lat), lng: String(s.lng) }));
-}
-
 /** Routes, their ordered stops, departure times, and enable or disable. */
 export function RoutesPage() {
   const path = usePath();
@@ -50,7 +43,6 @@ export function RoutesPage() {
   const [offset, setOffset] = useState(0);
   const list = useApiData<{ routes: RouteRow[]; total: number }>(`/api/admin/routes?limit=${PAGE_SIZE}&offset=${offset}`);
   useOperationUpdates('transport', list.invalidate);
-  const [pin, setPin] = useState<StopDraft | null>(null);
   const [newTime, setNewTime] = useState('');
   const [msg, setMsg] = useState<AdminNoticeMessage | null>(null);
   const [newRouteDirty, setNewRouteDirty] = useState(false);
@@ -59,8 +51,9 @@ export function RoutesPage() {
   const [route, setRoute] = useState<RouteRow | null>(null);
   const routeId = route?.id ?? null;
   const [renameDraft, setRenameDraft] = useState('');
-  const [drafts, setDrafts] = useState<StopDraft[]>([]);
-  const pinIndex = pin ? drafts.indexOf(pin) : -1;
+  const [pendingStops, setPendingStops] = useState<PositionedStop[] | null>(null);
+  const [stopsDirty, setStopsDirty] = useState(false);
+  const [savedVersion, setSavedVersion] = useState(0);
   const [departureSettings, setDepartureSettings] = useState<Record<string, Pick<ScheduleDto, 'days' | 'arrivalTime' | 'direction'>>>({});
   const [timesDraft, setTimesDraft] = useState('');
   const [editorMsg, setEditorMsg] = useState<AdminNoticeMessage | null>(null);
@@ -71,7 +64,7 @@ export function RoutesPage() {
   const savedTimes = route?.schedules.map((schedule) => schedule.departureTime) ?? [];
   const editorDirty = route !== null && (
     !!newTime || renameDraft !== route.name ||
-    JSON.stringify(drafts) !== JSON.stringify(toDrafts(route.stops)) ||
+    stopsDirty ||
     timesDraft !== savedTimes.join(', ') ||
     route.schedules.some(({ departureTime, days, arrivalTime, direction }) => {
       const draft = departureSettings[departureTime];
@@ -109,9 +102,9 @@ export function RoutesPage() {
     focusTimes.current = timetable;
     setRoute(r);
     setNewTime('');
-    setPin(null);
+    setStopsDirty(false);
     setRenameDraft(r.name);
-    setDrafts(toDrafts(r.stops));
+
     setTimesDraft(r.schedules.map((s) => s.departureTime).join(', '));
     setDepartureSettings(Object.fromEntries(r.schedules.map((schedule) => [schedule.departureTime, schedule])));
     setEditorMsg(null);
@@ -153,23 +146,26 @@ export function RoutesPage() {
     }
   };
 
-  const saveStops = async () => {
-    if (!route || saving) return;
-    setEditorMsg(null);
-    const checked = checkStops(drafts);
-    if (!checked.ok) {
-      setEditorMsg({ tone: 'error', text: checked.message });
-      return;
+  const saveStops = async (_name: string, stops: PositionedStop[], confirmed = false) => {
+    if (!route || saving) return false;
+    const retained = new Set(stops.map(stop => stop.id));
+    if (!confirmed && route.stops.some(stop => stop.id != null && !retained.has(stop.id))) {
+      setPendingStops(stops);
+      return false;
     }
+    setEditorMsg(null);
     setSaving('stops');
     try {
-      const r = await api<{ route: RouteRow }>('PUT', `/api/admin/routes/${route.id}/stops`, { stops: checked.stops });
+      const r = await api<{ route: RouteRow }>('PUT', `/api/admin/routes/${route.id}/stops`, { stops });
       setRoute(r.route);
-      setDrafts(toDrafts(r.route.stops));
+      setStopsDirty(false);
+      setSavedVersion(v => v + 1);
       setEditorMsg({ tone: 'success', text: 'Stops saved in order.' });
       list.reload();
+      return true;
     } catch (err) {
       setEditorMsg({ tone: 'error', text: failureText(err) });
+      return false;
     } finally {
       setSaving(null);
     }
@@ -240,19 +236,9 @@ export function RoutesPage() {
     }
   };
 
-  const move = (i: number, d: -1 | 1) => {
-    setDrafts((prev) => {
-      const j = i + d;
-      if (j < 0 || j >= prev.length) return prev;
-      const next = [...prev];
-      [next[i], next[j]] = [next[j]!, next[i]!];
-      return next;
-    });
-  };
-  const updateStop = (i: number, field: 'name' | 'lat' | 'lng', value: string) =>
-    setDrafts((prev) => prev.map((s, j) => (j === i ? { ...s, [field]: value } : s)));
-  const removeStop = (i: number) => setDrafts((prev) => prev.filter((_, j) => j !== i));
-  const addStop = () => setDrafts((prev) => [...prev, { name: '', lat: '', lng: '' }]);
+  const knownStops = list.data?.routes.flatMap(r => r.stops.map(s => ({
+    name: s.name, lat: s.lat, lng: s.lng, route: r.name
+  }))) ?? [];
 
   return (
     <div className="admin-page admin-management">
@@ -269,9 +255,7 @@ export function RoutesPage() {
       </nav>
       <section className="admin-card" aria-labelledby="create-route-heading">
         <h2 id="create-route-heading">Create a route</h2>
-        <NewRouteBuilder knownStops={list.data?.routes.flatMap(r => r.stops.map(s => ({
-          name: s.name, lat: s.lat, lng: s.lng, route: r.name
-        }))) ?? []} busy={saving !== null} creating={saving === 'create'} editorDirty={editorDirty}
+        <NewRouteBuilder knownStops={knownStops} busy={saving !== null} creating={saving === 'create'} editorDirty={editorDirty}
           onDirtyChange={setNewRouteDirty} onCreate={create} />
       </section>
 
@@ -354,82 +338,10 @@ export function RoutesPage() {
             <button className="admin-btn" type="submit" disabled={saving !== null}>{saving === 'name' ? 'Saving name…' : 'Save name'}</button>
           </form>
 
-          <div className="admin-split">
-            <div>
-              <h3>Stops in order</h3>
-              <p className="admin-muted">Use verified stop coordinates. Placeholder demo values are unverified.</p>
-              <ol className="admin-stop-list">
-                {drafts.map((s, i) => (
-                  <li key={s.id != null ? `id-${s.id}` : `idx-${i}`} className="admin-stop-row">
-                    <fieldset disabled={saving !== null} className="admin-stop-fields">
-                      <legend>Stop {i + 1}</legend>
-                      <div className="admin-field admin-stop-name">
-                        <label htmlFor={`stop-name-${i}`}>Stop {i + 1} name</label>
-                        <input id={`stop-name-${i}`} maxLength={120} required value={s.name} onChange={(e) => updateStop(i, 'name', e.target.value)} />
-                      </div>
-                      <ExistingStopPlaceLookup key={`${route.id}-${s.id != null ? `id-${s.id}` : `idx-${i}`}`} query={s.name}
-                        disabled={saving !== null} label={`Stop ${i + 1}`} onSelect={(match) => {
-                          // Do not change a saving form or announce a selection for a stale draft.
-                          if (saving !== null || drafts[i] !== s) return;
-                          setDrafts((previous) => previous.map((row, j) => j === i && row === s
-                            ? { ...row, lat: String(match.lat), lng: String(match.lng) } : row));
-                          setEditorMsg({ tone: 'success', text: `Place selected: ${match.label}. Save stops to apply.` });
-                          document.getElementById(`stop-name-${i}`)?.focus();
-                        }} />
-                      <div className="admin-field">
-                        <label htmlFor={`stop-lat-${i}`}>Latitude</label>
-                        <input id={`stop-lat-${i}`} inputMode="decimal" required value={s.lat} onChange={(e) => updateStop(i, 'lat', e.target.value)} />
-                      </div>
-                      <div className="admin-field">
-                        <label htmlFor={`stop-lng-${i}`}>Longitude</label>
-                        <input id={`stop-lng-${i}`} inputMode="decimal" required value={s.lng} onChange={(e) => updateStop(i, 'lng', e.target.value)} />
-                      </div>
-                      {import.meta.env.VITE_FIELD_SURVEY === 'true' && saving === null && (
-                        <StopSurvey
-                          key={`${route.id}-${s.id != null ? `id-${s.id}` : `idx-${i}`}-${s.lat}-${s.lng}`}
-                          confirm={(lat, lng) => {
-                            if (saving !== null || drafts[i] !== s) return;
-                            setDrafts((previous) => previous.map((row, j) => j === i && row === s
-                              ? { ...row, lat, lng } : row));
-                            setEditorMsg({ tone: 'success', text: `Surveyed coordinates captured for stop ${i + 1}. Save stops to apply.` });
-                          }}
-                        />
-                      )}
-                      <div className="admin-row-actions">
-                        <button className="admin-btn" type="button" aria-pressed={pinIndex === i} onClick={() => {
-                          setPin(s);
-                          document.getElementById('edit-stop-map')?.focus();
-                        }}>Map pin</button>
-                        <button className="admin-btn" type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move stop ${i + 1} up`}>↑</button>
-                        <button className="admin-btn" type="button" onClick={() => move(i, 1)} disabled={i === drafts.length - 1} aria-label={`Move stop ${i + 1} down`}>↓</button>
-                        <button className="admin-btn admin-btn-danger" type="button" onClick={() => removeStop(i)} aria-label={`Remove stop ${i + 1}`}>Remove</button>
-                      </div>
-                    </fieldset>
-                  </li>
-                ))}
-              </ol>
-              {drafts.length === 0 && <p className="admin-empty">No stops yet. Add at least two, in travel order.</p>}
-              <div className="admin-row-actions">
-                <button className="admin-btn" type="button" disabled={saving !== null || drafts.length >= 200} onClick={addStop}>Add stop</button>
-                <button className="admin-btn admin-btn-primary" type="button" disabled={saving !== null} onClick={() => void saveStops()}>{saving === 'stops' ? 'Saving stops…' : 'Save stops'}</button>
-              </div>
-
-            </div>
-            <div id="edit-stop-map" className="route-pin-panel" tabIndex={-1}>
-              <h3>Route preview</h3>
-              {pinIndex >= 0 && <p className="dispatch-warning" role="status">Tap the map to move stop {pinIndex + 1}.{' '}
-                <button type="button" className="admin-btn" onClick={() => setPin(null)}>Cancel pin</button>
-              </p>}
-              <RoutePreview key={route.id} drafts={drafts} label="Route preview" disabled={saving !== null}
-                pinEditor={{ count: drafts.length, target: pinIndex, place: (index, point) => {
-                  if (saving || !drafts[index]) return;
-                  setDrafts(prev => prev.map((stop, i) => index === i
-                    ? { ...stop, lat: point.lat.toFixed(6), lng: point.lng.toFixed(6) } : stop));
-                  setPin(null);
-                  setEditorMsg({ tone: 'success', text: `Pin moved for stop ${index + 1}. Save stops to apply.` });
-                } }} />
-            </div>
-          </div>
+          <h3>Stops in order</h3>
+          <NewRouteBuilder key={route.id + '-' + savedVersion} existing={route.stops}
+            knownStops={knownStops} busy={saving !== null} creating={saving === 'stops'} editorDirty={false}
+            onDirtyChange={setStopsDirty} onCreate={saveStops} />
           <section className="dispatch-timetable">
               <h3>Departure settings · IST</h3>
               <div className="admin-toolbar">
@@ -506,6 +418,19 @@ export function RoutesPage() {
           onConfirm={() => {
             openEditor(switchTo.row, switchTo.timetable);
             setSwitchTo(null);
+          }}
+        />
+      )}
+      {pendingStops && route && (
+        <ConfirmDialog
+          title={`Remove stops from ${route.code}?`}
+          message="Saving removes the omitted stops and clears any student boarding preferences for those stops."
+          confirmLabel="Remove and save stops"
+          danger
+          onCancel={() => setPendingStops(null)}
+          onConfirm={() => {
+            setPendingStops(null);
+            void saveStops('', pendingStops, true);
           }}
         />
       )}

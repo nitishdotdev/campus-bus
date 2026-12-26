@@ -41,3 +41,28 @@ test('opt-in place lookup picks an endpoint and reverse search preserves the act
   expect(Number(await last.getByLabel('Longitude').inputValue())).toBe(point.lng);
   await expect(form.locator('.map-route-schematic')).toHaveCount(1);
 });
+
+test('college search plots a real saved stop, drag preserves the camera and undo restores the fix', async ({ page }) => {
+  await signIn(page, 'admin', 'admin@campusbus.test');
+  await page.goto('/admin/routes');
+  const form = page.getByRole('form', { name: 'Create route' });
+  const origin = form.getByRole('group', { name: 'Starting point' });
+  await origin.getByLabel('Stop name or place').fill('Main Gate');
+  await origin.getByRole('button', { name: 'Find places' }).click();
+  await origin.getByRole('list', { name: 'Starting point place matches' }).getByRole('button').first().click();
+  const pin = form.locator('.route-pin-start.is-selected');
+  await expect(pin).toBeVisible();
+  const selected = await origin.getByRole('status').innerText();
+  await pin.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  const box = (await pin.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 30, { steps: 10 });
+  await page.mouse.up();
+  await expect(origin.getByText(/Map pin placed/)).toBeVisible();
+  expect((await pin.boundingBox())!.x - box.x).toBeGreaterThan(45);
+  await form.getByRole('button', { name: 'Undo placement' }).click();
+  await expect(origin.getByRole('status')).toHaveText(selected);
+  await expect(form.getByRole('button', { name: 'Fit route' })).toBeEnabled();
+});

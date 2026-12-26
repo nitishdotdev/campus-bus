@@ -57,7 +57,7 @@ export function ActivityPage() {
     <div className="admin-page admin-management">
       <PageHeader
         title="Activity"
-        lead="Every administrative change, newest first. Details are left out of this view on purpose."
+        lead="Administrative changes, newest first (IST)."
       />
 
       <AsyncStatus

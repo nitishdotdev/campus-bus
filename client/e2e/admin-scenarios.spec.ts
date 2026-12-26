@@ -52,6 +52,7 @@ test.describe('administrator scenarios', () => {
     const { context, page } = await adminPage(browser);
     const code = `B-${stamp}`;
     await page.goto('/admin/buses');
+    await page.locator('summary').filter({ hasText: 'Add a bus' }).click();
     await page.locator('#bus-code').fill(code);
     await page.locator('#bus-capacity').fill('40');
     await page.getByRole('button', { name: 'Add bus' }).click();
@@ -162,6 +163,7 @@ test.describe('administrator scenarios', () => {
     const { context, page } = await adminPage(browser);
     const email = `driver-${stamp}@campusbus.test`;
     await page.goto('/admin/drivers');
+    await page.locator('summary').filter({ hasText: 'Create a driver account' }).click();
     await page.locator('#driver-name').fill(`Driver ${stamp}`);
     await page.locator('#driver-email').fill(email);
     await page.locator('#driver-password').fill('a-long-initial-password-1');
@@ -186,6 +188,7 @@ test.describe('administrator scenarios', () => {
       }
 
       await page.goto('/admin/trips');
+      await page.locator('summary').filter({ hasText: 'Assign a driver' }).click();
       const driver = page.getByLabel('Driver', { exact: true });
       const vehicle = page.getByLabel('Bus', { exact: true });
       const route = page.getByLabel('Route', { exact: true });
@@ -223,6 +226,7 @@ test.describe('administrator scenarios', () => {
     const { context, page } = await adminPage(browser);
     const title = `Notice ${stamp}`;
     await page.goto('/admin/announcements');
+    await page.locator('summary').filter({ hasText: 'New announcement' }).click();
     await page.locator('#ann-title').fill(title);
     await page.locator('#ann-body').fill('Scheduled maintenance on the Hostel route.');
     await page.getByRole('button', { name: 'Post announcement' }).click();

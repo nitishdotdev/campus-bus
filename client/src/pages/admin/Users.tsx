@@ -106,12 +106,12 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
     <div className="admin-page admin-management">
       <PageHeader
         title="Users"
-        lead="Manage student and driver access. Administrator accounts are read-only."
+        lead={demo ? 'Fictional driver accounts only.' : 'Administrator accounts are read-only.'}
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {issued && <TemporaryPasswordPanel name={issued.name} password={issued.password} onClose={() => setIssued(null)} />}
 
-      {demo ? <p>Only fictional driver accounts are listed. Student invitations and password resets are not available in the demo.</p> : <>
+      {!demo && <>
       <form className="admin-toolbar" onSubmit={async (event) => {
         event.preventDefault();
         if (inviting) return;
@@ -186,6 +186,13 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
             <option value="disabled">Disabled</option>
           </select>
         </div>
+        {(roleFilter || statusFilter || text) && <button type="button" className="admin-btn" onClick={() => {
+          setText('');
+          setQuery('');
+          setRoleFilter('');
+          setStatusFilter('');
+          setOffset(0);
+        }}>Clear filters</button>}
       </div>
 
       <AsyncStatus

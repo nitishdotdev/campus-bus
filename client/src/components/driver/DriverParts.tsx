@@ -15,24 +15,6 @@ export function PanelHead({ tone, icon, title, id, right }: { tone: 'yellow' | '
   );
 }
 
-/** A feature that exists in the reference but is not available in CampusBus yet. Honest, labelled, never a success state. */
-export function FeatureUnavailable({ title, reason, children }: { title: string; reason: string; children?: ReactNode }) {
-  return (
-    <section className="nb-unavailable" aria-labelledby={`${title.replace(/\W+/g, '-').toLowerCase()}-unavail`}>
-      <span className="nb-unavailable-icon" aria-hidden="true">
-        <Icon name="lock" size={26} />
-      </span>
-      <div>
-        <h2 id={`${title.replace(/\W+/g, '-').toLowerCase()}-unavail`}>{title}</h2>
-        <p className="nb-unavailable-status">
-          <strong>Not available yet.</strong> {reason}
-        </p>
-        {children}
-      </div>
-    </section>
-  );
-}
-
 export function TripBadge({ live, label }: { live: boolean; label: string }) {
   return <span className={`nb-trip-badge ${live ? 'on' : 'off'}`}>{label}</span>;
 }

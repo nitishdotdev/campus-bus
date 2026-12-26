@@ -6,7 +6,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { applyTheme, currentTheme } from '../../lib/theme';
 import { useDriver } from '../../components/driver/DriverLayout';
-import { FeatureUnavailable, PanelHead, permissionText } from '../../components/driver/DriverParts';
+import { PanelHead, permissionText } from '../../components/driver/DriverParts';
 
 export function DriverSettingsPage() {
   const p = usePath();
@@ -47,7 +47,6 @@ export function DriverSettingsPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="settings-title" className="nb-page-title">Settings</h1>
-          {!isDemo && <p className="nb-muted">Account, appearance and sign-in for this device.</p>}
         </div>
       </div>
 
@@ -57,7 +56,6 @@ export function DriverSettingsPage() {
           <dl className="nb-kv-grid">
             <div><dt>Name</dt><dd>{user?.fullName}</dd></div>
             <div><dt>Email</dt><dd>{user?.email}</dd></div>
-            <div><dt>Role</dt><dd>Driver</dd></div>
             <div><dt>Assigned bus</dt><dd>{d.data?.assignment?.busCode ?? 'None assigned'}</dd></div>
           </dl>
           {!isDemo && <p className="nb-fineprint">Driver accounts are created by the transport office. Name and email changes go through the office.</p>}
@@ -93,11 +91,6 @@ export function DriverSettingsPage() {
       </section>
 
       {!isDemo && <>
-      <FeatureUnavailable
-        title="Notification preferences"
-        reason="CampusBus does not store driver notification preferences yet, so they cannot be changed here."
-      />
-
       <section className="nb-panel" aria-labelledby="security-heading">
         <PanelHead tone="pink" icon="lock" title="Account security" id="security-heading" />
         <div className="nb-panel-body">

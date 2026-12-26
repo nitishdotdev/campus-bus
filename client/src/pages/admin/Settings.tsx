@@ -16,7 +16,7 @@ export function SettingsPage() {
 
   return (
     <div className="admin-page admin-management">
-      <PageHeader title="Settings" lead="Your account, how the console looks on this device, and the campus it manages." />
+      <PageHeader title="Settings" />
 
       <section className="admin-card" aria-labelledby="account-heading">
         <h2 id="account-heading">Account</h2>
@@ -24,7 +24,7 @@ export function SettingsPage() {
           <dl className="admin-facts">
             <div><dt>Name</dt><dd>{user.fullName}</dd></div>
             <div><dt>Email</dt><dd>{user.email}</dd></div>
-            <div><dt>Role</dt><dd>Administrator</dd></div>
+            <div><dt>Time zone</dt><dd>Asia/Kolkata (IST)</dd></div>
           </dl>
         ) : (
           <AsyncStatus loading={false} error="Your account details are not available. Sign in again." empty={false} />
@@ -37,15 +37,10 @@ export function SettingsPage() {
       {!demo && <section className="admin-card" aria-labelledby="appearance-heading">
         <h2 id="appearance-heading">Appearance</h2>
         <div className="admin-setting">
-          <p>Use the dark theme on this device. Your choice is remembered in this browser.</p>
+          <p>Theme for this browser</p>
           <ThemeToggle />
         </div>
       </section>}
-
-      <section className="admin-card" aria-labelledby="timezone-heading">
-        <h2 id="timezone-heading">Time zone</h2>
-        <p>Asia/Kolkata (all times are shown in this zone)</p>
-      </section>
 
       <CampusSettings />
       <AnalyticsPrivacy />

@@ -1,7 +1,7 @@
 import { formatKolkataDateTime } from '@campusbus/shared';
 import { ServiceNoticeList, useServiceNotices } from '../../components/ServiceNotices';
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { daysLabel, ISO_DAY_SHORT, kolkataIsoWeekday, useAccessibleFleet } from '../../lib/studentData';
 import { useApiData } from '../../lib/useApiData';
 import { useStudent } from '../../components/student/StudentLayout';
@@ -50,7 +50,9 @@ export function SchedulesPage() {
   }, [reloadLinked, invalidateLinked]);
   const [period, setPeriod] = useState('weekly');
   const [query, setQuery] = useState('');
-  const [routeFilter, setRouteFilter] = useState('');
+  const [params, setParams] = useSearchParams();
+  const routeFilter = params.get('route') ?? '';
+  const setRouteFilter = (route: string) => setParams(route ? { route } : {}, { replace: true, preventScrollReset: true });
   const [busFilter, setBusFilter] = useState('');
   const [dayFilter, setDayFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
@@ -103,13 +105,17 @@ export function SchedulesPage() {
     (best, row) => !best || row.offset < best.offset ||
       (row.offset === best.offset && row.schedule.departureTime < best.schedule.departureTime) ? row : best, undefined
   );
-  const stops = [...new Set(routeList.flatMap((route) => route.stops.map((stop) => stop.name)))].sort();
+  const stops = useMemo(() => [...new Set(routeList.flatMap(route => route.stops.map(stop => stop.name)))].sort(), [routeList]);
   const extraFilterCount = [routeFilter, busFilter, dayFilter, stopFilter, savedOnly].filter(Boolean).length;
 
   return (
     <section className="nb-page" aria-labelledby="schedules-title">
       <h1 id="schedules-title" className="nb-page-title">Schedules</h1>
-      <p className="nb-muted">All times in IST. Upcoming departures cover the next 14 days.</p>
+      {period === 'upcoming' && <p className="nb-muted">Upcoming departures cover the next 14 days.</p>}
+      {routeFilter && routes && <div className="nb-route-actions">
+        <strong>{routes.find(route => String(route.id) === routeFilter)?.name ?? 'Route unavailable'}</strong>
+        <button type="button" className="nb-link-btn" onClick={() => setRouteFilter('')}>Show all routes</button>
+      </div>}
       {cachedAt !== null && <p role="status" className="nb-alert nb-alert-warn">
         Cached timetable · Updated {formatKolkataDateTime(cachedAt)} IST. Trips and service changes may be out of date.
       </p>}
@@ -178,6 +184,7 @@ export function SchedulesPage() {
                 <div className="nb-schedule-details">
                   {(schedule.arrivalTime || schedule.direction) && <p>{schedule.arrivalTime ? `Expected arrival ${schedule.arrivalTime} IST` : ''} {schedule.direction ? ` · ${schedule.direction}` : ''}</p>}
                   <ol className="nb-trip-route">{route.stops.map((stop) => <li key={stop.id}>{stop.name}</li>)}</ol>
+                  <Link className="nb-journey-jump" to={p(`/student/routes/${route.id}`)}>View route and boarding stops</Link>
                   <h3>Buses assigned to this route</h3>
                   {fleet.ok && assigned.length === 0 && <p>No bus is assigned.</p>}
                   <ul>

@@ -44,24 +44,25 @@ export function BusChat() {
   return (
     <section className="nb-page">
       <h1 className="nb-page-title">Bus Chat</h1>
-      <p className="nb-muted">Chat with students on your trip. Ended trips are read-only.</p>
+      {selected && <button type="button" className="nb-link-btn nb-chat-back" onClick={() => setParams({})}>
+        ← All trip chats
+      </button>}
       {listed.loading && !listed.data && <p role="status">Loading trips…</p>}
       {listed.error && <p role="alert">{listed.error} <button className="nb-btn" type="button" onClick={listed.reload}>Retry</button></p>}
       {listed.data && !rooms.length && <p className="nb-empty">No live chats are available.</p>}
       {tripId && selected && <JoinRoom key={tripId} room={selected} roomsChanged={listed.reload} />}
-      <ul className="nb-card-grid nb-room-list" aria-label="Trip chats">
+      {!selected && <ul className="nb-card-grid nb-room-list" aria-label="Trip chats">
         {rooms.map((room) => (
           <li className="nb-card" key={room.tripId}>
             <h2 className="nb-card-title">{room.busCode}</h2>
             <p>{room.routeName} · {room.driverName}</p>
             <p>{room.status === 'ended' ? 'Ended' : room.live ? 'Live' : 'Location unavailable'}{room.unread ? ` · ${room.unread} unread` : ''}</p>
-            <button className="nb-btn" type="button" aria-pressed={room.tripId === tripId}
-              onClick={() => setParams(room.tripId === tripId ? {} : { trip: String(room.tripId) })}>
-              {room.tripId === tripId ? 'Close' : 'Open'} chat for {room.busCode}
+            <button className="nb-btn" type="button" onClick={() => setParams({ trip: String(room.tripId) })}>
+              Open chat for {room.busCode}
             </button>
           </li>
         ))}
-      </ul>
+      </ul>}
       {tripId && listed.data && !selected && <p role="status">This trip is unavailable for chat.</p>}
     </section>
   );

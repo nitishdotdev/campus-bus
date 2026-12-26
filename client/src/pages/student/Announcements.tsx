@@ -28,6 +28,7 @@ export function StudentAnnouncementsPage() {
             {{ all: 'All updates', unread: 'Unread', alerts: 'Alerts' }[value]}
           </button>)}
       </div>
+      {announcements && <span className="sr-only" role="status">{visible?.length} announcements shown</span>}
       {announcementsError && <p className="nb-alert nb-alert-error" role="alert">Announcements could not load: {announcementsError}</p>}
       {announcements === null && !announcementsError && <p className="nb-loading-line" role="status">Loading announcements…</p>}
       {announcements?.length === 0 && <p className="nb-empty">Nothing posted.</p>}
@@ -40,7 +41,6 @@ export function StudentAnnouncementsPage() {
             <li key={a.id} className={`nb-card nb-announcement${a.severity === 'alert' ? ' nb-card-alert' : ''}${read ? '' : ' unread'}`}>
               <div className="nb-announcement-head">
                 <h2 className="nb-card-title">
-                  {!read && <span className="nb-dot" aria-hidden="true" />}
                   {a.title}
                   {!read && <span className="sr-only"> (unread)</span>}
                 </h2>

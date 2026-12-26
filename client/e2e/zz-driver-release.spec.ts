@@ -65,7 +65,7 @@ test('driver pages show working actions for assigned records and support keyboar
   await expect(page.getByRole('link', { name: /My Bus.*CB-01/ })).toBeVisible();
   await expect(page.getByText('NO ACTIVE TRIP', { exact: true })).toBeVisible();
   // The route is shown as text, not as a disabled select, and no placeholder pause or resume control is rendered.
-  await expect(page.getByText('Only your assigned route is available.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Live Trip & Location', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Pause Trip|Resume Trip/ })).toHaveCount(0);
   const timetable = await (await page.request.get('/api/driver/assignment')).json();
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(new Date());
@@ -73,9 +73,9 @@ test('driver pages show working actions for assigned records and support keyboar
   const count = timetable.route.schedules.filter((entry: { days: number[] }) => entry.days.includes(day)).length;
   await expect(page.locator('.nb-ops-facts > div', { hasText: "Today's Trips" }).locator('dd')).toHaveText(String(count));
 
-  const actions = page.getByRole('region', { name: 'Quick Actions' });
+  const actions = page.getByRole('region', { name: 'Trip Controls' });
   await expect(actions.getByRole('button', { name: /Send update/i })).toHaveCount(0);
-  await expect(actions.getByRole('link', { name: 'Share Live Location' })).toHaveAttribute('href', '/driver/live-location');
+  await expect(page.getByRole('link', { name: 'View location', exact: true })).toHaveAttribute('href', '/driver/live-location');
   const report = actions.getByRole('button', { name: 'Report issue', exact: true });
   await report.focus();
   await page.keyboard.press('Enter');
@@ -96,14 +96,16 @@ test('driver pages show working actions for assigned records and support keyboar
     if (label === 'My Bus') {
       await expect(page.getByText('CB-01', { exact: true }).first()).toBeVisible();
       await expect(page.getByText('Registration', { exact: true }).locator('..')).toContainText('Not available');
-      await expect(page.getByText('Vehicle type', { exact: true }).locator('..')).toContainText('Not available');
+      await expect(page.getByText('Vehicle type', { exact: true })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Route preview' })).toBeVisible();
       await page.getByRole('link', { name: 'View Assigned Trips' }).click();
       await expect(page).toHaveURL(/\/driver\/trips$/);
       await expect(page.getByRole('heading', { name: 'My Trips', exact: true, level: 1 })).toBeVisible();
       await expect(page.getByText('08:00 · 17:00').first()).toBeVisible();
       await audit(page);
     } else if (label === 'Live Location') {
-      await expect(page.getByRole('heading', { name: 'Private live-location link' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Private live-location link' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Start trip and share location' })).toBeEnabled();
     } else if (label === 'Announcements') {
       await expect(page.getByRole('heading', { name: 'Demo announcement' })).toBeVisible();
       const mark = page.getByRole('button', { name: 'Mark as read', exact: true }).first();
@@ -111,14 +113,15 @@ test('driver pages show working actions for assigned records and support keyboar
       await expect(page.getByRole('link', { name: /Announcements, \d+ unread/ })).toBeVisible();
     }
   }
-  await expect(page.getByRole('heading', { name: 'Notification preferences' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Notification preferences' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Open Live Location' })).toBeVisible();
   await page.getByRole('radio', { name: 'Dark', exact: true }).check();
   await page.reload();
   await expect(page.getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
   await audit(page);
   await navigation.getByRole('link', { name: 'Dashboard', exact: true }).click();
   await audit(page);
-  await page.getByRole('link', { name: 'Share Live Location' }).click();
+  await page.getByRole('link', { name: 'View location', exact: true }).click();
   await expect(page).toHaveURL(/\/driver\/live-location$/);
   await navigation.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out on this device' }).click();
@@ -147,14 +150,15 @@ test('driver dashboard distinguishes loading, error and no-assignment states', a
   await expect(page.getByText('You have no bus assigned, so there is no trip to run.', { exact: false })).toBeVisible();
   // With no assignment there are no trip controls at all: no disabled placeholder Start button.
   await expect(page.getByRole('button', { name: 'Start trip and share location' })).toHaveCount(0);
-  await expect(page.getByText('The map appears once a bus and route are assigned.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Live Trip & Location', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Report issue' })).toHaveCount(0);
 });
 
 test('eleven driver viewports keep the mobile controls above the map', async ({ page }) => {
   await useRealTiles(page);
   await signIn(page);
   await expect(page.getByRole('region', { name: 'Trip Controls' })).toBeVisible();
-  await expect(page.getByText('Only your assigned route is available.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Live Trip & Location', exact: true })).toBeVisible();
   for (const [width, height] of viewports) {
     await page.setViewportSize({ width, height });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -226,6 +230,7 @@ test('active navigation keeps one watcher, rejects stale fixes and serializes GP
     await page.getByRole('button', { name: 'Start trip and share location' }).click();
     await expect.poll(() => counts(page)).toEqual({ watches: 1, clears: 0 });
     await position(page, 45_000, 28.6692, 95);
+    await page.getByText('GPS details', { exact: true }).click();
     await expect(page.getByText(/weak|stale/i).filter({ hasText: /95/ }).first()).toBeVisible();
     await page.waitForTimeout(5200);
     expect(posts).toBe(0);
@@ -253,14 +258,17 @@ test('active navigation keeps one watcher, rejects stale fixes and serializes GP
       await capture(page, 'driver-light-active-1536x1024');
     }
 
-    await page.getByRole('button', { name: 'Update Status' }).click();
-    const status = page.getByRole('dialog', { name: 'Update Status' });
+    await page.getByRole('button', { name: 'Report Issue' }).click();
+    const status = page.getByRole('dialog', { name: 'Report Issue' });
     for (const name of ['Arrived at stop', 'Continuing route', 'Temporary interruption']) {
-      await expect(status.getByRole('button', { name })).toBeDisabled();
+      await expect(status.getByRole('button', { name })).toHaveCount(0);
     }
     const delay = page.waitForResponse((response) => response.url().endsWith('/api/driver/incidents'));
-    await status.getByRole('button', { name: 'Report delay' }).click();
-    expect((await delay).status()).toBe(201);
+    await status.getByRole('radio', { name: 'Significant delay' }).check();
+    await status.getByRole('button', { name: 'Send report' }).click();
+    const delayResponse = await delay;
+    expect(delayResponse.status()).toBe(201);
+    expect(delayResponse.request().postDataJSON().type).toBe('DELAY');
     await status.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: 'Report Issue' }).click();
     const issue = page.getByRole('dialog', { name: 'Report Issue' });

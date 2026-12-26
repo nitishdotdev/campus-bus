@@ -55,14 +55,3 @@ export function PlaceMatches({ search, label, disabled, onSelect }: {
     </ul>}
   </>;
 }
-
-/** The caller keys this control to the current editor row and its draft values. */
-export function ExistingStopPlaceLookup({ query, label, disabled, onSelect }: {
-  query: string; label: string; disabled: boolean; onSelect: (match: PlaceMatch) => void;
-}) {
-  const lookup = usePlaceLookup(query, disabled);
-  return <div className="route-builder-stop-lookup">
-    <FindPlaces query={query} disabled={disabled} lookup={lookup} />
-    <PlaceMatches search={lookup.search} label={label} disabled={disabled} onSelect={(match) => { lookup.clearSearch(); onSelect(match); }} />
-  </div>;
-}

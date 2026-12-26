@@ -37,7 +37,7 @@ Use the existing services and database. Confirm the Render GitHub repository and
 | Render production | `PLATFORM_MFA_KEY` | 32 random bytes, base64. Required: the server refuses to start in production without it. Set once; changing it makes existing platform authenticators unreadable. |
 | Render production | `PASSWORD_RECOVERY_KEY` | Dedicated 32+ character random key for student/driver password-recovery OTP HMACs. Required in production when transactional email is configured (returns `503 PASSWORD_RECOVERY_NOT_CONFIGURED` if unset; never reuses `API_PROXY_SECRET` or `ACCOUNT_MAIL_API_KEY`). |
 | Render | `DATABASE_POOL_MAX` | Optional. Aggregate bounded runtime connection budget across platform and tenant workers (`2`–`50`, default `10`), excluding the dedicated platform LISTEN connection. Each worker requires at least two. Check Neon's connection budget before raising. |
-| Vercel build (optional) | `VITE_FIELD_SURVEY` | Optional (`true`/`false`, default off). Enables field stop coordinate survey controls in the College Admin route builder. |
+| Vercel build (optional) | `VITE_FIELD_SURVEY` | Optional. Set `false` to hide College Admin stop survey controls. Capture requires a user action and browser permission. Demo sessions never capture GPS. |
 | Render | Build / start | Dockerfile (Node 22) / `npm start` |
 | Render | `NODE_VERSION`, `NODE_ENV` | `22.23.5`, `production` |
 | Render | `APP_ORIGINS` | `https://mycampusbus.vercel.app` |

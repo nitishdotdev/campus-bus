@@ -55,19 +55,6 @@ export function Notice({ tone = 'info', children }: { tone?: 'info' | 'error' | 
   );
 }
 
-/**
- * A control that is visible but cannot work yet. It names the gap and says what to do instead,
- * so no button is ever silently dead and no feature is faked.
- */
-export function Unsupported({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <details className="dispatch-limit">
-      <summary>{title} · unavailable</summary>
-      <p>{children}</p>
-    </details>
-  );
-}
-
 export function EmptyState({ children }: { children: ReactNode }) {
   return <p className="admin-empty">{children}</p>;
 }
@@ -127,6 +114,8 @@ export function useFocusTarget(targetId: string, enabled: boolean): void {
     if (!enabled) return;
     const el = document.getElementById(targetId);
     if (el) {
+      const editor = el.closest('details.admin-editor');
+      if (editor instanceof HTMLDetailsElement) editor.open = true;
       el.scrollIntoView({ block: 'start' });
       (el.querySelector('input, select, textarea, button') as HTMLElement | null)?.focus();
     }

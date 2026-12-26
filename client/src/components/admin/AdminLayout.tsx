@@ -19,21 +19,20 @@ interface NavEntry {
   icon: AdminIconName;
   end?: boolean;
   section?: string;
+  related?: string;
 }
 
 
 export const ADMIN_NAV: NavEntry[] = [
-  { to: '/admin', label: 'Dashboard', icon: 'dashboard', end: true, section: 'Operations' },
-  { to: '/admin/trips', label: 'Trip Management', icon: 'trip' },
-  { to: '/admin/alerts', label: 'Incidents', icon: 'alert' },
-  { to: '/admin/buses', label: 'Fleet (Buses)', icon: 'bus', section: 'Network' },
+  { to: '/admin', label: 'Dashboard', icon: 'dashboard', end: true },
+  { to: '/admin/buses', label: 'Fleet (Buses)', icon: 'bus' },
   { to: '/admin/routes', label: 'Routes & Stops', icon: 'route' },
-  { to: '/admin/drivers', label: 'Drivers', icon: 'driver' },
-  { to: '/admin/users', label: 'Users', icon: 'users' },
-  { to: '/admin/announcements', label: 'Announcements', icon: 'megaphone', section: 'Campus' },
-  { to: '/admin/chat-reports', label: 'Chat reports', icon: 'chat' },
-  { to: '/admin/reports', label: 'Reports & Analytics', icon: 'chart' },
-  { to: '/admin/activity', label: 'Activity', icon: 'history' },
+  { to: '/admin/trips', label: 'Trip Management', icon: 'trip', related: '/admin/assignments' },
+  { to: '/admin/drivers', label: 'Drivers', icon: 'driver', section: 'People' },
+  { to: '/admin/users', label: 'Users', icon: 'users', related: '/admin/students' },
+  { to: '/admin/alerts', label: 'Incidents', icon: 'alert', section: 'Communications' },
+  { to: '/admin/announcements', label: 'Announcements', icon: 'megaphone', related: '/admin/chat-reports' },
+  { to: '/admin/reports', label: 'Reports & Analytics', icon: 'chart', section: 'Administration', related: '/admin/activity' },
   { to: '/admin/settings', label: 'Settings', icon: 'gear' }
 ];
 
@@ -303,7 +302,7 @@ export function AdminLayout() {
                 {ADMIN_NAV.map((item) => (
                   <li key={item.to}>
                     {item.section && <span className="admin-section">{item.section}</span>}
-                    <NavLink onClick={() => setNavOpen(false)} to={path(item.to)} end={item.end} className={({ isActive }) => `admin-nav-link${isActive ? ' is-active' : ''}`}>
+                    <NavLink onClick={() => setNavOpen(false)} to={path(item.to)} end={item.end} className={({ isActive }) => `admin-nav-link${isActive || (item.related && location.pathname === path(item.related)) ? ' is-active' : ''}`}>
                       <AdminIcon name={item.icon} />
                       <span>{item.label}</span>
                       {item.to === '/admin/alerts' && openCount > 0 && <span className="admin-open-count">{openCount}</span>}

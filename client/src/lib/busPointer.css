@@ -65,3 +65,25 @@
   border: 2px solid var(--cb-pin-window); border-radius: var(--radius-xs, 4px);
   font: 700 12px/1.3 var(--font); pointer-events: none;
 }
+
+/* Shared map interactions stay inside the three transport dashboards. */
+:is(.student-shell, .nb-driver, .admin-app) .live-map-wrap {
+  min-width: 0;
+  isolation: isolate;
+}
+:is(.student-shell, .nb-driver, .admin-app) .live-map-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+:is(.student-shell, .nb-driver, .admin-app) :is(.live-map-options button, .live-map-recenter) {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.student-shell, .nb-driver, .admin-app) .leaflet-control-zoom a {
+  width: 38px;
+  height: 38px;
+  line-height: 38px;
+}
