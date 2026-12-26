@@ -1,3 +1,4 @@
+import { Icon } from '../../components/student/Icons';
 import { AnalyticsPrivacy } from '../../components/AnalyticsPrivacy';
 import { ProductFeedback } from '../../components/ProductFeedback';
 import { Link } from 'react-router-dom';
@@ -5,27 +6,25 @@ import { api } from '../../lib/api';
 import { useApiData } from '../../lib/useApiData';
 import { useAuth } from '../../lib/auth';
 import { useIsDemo } from '../../lib/rolePath';
-import { applyTheme, currentTheme } from '../../components/student/StudentLayout';
+import { useStudent } from '../../components/student/StudentLayout';
 import { useState } from 'react';
 
 export function StudentSettingsPage() {
   const { user } = useAuth();
   const isDemo = useIsDemo();
   const college = useApiData<{ campus: { name: string; transportEmail: string | null } }>('/api/campus');
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => currentTheme());
-
-  const choose = (next: 'light' | 'dark') => {
-    applyTheme(next);
-    setTheme(next);
-  };
+  const { theme, chooseTheme: choose } = useStudent();
 
   return (
     <section className="nb-page nb-ride-settings" aria-labelledby="settings-title">
-      <h1 id="settings-title" className="nb-page-title">Settings</h1>
+      <div>
+        <h1 id="settings-title" className="nb-page-title">Settings</h1>
+        {!isDemo && <p>Manage your account and preferences.</p>}
+      </div>
 
       <section className="nb-panel nb-form-panel" aria-labelledby="account-heading">
         <header className="nb-panel-head nb-sky">
-          <h2 id="account-heading">Account</h2>
+          <Icon name="user" /><h2 id="account-heading">Account</h2>
         </header>
         <dl className="nb-kv nb-kv-wide">
           <div>
@@ -47,7 +46,7 @@ export function StudentSettingsPage() {
       <NotificationSettings />
       <section className="nb-panel nb-form-panel" aria-labelledby="theme-heading">
         <header className="nb-panel-head nb-yellow">
-          <h2 id="theme-heading">Theme</h2>
+          <Icon name="moon" /><h2 id="theme-heading">Theme</h2>
         </header>
         <fieldset className="nb-fieldset">
           <legend className="sr-only">Choose a theme for this device</legend>
@@ -62,8 +61,11 @@ export function StudentSettingsPage() {
         </fieldset>
         <p className="nb-fineprint">The theme is saved on this device only.</p>
       </section>
-      <AnalyticsPrivacy />
-      <ProductFeedback />
+      {!isDemo && <section className="nb-panel nb-form-panel nb-privacy">
+        <header className="nb-panel-head"><Icon name="lock" /><h2>Privacy &amp; feedback</h2></header>
+        <AnalyticsPrivacy />
+        <ProductFeedback />
+      </section>}
     </section>
   );
 }
@@ -84,7 +86,7 @@ function NotificationSettings() {
   const values = draft ?? saved.data?.preferences;
   return (
     <section className="nb-panel nb-form-panel" aria-labelledby="notices-heading">
-      <header className="nb-panel-head nb-sky"><h2 id="notices-heading">Notifications</h2></header>
+      <header className="nb-panel-head nb-sky"><Icon name="bell" /><h2 id="notices-heading">Notifications</h2></header>
       {saved.error && <p role="alert">{saved.error} <button className="nb-btn" type="button" onClick={saved.reload}>Retry</button></p>}
       {saved.loading && !values && <p role="status">Loading notification settings…</p>}
       {values && <form onSubmit={async (event) => {

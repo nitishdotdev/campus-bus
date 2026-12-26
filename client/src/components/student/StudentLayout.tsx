@@ -9,13 +9,17 @@ import { useAnnouncements, useReadAnnouncements, useRoutes, type AnnouncementDto
 import { Wordmark } from '../landing/Wordmark';
 import { CampusBusLogo } from '../brand/CampusBusLogo';
 import studentIllustration from '../../assets/student/student-illustration.png';
+import { applyTheme, currentTheme } from '../../lib/theme';
 import { ThemeToggle } from '../auth/AuthLayout';
 import { Icon, type IconName } from './Icons';
 import './student.css';
 import './mobileNav.css';
+import './studentExperience.css';
 import { useIsDemo, usePath } from '../../lib/rolePath';
 
 interface StudentData {
+  theme: 'light' | 'dark';
+  chooseTheme: typeof applyTheme;
   recentSearches: string[];
   rememberSearch: (query: string) => void;
   clearSearches: () => void;
@@ -112,9 +116,15 @@ function StudentSession() {
   const items = announcements.items;
   const unreadCount = useMemo(() => (items ?? []).filter((a) => !reads.readIds.has(a.id)).length, [items, reads.readIds]);
 
+  const [theme, setTheme] = useState(currentTheme);
+  const chooseTheme = useCallback((next: 'light' | 'dark') => {
+    applyTheme(next);
+    setTheme(next);
+  }, []);
+
   const value: StudentData = useMemo(
     () => ({
-      recentSearches, rememberSearch, clearSearches,
+      theme, chooseTheme, recentSearches, rememberSearch, clearSearches,
       cachedAt: routes.cachedAt,
       routeCache: demo ? undefined : routeCache,
       routes: routes.routes,
@@ -129,7 +139,7 @@ function StudentSession() {
       isRead: (id: number) => reads.readIds.has(id),
       markRead: reads.markRead
     }),
-    [recentSearches, rememberSearch, clearSearches, routes.cachedAt, routeCache, demo, routes.routes, routes.error, savedData, saveError, saved.error, savingRoute, toggleSavedRoute, items, announcements.error, reads.readError, unreadCount, reads.readIds, reads.markRead]
+    [theme, chooseTheme, recentSearches, rememberSearch, clearSearches, routes.cachedAt, routeCache, demo, routes.routes, routes.error, savedData, saveError, saved.error, savingRoute, toggleSavedRoute, items, announcements.error, reads.readError, unreadCount, reads.readIds, reads.markRead]
   );
 
   return (
@@ -137,6 +147,15 @@ function StudentSession() {
       <StudentShell unreadCount={unreadCount} />
     </StudentContext.Provider>
   );
+}
+
+function StudentThemeToggle() {
+  const { theme, chooseTheme } = useStudent();
+  const dark = theme === 'dark';
+  return <button type="button" className="cb-theme" aria-label="Dark theme" aria-pressed={dark}
+    onClick={() => chooseTheme(dark ? 'light' : 'dark')}>
+    <Icon name={dark ? 'sun' : 'moon'} />
+  </button>;
 }
 
 function StudentShell({ unreadCount }: { unreadCount: number }) {
@@ -221,7 +240,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
   const firstName = user?.fullName.split(' ')[0] ?? 'Student';
 
   return (
-    <div className="nb student-shell">
+    <div className={isDemo ? "nb student-shell" : "nb student-shell rider"}>
       <header className="nb-header">
         <Link to={p('/student')} className="nb-brand" aria-label="CampusBus home">
           <CampusBusLogo size={34} />
@@ -234,7 +253,7 @@ function StudentShell({ unreadCount }: { unreadCount: number }) {
             <Icon name="bell" />
             {unreadCount > 0 && <span className="nb-count" aria-hidden="true">{unreadCount}</span>}
           </Link>
-          <span className="nb-theme-desktop"><ThemeToggle /></span>
+          <span className="nb-theme-desktop">{isDemo ? <ThemeToggle /> : <StudentThemeToggle />}</span>
           <div className="nb-profile" ref={profileRef}>
             <button
               type="button"
