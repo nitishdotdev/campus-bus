@@ -63,7 +63,7 @@ export function DriverDashboard() {
 
   return (
     <div className="nb-dashboard nb-driver-ops">
-      <h1 className="sr-only">Dashboard</h1>
+      <h1 className="nb-page-title">Driver Dashboard</h1>
       {!demo && <section className="nb-welcome nb-welcome-driver" aria-labelledby="driver-welcome-heading">
         <div className="nb-welcome-text">
           <h2 id="driver-welcome-heading">Welcome back, {firstName}!</h2>

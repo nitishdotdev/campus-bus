@@ -421,3 +421,82 @@
   .nb-driver .nb-duty.is-running .nb-ops-actions { order: -1; }
   .nb-driver .nb-live-layout { grid-template-columns: minmax(0,1fr); }
 }
+
+/* Driver workspace */
+.nb.nb-driver .nb-header-label,
+.nb.nb-driver .nb-main .nb-btn-go,
+.nb.nb-driver .driver-vehicle .nb-panel-body .nb-btn,
+.nb.nb-driver .nb-filter .nb-radio:has(:checked) {
+  background: var(--nb-yellow);
+  color: black;
+  text-transform: none;
+  border-radius: 6px;
+  letter-spacing: normal;
+}
+.nb-driver .driver-identity { display: grid; min-width: 0; gap: 5px; overflow-wrap: anywhere; }
+.nb-driver .driver-identity a { display: flex; align-items: center; gap: 6px; color: inherit; min-height: 44px; }
+.nb-driver .nb-sidebar-top { border-bottom-style: solid; }
+.nb-driver .nb-main .nb-page-title {
+  width: fit-content;
+  max-width: 100%;
+  font-size: clamp(24px, 3vw, 44px);
+  letter-spacing: -.045em;
+  font-weight: 900;
+  box-shadow: inset 0 -.3em var(--nb-yellow);
+  margin: 0;
+}
+[data-theme='dark'] .nb-driver .nb-main .nb-page-title { box-shadow: 0 3px var(--nb-yellow); }
+.nb-driver .nb-page-head p { margin: 6px 0 0; }
+.nb-driver .nb-main :is(.nb-panel,.nb-card) {
+  border: 2px solid var(--nb-ink);
+  border-radius: 9px;
+  box-shadow: 2px 2px var(--nb-ink);
+  min-width: 0;
+}
+.nb.nb-driver .nb-main .nb-panel-head {
+  background: var(--nb-paper);
+  color: var(--nb-ink);
+  border-bottom: 1px solid;
+  padding: 10px 16px;
+}
+.nb-driver .nb-panel-head > svg { background: var(--nb-yellow); color: black; border-radius: 5px; padding: 4px; width: 30px; height: 30px; }
+.nb-driver .nb-main :is(.nb-btn,.nb-link-btn,.nb-radio) { min-height: 44px; white-space: normal; }
+.nb-driver .nb-main .nb-radio { display: inline-flex; align-items: center; padding: 6px 12px; border: 2px solid; border-radius: 6px; }
+.nb-driver .driver-vehicle { display: grid; gap: 18px; grid-template-columns: minmax(0,1fr); }
+.nb-driver .driver-vehicle .nb-kv-grid, .nb-driver [aria-labelledby="account-heading"] .nb-kv-grid { grid-template-columns: minmax(0,1fr); gap: 0; }
+.nb-driver .nb-panel-body .nb-kv-grid > div {
+  display: grid;
+  grid-template-columns: 40% minmax(0,1fr);
+  gap: 8px;
+  border-left: none;
+  border-bottom: 1px solid;
+  padding: 12px 0;
+}
+.nb-driver .driver-route-strip { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px; grid-column: 1/-1; }
+.nb-driver .driver-route-strip strong { font: 900 24px var(--nb-display); }
+.nb-driver .driver-route-strip span:last-child { margin-left: auto; }
+.nb-driver .nb-main .nb-announcement { box-shadow: none; }
+.nb-driver .nb-main .nb-card-alert { border-color: var(--color-danger); }
+.nb-driver .nb-announcement p { white-space: pre-wrap; margin: 0; }
+.nb-driver .nb-announcement .nb-link-btn { border: 2px solid; padding: 6px 12px; border-radius: 6px; }
+@media (min-width: 760px) {
+  .nb-driver .nb-page:has(#settings-title) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .nb-driver :is(.nb-page-head,.driver-privacy) { grid-column: 1/-1; }
+  .nb-driver .driver-vehicle:has(#route-review) { grid-template-columns: minmax(0,1.65fr) minmax(0,1fr); }
+  .nb-driver .driver-vehicle [aria-labelledby="route-review"] { grid-area: 1/2/3/3; }
+  .nb-driver .nb-announcement { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 4px 16px; }
+  .nb-driver .nb-announcement-foot { grid-area: 1/2/3/3; gap: 16px; margin: 0; padding-left: 16px; border-left: 1px solid; }
+}
+@media (min-width: 1101px) {
+  .nb-driver .nb-ops-grid, .nb-driver .nb-live-layout { grid-template-columns: minmax(0, 2.4fr) minmax(300px,1fr); }
+  .nb-driver .nb-duty { grid-template-columns: minmax(0,1.4fr) minmax(340px,1fr); gap: 0; border: 2px solid; border-radius: 10px; }
+  .nb-driver .nb-duty .nb-panel { border: none; box-shadow: none; }
+  .nb-driver .duty-pass-head > div { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .nb-driver .duty-pass-head h2 { order: -1; margin: 0; }
+  .nb-driver .driver-history { gap: 0; border: 2px solid; border-radius: 8px; }
+  .nb-driver .driver-history .nb-trip-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,3fr); box-shadow: none; border: none; border-radius: 0; }
+  .nb-driver .nb-trip-row + .nb-trip-row { border-top: 1px solid; }
+  .nb-driver .driver-history .nb-panel-head { border: none; }
+  .nb-driver .driver-history .nb-kv-grid { grid-template-columns: repeat(5,minmax(0,1fr)); align-items: center; }
+  .nb-driver .nb-trip-row details { grid-column: 1/-1; }
+}

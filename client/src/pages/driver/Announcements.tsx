@@ -14,6 +14,7 @@ export function DriverAnnouncementsPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="announcements-title" className="nb-page-title">Announcements</h1>
+          <p>Stay updated with campus transport notices.</p>
         </div>
         {unreadIds.length > 0 && (
           <button type="button" className="nb-btn" onClick={() => markRead(unreadIds)}>

@@ -59,6 +59,7 @@ export function DriverBusPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="bus-title" className="nb-page-title">My Bus</h1>
+          <p>Review your assigned vehicle and route.</p>
         </div>
       </div>
 
@@ -75,7 +76,7 @@ export function DriverBusPage() {
 
       {d.loadError && <button type="button" className="nb-btn" onClick={d.reload}>Retry assignment</button>}
       {a && (
-        <>
+        <div className="driver-vehicle">
           <section className="nb-panel" aria-labelledby="bus-facts-heading">
             <PanelHead tone="yellow" icon="bus" title={busName ?? `Bus ${a.busCode}`} id="bus-facts-heading" right={status ? <StatusBadge status={status} /> : undefined} />
             <div className="nb-panel-body">
@@ -106,7 +107,7 @@ export function DriverBusPage() {
           </div>
 
           {d.stops.length > 0 && <section className="nb-panel" aria-labelledby="route-review">
-            <PanelHead tone="green" icon="route" title="Route preview" id="route-review" />
+            <PanelHead tone="green" icon="route" title={`Route preview · ${d.stops.length} stops`} id="route-review" />
             <ol className="nb-timeline">
               {d.stops.map((stop, i) => <li key={stop.id} className="nb-timeline-item">
                 <span className="nb-timeline-dot" aria-hidden="true" />
@@ -116,7 +117,7 @@ export function DriverBusPage() {
             </ol>
           </section>}
 
-        </>
+        </div>
       )}
     </section>
   );

@@ -49,7 +49,7 @@ export function DriverHistoryPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="history-title" className="nb-page-title">Trip History</h1>
-          <p className="nb-muted">All times in IST</p>
+          <p className="nb-muted">Review your completed and ongoing trips. All times in IST</p>
         </div>
       </div>
 
@@ -81,7 +81,7 @@ export function DriverHistoryPage() {
       {page && page.items.length > 0 && (
         <>
           <p className="nb-muted" role="status">Showing {from}–{to} of {page.total}</p>
-          <ul className="nb-stack" aria-label="Trips">
+          <ul className="nb-stack driver-history" aria-label="Trips">
             {page.items.map((t) => (
               <li key={t.id} className="nb-card nb-trip-row">
                 <PanelHead tone={t.status === 'active' ? 'green' : 'sky'} icon="route" title={`${t.routeCode} · ${t.routeName}`} id={`trip-${t.id}`} right={<span className="nb-tag">{t.status === 'active' ? 'In progress' : 'Completed'}</span>} />
