@@ -188,7 +188,7 @@ test.describe('administrator scenarios', () => {
       }
 
       await page.goto('/admin/trips');
-      await page.locator('summary').filter({ hasText: 'Assign a driver' }).click();
+      await page.getByRole('button', { name: 'Assign a driver', exact: true }).click();
       const driver = page.getByLabel('Driver', { exact: true });
       const vehicle = page.getByLabel('Bus', { exact: true });
       const route = page.getByLabel('Route', { exact: true });

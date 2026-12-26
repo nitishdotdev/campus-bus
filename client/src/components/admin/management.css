@@ -244,3 +244,5 @@
 
 /* Closed details can retain layout boxes under browser content-visibility. */
 .admin-management details.admin-editor:not([open]) > :not(summary) { display: none; }
+.admin-management #assignment-fields { margin-top: var(--space-5); }
+.admin-management #assignment-fields[hidden] { display: none; }
