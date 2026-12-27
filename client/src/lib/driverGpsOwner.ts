@@ -59,14 +59,17 @@ export function startDriverGpsLease(
       setLease({ id: tripId, status: 'checking' });
       // Read the current sequence after acquiring ownership, not when joining
       // the queue. Do not send the first fix using a previous tab's snapshot.
-      const lastSeq = await getSequence(tripId, signal);
+      // A granted Web Lock lasts until this callback settles. Release it on
+      // hide even if a suspended tab's network read has not settled yet.
+      const released = new Promise<null>(resolve => signal.addEventListener('abort', () => resolve(null), { once: true }));
+      const lastSeq = await Promise.race([getSequence(tripId, signal), released]);
       if (signal.aborted) return;
       if (lastSeq === null) {
         stop();
         return;
       }
       setLease({ id: tripId, status: 'owner', lastSeq, signal });
-      if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+      await released;
     });
     void request().catch(() => {
       clearTimeout(delayed);
