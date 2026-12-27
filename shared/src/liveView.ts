@@ -34,12 +34,7 @@ export class LiveBusView {
 
   /** Applies a bus update. Returns true when the visible buses changed. */
   update(bus: BusLive): boolean {
-    if (!this.inView(bus)) {
-      const left = this.tombstones.get(bus.busId);
-      if (left !== undefined && bus.version <= left) return false;
-      this.recordEvent(bus.busId);
-      return this.leave(bus.busId, bus.version);
-    }
+    if (!this.inView(bus)) return this.remove(bus.busId, bus.version);
     const left = this.tombstones.get(bus.busId);
     if (left !== undefined && bus.version <= left) return false;
     // Every change bumps the version, so an equal or older version carries nothing new.
@@ -52,48 +47,50 @@ export class LiveBusView {
 
   /** Applies a removal announced by the server for this view's route. */
   remove(busId: number, version: number): boolean {
+    const left = this.tombstones.get(busId);
+    if (left !== undefined && version <= left) return false;
+    this.tombstones.set(busId, version);
+    const current = this.buses[busId];
+    // An older removal does not change the displayed bus. Recording it as a
+    // new event would shield that bus from a pending authoritative snapshot.
+    if (current && current.version > version) return false;
     this.recordEvent(busId);
-    return this.leave(busId, version);
+    if (!current) return false;
+    const { [busId]: _left, ...rest } = this.buses;
+    this.buses = rest;
+    return true;
   }
 
   /** Applies a snapshot requested at `checkpoint`. Returns true when the visible buses changed. */
   snapshot(incoming: readonly BusLive[], checkpoint: number): boolean {
-    const accepted = incoming.filter((b) => {
-      if (!this.inView(b)) return false;
-      const left = this.tombstones.get(b.busId);
-      return left === undefined || b.version > left;
-    });
-    const present = new Set(accepted.map((b) => b.busId));
-    // Every change bumps the version, so preserve existing object references for equal/older versions
-    // while keeping them in `present` so they are not pruned below.
-    const updates = accepted.filter((b) => {
-      const current = this.buses[b.busId];
-      return !current || b.version > current.version;
-    });
-    const next = mergeBusState(this.buses, updates);
-    for (const id of Object.keys(next).map(Number)) {
-      // An event at or before the checkpoint is reflected in the snapshot; a later one is not.
-      if (!present.has(id) && (this.lastEventSeq.get(id) ?? 0) <= checkpoint) delete next[id];
+    const present = new Set<number>();
+    // Copy only on the first actual change. Repeated snapshots are common
+    // after reconnect and must preserve the state reference for React.
+    let next = this.buses;
+    for (const bus of incoming) {
+      if (!this.inView(bus)) continue;
+      const id = bus.busId;
+      const left = this.tombstones.get(id);
+      if (left !== undefined && bus.version <= left) continue;
+      present.add(id);
+      const current = next[id];
+      if (current && current.version >= bus.version) continue;
+      if (next === this.buses) next = { ...next };
+      next[id] = bus;
     }
-    const before = this.buses;
-    const changed = Object.keys(next).length !== Object.keys(before).length
-      || Object.keys(next).some((id) => next[Number(id)] !== before[Number(id)]);
-    if (changed) this.buses = next;
-    return changed;
+    for (const key of Object.keys(this.buses)) {
+      const id = Number(key);
+      if (present.has(id) || (this.lastEventSeq.get(id) ?? 0) > checkpoint) continue;
+      if (next === this.buses) next = { ...next };
+      delete next[id];
+    }
+    if (next === this.buses) return false;
+    this.buses = next;
+    return true;
   }
 
   private recordEvent(busId: number): void {
     this.seq += 1;
     this.lastEventSeq.set(busId, this.seq);
-  }
-
-  private leave(busId: number, version: number): boolean {
-    this.tombstones.set(busId, Math.max(version, this.tombstones.get(busId) ?? -1));
-    const current = this.buses[busId];
-    // A newer state for this bus has already been applied; keep it.
-    if (!current || current.version > version) return false;
-    const { [busId]: _left, ...rest } = this.buses;
-    this.buses = rest;
-    return true;
   }
 }
