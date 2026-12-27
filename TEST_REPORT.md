@@ -1172,3 +1172,7 @@ Release checks — The hosted gateway returned 401 for unrecognized API roots. T
 ## Phase 2 dashboard and live view
 
 See [Phase 2 evidence](docs/phase2-live.md) for 166 server checks, 62 shared checks, ten passing browser scenarios, five Firefox launch failures, the slower dashboard measurements and the snapshot benchmark. The browser tests preceded the shared rebuild.
+
+## December 27 Phase 2 final checks
+
+On f00c0f1 the rebuilt dashboard, map and mobile navigation suites passed 36/36 across Chromium, Firefox and WebKit. The isolated ETA and production memory benchmark passed its 400 MiB gate. The earlier Firefox failure occurred before the first application page. See [dashboard, live view and memory evidence](docs/phase2-live.md) for both the concurrent and quiet timing results.

@@ -39,3 +39,29 @@ From client with disposable E2E_DATABASE_URL, run
 | Baseline B |14.95 / 25.42 / 35.45|174690304|
 
 Each response was 277 bytes. Despite the round trip removed, both candidate medians were slower on this shared machine (+11% and +31%). Keep the change isolated for consistency review and investigate the query plan under controlled load before rollout. No production latency, network bill or memory improvement is inferred.
+
+## Final verification on f00c0f1
+
+After rebuilding shared code and using a browser environment where Firefox could create a page, all 36 targeted browser checks passed. Each engine ran 12 checks from admin-dashboard.spec.ts, map-rendering.spec.ts and student-mobile-nav.spec.ts. This supersedes the earlier launch failures for these three files. Scope includes 320–1920 pixel widths, menu names and theme controls, literal stop labels, overlapping buses, map sizing and fleet filtering. This does not establish full browser-suite coverage, physical GPS quality or a production visual comparison.
+
+The isolated admin endpoint repeat used the same two code revisions and fixture as above. The machine ran no competing benchmark in these blocks. All four blocks returned 277 bytes.
+
+| Order | Median / p95 / p99 ms |
+|---|---|
+| Prior A | 18.46 / 32.43 / 62.45 |
+| Candidate A | 16.30 / 34.19 / 45.25 |
+| Candidate B | 14.75 / 23.18 / 48.59 |
+| Prior B | 15.43 / 32.84 / 84.03 |
+
+Median direction changed compared to the earlier concurrent runs. Keep 7adb9ba independently reviewable for single-snapshot consistency. No stable speedup is demonstrated. Check plans and startup costs at the real tenant distribution before rollout.
+
+### Memory and ETA
+
+Ran scripts/bench-eta.mjs with a freshly initialized, marker-verified PostgreSQL 17.12 cluster and Node 22.23.5 inside a network-disabled container. The synthetic database, API and its load generator shared container loopback. The environment contained only compiled files, migration and grant inputs, packages and benchmark code. The initial workspace attempt rejected demo configuration. A separate non-root attempt hit the required worker identity check. The container used the real production supervisor, worker privilege drops and distinct database logins. No production checks were disabled.
+
+| Revision | Startup ms | Peak aggregate RSS MiB | Sum of process high-water marks MiB | 400 MiB limit |
+|---|---:|---:|---:|---|
+| a0910c9 | 2404 | 353.85 | 375.41 | Pass |
+| f00c0f1 | 2668 | 351.18 | 374.48 | Pass |
+
+The normal stage used 12 connected sockets and 100 requests, the peak stage 25 and 300. The candidate cold 200-stop projection was 78.04 ms for one sample. Ten pure warm reads measured 3.17 ms median and 5.10 ms p95. Forty all-fix iterations measured 4.10 ms median, 8.15 ms p95 and 2,248.775 mean PostgreSQL protocol bytes including both directions. The API process budget excludes PostgreSQL and browser memory. These short runs do not establish sustained capacity or a cold-start improvement.
