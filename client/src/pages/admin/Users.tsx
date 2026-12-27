@@ -205,7 +205,7 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
 
       {list.data && list.data.items.length > 0 && (
         <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Accounts, scroll sideways for more columns">
-          <table className="admin-table">
+          <table className="admin-table directory">
             <caption>{CAPTION_BY_ROLE[roleFilter]}</caption>
             <thead>
               <tr>
@@ -221,11 +221,11 @@ export function UsersPage({ initialRole }: { initialRole?: Role }) {
               {list.data.items.map((u) => (
                 <tr key={u.id}>
                   <th scope="row">{u.fullName}</th>
-                  <td>{u.email}</td>
-                  <td>{ROLE_LABEL[u.role] ?? u.role}</td>
-                  <td><span className="admin-badge">{u.status === 'active' ? 'Active' : 'Disabled'}</span></td>
-                  <td>{whenText(u.createdAt)}</td>
-                  <td className="admin-row-actions">
+                  <td data-label="Email">{u.email}</td>
+                  <td data-label="Role">{ROLE_LABEL[u.role] ?? u.role}</td>
+                  <td data-label="Account state"><span className="admin-badge" data-state={u.status}>{u.status === 'active' ? 'Active' : 'Disabled'}</span></td>
+                  <td data-label="Created">{whenText(u.createdAt)}</td>
+                  <td data-label="Actions" className="admin-row-actions">
                     {u.role === 'admin' ? (
                       <span className="admin-muted">Read-only in this dashboard</span>
                     ) : (

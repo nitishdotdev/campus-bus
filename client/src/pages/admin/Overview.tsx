@@ -1,3 +1,4 @@
+import { useAdminCampus } from '../../components/admin/campus';
 import { demoBusName } from '../../demo/fixtures';
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useEffect, useMemo, useState } from 'react';
@@ -150,12 +151,12 @@ function Welcome() {
   const path = usePath();
   const { user } = useAuth();
   const name = user?.fullName?.trim();
-  const campus = useApiData<{ campus: { name: string } }>('/api/campus');
+  const campus = useAdminCampus();
   return (
     <section className="admin-banner" aria-labelledby="admin-welcome">
       <div className="admin-banner-copy">
         <span className="admin-desk-label"><AdminIcon name="route" size={20} /> {campus.data?.campus.name ?? 'Transport operations'}</span>
-        <h1 id="admin-welcome" className="admin-banner-title">{demo ? 'Fleet overview' : `Welcome, ${name || 'Admin'}!`}</h1>
+        <h1 id="admin-welcome" className="admin-banner-title">Fleet overview{!demo && <small>Welcome, {name || 'Admin'}!</small>}</h1>
       </div>
       <nav aria-label="Operations shortcuts" className="admin-desk-links">
         <Link className="admin-btn admin-btn-primary" to={path('/admin/assignments#assign')}><AdminIcon name="trip" size={18} /> {demo ? 'Try a simulated assignment' : 'New assignment'}</Link>
@@ -337,6 +338,7 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
       <div className="dispatch-workbench">
         <div className="dispatch-map">
           <FleetMap
+            fitOverviewOnResize={!demo}
             buses={visible}
             statusOf={live.statusOf}
             routes={filtered ? mapRoutes.filter(route => shownRoutes.has(route.routeId)) : mapRoutes}
@@ -413,7 +415,7 @@ function OngoingTrips() {
       </AsyncStatus>
       {running.length > 0 && (
         <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Table, scroll sideways for more columns">
-          <table className="admin-table">
+          <table className="admin-table directory">
             <caption className="sr-only">Trips running now</caption>
             <thead>
               <tr>
@@ -432,11 +434,11 @@ function OngoingTrips() {
                     <Link to={path(`/admin/buses?bus=${bus.busId}`)}>{bus.busCode}</Link>
                     {bus.source === 'simulated' && <span className="admin-badge admin-badge-sim">Simulated</span>}
                   </th>
-                  <td>{bus.routeCode ?? '—'}</td>
-                  <td>{bus.driverName ?? '—'}</td>
-                  <td><StatusBadge status={live.statusOf(bus)} /></td>
-                  <td>{bus.completed ? 'Route complete' : bus.nextStopName ?? '—'}</td>
-                  <td>{bus.completed ? '—' : etaText(bus.etaToNextStopS, bus.etaUncertaintyS, bus.forecast?.confidence)}</td>
+                  <td data-label="Route">{bus.routeCode ?? '—'}</td>
+                  <td data-label="Driver">{bus.driverName ?? '—'}</td>
+                  <td data-label="Status"><StatusBadge status={live.statusOf(bus)} /></td>
+                  <td data-label="Next stop">{bus.completed ? 'Route complete' : bus.nextStopName ?? '—'}</td>
+                  <td data-label="ETA">{bus.completed ? '—' : etaText(bus.etaToNextStopS, bus.etaUncertaintyS, bus.forecast?.confidence)}</td>
                 </tr>
               ))}
             </tbody>
@@ -499,6 +501,7 @@ export function AdminOverview() {
         <button type="button" className="admin-btn" onClick={reload}>Retry routes</button>
       </p>}
       <LiveFleetPanel routes={data?.routes ?? []} />
+      <QuickActions />
       {demo ? (
         <details className="demo-inventory">
           <summary>Campus totals</summary>
@@ -507,7 +510,6 @@ export function AdminOverview() {
       ) : <CampusTotals counts={counts} />}
       <div className="dispatch-tools">
         {data && <DepartureBoard routes={data.routes} />}
-        <QuickActions />
       </div>
       <div className="admin-grid-bottom">
         <OngoingTrips />

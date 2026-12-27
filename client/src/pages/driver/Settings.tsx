@@ -47,6 +47,7 @@ export function DriverSettingsPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="settings-title" className="nb-page-title">Settings</h1>
+          <p>Manage your account and preferences.</p>
         </div>
       </div>
 
@@ -105,8 +106,16 @@ export function DriverSettingsPage() {
         </div>
       </section>
       </>}
-      <AnalyticsPrivacy />
-      <ProductFeedback />
+      {!isDemo && <section className="nb-panel driver-privacy">
+        <PanelHead tone="yellow" icon="lock" title="Privacy and Feedback" id="privacy-heading" />
+        <div className="nb-panel-body">
+          <AnalyticsPrivacy />
+          <details>
+            <summary>Product feedback</summary>
+            <ProductFeedback />
+          </details>
+        </div>
+      </section>}
     </section>
   );
 }
