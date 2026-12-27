@@ -69,7 +69,7 @@ export function DriverLiveLocationPage() {
           <section className="nb-panel nb-map-panel" aria-labelledby="map-heading">
             <PanelHead tone="yellow" icon="pin" title={`${busName ?? a.busCode} · ${route.name}`} id="map-heading" />
             {live?.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
-            <LiveMap key={demo ? undefined : a.id} stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl trackingControls={!demo} operationalTracking={!demo} />
+            <LiveMap key={demo ? undefined : a.id} stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl trackingControls={!demo} operationalTracking={!demo} fitRouteOnResize={!demo} />
             {!demo && <p className="nb-fineprint">
               {ownBus?.position
                 ? status && trackingSentence(status)

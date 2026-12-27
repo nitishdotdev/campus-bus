@@ -67,6 +67,8 @@ export interface LiveMapOptions {
   trackingControls?: boolean;
   /** Authenticated student/driver tracking only. Other maps and the demo keep their behavior. */
   operationalTracking?: boolean;
+  /** Keep the driver route in view across rotations until the user takes control. */
+  fitRouteOnResize?: boolean;
   /** Camera target may be a nonpersistent suggestion, not an active marker selection. */
   trackingTargetId?: number | null;
   /** Ephemeral, browser-only overlays. Never used for requests, tiles or camera bounds. */
@@ -80,7 +82,7 @@ export interface LiveMapOptions {
  * setLatLng, so zoom and pan are never reset and markers never duplicate.
  * The view is fitted to the route only once, on first load.
  */
-export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, selectedId = null, onSelect, recenterControl = false, trackingControls = false, operationalTracking = false, trackingTargetId, viewerPosition, nearbyBusId, proximityRadiusM, roadGeometry, hideSchematic = false, pinEditor }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
+export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, selectedId = null, onSelect, recenterControl = false, trackingControls = false, operationalTracking = false, fitRouteOnResize = false, trackingTargetId, viewerPosition, nearbyBusId, proximityRadiusM, roadGeometry, hideSchematic = false, pinEditor }: { stops: MapStop[]; buses: MapBus[]; label: string } & LiveMapOptions) {
   const demo = useIsDemo();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -183,7 +185,12 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
       if (active && active.target >= 0) active.place(active.target, latlng.wrap());
     });
     // Hidden, resized or re-laid-out containers (tabs, drawers, fullscreen) need Leaflet to re-measure.
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => map.invalidateSize());
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      map.invalidateSize();
+      if (fitRouteOnResize && !manualView.current && container.clientWidth && container.clientHeight) {
+        fittedRef.current = fitInitialView(map, [...stopsRef.current, ...busesRef.current]);
+      }
+    });
     observer?.observe(container);
     return () => {
       observer?.disconnect();
@@ -197,7 +204,7 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
       stopLayerRef.current = null;
       markers.clear();
     };
-  }, [demo, operational]);
+  }, [demo, operational, fitRouteOnResize]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -452,7 +459,8 @@ export function LiveMap({ stops, buses, label, boardingPosition, nextPosition, s
           <div className="live-map-options">
             <button type="button" onClick={() => {
               setFollow(false);
-              if (operational && selectedBus) manualView.current = true;
+              if (fitRouteOnResize) manualView.current = false;
+              else if (operational && selectedBus) manualView.current = true;
               if (mapRef.current) fitInitialView(mapRef.current, [...stops, ...(road ?? []), ...(operational ? [] : buses)]);
             }} disabled={operational ? !stops.some(s => isValidPoint(s.lat, s.lng)) && !road : !hasMapData}>Fit route</button>
             <button type="button" aria-pressed={operational ? following : follow} disabled={!selectedBus} onClick={() => {

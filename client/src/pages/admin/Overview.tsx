@@ -338,6 +338,7 @@ function LiveFleetPanel({ routes }: { routes: RouteDto[] }) {
       <div className="dispatch-workbench">
         <div className="dispatch-map">
           <FleetMap
+            fitOverviewOnResize={!demo}
             buses={visible}
             statusOf={live.statusOf}
             routes={filtered ? mapRoutes.filter(route => shownRoutes.has(route.routeId)) : mapRoutes}

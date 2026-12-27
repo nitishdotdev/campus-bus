@@ -34,6 +34,7 @@ export interface FleetMapProps {
   describeBus?: (bus: BusLive) => string;
   /** Increment to fit the view to every bus and route. Fitting never happens on GPS updates. */
   fitToken: number;
+  fitOverviewOnResize?: boolean;
   follow?: boolean;
   onStartFollow?: () => void;
   onPauseFollow?: () => void;
@@ -97,10 +98,9 @@ function popupHtml(bus: BusLive, rows: [string, string][], demo: boolean): strin
 /**
  * Admin fleet map. Markers are created once per bus and moved with setLatLng, so the view never
  * resets on a GPS update. Selecting a marker opens its details or a picker for overlapping buses.
- * The same buses can be chosen from the table beside the map. The view is fitted only on first load and
- * when fitToken changes.
+ * The same buses can be chosen from the table beside the map. The fleet overview can refit on resize until the operator moves the camera.
  */
-export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpenDetails, describeBus, fitToken, follow: controlledFollow, onStartFollow, onPauseFollow, focusToken = 0, nowMs, label }: FleetMapProps) {
+export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpenDetails, describeBus, fitToken, fitOverviewOnResize = false, follow: controlledFollow, onStartFollow, onPauseFollow, focusToken = 0, nowMs, label }: FleetMapProps) {
   const demo = useIsDemo();
   const selectedBus = buses.find(bus => bus.busId === selectedId);
   const [localFollow, setLocalFollow] = useState<number | null>(null);
@@ -206,6 +206,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
     setMapReady(true);
     // Hidden, resized or re-laid-out containers (tabs, drawers, fullscreen) need Leaflet to re-measure.
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      const refit = overviewRef.current && (demo || (fitOverviewOnResize && !popupRef.current?.isOpen() && !handlersRef.current.follow));
       map.invalidateSize({ pan: !demo, animate: false });
       if (!demo && popupRef.current?.isOpen()) {
         const popup = popupRef.current;
@@ -214,7 +215,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
         popup.options.autoPan = handlersRef.current.follow;
         popup.update();
       }
-      if (demo && overviewRef.current && container.clientWidth && container.clientHeight) {
+      if (refit && container.clientWidth && container.clientHeight) {
         fittedRef.current = withProgrammaticCamera(() => fitAll(map, busesRef.current, routesRef.current));
         overviewRef.current = true;
       }
@@ -235,7 +236,7 @@ export function FleetMap({ buses, statusOf, routes, selectedId, onSelect, onOpen
       popupRef.current = null;
       setMapReady(false);
     };
-  }, [demo]);
+  }, [demo, fitOverviewOnResize]);
 
   // Route geometry: schematic legs between ordered stops, one colour per route, with numbered stops.
   useEffect(() => {

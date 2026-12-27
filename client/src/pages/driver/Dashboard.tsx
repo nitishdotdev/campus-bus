@@ -115,7 +115,7 @@ export function DriverDashboard() {
             right={<Link className="nb-viewall" to={p('/driver/live-location')}>View location</Link>}
           />
           {live?.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
-          <LiveMap key={demo ? undefined : a.id} stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl trackingControls={!demo} operationalTracking={!demo} />
+          <LiveMap key={demo ? undefined : a.id} stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl trackingControls={!demo} operationalTracking={!demo} fitRouteOnResize={!demo} />
           {demo ? (
             <div className="nb-demo-map-note">
               <span>{!d.trip ? 'Start a trip to see this bus move.' : currentBus?.position

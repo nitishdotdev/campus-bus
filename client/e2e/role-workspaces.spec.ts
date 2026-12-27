@@ -32,6 +32,22 @@ for (const role of ['driver', 'admin'] as const) {
             ));
           });
           expect.soft(overflow, `${path} ${theme} ${width}`).toBeLessThanOrEqual(1);
+          if (width === 390) {
+            const rows = page.locator('main .directory tbody th[scope=row]');
+            if (await rows.count()) {
+              expect(await rows.first().evaluate(cell => cell.clientWidth / cell.parentElement!.clientWidth)).toBeGreaterThan(0.8);
+            }
+            if (path === '/driver' || path === '/driver/live-location' || path === '/admin') {
+              const lines = page.locator('main .leaflet-container :is(.map-route-schematic, .fleet-route)');
+              await expect(lines.first()).toBeVisible();
+              await expect.poll(() => lines.evaluateAll(paths => paths.every(line => {
+                const map = line.closest('.leaflet-container')!.getBoundingClientRect();
+                const bounds = line.getBoundingClientRect();
+                return bounds.left >= map.left && bounds.right <= map.right &&
+                  bounds.top >= map.top && bounds.bottom <= map.bottom;
+              }))).toBe(true);
+            }
+          }
           if (output && [390, 768, 1440].includes(width)) {
             await page.screenshot({ fullPage: true, path: `${output}/${testInfo.project.name}/${role}-${slug || 'index'}-${theme}-${width}.png` });
           }
