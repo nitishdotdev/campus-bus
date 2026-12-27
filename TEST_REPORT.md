@@ -1168,3 +1168,7 @@ The original local Chromium run passed 246 tests and lost one trace during concu
 Render port handoff — A connected idle probe prevented net.Server.close from returning in a local reproduction. Closing probes on accept passed the regression test and all 28 targeted isolation and queue checks. The Docker two-college workflow passed with CAP_KILL removed. Render readiness still requires hosted confirmation.
 
 Release checks — The hosted gateway returned 401 for unrecognized API roots. The Git-based production build omitted its revision tag. Six focused gateway tests passed including JSON 404 without session lookup. ESLint and API and client builds passed. A production build with only the Git SHA emitted the correct campusbus-revision meta tag. A hosted anonymous Socket.IO connection through the Cloud HTTPS proxy received UNAUTHENTICATED.
+
+## Phase 2 dashboard and live view
+
+See [Phase 2 evidence](docs/phase2-live.md) for 166 server checks, 62 shared checks, ten passing browser scenarios, five Firefox launch failures, the slower dashboard measurements and the snapshot benchmark. The browser tests preceded the shared rebuild.
