@@ -1,5 +1,11 @@
 # Test report
 
+## December 27 local candidate on 15e50dc
+
+At 4253eda the [catalog and GPS changes](docs/mission-dec27.md) passed 818 checks in npm test, plus the optional benchmark separately. Lint, type checking, API compilation, client bundling and the 45-table recovery drill passed.
+
+System Chromium passed driver-telemetry-lost-ack in 18.2 seconds. The zzzz-four-role-operations test timed out at 120 seconds during parallel workloads in the bus details step. An isolated rerun passed in 1.3 minutes with unchanged assertions and timeout. This establishes a passing run, not flake-free behavior. The journey exercised enrollment, fleet setup, driver assignment, simulated GPS, student reconnect, notices, suspension and session revocation. No real MFA account or moving vehicle was used.
+
 ## PR 98 provider integration and CI corrections
 
 The follow-up passed 28 route-builder tests, 24 process isolation tests, lint and type checking. The provider contract tests use synthetic responses for Geoapify search, reverse and multi-leg driving geometry. No live provider credentials enter the test environment.
