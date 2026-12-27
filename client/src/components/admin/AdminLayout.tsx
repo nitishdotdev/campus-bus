@@ -12,13 +12,14 @@ import { AdminPortrait } from './AdminArt';
 import { AdminLiveContext, type AdminLive } from './adminContext';
 import '../../styles/admin.css';
 import '../../demo/adminDesk.css';
+import './workspace.css';
+import type { Campus } from './campus';
 
 interface NavEntry {
   to: string;
   label: string;
   icon: AdminIconName;
   end?: boolean;
-  section?: string;
   related?: string;
 }
 
@@ -28,11 +29,11 @@ export const ADMIN_NAV: NavEntry[] = [
   { to: '/admin/buses', label: 'Fleet (Buses)', icon: 'bus' },
   { to: '/admin/routes', label: 'Routes & Stops', icon: 'route' },
   { to: '/admin/trips', label: 'Trip Management', icon: 'trip', related: '/admin/assignments' },
-  { to: '/admin/drivers', label: 'Drivers', icon: 'driver', section: 'People' },
+  { to: '/admin/drivers', label: 'Drivers', icon: 'driver' },
   { to: '/admin/users', label: 'Users', icon: 'users', related: '/admin/students' },
-  { to: '/admin/alerts', label: 'Incidents', icon: 'alert', section: 'Communications' },
+  { to: '/admin/alerts', label: 'Incidents', icon: 'alert' },
   { to: '/admin/announcements', label: 'Announcements', icon: 'megaphone', related: '/admin/chat-reports' },
-  { to: '/admin/reports', label: 'Reports & Analytics', icon: 'chart', section: 'Administration', related: '/admin/activity' },
+  { to: '/admin/reports', label: 'Reports & Analytics', icon: 'chart', related: '/admin/activity' },
   { to: '/admin/settings', label: 'Settings', icon: 'gear' }
 ];
 
@@ -53,6 +54,7 @@ export function AdminLayout() {
   const demo = useIsDemo();
   const navigate = useNavigate();
   const location = useLocation();
+  const campus = useApiData<{ campus: Campus }>('/api/campus');
   const live = useLiveBuses({ kind: 'fleet' });
 
   const liveValue: AdminLive = useMemo(
@@ -291,7 +293,8 @@ export function AdminLayout() {
                 <AdminPortrait size={52} />
               </div>
               <div className="admin-station">
-                <strong>Fleet desk</strong>
+                <strong>{displayName}</strong>
+                {campus.data && <small>{campus.data.campus.name}</small>}
                 <span role="status" data-ready={live.connected}>
                   {demo ? 'Simulated' : live.connected ? 'Feed connected' : live.transportConnected ? 'Syncing fleet' : live.error ? 'Reconnecting' : 'Connecting'}
                 </span>
@@ -301,7 +304,6 @@ export function AdminLayout() {
               <ul className="admin-nav">
                 {ADMIN_NAV.map((item) => (
                   <li key={item.to}>
-                    {item.section && <span className="admin-section">{item.section}</span>}
                     <NavLink onClick={() => setNavOpen(false)} to={path(item.to)} end={item.end} className={({ isActive }) => `admin-nav-link${isActive || (item.related && location.pathname === path(item.related)) ? ' is-active' : ''}`}>
                       <AdminIcon name={item.icon} />
                       <span>{item.label}</span>
@@ -322,7 +324,7 @@ export function AdminLayout() {
           {navOpen && <button className="admin-scrim" type="button" tabIndex={-1} aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
 
           <main id="main" className="admin-main" tabIndex={-1}>
-            <Outlet />
+            <Outlet context={campus} />
           </main>
         </div>
       </div>

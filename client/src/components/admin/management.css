@@ -164,7 +164,7 @@
 }
 @media (max-width: 640px) {
   .admin-management .admin-toolbar > .admin-field { flex-basis: 100%; }
-  .admin-management .admin-table tbody th[scope=row] {
+  .admin-management .admin-table:not(.directory) tbody th[scope=row] {
     position: sticky;
     left: 0;
     background: var(--a-surface);

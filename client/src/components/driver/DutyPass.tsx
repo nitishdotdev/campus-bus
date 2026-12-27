@@ -1,3 +1,4 @@
+import { Icon } from '../student/Icons';
 import { useIsDemo, usePath } from '../../lib/rolePath';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -43,7 +44,7 @@ export function DutyPass({ busName, status, cursor, nextStop, eta }: {
             <span>{a.routeCode}</span>
             <TripBadge live={Boolean(trip)} label={trip ? 'TRIP IN PROGRESS' : 'NO ACTIVE TRIP'} />
           </div>
-          <h2 id="assignment-heading"><Link aria-label={`Open My Bus · ${a.busCode}`} to={p('/driver/bus')}>{busName ?? a.busCode}</Link></h2>
+          <h2 id="assignment-heading"><Link aria-label={`Open My Bus · ${a.busCode}`} to={p('/driver/bus')}><Icon name="bus" size={28} />{busName ?? a.busCode}</Link></h2>
           <strong>{a.routeName}</strong>
         </div>
       </header>

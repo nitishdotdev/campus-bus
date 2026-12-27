@@ -1,0 +1,132 @@
+/* College operations shell. Keep platform and student tokens independent. */
+.admin-app:has(#admin-sidebar) {
+  --a-border: 2px solid var(--a-ink);
+  --a-shadow-card: 2px 2px 0 var(--a-ink);
+  --a-shadow-btn: 2px 2px 0 var(--a-ink);
+  --a-sidebar-w: clamp(232px, 18vw, 290px);
+}
+.admin-app .admin-header, .admin-app .admin-sidebar {
+  background: var(--a-paper);
+  color: var(--a-ink);
+  box-shadow: none;
+}
+.admin-app .admin-header-tag, .admin-app .admin-nav-link.is-active {
+  background: var(--a-yellow);
+  color: black;
+  border-radius: var(--a-radius);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.admin-app .admin-sidebar-top { border-bottom: var(--a-border); padding-block: 12px 20px; }
+.admin-app .admin-station { min-width: 0; overflow-wrap: anywhere; }
+.admin-app .admin-nav { gap: 4px; }
+.admin-app .admin-nav-link { min-height: 44px; padding: 7px 9px; gap: 12px; font-weight: 750; }
+.admin-app .admin-page { max-width: none; overflow-wrap: anywhere; }
+.admin-app .admin-management .admin-page-head { border-bottom: none; padding: 0; }
+.admin-app .admin-main :is(.admin-page-title,.admin-banner-title) {
+  width: fit-content;
+  font: 900 clamp(24px, 3vw, 44px)/1.12 var(--a-display);
+  letter-spacing: -.045em;
+  box-shadow: inset 0 -.3em var(--a-yellow);
+  margin: 0;
+}
+[data-theme='dark'] .admin-app .admin-main :is(.admin-page-title,.admin-banner-title) { box-shadow: 0 3px var(--a-yellow); }
+.admin-app .admin-overview .admin-banner { border: none; background: transparent; color: inherit; padding: 0; box-shadow: none; }
+.admin-app .admin-banner-copy { display: flex; flex-direction: column-reverse; align-items: start; gap: 6px; }
+.admin-app .admin-banner-title small { font: 600 14px var(--font); margin-inline-start: 12px; letter-spacing: normal; }
+.admin-app .admin-overview .admin-operations-summary { border-radius: var(--a-radius); }
+.admin-app .admin-main :is(.admin-panel,.admin-card,.admin-table-wrap) { border-radius: var(--a-radius); box-shadow: var(--a-shadow-card); }
+.admin-app .admin-main .admin-table-wrap { border: var(--a-border); min-width: 0; }
+.admin-app .admin-management .admin-editor > summary {
+  background: var(--a-yellow);
+  color: black;
+  border: var(--a-border);
+  border-radius: var(--a-radius);
+  min-height: 44px;
+  padding: 10px 16px;
+  box-shadow: var(--a-shadow-btn);
+  cursor: pointer;
+}
+.admin-app .admin-management .route-creator > summary { width: 100%; background: var(--a-surface); color: var(--a-text); }
+.admin-app .admin-management .route-creator[open] > summary { margin-bottom: 16px; }
+.admin-app .admin-main .directory caption { background: var(--a-paper); color: inherit; text-transform: none; letter-spacing: normal; font-size: 14px; }
+.admin-app .admin-main .directory thead th {
+  background: color-mix(in srgb, var(--a-ink) 11%, var(--a-surface));
+  color: var(--a-ink);
+  white-space: normal;
+}
+.admin-app .admin-main .directory :is(th,td) {
+  padding: 7px 9px;
+  overflow-wrap: anywhere;
+  border-color: color-mix(in srgb, var(--a-ink) 32%, transparent);
+}
+.admin-app .directory .admin-btn { min-width: 44px; min-height: 44px; padding: 6px 9px; margin: 3px; }
+.admin-app .directory .admin-badge { border-radius: 16px; }
+.admin-app .admin-main .dispatch-links a { min-height: 44px; display: inline-flex; align-items: center; padding: 8px 12px; border: var(--a-border); border-radius: 6px; }
+.admin-app .admin-management:has(#ongoing-heading:target) a[href="#ongoing-heading"],
+.admin-app .admin-management:has(#recent-heading:target) a[href="#recent-heading"],
+.admin-app .admin-management:has(#assignments-heading:target) a[href="#assignments-heading"],
+.admin-app .admin-management a[href="#new-route"] { background: var(--a-yellow); color: black; }
+.admin-app .college-settings .admin-facts { grid-template-columns: minmax(0,1fr); }
+.admin-app .college-settings .admin-facts > div { display: grid; grid-template-columns: 32% minmax(0,1fr); border-bottom: 1px solid; padding-block: 10px; }
+@media (min-width: 780px) {
+  .admin-app .college-settings { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .admin-app .college-settings .admin-page-head { grid-column: 1/-1; }
+  .admin-app .admin-management > details.admin-editor:not(.route-creator) > summary { margin-left: auto; width: fit-content; }
+}
+/* Share the heading row only while the adjacent creation form is closed.
+   Notices and expanded forms keep the full content width. */
+@media (min-width: 1151px) {
+  .admin-app .admin-management:has(> .admin-page-head + details.admin-editor:not([open], .route-creator)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: start;
+  }
+  .admin-app .admin-management > .admin-page-head + details.admin-editor:not([open], .route-creator) {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+  }
+  .admin-app .admin-management > details.admin-editor:not([open], .route-creator) ~ * {
+    grid-column: 1 / -1;
+  }
+  .admin-app .admin-main .directory tbody :is(th,td) { padding-block: 4px; }
+  .admin-app .directory .admin-btn { margin-block: 2px; }
+}
+/* Preserve native headers for assistive technology while labelling stacked cells. */
+@media (max-width: 1150px) {
+  .admin-app .admin-main .directory { display: block; min-width: 0; }
+  .admin-app .directory thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .admin-app .directory caption:not(.sr-only), .admin-app .directory tbody { display: block; }
+  .admin-app .directory tbody tr { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(215px,100%),1fr)); padding: 10px; gap: 6px; border-top: var(--a-border); }
+  .admin-app .admin-main .directory tbody :is(th,td) {
+    display: block;
+    position: static;
+    min-width: 0;
+    width: auto;
+    box-shadow: none;
+    white-space: normal;
+    padding: 4px;
+    border: 0;
+  }
+  .admin-app .directory :is(th[scope=row],td[colspan],td[data-label="Actions"]) { grid-column: 1/-1; }
+  .admin-app .directory th[scope=row] { font-size: 18px; }
+  .admin-app .directory td[data-label]:not([data-label="Actions"])::before {
+    content: attr(data-label) " " / "";
+    font-weight: 750;
+    margin-right: 6px;
+  }
+}
+
+.admin-app .admin-overview .dispatch-tools { grid-template-columns: minmax(0,1fr); }
+.admin-app .admin-overview .admin-live .admin-panel-head { background: var(--a-paper); color: var(--a-ink); }
+.admin-app .college-settings summary { min-height: 44px; padding-block: 12px; font-weight: 750; cursor: pointer; }
+.admin-app .college-settings .admin-card :is(a.admin-btn, button[type=submit]) { background: var(--a-yellow); color: black; }
+.admin-app .admin-management .directory .admin-badge[data-state="active"] { background: var(--a-green); color: var(--a-text); }
+.admin-app .directory tr[data-severity="alert"] th[scope=row] { border-inline-start: 5px solid var(--a-coral); }
+.admin-app .directory tr[data-severity="alert"] td[data-label="Severity"] { background: var(--a-coral); color: var(--a-text); font-weight: 800; }
+@media (min-width: 1151px) {
+  .admin-app .admin-overview .admin-quick .admin-quick-grid { grid-template-columns: repeat(5,minmax(0,1fr)); padding: 8px; gap: 8px; }
+  .admin-app .admin-overview .admin-quick .admin-quick-tile { border: var(--a-border); border-radius: 6px; justify-content: center; }
+  .admin-app .admin-overview .admin-quick li:first-child a { background: var(--a-yellow); color: black; }
+}

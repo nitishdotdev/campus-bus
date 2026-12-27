@@ -43,6 +43,7 @@ export function DriverLiveLocationPage() {
       <div className="nb-page-head">
         <div>
           <h1 id="live-title" className="nb-page-title">Live Location</h1>
+          <p>Manage your bus location and GPS sharing.</p>
         </div>
         {status && <StatusBadge status={status} />}
       </div>
@@ -60,10 +61,15 @@ export function DriverLiveLocationPage() {
 
       {a && route && (
         <div className="nb-live-layout">
+          <div className="driver-route-strip nb-panel">
+            <strong>{a.busCode}</strong>
+            <span>{a.routeCode} · {route.name}</span>
+            <span>{d.trip ? 'Trip in progress' : 'No active trip'}</span>
+          </div>
           <section className="nb-panel nb-map-panel" aria-labelledby="map-heading">
             <PanelHead tone="yellow" icon="pin" title={`${busName ?? a.busCode} · ${route.name}`} id="map-heading" />
             {live?.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
-            <LiveMap key={demo ? undefined : a.id} stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl trackingControls={!demo} operationalTracking={!demo} />
+            <LiveMap key={demo ? undefined : a.id} stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl trackingControls={!demo} operationalTracking={!demo} fitRouteOnResize={!demo} />
             {!demo && <p className="nb-fineprint">
               {ownBus?.position
                 ? status && trackingSentence(status)

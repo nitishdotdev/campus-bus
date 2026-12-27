@@ -304,7 +304,7 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
     }
   }, [location]);
   const { user, signOut } = useAuth();
-  const { message, setMessage, displayName, notifications } = useDriver();
+  const { message, setMessage, displayName, notifications, data } = useDriver();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -453,7 +453,14 @@ function DriverShell({ unreadCount, children }: { unreadCount: number; children:
           <div className="nb-sidebar-sticky">
           <div className="nb-sidebar-top">
             <DriverPortrait className="nb-sidebar-portrait" />
-            <strong className="nb-driver-tag">{displayName}</strong>
+            <div className="driver-identity">
+              <strong className="nb-driver-tag">{displayName}</strong>
+              <span>Driver Account</span>
+              <Link to={p('/driver/bus')}>
+                <Icon name="bus" size={18} />
+                <span>{data?.assignment?.busCode ?? 'View assignment'}</span>
+              </Link>
+            </div>
           </div>
           <nav aria-label="Primary">
             <ul className="nb-nav">

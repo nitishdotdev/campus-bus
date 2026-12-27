@@ -63,7 +63,7 @@ export function DriverDashboard() {
 
   return (
     <div className="nb-dashboard nb-driver-ops">
-      <h1 className="sr-only">Dashboard</h1>
+      <h1 className="nb-page-title">Driver Dashboard</h1>
       {!demo && <section className="nb-welcome nb-welcome-driver" aria-labelledby="driver-welcome-heading">
         <div className="nb-welcome-text">
           <h2 id="driver-welcome-heading">Welcome back, {firstName}!</h2>
@@ -115,7 +115,7 @@ export function DriverDashboard() {
             right={<Link className="nb-viewall" to={p('/driver/live-location')}>View location</Link>}
           />
           {live?.error && <p className="nb-alert nb-alert-error" role="alert">{live.error}</p>}
-          <LiveMap key={demo ? undefined : a.id} stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl trackingControls={!demo} operationalTracking={!demo} />
+          <LiveMap key={demo ? undefined : a.id} stops={route.stops} buses={mapBuses} label={`Live map for ${route.name}`} selectedId={a.busId} recenterControl trackingControls={!demo} operationalTracking={!demo} fitRouteOnResize={!demo} />
           {demo ? (
             <div className="nb-demo-map-note">
               <span>{!d.trip ? 'Start a trip to see this bus move.' : currentBus?.position

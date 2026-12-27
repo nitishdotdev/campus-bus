@@ -34,7 +34,11 @@ export function RoutesPage() {
   const path = usePath();
   const [searchParams] = useSearchParams();
   const location = useLocation();
-  useFocusTarget('new-route', searchParams.get('new') === '1' || location.hash === '#new-route');
+  const creator = useRef<HTMLDetailsElement>(null);
+  const requested = searchParams.get('new') === '1' || location.hash === '#new-route';
+  // Defer the map until first use. Retain the draft if the editor is collapsed.
+  const [builderOpened, setBuilderOpened] = useState(requested);
+  useFocusTarget('new-route', requested);
 
   useEffect(() => {
     if (location.hash === '#timetable') document.getElementById('timetable')?.focus();
@@ -243,34 +247,28 @@ export function RoutesPage() {
   return (
     <div className="admin-page admin-management">
       <PageHeader
-        title="Routes and stops"
+        title="Routes &amp; Stops"
         lead="Create routes, put their stops in order, and set departure times."
       />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
       <nav className="dispatch-links" aria-label="Route tools">
-        <a href="#new-route">Create route</a>
+        <a href="#new-route" onClick={() => { if (creator.current) creator.current.open = true; }}>Create route</a>
         <a href="#timetable">Routes &amp; schedules</a>
         {route && <a href="#route-times">Edit departures · {route.code}</a>}
       </nav>
-      <section className="admin-card" aria-labelledby="create-route-heading">
-        <h2 id="create-route-heading">Create a route</h2>
-        <NewRouteBuilder knownStops={knownStops} busy={saving !== null} creating={saving === 'create'} editorDirty={editorDirty}
-          onDirtyChange={setNewRouteDirty} onCreate={create} />
-      </section>
-
       <h2 id="timetable" tabIndex={-1}>Departure board · IST</h2>
       <AsyncStatus
         loading={list.loading || (list.data === null && list.error === null)}
         error={list.error}
         empty={list.data !== null && list.data.routes.length === 0}
       >
-        No routes yet. Create the first route above.
+        No routes yet. Create the first route below.
       </AsyncStatus>
 
       {list.data && list.data.routes.length > 0 && (
         <div className="admin-table-wrap" role="region" tabIndex={0} aria-label="Routes, scroll sideways for more columns">
-          <table className="admin-table">
+          <table className="admin-table directory">
             <caption>Routes</caption>
             <thead>
               <tr>
@@ -286,9 +284,9 @@ export function RoutesPage() {
               {list.data.routes.map((r) => (
                 <tr key={r.id} aria-current={routeId === r.id ? 'true' : undefined}>
                   <th scope="row">{r.code}</th>
-                  <td>{r.name}</td>
-                  <td>{r.stops.length}</td>
-                  <td>
+                  <td data-label="Name">{r.name}</td>
+                  <td data-label="Stops">{r.stops.length}</td>
+                  <td data-label="Departures">
                     <button className="dispatch-time" type="button" disabled={saving !== null}
                       onClick={() => requestEditor(r, true)}>
                       <span className="sr-only">Schedule for {r.name}: </span>
@@ -296,8 +294,8 @@ export function RoutesPage() {
                       {r.schedules.length > 3 && ` +${r.schedules.length - 3}`}
                     </button>
                   </td>
-                  <td><span className="admin-badge">{r.status === 'active' ? 'Active' : 'Disabled'}</span></td>
-                  <td className="admin-row-actions">
+                  <td data-label="State"><span className="admin-badge" data-state={r.status}>{r.status === 'active' ? 'Active' : 'Disabled'}</span></td>
+                  <td data-label="Actions" className="admin-row-actions">
                     <button className="admin-btn" type="button" disabled={saving !== null} onClick={() => requestEditor(r)}>
                       Edit<span className="sr-only"> {r.name}</span>
                     </button>
@@ -318,6 +316,13 @@ export function RoutesPage() {
         </div>
       )}
       {list.data && <Pager label="routes" total={list.data.total} limit={PAGE_SIZE} offset={offset} onChange={setOffset} />}
+
+      <details ref={creator} className="admin-editor route-creator"
+        onToggle={event => { if (event.currentTarget.open) setBuilderOpened(true); }}>
+        <summary>Create a route</summary>
+        {(requested || builderOpened) && <NewRouteBuilder knownStops={knownStops} busy={saving !== null} creating={saving === 'create'} editorDirty={editorDirty}
+          onDirtyChange={setNewRouteDirty} onCreate={create} />}
+      </details>
 
       {route && (
         <section className="admin-card" aria-labelledby="route-editor-heading">

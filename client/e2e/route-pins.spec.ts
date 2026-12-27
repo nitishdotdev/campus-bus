@@ -15,6 +15,7 @@ test('opt-in place lookup picks an endpoint and reverse search preserves the act
     json: { matches: [{ label: 'Depot Road, North', lat: 30, lng: 75 }] }
   }));
   await page.goto('/admin/routes');
+  await page.getByText('Create a route', { exact: true }).click();
   const form = page.getByRole('form', { name: 'Create route' });
   const automatic = form.getByRole('checkbox', { name: 'Search places automatically' });
   await expect(automatic).not.toBeChecked();
@@ -45,6 +46,7 @@ test('opt-in place lookup picks an endpoint and reverse search preserves the act
 test('college search plots a real saved stop, drag preserves the camera and undo restores the fix', async ({ page }) => {
   await signIn(page, 'admin', 'admin@campusbus.test');
   await page.goto('/admin/routes');
+  await page.getByText('Create a route', { exact: true }).click();
   const form = page.getByRole('form', { name: 'Create route' });
   const origin = form.getByRole('group', { name: 'Starting point' });
   await origin.getByLabel('Stop name or place').fill('Main Gate');
