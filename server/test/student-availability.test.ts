@@ -1,3 +1,4 @@
+import { routeExists, getRoute } from '../src/services/catalog.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { loadConfig } from '../src/config.js';
@@ -178,4 +179,15 @@ describe('student availability requires a current, valid driver assignment', () 
     await sql('UPDATE assignments SET active = true, ended_at = NULL WHERE bus_id = $1 AND route_id = $2', [bus.valid, ids.routeActive]);
     expect(await visibleCodes()).toEqual(['V-1']);
   });
+});
+
+it('matches full route visibility for live reads, including disabled and missing routes', async () => {
+  const tenant = collegeDb(pool, ids.collegeId);
+  for (const includeDisabled of [true, false]) {
+    for (const id of [ids.routeActive, ids.routeDisabled, -1]) {
+      const visible = await routeExists(tenant, id, includeDisabled);
+      expect(visible).toBe(Boolean(await getRoute(tenant, id, includeDisabled)));
+      expect(visible).toBe(id === ids.routeActive || (id === ids.routeDisabled && includeDisabled));
+    }
+  }
 });

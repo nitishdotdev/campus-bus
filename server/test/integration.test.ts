@@ -2697,3 +2697,18 @@ describe('terminal telemetry retries', () => {
     }
   });
 });
+
+it.runIf(process.env.BENCH_LIVE === '1')('benchmarks visible route reads', async () => {
+  const { cookie } = await login('admin@t.test', 'admin');
+  const times: number[] = [];
+  let bytes = 0;
+  for (let i = -10; i < 100; i++) {
+    const start = performance.now();
+    const response = await call('GET', '/api/routes/1/live', { cookie });
+    if (i >= 0) times.push(performance.now() - start);
+    expect(response.status).toBe(200);
+    bytes = Buffer.byteLength(JSON.stringify(response.body));
+  }
+  times.sort((a, b) => a - b);
+  process.stdout.write(JSON.stringify({ ms: [times[49], times[94], times[98]], bytes, rss: process.memoryUsage().rss }) + '\n');
+});

@@ -1,3 +1,4 @@
+import { routeExists } from '../services/catalog.js';
 import type { FreshnessThresholds } from '@campusbus/shared';
 import { collegeDb, type Db } from '../db.js';
 import { isChatMember } from '../services/chat.js';
@@ -15,10 +16,9 @@ export function localRealtimeAuthority(db: Db, thresholds?: FreshnessThresholds)
     },
     async authorizeRoute(me, routeId) {
       const tenant = collegeDb(db, me.collegeId);
-      const { rows } = me.role === 'driver'
-        ? await tenant.query(`SELECT 1 FROM assignments a JOIN routes r ON r.id = a.route_id
-              WHERE a.driver_id = $1 AND a.active AND a.route_id = $2 AND r.status = 'active'`, [me.userId, routeId])
-        : await tenant.query("SELECT 1 FROM routes WHERE id = $1 AND (status = 'active' OR $2::boolean)", [routeId, me.role === 'admin']);
+      if (me.role !== 'driver') return routeExists(tenant, routeId, me.role === 'admin');
+      const { rows } = await tenant.query(`SELECT 1 FROM assignments a JOIN routes r ON r.id = a.route_id
+              WHERE a.driver_id = $1 AND a.active AND a.route_id = $2 AND r.status = 'active'`, [me.userId, routeId]);
       return rows.length > 0;
     },
     routeSnapshot(me, routeId) {

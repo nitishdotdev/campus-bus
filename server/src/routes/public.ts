@@ -4,7 +4,7 @@ import type { Config } from '../config.js';
 import { collegeDb, withTransaction, type Db } from '../db.js';
 import { fail, idParam, parseBody } from '../lib/http.js';
 import { requireAuth } from '../middleware/auth.js';
-import { getRoute, listRoutes } from '../services/catalog.js';
+import { getRoute, listRoutes, routeExists } from '../services/catalog.js';
 import { observeMeaningfulActivity, type ActivityFeature } from '../services/meaningfulActivity.js';
 import { driverRouteSnapshot, routeSnapshot, studentFleetRows, studentRouteSnapshot, toBusLive } from '../services/live.js';
 
@@ -64,8 +64,7 @@ export function publicRouter(deps: { db: Db; config: Config; activity?: (req: Re
     }
     const isAdmin = user.role === 'admin';
     const buses = await withTransaction(db, async (c) => {
-      const route = await getRoute(c, id, isAdmin);
-      if (!route) throw fail(404, 'NOT_FOUND', 'Route not found.');
+      if (!await routeExists(c, id, isAdmin)) throw fail(404, 'NOT_FOUND', 'Route not found.');
       // Students get the same availability rule as the fleet list: a bus without a current assignment is not shown.
       return isAdmin
         ? routeSnapshot(c, id, config.thresholds)
