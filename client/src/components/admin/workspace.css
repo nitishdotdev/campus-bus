@@ -74,6 +74,25 @@
   .admin-app .college-settings .admin-page-head { grid-column: 1/-1; }
   .admin-app .admin-management > details.admin-editor:not(.route-creator) > summary { margin-left: auto; width: fit-content; }
 }
+/* Share the heading row only while the adjacent creation form is closed.
+   Notices and expanded forms keep the full content width. */
+@media (min-width: 1151px) {
+  .admin-app .admin-management:has(> .admin-page-head + details.admin-editor:not([open], .route-creator)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: start;
+  }
+  .admin-app .admin-management > .admin-page-head + details.admin-editor:not([open], .route-creator) {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+  }
+  .admin-app .admin-management > details.admin-editor:not([open], .route-creator) ~ * {
+    grid-column: 1 / -1;
+  }
+  .admin-app .admin-main .directory tbody :is(th,td) { padding-block: 4px; }
+  .admin-app .directory .admin-btn { margin-block: 2px; }
+}
 /* Preserve native headers for assistive technology while labelling stacked cells. */
 @media (max-width: 1150px) {
   .admin-app .admin-main .directory { display: block; min-width: 0; }
