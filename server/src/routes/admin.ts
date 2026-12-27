@@ -18,7 +18,7 @@ import { countRoutes, getRoute, listRoutes } from '../services/catalog.js';
 import { recordDriverNotification } from '../services/driverNotifications.js';
 import { assignmentCreate, assignVehicle, schedulesReplace, stopsReplace, replaceRouteSchedules, replaceRouteStops } from '../services/transportAdmin.js';
 import { clearLiveAssignments } from '../services/liveAssignment.js';
-import { fleetRows, fleetSetupSummary, getBusLive, toBusLive } from '../services/live.js';
+import { fleetRows, FLEET_SETUP_SQL, type FleetSetupSummary, getBusLive, toBusLive } from '../services/live.js';
 
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 
@@ -142,34 +142,24 @@ export function adminRouter(deps: { db: Db; config: Config; hub: LiveHub; activi
   // numbers match the management pages. Active trips counts trips still open.
   router.get('/stats', async (req, res) => {
     const db = collegeDb(pool, req.user!.collegeId);
-    const { counts, fleetSetup } = await withTransaction(db, async (c) => {
-      const { rows } = await c.query<{ buses: number; active_buses: number; routes: number; drivers: number; assigned_drivers: number; unassigned_drivers: number; users: number; active_trips: number; open_incidents: number }>(
-        `SELECT (SELECT count(*)::int FROM buses WHERE archived_at IS NULL)                          AS buses,
-                (SELECT count(*)::int FROM buses WHERE status = 'active' AND archived_at IS NULL) AS active_buses,
-                (SELECT count(*)::int FROM assignments WHERE active) AS assigned_drivers,
-                (SELECT count(*)::int FROM users u WHERE u.role = 'driver' AND u.status = 'active'
-                  AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.driver_id = u.id AND a.active)) AS unassigned_drivers,
-                (SELECT count(*)::int FROM incidents WHERE status = 'open') AS open_incidents,
-                (SELECT count(*)::int FROM routes)                         AS routes,
-                (SELECT count(*)::int FROM users WHERE role = 'driver' AND email IS NOT NULL) AS drivers,
-                (SELECT count(*)::int FROM users WHERE email IS NOT NULL) AS users,
-                (SELECT count(*)::int FROM trips WHERE status = 'active')  AS active_trips`
-      );
-      return { counts: rows[0]!, fleetSetup: await fleetSetupSummary(c) };
-    });
-    res.json({
-      buses: counts.buses,
-      activeBuses: counts.active_buses,
-      fleetSetup,
-      assignedDrivers: counts.assigned_drivers,
-      unassignedDrivers: counts.unassigned_drivers,
-      openIncidents: counts.open_incidents,
-      activeTrips: counts.active_trips,
-      routes: counts.routes,
-      drivers: counts.drivers,
-      users: counts.users,
-      serverTime: new Date().toISOString()
-    });
+    // One tenant-scoped statement keeps the totals and setup panel on the same
+    // snapshot, even if a bus is disabled while this request is in flight.
+    const { rows: [counts] } = await db.query<{
+      buses: number; fleetSetup: FleetSetupSummary; assignedDrivers: number; unassignedDrivers: number;
+      openIncidents: number; activeTrips: number; routes: number; drivers: number; users: number;
+    }>(`SELECT row_to_json(setup) AS "fleetSetup",
+               (SELECT count(*)::int FROM buses WHERE archived_at IS NULL) AS buses,
+               (SELECT count(*)::int FROM assignments WHERE active) AS "assignedDrivers",
+               (SELECT count(*)::int FROM users u WHERE u.role = 'driver' AND u.status = 'active'
+                 AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.driver_id = u.id AND a.active)) AS "unassignedDrivers",
+               (SELECT count(*)::int FROM incidents WHERE status = 'open') AS "openIncidents",
+               (SELECT count(*)::int FROM routes) AS routes,
+               (SELECT count(*)::int FROM trips WHERE status = 'active') AS "activeTrips",
+               people.drivers, people.users
+          FROM (${FLEET_SETUP_SQL}) setup
+          CROSS JOIN (SELECT count(*) FILTER (WHERE role = 'driver')::int AS drivers, count(*)::int AS users
+                        FROM users WHERE email IS NOT NULL) people`);
+    res.json({ ...counts, activeBuses: counts!.fleetSetup.enabledBuses, serverTime: new Date().toISOString() });
   });
 
   // ---- Administrator reports -------------------------------------------------
