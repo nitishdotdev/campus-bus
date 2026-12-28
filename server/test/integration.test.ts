@@ -142,6 +142,26 @@ afterAll(async () => {
   await db.end();
 });
 
+it('loads admin totals and fleet readiness in a single PostgreSQL snapshot', async () => {
+  const { cookie } = await login('admin@t.test', 'admin');
+  const queries = vi.spyOn(pg.Client.prototype, 'query');
+  try {
+    const response = await call('GET', '/api/admin/stats', { cookie });
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      buses: 2, activeBuses: 2, routes: 2, users: 3, drivers: 2,
+      assignedDrivers: 0, unassignedDrivers: 2, activeTrips: 0, openIncidents: 0,
+      fleetSetup: { enabledBuses: 2, enabledBusesWithoutAssignment: 2, studentVisibleBuses: 0 },
+      serverTime: expect.any(String)
+    });
+    const counts = queries.mock.calls.filter(([statement]) =>
+      typeof statement === 'string' && /FROM buses\b/i.test(statement));
+    expect(counts).toHaveLength(1);
+  } finally {
+    queries.mockRestore();
+  }
+});
+
 describe('runtime database identities', () => {
   it('refuses unsafe production bindings before a connection is made', async () => {
     const production = { ...config, env: 'production' as const };
@@ -2696,4 +2716,27 @@ describe('terminal telemetry retries', () => {
       await call('POST', `/api/driver/trips/${tripId}/end`, { ...writeAs(session), body: {} });
     }
   });
+});
+
+it.runIf(process.env.BENCH_LIVE === '1' || process.env.BENCH_STATS === '1')('benchmarks visible route reads or admin totals', async () => {
+  const dashboard = process.env.BENCH_STATS === '1';
+  if (dashboard) {
+    await sql("INSERT INTO buses(code, capacity) SELECT 'B-ST-' || i, 30 FROM generate_series(1, 198) i");
+    await sql("INSERT INTO users(email, full_name, role, password_hash) SELECT 'bench' || i || '@test.dev', 'Example', 'student', 'unused' FROM generate_series(1, 2000) i");
+    await sql('ANALYZE buses; ANALYZE users');
+  }
+  const path = dashboard ? '/api/admin/stats' : '/api/routes/1/live';
+  const { cookie } = await login('admin@t.test', 'admin');
+  const times: number[] = [];
+  let bytes = 0;
+  for (let i = -10; i < 100; i++) {
+    const start = performance.now();
+    const response = await call('GET', path, { cookie });
+    if (i >= 0) times.push(performance.now() - start);
+    expect(response.status).toBe(200);
+    if (dashboard) expect(response.body).toMatchObject({ buses: 200, activeBuses: 200, fleetSetup: { enabledBuses: 200 } });
+    bytes = Buffer.byteLength(JSON.stringify(response.body));
+  }
+  times.sort((a, b) => a - b);
+  process.stdout.write(JSON.stringify({ ms: [times[49], times[94], times[98]], bytes, rss: process.memoryUsage().rss }) + '\n');
 });

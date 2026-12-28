@@ -61,18 +61,24 @@ export async function listRoutes(
     'SELECT id, route_id, departure_time, arrival_time, direction, days FROM schedules WHERE route_id = ANY($1::bigint[]) ORDER BY departure_time',
     [ids]
   );
-  return routes.rows.map((r) => ({
-    id: r.id,
-    code: r.code,
-    name: r.name,
-    status: r.status,
-    stops: stops.rows
-      .filter((s) => s.route_id === r.id)
-      .map((s) => ({ id: s.id, position: s.position, name: s.name, lat: s.lat, lng: s.lng })),
-    schedules: schedules.rows
-      .filter((s) => s.route_id === r.id)
-      .map((s) => ({ id: s.id, departureTime: s.departure_time.slice(0, 5), arrivalTime: s.arrival_time?.slice(0, 5) ?? null, direction: s.direction, days: s.days }))
-  }));
+  const result = routes.rows.map<RouteDto>(r => ({ ...r, stops: [], schedules: [] }));
+  const byId = new Map(result.map(route => [route.id, route]));
+  for (const s of stops.rows) {
+    byId.get(s.route_id)?.stops.push({ id: s.id, position: s.position, name: s.name, lat: s.lat, lng: s.lng });
+  }
+  for (const s of schedules.rows) {
+    byId.get(s.route_id)?.schedules.push({
+      id: s.id, departureTime: s.departure_time.slice(0, 5), arrivalTime: s.arrival_time?.slice(0, 5) ?? null,
+      direction: s.direction, days: s.days
+    });
+  }
+  return result;
+}
+
+/** Drivers require a separate assignment check. Call only with a college-scoped connection. */
+export async function routeExists(db: Queryable, id: number, includeDisabled: boolean): Promise<boolean> {
+  const { rows } = await db.query("SELECT 1 FROM routes WHERE id = $1 AND (status = 'active' OR $2::boolean)", [id, includeDisabled]);
+  return rows.length > 0;
 }
 
 export async function getRoute(db: Queryable, id: number, includeDisabled: boolean, driverId?: number): Promise<RouteDto | null> {

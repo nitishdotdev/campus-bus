@@ -101,6 +101,43 @@ describe('driver GPS ownership', () => {
     expect(a.state()).toBeNull();
   });
 
+  it.each(['hide', 'pagehide', 'stop'])('hands off on %s even when the old sequence read ignores cancellation', async action => {
+    vi.useFakeTimers();
+    const { tab } = fixture();
+    const delayed = deferred<number>();
+    const first = tab(true, vi.fn(() => delayed.promise));
+    const next = tab(true, vi.fn(async () => 81));
+    first.resume();
+    next.resume();
+    await vi.advanceTimersByTimeAsync(550);
+    expect(first.state()?.status).toBe('checking');
+    expect(next.state()?.status).toBe('standby');
+
+    if (action === 'hide') first.visible(false);
+    else if (action === 'pagehide') first.pagehide();
+    else first.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(next.state()).toMatchObject({ status: 'owner', lastSeq: 81 });
+    delayed.resolve(7);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(first.state()).toBeNull();
+    expect(next.sequence).toHaveBeenCalledOnce();
+    next.stop();
+  });
+
+  it('lets the next tab acquire after a failed sequence read without promoting the first tab', async () => {
+    vi.useFakeTimers();
+    const { tab } = fixture();
+    const first = tab(true, vi.fn(async () => { throw new Error('read failed'); }));
+    const next = tab(true);
+    first.resume();
+    next.resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(first.state()).toBeNull();
+    expect(next.state()).toMatchObject({ status: 'owner', lastSeq: 4 });
+    next.stop();
+  });
+
   it('preserves server-ordered fallback when browser lock access is denied', async () => {
     vi.useFakeTimers();
     const locks = { request: vi.fn(async () => { throw new Error('lock unavailable'); }) } as unknown as LockManager;

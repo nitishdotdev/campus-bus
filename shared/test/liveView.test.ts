@@ -127,3 +127,45 @@ describe('LiveBusView', () => {
     expect(ids(fleet)).toEqual([10, 20]);
   });
 });
+
+describe('route snapshot and delayed removal ordering', () => {
+  it('marks a first removal before initial load so offline fallback cannot restore cached buses', () => {
+    const view = routeA();
+    expect(view.remove(10, 2)).toBe(false);
+    expect(view.checkpoint()).toBeGreaterThan(0);
+    expect(view.update(bus({ version: 2 }))).toBe(false);
+  });
+
+  it('does not let stale removal events suppress an authoritative empty snapshot', () => {
+    for (const kind of ['remove', 'reassign'] as const) {
+      for (let current = 2; current <= 7; current++) {
+        for (let stale = 1; stale < current; stale++) {
+          const view = routeA();
+          view.update(bus({ version: current }));
+          const checkpoint = view.checkpoint();
+          if (kind === 'remove') view.remove(10, stale);
+          else view.update(bus({ version: stale, routeId: ROUTE_B }));
+          expect(view.snapshot([], checkpoint)).toBe(true);
+          expect(ids(view)).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it('preserves in-flight updates and immutable state across duplicate snapshot rows', () => {
+    const view = routeA();
+    const first = bus({ version: 1 });
+    view.update(first);
+    const original = view.state();
+    const checkpoint = view.checkpoint();
+    view.update(bus({ busId: 11, version: 2 }));
+    const newest = bus({ version: 4 });
+    expect(view.snapshot([first, newest, bus({ version: 3 })], checkpoint)).toBe(true);
+    expect(view.state()[10]).toBe(newest);
+    expect(ids(view)).toEqual([10, 11]);
+    expect(original).toEqual({ 10: first });
+    const unchanged = view.state();
+    expect(view.snapshot([newest, newest], checkpoint)).toBe(false);
+    expect(view.state()).toBe(unchanged);
+  });
+});

@@ -432,9 +432,7 @@ export interface FleetSetupSummary {
 }
 
 /** College-scoped setup counts, using the exact student fleet selection without computing ETAs. */
-export async function fleetSetupSummary(db: Queryable): Promise<FleetSetupSummary> {
-  const { rows: [counts] } = await db.query<FleetSetupSummary>(
-    `SELECT
+export const FLEET_SETUP_SQL = `SELECT
         (SELECT count(*)::int FROM buses b
           WHERE b.status = 'active' AND b.archived_at IS NULL) AS "enabledBuses",
         (SELECT count(*)::int FROM buses b
@@ -445,7 +443,9 @@ export async function fleetSetupSummary(db: Queryable): Promise<FleetSetupSummar
            JOIN bus_live bl ON bl.bus_id = b.id
            JOIN routes r ON r.id = bl.route_id
           WHERE b.archived_at IS NULL AND ${STUDENT_AVAILABILITY}
-        ) AS "studentVisibleBuses"`
-  );
+        ) AS "studentVisibleBuses"`;
+
+export async function fleetSetupSummary(db: Queryable): Promise<FleetSetupSummary> {
+  const { rows: [counts] } = await db.query<FleetSetupSummary>(FLEET_SETUP_SQL);
   return counts!;
 }
